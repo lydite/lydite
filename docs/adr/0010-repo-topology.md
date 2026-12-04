@@ -1,5 +1,7 @@
 # lydite lives in its own org, as a monorepo plus a thin actions repo
 
+> **Status:** amended by [ADR 0082](0082-the-report-renders-shared-widgets-over-a-data-source-and-the-console-leaves-lydite.md): `1.0.0` is the release that ships the Report, and from it the published data schema is `v1`.
+
 lydite was created inside `wardnet` because wardnet was its only consumer. It is now the quality
 gate for unrelated projects, and it is growing a dashboard, so the org it lives in should name the
 tool rather than one of its users. It moves to a `lydite` org.
