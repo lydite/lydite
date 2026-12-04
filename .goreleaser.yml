@@ -68,6 +68,26 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  algorithm: sha256
+
+# One minisign signature, over checksums.txt alone. That file lists the SHA-256
+# of every other asset, so a verified signature over it vouches for each of
+# them transitively: one key operation per release, and one .minisig for a
+# consumer to fetch and check. The secret key is unencrypted, so minisign
+# signs without prompting; MINISIGN_KEY_FILE names its path.
+signs:
+  - id: checksums
+    cmd: minisign
+    artifacts: checksum
+    signature: "${artifact}.minisig"
+    args:
+      - "-S"
+      - "-s"
+      - "{{ .Env.MINISIGN_KEY_FILE }}"
+      - "-m"
+      - "${artifact}"
+      - "-x"
+      - "${signature}"
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
@@ -84,6 +104,10 @@ release:
   github:
     owner: lydite
     name: lydite
+  # A tag carrying a pre-release suffix (v1.2.3-rc.0) publishes as a
+  # pre-release, so a rehearsal of the release pipeline never becomes the
+  # `latest` release that `lydite update` and scripts/install.sh resolve.
+  prerelease: auto
   extra_files:
     - glob: scripts/install.sh
   # No `header:` here. The release body's header is assembled by release.yml

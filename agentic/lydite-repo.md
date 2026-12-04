@@ -86,8 +86,8 @@ go run ./cmd/lydite test --dir ../.. --no-coverage  # the fast path: no instrume
 # A `--dir ..` names `source/`, which declares no components, and every gate there
 # reports a repository it never found.
 
-# Release build dry-run (produces dist/):
-go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
+# Release build dry-run (produces dist/); --skip=sign because signing needs minisign and MINISIGN_KEY_FILE:
+go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=sign
 ```
 
 ## Layout

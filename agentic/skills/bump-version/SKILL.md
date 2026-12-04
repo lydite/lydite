@@ -13,7 +13,15 @@ description: |
 Releases are **tag-driven**: pushing an annotated `vX.Y.Z` tag to a commit
 on `main` triggers `.github/workflows/release.yml` (build & test →
 goreleaser), which publishes the GitHub release with the `lydite`
-binary (linux/darwin, amd64/arm64), `checksums.txt`, and `install.sh`.
+binary (linux/darwin, amd64/arm64), `checksums.txt`, its minisign signature
+`checksums.txt.minisig`, and `install.sh`.
+
+The release is **signed**. The `goreleaser` job runs in the `release`
+environment (deployment rule: tags `v*`), which holds the `MINISIGN_KEY`
+secret, an unencrypted minisign secret key. A probe step signs and verifies
+against the committed public key `source/cli/internal/selfupdate/minisign.pub`
+before goreleaser runs, and fails the job before anything is published when the
+secret does not match it. See ci.md for the whole mechanism.
 
 Exactly one tag is involved, and you push it: the immutable `vX.Y.Z` release
 tag. It is the only thing that triggers anything.
@@ -43,15 +51,18 @@ in `lydite/actions`.
 - **Dry-run goreleaser** from the tree you are about to tag:
 
   ```bash
-  go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
+  go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=sign
   ```
+
+  `--skip=sign` because a snapshot run otherwise signs, which needs minisign
+  and a `MINISIGN_KEY_FILE` that only the `release` environment holds.
 
   `release.yml` runs only on a `v*.*.*` tag push, so nothing in CI ever
   exercises `.goreleaser.yml`. A config error therefore surfaces for the
   first time *during* the release, once the tag is already public. The
   snapshot runs the same config through the same before-hooks, builds and
   archives, stopping short of publishing. Expect four binaries, four
-  archives and a `checksums.txt` under `dist/`; that directory is
+  archives and a `checksums.txt` (no `.minisig`, signing being skipped) under `dist/`; that directory is
   gitignored, so delete it afterwards or leave it.
 
   **A passing snapshot is not a passing release.** Snapshot mode disables
@@ -121,7 +132,23 @@ take, or a new major.
 workflow reads it out of the tagged tree, so a notes file written afterwards
 is not in the release and cannot be got into it without a new version.
 
-## 3. Tag the release and push
+## 3. Rehearse a signing or release-config change
+
+When the release touches signing, `.goreleaser.yml` or `release.yml`, push a
+release candidate first: an annotated `$VER-rc.0` tag (for example
+`v1.3.1-rc.0`) on the commit to release. `prerelease: auto` publishes it as a
+pre-release that never becomes `latest`. Check that the workflow's probe step
+passed, and that the published pre-release carries `checksums.txt` and
+`checksums.txt.minisig`:
+
+```bash
+gh release view "$VER-rc.0" --repo lydite/lydite --json isPrerelease,assets \
+  -q '{prerelease:.isPrerelease, assets:[.assets[].name]}'
+```
+
+Then cut the real tag.
+
+## 4. Tag the release and push
 
 Annotated tag (matches existing release tags), at the exact `main` commit:
 
@@ -135,7 +162,7 @@ git push origin "$VER"
 The push fires `release.yml`. Nothing else triggers it — only tags matching
 `v*.*.*`.
 
-## 4. Verify
+## 5. Verify
 
 ```bash
 gh run watch "$(gh run list --repo lydite/lydite --workflow release.yml \
@@ -146,11 +173,19 @@ gh release view "$VER" --repo lydite/lydite \
   -q '{tag:.tagName, draft:.isDraft, prerelease:.isPrerelease, assets:[.assets[].name]}'
 ```
 
-`assets` must list `install.sh` alongside the archives, the raw binaries and
-`checksums.txt`. It is the one asset goreleaser does not build — it is copied
+`assets` must list `install.sh` alongside the archives, the raw binaries,
+`checksums.txt` and `checksums.txt.minisig`. It is the one asset goreleaser does not build — it is copied
 in via `extra_files` — and the install line in the README
 (`releases/latest/download/install.sh`) resolves to it, so a release missing
 it breaks new installs while looking complete.
+
+A person verifies the signature by downloading `checksums.txt` and
+`checksums.txt.minisig` from the release and checking them against the public
+key in the repository:
+
+```bash
+minisign -V -p source/cli/internal/selfupdate/minisign.pub -m checksums.txt
+```
 
 Then check the body, if step 2 wrote a notes file:
 

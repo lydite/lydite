@@ -40,6 +40,12 @@ jobs:
     name: goreleaser
     needs: build-test
     runs-on: ubuntu-latest
+    # The minisign secret key is a `release` environment secret, not a
+    # repository one: only a job naming this environment can read it, and the
+    # environment's own protection rules decide which refs may run such a job.
+    # Every other workflow in the repository, a pull request's included, never
+    # sees the key at all.
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +104,62 @@ jobs:
             echo "No ${notes}; release body is the header plus the generated changelog." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # goreleaser's `signs:` runs minisign over checksums.txt, so it has to be
+      # on PATH. It is built from the minisign-pin module's `tool` directive,
+      # which Dependabot watches, so no version is restated here.
+      - name: Install minisign
+        working-directory: source/cli/internal/selfupdate/minisign-pin
+        env:
+          BIN: ${{ runner.temp }}/minisign-bin
+        run: |
+          set -euo pipefail
+
+          GOBIN="$BIN" go install tool
+          echo "$BIN" >> "$GITHUB_PATH"
+
+      # umask 077 creates the file readable by this job's own user alone,
+      # before a single byte of the key is in it; a chmod afterwards leaves a
+      # window in which the key sits in a world-readable file. The key lives in
+      # RUNNER_TEMP rather than the checkout so goreleaser's dirty-worktree check
+      # never sees it and nothing can archive it.
+      - name: Write the minisign key
+        env:
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          KEY_FILE: ${{ runner.temp }}/minisign.key
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$MINISIGN_KEY" ]]; then
+            echo "::error::The release environment has no MINISIGN_KEY secret; the checksums cannot be signed."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$MINISIGN_KEY" > "$KEY_FILE"
+          echo "MINISIGN_KEY_FILE=$KEY_FILE" >> "$GITHUB_ENV"
+
+      # Signs a throwaway file and verifies it against the committed public key,
+      # the one a verifier of this release's signature checks against. Running
+      # this ahead of goreleaser means a secret that does not match that key
+      # fails the job before any asset is published, rather than publishing a
+      # release whose signature no verifier can accept.
+      - name: Check the minisign key against the embedded public key
+        env:
+          PUBLIC_KEY: source/cli/internal/selfupdate/minisign.pub
+          PROBE: ${{ runner.temp }}/minisign-probe
+        run: |
+          set -euo pipefail
+
+          printf 'lydite release signing probe\n' > "$PROBE"
+          if ! minisign -S -s "$MINISIGN_KEY_FILE" -m "$PROBE" -x "$PROBE.minisig" > /dev/null; then
+            echo "::error::minisign could not sign with the MINISIGN_KEY secret; it must be an unencrypted minisign secret key."
+            exit 1
+          fi
+          if ! minisign -V -p "$PUBLIC_KEY" -m "$PROBE" -x "$PROBE.minisig" > /dev/null; then
+            echo "::error::The MINISIGN_KEY secret does not match ${PUBLIC_KEY}; a release signed with it would fail verification against that key."
+            exit 1
+          fi
+          rm -f "$PROBE" "$PROBE.minisig"
+
       - name: Run goreleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
@@ -105,3 +167,13 @@ jobs:
           args: release --clean --parallelism 1 --release-header=${{ runner.temp }}/release-header.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read by `signs:` in .goreleaser.yml; set by "Write the minisign key".
+          MINISIGN_KEY_FILE: ${{ env.MINISIGN_KEY_FILE }}
+
+      # Runs whether or not anything before it failed, so the key file does not
+      # outlive the job.
+      - name: Remove the minisign key
+        if: always()
+        env:
+          KEY_FILE: ${{ runner.temp }}/minisign.key
+        run: rm -f "$KEY_FILE"

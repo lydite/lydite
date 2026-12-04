@@ -256,4 +256,21 @@ goreleaser publishes anything. That step runs in `goreleaser` and not `build-tes
 See [ADR 0045](../../docs/adr/0045-a-tag-that-is-not-the-breaking-bump-cannot-carry-a-declared-break.md)
 for the rule it enforces.
 
+**The release is signed.** goreleaser signs `checksums.txt` with minisign into
+`checksums.txt.minisig` (the `signs:` block in `.goreleaser.yml`); that one file lists the SHA-256 of
+every other asset, so a verified signature over it vouches for each of them. The `goreleaser` job
+runs in the `release` environment, whose deployment rule admits only tags matching `v*` and which
+holds the `MINISIGN_KEY` secret, an unencrypted minisign secret key. minisign is installed from
+the pin module (`go install tool`, see [tool-pins.md](tool-pins.md)), the key is written to
+`RUNNER_TEMP` under `umask 077` and deleted when the job ends, and a probe step signs a file and
+verifies it against the committed public key `source/cli/internal/selfupdate/minisign.pub` before
+goreleaser runs. A secret that does not match that public key fails the job before any asset is
+published. Asset names are unchanged, and `install.sh` and `lydite/actions`' `setup` keep
+SHA-256-only verification.
+
+`release.prerelease: auto` in `.goreleaser.yml` publishes a tag with a pre-release suffix such as
+`-rc.0` as a GitHub pre-release, which never becomes `latest`, so `install.sh` and `lydite update`
+never resolve to it. The rehearsal for a signing or release-config change is a `vX.Y.Z-rc.N` tag
+pushed by a person; see the `bump-version` skill.
+
 

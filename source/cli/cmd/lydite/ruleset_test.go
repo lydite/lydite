@@ -20,6 +20,12 @@ import (
 // from this package: the module is at source/cli/.
 const dependabotFile = "../../../../.github/dependabot.yml"
 
+// notRulesetInputs names the Dependabot directories whose pins no measurement
+// runs, each with the reason it stays out of the ruleset identity.
+var notRulesetInputs = map[string]string{
+	"/source/cli/internal/selfupdate/minisign-pin": "installs the tool release.yml signs checksums with; it never runs during a scan, test or mutation",
+}
+
 func TestRulesetPinsCoverEveryDependabotDirectory(t *testing.T) {
 	data, err := os.ReadFile(dependabotFile)
 	if err != nil {
@@ -35,7 +41,9 @@ func TestRulesetPinsCoverEveryDependabotDirectory(t *testing.T) {
 	}
 	pins := rulesetPins()
 	checked := 0
+	watched := map[string]bool{}
 	for _, u := range doc.Updates {
+		watched[u.Directory] = true
 		if !strings.HasPrefix(u.Directory, "/source/cli/internal/") {
 			continue
 		}
@@ -48,12 +56,23 @@ func TestRulesetPinsCoverEveryDependabotDirectory(t *testing.T) {
 				break
 			}
 		}
+		if _, exempt := notRulesetInputs[u.Directory]; exempt {
+			if found {
+				t.Errorf("%s is exempt as not a ruleset input, yet a rulesetPins() key names it; drop the exemption", u.Directory)
+			}
+			continue
+		}
 		if !found {
 			t.Errorf("Dependabot bumps %s, and no rulesetPins() key names it: a bump there would leave the ruleset identity unmoved", u.Directory)
 		}
 	}
 	if checked == 0 {
 		t.Fatalf("%s names no directory under /source/cli/internal/; the test is reading the wrong file", dependabotFile)
+	}
+	for dir := range notRulesetInputs {
+		if !watched[dir] {
+			t.Errorf("%s is exempt as not a ruleset input, yet %s does not name it; drop the exemption", dir, dependabotFile)
+		}
 	}
 }
 
