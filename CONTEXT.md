@@ -120,6 +120,11 @@ _Note_: an added package is one whose name appears in the head-side set and not 
 _Note_: a version pair's classification (patch, minor, major, not comparable) feeds the version-bump **Exemption**'s `versions: patch-and-minor` condition, never the disqualifier — a major bump on an already-present package is not an addition. A pre-1.0 package (`0.x`) that bumps its minor or patches within the `0.0` line classifies as not-exempt regardless of the raw semver arithmetic, because SemVer itself treats both as unstable.
 _Avoid_: "dependency bump" alone for the disqualifier — a bump is a version change and never trips it; only a new name does.
 
+**Ruleset identity**:
+The lydite version and a hash of the effective ruleset — the configuration as lydite read it, the **Component** declaration, and the **Pin**s — carried by every report document and **Ledger** record, so a reader can tell whether two numbers were produced under the same rules. It is identical locally and in CI on one tree. A record measured before it existed, or folded from documents that disagree, has none, and is never given a guessed one.
+_Note_: it covers what lydite declares and nothing a scanner discovers in the tree on its own — a `deny.toml`, a Biome config, a toolchain read from a manifest, Semgrep's registry ruleset. A matching identity says lydite's rules were the same, not that every tool saw identical input. See [ADR 0083](docs/adr/0083-a-ruleset-identity-hashes-what-lydite-declares-and-is-carried-from-the-run-that-measured.md).
+_Avoid_: "ruleset version" for the hash — the version is lydite's own; "config hash" — the hash covers more than the configuration.
+
 **Gap**:
 An interval in the **Quality history** where a run happened but its ledger append did not land (a push race, a token scope, a branch-protection rule). Because ledger writes are non-fatal, gaps are possible by design — so they are recorded explicitly and rendered as a break in the trend line. The governing invariant is not "there are no gaps" but *the ledger never lies about its own completeness*: a chart that shows where data is missing is trustworthy, one that interpolates across a hole is not.
 
