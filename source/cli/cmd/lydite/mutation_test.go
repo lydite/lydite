@@ -2685,6 +2685,9 @@ func TestAStateRootThatCannotBeMadeAbsoluteSwitchesResumingOff(t *testing.T) {
 	if err := os.Remove(gone); err != nil {
 		t.Skipf("the working directory cannot be removed here: %v", err)
 	}
+	if _, err := os.Getwd(); err == nil {
+		t.Skip("this platform still resolves a working directory that has been removed")
+	}
 	dir, note := resolveStateDir("state", "", "/scan", func() (string, error) { return "/cache", nil })
 	if dir != "" || !strings.HasPrefix(note, "mutation state is off: cannot resolve state") {
 		t.Errorf("got dir %q, note %q, want resuming off with a note naming the root", dir, note)

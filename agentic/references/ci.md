@@ -228,14 +228,14 @@ worker directory, and this repository declares no Rust component.
 exercises the scan/report path end to end against a real repository, and it caught a real bug
 once (see the git history around the `go-version: "1.26.5"` pin below).
 
-**Pin the exact Go patch version in workflows (currently `"1.26.11"`), never a bare minor (`"1.26"`).**
-`actions/setup-go`'s `go-version: "1.26"` resolves to whatever `1.26.x` patch it has
-cached/available, which is not necessarily the version this repo's `go.mod` `toolchain` directive
+**Pin the exact Go patch version in workflows (currently `"1.27.4"`), never a bare minor (`"1.27"`).**
+`actions/setup-go`'s `go-version: "1.27"` resolves to whatever `1.27.x` patch it has
+cached/available, which is not necessarily the version this repo's `go.mod` `go`/`toolchain` line
 pins — and critically, `go install`-ing an *external* tool (gosec, govulncheck) does **not** consult
 the current module's `go.mod` toolchain directive the way building the module itself does. This bit
 us for real: the self-scan's `govulncheck` step passed locally (toolchain directive respected) but
 failed in CI (setup-go had installed an older, vulnerable patch) until `go-version` was pinned to the
-exact `1.26.5`. If `go.mod`'s `toolchain` line is ever bumped, update every `go-version-file:` reference
+exact `1.26.5`. If `go.mod`'s `go`/`toolchain` line is ever bumped, update every `go-version-file:` reference
 and any literal `go-version:` to match in the same change.
 
 `internal/toolchain` (see [toolchains.md](toolchains.md)) now also sets `GOTOOLCHAIN` from the scanned repo's own
