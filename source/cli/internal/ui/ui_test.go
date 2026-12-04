@@ -89,7 +89,7 @@ func TestExitCodeComesFromTheVerdictNotTheGlyph(t *testing.T) {
 		{"dropped does not vote", []Status{StatusPass, StatusDropped}, 0},
 		{"new does not vote", []Status{StatusPass, StatusNew}, 0},
 		{"declined does not vote", []Status{StatusPass, StatusDeclined}, 0},
-		{"a referral is exit 2", []Status{StatusPass, StatusRefer}, 2},
+		{"a referral is exit 4", []Status{StatusPass, StatusRefer}, 4},
 		{"a failure is exit 1", []Status{StatusPass, StatusFail}, 1},
 		// A failure outranks a referral because it is actionable by the
 		// author: fetching a human for a change that does not build yet
@@ -112,7 +112,7 @@ func TestExitCodeComesFromTheVerdictNotTheGlyph(t *testing.T) {
 // A run marked incomplete exits 3 whatever its rows say short of a failure or
 // a referral: the rows about what it did not finish are unmeasured, and an
 // unmeasured row does not vote. A failure it already found still exits 1, and
-// a referral still exits 2.
+// a referral still exits 4.
 func TestAnIncompleteRunExitsThreeUnlessSomethingOutranksIt(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -212,7 +212,7 @@ func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
-	if got.Verdict != VerdictRefer || got.Exit != 2 || got.Command != "review" {
+	if got.Verdict != VerdictRefer || got.Exit != 4 || got.Command != "review" {
 		t.Errorf("got %+v, want review/refer/2", got)
 	}
 	if len(got.Rows) != 1 || got.Rows[0].Status != StatusRefer || len(got.Rows[0].Detail) != 1 {

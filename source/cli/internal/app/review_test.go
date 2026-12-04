@@ -202,7 +202,7 @@ func TestReviewJSONCarriesTheVerdict(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("the machine report must be valid JSON: %v\n%s", err, out)
 	}
-	if got.Command != "review" || got.Verdict != "refer" || got.Exit != 2 {
+	if got.Command != "review" || got.Verdict != "refer" || got.Exit != 4 {
 		t.Errorf("got %+v, want review/refer/2", got)
 	}
 }
@@ -312,7 +312,7 @@ func TestReviewAutoResolvesTheMergeBase(t *testing.T) {
 		t.Fatalf("an unexempt change must be referred:\n%s", out)
 	}
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
 		t.Fatalf("--base auto must reach a referral verdict, got %v:\n%s", err, out)
 	}
 }
@@ -366,8 +366,8 @@ func TestReviewRefersAnIsolatedExemptionChange(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("an isolated exemption change must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("an isolated exemption change must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if strings.Contains(out, "not isolated") {
 		t.Errorf("an isolated change must not report a bundling failure:\n%s", out)
@@ -439,8 +439,8 @@ func TestReviewRefersADeclaredAPIBreak(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPIBreakDeclared) {
 		t.Errorf("the referral must name the declaration it read, got:\n%s", out)
@@ -471,8 +471,8 @@ func TestReviewLocatesAChangedSymbolAtHead(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, "sdk/api.go:4") {
 		t.Errorf("a changed-but-present symbol must be located in the head tree, got:\n%s", out)
@@ -525,8 +525,8 @@ func TestReviewRefersASurfaceItCouldNotCompare(t *testing.T) {
 
 	out, err := runReview(t, dir, baseSHA)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("an uncomputable surface must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("an uncomputable surface must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "sdk") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -542,8 +542,8 @@ func TestReviewRefersAModulePathThatMoved(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a moved module path must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a moved module path must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, "module path changed") {
 		t.Errorf("the referral must name the module path as the reason, got:\n%s", out)
@@ -564,8 +564,8 @@ func TestReviewRefersADeclarationWithNothingCompared(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred even with nothing compared (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred even with nothing compared (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPIBreakDeclared) {
 		t.Errorf("the referral must name the declaration, got:\n%s", out)
@@ -606,8 +606,8 @@ func TestReviewRefersADeclaredBreakEvenWithAnEmptyDiff(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred even with an empty diff (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred even with an empty diff (exit 4), got %v:\n%s", err, out)
 	}
 	if strings.Contains(out, "no changes against the base") {
 		t.Errorf("the summary must not read as a pass beside the refer row it contradicts, got:\n%s", out)
@@ -645,8 +645,8 @@ func TestReviewReadsTheDeclarationFromThePullRequestTitle(t *testing.T) {
 
 	out, err := runReview(t, dir, base, "--event", event)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a title-declared break must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a title-declared break must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, "the pull request title") {
 		t.Errorf("the referral must name the source it read, got:\n%s", out)
@@ -817,8 +817,8 @@ func TestReviewRefersADeclaredRustAPIBreak(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPIBreakDeclared) {
 		t.Errorf("the referral must name the declaration it read, got:\n%s", out)
@@ -849,8 +849,8 @@ func TestReviewRefersARustDeclarationWithNoBreak(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declaration with nothing behind it must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declaration with nothing behind it must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPIBreakDeclared) {
 		t.Errorf("the referral must name the declaration, got:\n%s", out)
@@ -886,8 +886,8 @@ func TestReviewRefersARustSurfaceItCouldNotCompare(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("an uncomputable surface must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("an uncomputable surface must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "probe") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1049,8 +1049,8 @@ func TestReviewRefersADeclaredTypeScriptAPIBreak(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a declared break must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a declared break must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPIBreakDeclared) {
 		t.Errorf("the referral must name the declaration it read, got:\n%s", out)
@@ -1090,8 +1090,8 @@ func TestReviewRefersATypeScriptSurfaceItCouldNotCompare(t *testing.T) {
 
 	out, err := runReview(t, dir, base)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("an uncomputable surface must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("an uncomputable surface must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "web") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1182,8 +1182,8 @@ func TestReviewPublishWithoutSurfacesRefusesToRunATypeScriptComparison(t *testin
 
 	out, err := runReview(t, dir, base, "--publish", "--event", event)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a TypeScript comparison refused under --publish must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a TypeScript comparison refused under --publish must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, "must not happen in the same process") {
 		t.Errorf("the referral must say why the comparison did not run, got:\n%s", out)
@@ -1322,7 +1322,7 @@ func TestReviewCompareAutoBaseUsesBaseBranch(t *testing.T) {
 // that would have written it never ran — must still be referred, not answer
 // with a bare error: main.go maps any error that is not a ui.ExitError to
 // exit 1, indistinguishable from a gate the author can clear, and a workflow
-// step that only re-fails a job past exit 2 would then let this pass with
+// step that only re-fails a job past exit 4 would then let this pass with
 // referral-publish's own credential having posted nothing at all.
 func TestReviewWithAnUnreadableSurfacesDocumentRefers(t *testing.T) {
 	dir, base := reviewRepo(t, crateBase(crateOptIn),
@@ -1330,8 +1330,8 @@ func TestReviewWithAnUnreadableSurfacesDocumentRefers(t *testing.T) {
 
 	out, err := runReview(t, dir, base, "--surfaces", filepath.Join(t.TempDir(), "does-not-exist.json"))
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("an unreadable surfaces document must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("an unreadable surfaces document must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "probe") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1358,8 +1358,8 @@ func TestReviewRefersAForgedBaseInTheSurfacesDocument(t *testing.T) {
 
 	out, err := runReview(t, dir, base, "--surfaces", forged)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a base that does not match what this run resolved must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a base that does not match what this run resolved must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "probe") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1385,8 +1385,8 @@ func TestReviewRefersAMissingResultInTheSurfacesDocument(t *testing.T) {
 
 	out, err := runReview(t, dir, base, "--surfaces", missing)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a missing result for an opted-in component must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a missing result for an opted-in component must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "probe") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1441,8 +1441,8 @@ func TestReviewPublishWithoutSurfacesRefusesToRunARustComparison(t *testing.T) {
 
 	out, err := runReview(t, dir, base, "--publish", "--event", event)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a Rust comparison refused under --publish must be referred (exit 2), got %v:\n%s", err, out)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a Rust comparison refused under --publish must be referred (exit 4), got %v:\n%s", err, out)
 	}
 	if !strings.Contains(out, referral.DisqualificationAPISurfaceUncomputable) || !strings.Contains(out, "probe") {
 		t.Errorf("the referral must name the component and why, got:\n%s", out)
@@ -1888,7 +1888,7 @@ var reviewFlowVerdicts = map[reviewdecision.Verdict]ui.Verdict{
 
 // reviewFlowExitVerdicts is the report's verdict for each exit code a review
 // run returns, which is the verdict of the report the command itself built.
-var reviewFlowExitVerdicts = map[int]ui.Verdict{0: ui.VerdictPass, 1: ui.VerdictFail, 2: ui.VerdictRefer}
+var reviewFlowExitVerdicts = map[int]ui.Verdict{0: ui.VerdictPass, 1: ui.VerdictFail, ui.ExitRefer: ui.VerdictRefer}
 
 // reviewFlowDecide decides a fixture's review the way the command does, and
 // renders its rows into a report of their own.

@@ -53,8 +53,8 @@ func TestReviewStatusOutRendersTheDocumentInsteadOfPosting(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "referral", "status.json")
 	report, err := runReview(t, dir, base, "--publish", "--status-out", out, "--event", event)
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 {
-		t.Fatalf("a change no exemption covers must be referred (exit 2), got %v:\n%s", err, report)
+	if !errors.As(err, &exit) || exit.Code != ui.ExitRefer {
+		t.Fatalf("a change no exemption covers must be referred (exit 4), got %v:\n%s", err, report)
 	}
 
 	raw, readErr := os.ReadFile(out)

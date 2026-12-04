@@ -1,7 +1,7 @@
 exit codes
   pass=0
   fail=1
-  refer=2
+  refer=4
   incomplete=3
 
 command lydite
