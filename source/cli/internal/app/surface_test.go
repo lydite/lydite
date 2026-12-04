@@ -113,6 +113,50 @@ func defaultText(v any) string {
 	}
 }
 
+// The tree the golden renders is the tree the App runs: every command in it
+// answers --help through newApp, and that help names every flag the golden
+// lists for it, with its shorthand.
+func TestSurfaceIsTheAppsTree(t *testing.T) {
+	var walk func(c *spec.Command, path []string, inherited []spec.Flag)
+	walk = func(c *spec.Command, path []string, inherited []spec.Flag) {
+		visible := slices.Clone(inherited)
+		children := slices.Clone(inherited)
+		for _, f := range c.Flags {
+			visible = append(visible, f)
+			if f.Inherited() {
+				children = append(children, f)
+			}
+		}
+		if len(path) > 0 {
+			t.Run(strings.Join(path, " "), func(t *testing.T) {
+				var out, errOut strings.Builder
+				code := newApp(buildinfo.Info{Version: "dev"}, commands()...).ExecuteArgs(&spec.Env{
+					Stdout:    &out,
+					Stderr:    &errOut,
+					LookupEnv: os.LookupEnv,
+				}, append(slices.Clone(path), "--help"))
+				if code != 0 {
+					t.Fatalf("--help exit code = %d, want 0\nstderr: %s", code, errOut.String())
+				}
+				help := out.String()
+				for _, f := range visible {
+					name := "--" + f.Name()
+					if s := f.Shorthand(); s != "" {
+						name = "-" + s + ", " + name
+					}
+					if !strings.Contains(help, name+" ") && !strings.Contains(help, name+"[") {
+						t.Errorf("help names no %s:\n%s", name, help)
+					}
+				}
+			})
+		}
+		for _, sub := range c.Commands {
+			walk(sub, append(slices.Clone(path), sub.Name), children)
+		}
+	}
+	walk(surfaceRoot(), nil, nil)
+}
+
 func TestCLISurface(t *testing.T) {
 	got := renderSurface()
 	const golden = "testdata/surface.golden"

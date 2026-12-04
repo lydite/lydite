@@ -1,17 +1,22 @@
 exit codes
   pass=0
   fail=1
+  usage=2
   refer=4
   incomplete=3
+  interrupted=130
 
 command lydite
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
 command lydite clearance
   flag --base shorthand="" type=string default="auto" hidden=false
   flag --base-branch shorthand="" type=string default="" hidden=false
   flag --dir shorthand="" type=string default="." hidden=false
   flag --event shorthand="" type=string default="" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
   flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --status-out shorthand="" type=string default="" hidden=false
   flag --surfaces shorthand="" type=string default="" hidden=false
@@ -20,26 +25,18 @@ command lydite clearance queue
   flag --dir shorthand="" type=string default="." hidden=false
   flag --event shorthand="" type=string default="" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
   flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --relay shorthand="" type=string default="" hidden=false
-command lydite completion
-  flag --help shorthand="h" type=bool default="false" hidden=false
-command lydite completion bash
-  flag --help shorthand="h" type=bool default="false" hidden=false
-  flag --no-descriptions shorthand="" type=bool default="false" hidden=false
-command lydite completion fish
-  flag --help shorthand="h" type=bool default="false" hidden=false
-  flag --no-descriptions shorthand="" type=bool default="false" hidden=false
-command lydite completion powershell
-  flag --help shorthand="h" type=bool default="false" hidden=false
-  flag --no-descriptions shorthand="" type=bool default="false" hidden=false
-command lydite completion zsh
-  flag --help shorthand="h" type=bool default="false" hidden=false
-  flag --no-descriptions shorthand="" type=bool default="false" hidden=false
 command lydite coverage
+  flag --go-report shorthand="" type=string default="" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
-command lydite help
-  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --rust-lcov-report shorthand="" type=string default="" hidden=false
+  flag --rust-report shorthand="" type=string default="" hidden=false
+  flag --source shorthand="" type=string default="" hidden=false
+  flag --tests shorthand="" type=string default="" hidden=false
 command lydite mutation
   flag --affected shorthand="" type=bool default="false" hidden=false
   flag --base-branch shorthand="" type=string default="" hidden=false
@@ -68,10 +65,14 @@ command lydite publish
   flag --base shorthand="" type=string default="" hidden=false
   flag --expect shorthand="" type=stringSlice default="[]" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --out shorthand="" type=string default="-" hidden=false
   flag --reports shorthand="" type=stringSlice default="[]" hidden=false
 command lydite release
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
 command lydite release check
   flag --dir shorthand="" type=string default="." hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
@@ -95,6 +96,8 @@ command lydite review compare
   flag --base-branch shorthand="" type=string default="" hidden=false
   flag --dir shorthand="" type=string default="." hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --write-surfaces shorthand="" type=string default="" hidden=false
 command lydite scan
   flag --base-branch shorthand="" type=string default="" hidden=false
@@ -139,9 +142,20 @@ command lydite threads
   flag --apply shorthand="" type=bool default="false" hidden=false
   flag --event shorthand="" type=string default="" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --ops shorthand="" type=string default="" hidden=false
   flag --reports shorthand="" type=stringSlice default="[]" hidden=false
 command lydite update
+  flag --allow-downgrade shorthand="" type=bool default="false" hidden=false
+  flag --channel shorthand="" type=string default="" hidden=false
+  flag --check shorthand="" type=bool default="false" hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --to shorthand="" type=string default="" hidden=false
+  flag --yes shorthand="y" type=bool default="false" hidden=false
 command lydite version
   flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
