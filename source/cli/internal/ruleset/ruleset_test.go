@@ -1,7 +1,10 @@
 package ruleset
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -186,5 +189,55 @@ func TestAgree(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDigestErrorReturnsNoDigest(t *testing.T) {
+	bad := make(chan int)
+	cases := map[string]struct{ config, components any }{
+		"config":     {config: bad},
+		"components": {components: bad},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, err := Digest(tc.config, tc.components, nil)
+			if err == nil {
+				t.Fatal("Digest marshalled a channel")
+			}
+			if got != "" {
+				t.Fatalf("a failed Digest returned %q, want the empty string", got)
+			}
+		})
+	}
+}
+
+func TestDigestIsTheTaggedFramedSHA256OfItsSections(t *testing.T) {
+	in := base()
+	h := sha256.New()
+	section := func(b []byte) { _, _ = fmt.Fprintf(h, "%d:%s", len(b), b) }
+	section([]byte("lydite-ruleset-v1"))
+	configJSON, err := json.Marshal(in.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	componentsJSON, err := json.Marshal(in.components)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section(configJSON)
+	section(componentsJSON)
+	var pins []byte
+	for _, k := range []string{"biome", "gosec"} {
+		pins = fmt.Appendf(pins, "%d:%s%d:%s", len(k), k, len(in.pins[k]), in.pins[k])
+	}
+	section(pins)
+	want := "sha256:" + hex.EncodeToString(h.Sum(nil))
+
+	if got := digest(t, in); got != want {
+		t.Fatalf("digest = %s, want %s", got, want)
+	}
+	const golden = "sha256:18e24a5a525e3e3c53b6bbb3868bb0f35d92b756048651b2eb5497e48e74dec0"
+	if got := digest(t, in); got != golden {
+		t.Fatalf("digest = %s, want the pinned %s", got, golden)
 	}
 }

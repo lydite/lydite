@@ -322,3 +322,21 @@ func TestRulesetIdentityNamesTheFailedInputAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestRulesetCacheKeysARelativeRootByItsAbsolutePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	abs, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	computed := 0
+	cache := newRulesetCache(func(string, io.Writer) *ruleset.Identity {
+		computed++
+		return &ruleset.Identity{Version: "v", Hash: "sha256:x"}
+	})
+	cache.identity(".", io.Discard)
+	cache.identity(abs, io.Discard)
+	if computed != 1 {
+		t.Fatalf("a relative root and its absolute path computed %d times, want one shared entry", computed)
+	}
+}
