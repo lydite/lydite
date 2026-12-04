@@ -21,6 +21,7 @@ Dependabot watches, colocated with the package that uses it:
 | shellcheck (via shellcheck-py) | `internal/shell/shellcheck-pin/requirements.txt` | parsed by `internal/shell/pins.go`, installed via pipx the way semgrep is |
 | gosec, govulncheck | `internal/golang/go-pin/go.mod` | **still Go constants** — see below |
 | gitleaks | `internal/secrets/gitleaks-pin/go.mod` | **still a Go constant** — see below |
+| minisign | `internal/selfupdate/minisign-pin/go.mod` | `release.yml` installs it with `go install tool` from the pin module, so no version is restated anywhere else |
 
 The npm toolchains install with `npm ci` from a committed lockfile into a cache directory keyed
 by a **hash of that lockfile**. The old key was a hand-maintained string of concatenated version
