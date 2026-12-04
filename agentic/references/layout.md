@@ -59,6 +59,8 @@ source/cli/internal/component/    # .lydite/components.yml: what a repo builds a
 source/cli/internal/orphan/       # source files under no component and no exclude (see orphan-and-affected.md)
 source/cli/internal/pathmatch/    # the anchored path-pattern syntax both declarations are written in
 source/cli/internal/pins/         # a tool version stated twice: the mirrors, and the drift guard
+source/cli/internal/ruleset/      # the ruleset identity: lydite's version plus a hash of the config, component
+                                  #   declaration and tool pins, stamped on every saved document (see quality-history.md)
 source/cli/tools/pinsync/         # writes those mirrors from the manifests Dependabot edits
 source/cli/internal/runner/       # a runner name to its plain/instrumented/build-only invocations
 source/cli/internal/nodedeps/     # how a JavaScript workspace's dependencies get installed
