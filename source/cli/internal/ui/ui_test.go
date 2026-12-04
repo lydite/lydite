@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/ruleset"
 )
 
 // The grammar in docs/design/tokens.md puts every value at the same column so
@@ -253,10 +254,47 @@ func TestJSONOmitsAnEmptyLog(t *testing.T) {
 	}
 }
 
+// A report that recorded no ruleset carries no key, so a consumer reads
+// absence as "none" rather than as an empty identity.
+func TestJSONOmitsAnUnsetRuleset(t *testing.T) {
+	for _, decided := range []bool{false, true} {
+		var buf bytes.Buffer
+		rep := NewReport("scan")
+		if decided {
+			rep.SetRuleset(nil)
+		}
+		if err := rep.WriteJSON(&buf); err != nil {
+			t.Fatalf("WriteJSON: %v", err)
+		}
+		if strings.Contains(buf.String(), `"ruleset"`) {
+			t.Errorf("document carries a ruleset key (decided=%v): %s", decided, buf.String())
+		}
+	}
+}
+
+// A nil identity is a decision: RulesetDecided is what keeps a later stamp
+// from overwriting it.
+func TestRulesetDecidedFollowsSetRuleset(t *testing.T) {
+	rep := NewReport("scan")
+	if rep.RulesetDecided() || rep.Ruleset() != nil {
+		t.Fatal("a new report has decided a ruleset")
+	}
+	rep.SetRuleset(nil)
+	if !rep.RulesetDecided() || rep.Ruleset() != nil {
+		t.Errorf("SetRuleset(nil): decided=%v ruleset=%v", rep.RulesetDecided(), rep.Ruleset())
+	}
+	id := &ruleset.Identity{Version: "v1", Hash: "sha256:x"}
+	rep.SetRuleset(id)
+	if rep.Ruleset() != id {
+		t.Errorf("Ruleset() = %v, want %v", rep.Ruleset(), id)
+	}
+}
+
 func TestJSONKeysArePartOfTheContract(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
 	rep.Add(Row{Status: StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"a finding"}, Log: ".lydite-reports/cli/test.log"})
+	rep.SetRuleset(&ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
@@ -264,9 +302,18 @@ func TestJSONKeysArePartOfTheContract(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
-	for _, key := range []string{"command", "verdict", "exit", "duration_ms", "rows"} {
+	for _, key := range []string{"command", "verdict", "exit", "duration_ms", "rows", "ruleset"} {
 		if _, ok := doc[key]; !ok {
 			t.Errorf("the report is missing the %q key: %s", key, buf.String())
+		}
+	}
+	id, ok := doc["ruleset"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected a ruleset object, got %v", doc["ruleset"])
+	}
+	for _, key := range []string{"version", "hash"} {
+		if _, ok := id[key]; !ok {
+			t.Errorf("the ruleset is missing the %q key: %s", key, buf.String())
 		}
 	}
 	rows, ok := doc["rows"].([]any)

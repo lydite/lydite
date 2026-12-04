@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/ruleset"
 )
 
 // The document is written by one process and read by another, so a row that
@@ -177,5 +178,28 @@ func TestACrashSurvivesTheDocument(t *testing.T) {
 	}
 	if strings.Contains(clean.String(), "crashed") {
 		t.Errorf("a run with no crash wrote the key anyway: %s", clean.String())
+	}
+}
+
+// The ruleset identity travels in the document, and a document without one
+// reads back as nil.
+func TestADocumentCarriesItsRulesetIdentity(t *testing.T) {
+	for _, want := range []*ruleset.Identity{nil, {Version: "v1.2.3", Hash: "sha256:abc"}} {
+		rep := NewReport("scan")
+		rep.SetRuleset(want)
+		var buf bytes.Buffer
+		if err := rep.WriteJSON(&buf); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := ReadDocument(&buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case want == nil && doc.Ruleset != nil:
+			t.Errorf("a document without an identity read back %+v", doc.Ruleset)
+		case want != nil && (doc.Ruleset == nil || *doc.Ruleset != *want):
+			t.Errorf("identity read back as %+v, want %+v", doc.Ruleset, want)
+		}
 	}
 }
