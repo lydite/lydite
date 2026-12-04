@@ -5,7 +5,7 @@ import (
 	"context"
 	"os"
 
-	cli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/core/buildinfo"
 	"go.vipengele.org/cli/spec"
 )
 
@@ -19,9 +19,10 @@ type cmdRun struct {
 	Err    error
 }
 
-// executeCmd runs cmd as the one command of a minimal lydite App, taking the
-// standard --json and --no-color flags, against args — which name cmd first,
-// as a command line names it after the binary.
+// executeCmd runs cmd as the one lydite command of the App lydite runs, beside
+// update and version, against args — which name cmd first, as a command line
+// names it after the binary. Its exit code is the App's own: a verdict's code,
+// 2 for a command line it refuses, 1 for any other error.
 //
 // Every run function in the tree receives a context cancelled when ctx is, and
 // the error the one that ran returned is kept: the App folds that error into an
@@ -29,8 +30,7 @@ type cmdRun struct {
 // own code, a cancellation — needs the error itself.
 func executeCmd(ctx context.Context, cmd *spec.Command, args ...string) cmdRun {
 	var run cmdRun
-	app := cli.New(spec.Identity{Name: "lydite"}, cli.WithJSON(), cli.WithNoColor())
-	app.Add(observed(ctx, cmd, &run.Err))
+	app := newApp(buildinfo.Info{Version: "dev"}, observed(ctx, cmd, &run.Err))
 	var out, errOut bytes.Buffer
 	run.Code = app.ExecuteArgs(&spec.Env{
 		Stdout:    &out,

@@ -6,9 +6,15 @@ import (
 	"lydite/lydite/internal/app"
 )
 
-// version is overridden at release via -ldflags "-X main.version=<tag>".
-var version = "dev"
+// version, commit and date are set at release via -ldflags
+// "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>". An empty
+// commit or date is read from the build's own VCS stamp instead.
+var (
+	version = "dev"
+	commit  string
+	date    string
+)
 
 func main() {
-	os.Exit(app.Run(version))
+	os.Exit(app.Run(version, commit, date))
 }

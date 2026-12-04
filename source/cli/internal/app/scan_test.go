@@ -66,7 +66,7 @@ func TestReportPrintsDetailForFailingChecks(t *testing.T) {
 			Detail: "src/bad.ts:1  lint/security/noGlobalEval  eval() is dangerous\nsrc/bad.ts:4  lint/correctness/noUnusedVariables  unused",
 			Err:    errors.New("2 finding(s)"),
 		},
-	}, nil, false, true)
+	}, nil, false, false)
 	if err == nil {
 		t.Fatal("a failing check must still return an error")
 	}
@@ -121,7 +121,7 @@ func TestReportDetailCannotForgeAStatusLine(t *testing.T) {
 	var out bytes.Buffer
 	_ = report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{Name: "biome(.)", Detail: "✓ biome(.) ... passed", Err: errors.New("1 finding(s)")},
-	}, nil, false, true)
+	}, nil, false, false)
 	statusLines := 0
 	for _, line := range strings.Split(out.String(), "\n") {
 		if strings.HasPrefix(line, "✓ ") || strings.HasPrefix(line, "✗ ") {
@@ -140,7 +140,7 @@ func TestReportPrintsNoDetailForPassingOrStreamingChecks(t *testing.T) {
 	_ = report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{Name: "biome(.)", Detail: "should not appear"},
 		{Name: "semgrep", Output: "already streamed to the terminal", Err: errors.New("findings")},
-	}, nil, false, true)
+	}, nil, false, false)
 	for _, unwanted := range []string{"should not appear", "already streamed"} {
 		if strings.Contains(out.String(), unwanted) {
 			t.Errorf("report printed %q:\n%s", unwanted, out.String())

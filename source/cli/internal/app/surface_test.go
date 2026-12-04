@@ -4,51 +4,119 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
+	cli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/core/buildinfo"
+	versioncmd "go.vipengele.org/cli/core/command/version"
+	"go.vipengele.org/cli/spec"
+	"go.vipengele.org/update/updatecmd"
 
+	"lydite/lydite/internal/selfupdate"
 	"lydite/lydite/internal/ui"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/surface.golden")
+var updateGolden = flag.Bool("update", false, "rewrite testdata/surface.golden")
 
-// renderSurface lists every command, its flags and the exit codes, in a
+// surfaceRoot is the tree the App runs: lydite's commands, then update, then
+// the version command the App owns, under a root declaring the standard flags
+// newApp opts into — WithJSON's --json and WithNoColor's --no-color, each
+// inherited by every command. The App assembles its root afresh on every
+// execution and exposes none, so the root is rebuilt here from the same parts.
+func surfaceRoot() *spec.Command {
+	commands := commands()
+	commands = append(commands, updatecmd.Commands(selfupdate.New("dev"))...)
+	commands = append(commands, versioncmd.New(buildinfo.Info{}, versioncmd.WithOutputJSON()))
+	return &spec.Command{
+		Name: "lydite",
+		Flags: []spec.Flag{
+			spec.BoolFlag("no-color", "do not use colour", spec.Inherited()),
+			spec.BoolFlag("json", "write JSON instead of text", spec.Inherited()),
+		},
+		Commands: commands,
+	}
+}
+
+// renderSurface lists every command, every flag it accepts — its own and
+// those it inherits, --help among them — and the exit codes, in a
 // deterministic order, so a change to the CLI surface shows as a golden diff.
 func renderSurface() string {
-	root := newRootCmd()
-	root.InitDefaultHelpCmd()
-	root.InitDefaultCompletionCmd()
-
 	var b strings.Builder
 	b.WriteString("exit codes\n")
-	fmt.Fprintf(&b, "  pass=%d\n  fail=%d\n  refer=%d\n  incomplete=%d\n\n",
-		ui.ExitPass, ui.ExitFail, ui.ExitRefer, ui.ExitIncomplete)
+	fmt.Fprintf(&b, "  pass=%d\n  fail=%d\n  usage=%d\n  refer=%d\n  incomplete=%d\n  interrupted=%d\n\n",
+		ui.ExitPass, ui.ExitFail, cli.ExitUsage, ui.ExitRefer, ui.ExitIncomplete, cli.ExitInterrupted)
 
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		c.InitDefaultHelpFlag()
-		fmt.Fprintf(&b, "command %s\n", c.CommandPath())
-		c.LocalFlags().VisitAll(func(f *pflag.Flag) { writeFlag(&b, f) })
-		for _, sub := range c.Commands() {
-			walk(sub)
+	var walk func(c *spec.Command, path string, inherited []spec.Flag)
+	walk = func(c *spec.Command, path string, inherited []spec.Flag) {
+		fmt.Fprintf(&b, "command %s\n", path)
+		visible := slices.Clone(inherited)
+		children := slices.Clone(inherited)
+		for _, f := range c.Flags {
+			visible = append(visible, f)
+			if f.Inherited() {
+				children = append(children, f)
+			}
+		}
+		lines := []string{helpFlag(visible)}
+		for _, f := range visible {
+			lines = append(lines, flagLine(f))
+		}
+		slices.Sort(lines)
+		for _, l := range lines {
+			b.WriteString(l)
+		}
+		subs := slices.Clone(c.Commands)
+		slices.SortFunc(subs, func(x, y *spec.Command) int { return strings.Compare(x.Name, y.Name) })
+		for _, sub := range subs {
+			walk(sub, path+" "+sub.Name, children)
 		}
 	}
-	walk(root)
+	walk(surfaceRoot(), "lydite", nil)
 	return b.String()
 }
 
-func writeFlag(b *strings.Builder, f *pflag.Flag) {
-	fmt.Fprintf(b, "  flag --%s shorthand=%q type=%s default=%q hidden=%t\n",
-		f.Name, f.Shorthand, f.Value.Type(), f.DefValue, f.Hidden)
+// helpFlag is the --help every command answers, which takes -h unless a flag
+// the command accepts already holds it.
+func helpFlag(visible []spec.Flag) string {
+	short := "h"
+	if slices.ContainsFunc(visible, func(f spec.Flag) bool { return f.Shorthand() == "h" }) {
+		short = ""
+	}
+	return fmt.Sprintf("  flag --help shorthand=%q type=bool default=\"false\" hidden=false\n", short)
+}
+
+func flagLine(f spec.Flag) string {
+	return fmt.Sprintf("  flag --%s shorthand=%q type=%s default=%q hidden=false\n",
+		f.Name(), f.Shorthand(), flagType(f.Kind()), defaultText(f.DefaultValue()))
+}
+
+// flagType names a kind as pflag names the type of the flag it parses.
+func flagType(k spec.FlagKind) string {
+	if k == spec.StringSliceKind {
+		return "stringSlice"
+	}
+	return k.String()
+}
+
+// defaultText is a default value as pflag prints it.
+func defaultText(v any) string {
+	switch v := v.(type) {
+	case []string:
+		return "[" + strings.Join(v, ",") + "]"
+	case time.Duration:
+		return v.String()
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func TestCLISurface(t *testing.T) {
 	got := renderSurface()
 	const golden = "testdata/surface.golden"
-	if *update {
+	if *updateGolden {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
 		}
