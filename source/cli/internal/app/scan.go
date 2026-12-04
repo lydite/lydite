@@ -66,6 +66,12 @@ func newScanCmd() *spec.Command {
 			if err != nil {
 				return scanError(err)
 			}
+			// An interrupted run produces no report: a killed scanner comes
+			// back as a crashed check, so rendering or saving the document
+			// would read as every scanner having run and crashed.
+			if ctx.Err() != nil {
+				return fmt.Errorf("scan interrupted: %w", ctx.Err())
+			}
 
 			if err := recordComponents(rep, root, r); err != nil {
 				return err

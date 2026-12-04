@@ -213,7 +213,7 @@ func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 		t.Fatalf("invalid JSON: %v", err)
 	}
 	if got.Verdict != VerdictRefer || got.Exit != 4 || got.Command != "review" {
-		t.Errorf("got %+v, want review/refer/2", got)
+		t.Errorf("got %+v, want review/refer/4", got)
 	}
 	if len(got.Rows) != 1 || got.Rows[0].Status != StatusRefer || len(got.Rows[0].Detail) != 1 {
 		t.Errorf("row did not survive: %+v", got.Rows)

@@ -168,6 +168,29 @@ func TestScanRefusesARepositoryThatDeclaresNoComponents(t *testing.T) {
 	}
 }
 
+// A cancelled run kills every scanner in flight, and a killed scanner reads as
+// a crashed check, so the report it would write says every check ran and
+// crashed. An interrupted scan writes no document at all.
+func TestAnInterruptedScanWritesNoReport(t *testing.T) {
+	dir := t.TempDir()
+	writeLydite(t, dir, config.FileName, "semgrep:\n  enabled: false\nsecrets:\n  enabled: false\n")
+	writeLydite(t, dir, component.FileName,
+		"components:\n  - name: legacy\n    dir: .\n    command: [\"make\", \"check\"]\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	run := executeCmd(ctx, newScanCmd(), "scan", "--dir", dir)
+	if !errors.Is(run.Err, context.Canceled) {
+		t.Fatalf("err = %v, want the interruption", run.Err)
+	}
+	if run.Stdout != "" {
+		t.Errorf("an interrupted scan rendered a report: %q", run.Stdout)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".lydite-reports", "scan.json")); !os.IsNotExist(err) {
+		t.Errorf("an interrupted scan saved scan.json (stat err: %v)", err)
+	}
+}
+
 // Each of the three keys narrowed a walk for manifests, and the walk is gone.
 // Ignoring one would leave a repository scanning something other than what its
 // author wrote while every run still reported a pass.
