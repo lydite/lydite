@@ -72,7 +72,7 @@ The exact version of a tool lydite installs and runs, recorded in a real package
 _Avoid_: "vendored version", "bundled version" (lydite vendors no tool source; it installs pinned releases).
 
 **Quality history**:
-The record of a project's quality measurements over time, accumulated across runs and rendered as a dashboard. Distinct from **Baseline**, which is a single cached measurement for one tree: a baseline answers "did this PR regress?", quality history answers "where has this project been trending?".
+The record of a project's quality measurements over time, accumulated across runs and rendered in the **Report** and the **Console**. Distinct from **Baseline**, which is a single cached measurement for one tree: a baseline answers "did this PR regress?", quality history answers "where has this project been trending?".
 _Avoid_: "reporting" (already means uploading to Codecov/Semgrep in `action.yml`), "state" (conflates it with the cache).
 
 **Ledger**:
@@ -97,7 +97,7 @@ _Note_: it covers file contents rather than a commit, so an uncommitted edit is 
 A run that stopped before every mutant had a verdict. Nothing about it is a pass: the mutants without a verdict were never asked about, so it renders as unmeasured rather than as a result.
 
 **Projection**:
-A pre-computed rollup derived from the **Ledger**, existing so the dashboard reads one small file instead of walking every partition. Regenerable by definition, so it is a **Cache** in every respect except that its source is the ledger rather than a scanner.
+A pre-computed rollup derived from the **Ledger**, existing so a reader of history reads one small file instead of walking every partition. Regenerable by definition, so it is a **Cache** in every respect except that its source is the ledger rather than a scanner.
 
 **Finding**:
 A located claim about the code that one edit clears. That definition is what decides who may make one: a **Gate** that names a function above the **CRAP index** threshold, a surviving **Mutant**, a scanner's rule firing at a site, a stretch of new code no test reached. Per line is not a finding — a large untested addition is one thing to do rather than hundreds, and neighbouring lines have nothing to tell them apart — and neither is an **Orphan**, whose one edit is to the component declaration rather than to the file a reader would be pointed at.
@@ -208,13 +208,25 @@ Where lydite's verdict is put in front of the person whose change it is about. T
 _Note_: no finding appears in both. Which surface a finding belongs to is decided by how precisely it reaches the change, which the **Gate** that made it already recorded — so the two renderers need no knowledge of each other. A finding that reaches the change nowhere is the comment's.
 _Note_: a concern the surface could not read renders as a section saying so. A section that quietly disappears is indistinguishable from a concern that passed, which is the one way a surface lies — the same rule a **Gate** that could not run follows.
 _Note_: the **Clearance** status is not part of the surface and does not wait for it. A commit status is published as soon as the referral is decided, so a human can begin resolving one while the suites are still running.
-_Avoid_: "report" for the surface — a report is what a run prints, and `lydite report` is separately claimed by the dashboard. Also "the surface" for `docs/design/`'s surface *specifications*, which are the drawings rather than the thing.
+_Note_: the comment links to the **Report** a run uploaded, and carries nothing of it but the link.
+_Avoid_: "report" for the surface — the **Report** is the file `lydite report` writes, and a run's JSON outputs are its report documents. Also "the surface" for `docs/design/`'s surface *specifications*, which are the drawings rather than the thing.
 
 **Relay**:
 The vendor-operated service that posts the **Surface** on a consumer's behalf, so a CI job needs no credential of its own. The job presents the identity token its platform minted for that run; the relay establishes from that token alone which repository and which pull request may be written to, borrows the narrowest possible permission for exactly that, writes, and discards it. It stores nothing.
 _Note_: what makes it worth having is what a job does not hold. Running a suite and writing a verdict in one job otherwise needs a token that can push, in a job executing the change's own code; a job holding no such token cannot write anywhere, whatever it runs.
 _Note_: it is optional, and a consumer who has not installed lydite's app still gets the surface — posted by their own workflow, under their platform's generic identity. What they lose is whose name is on it.
 _Avoid_: "server", "backend", or "the lydite service" — each suggests something that holds your data, and holding none of it is the point. See [ADR 0022](docs/adr/0022-a-vendor-operated-app-and-an-oidc-relay.md).
+
+**Report**:
+The single self-contained HTML file `lydite report` writes: one run's results, and the history of the branch it is compared against. It needs no credential and no network to open, and its history is whatever of the **Ledger** is already on disk. The standing comment links to it; nothing else of it reaches a **Surface**.
+_Avoid_: "dashboard" — that is the **Console**; "report document" — the JSON a run writes, which the Report reads.
+
+**Console**:
+The separate, hosted product that looks across many repositories and their live state — pull requests, dependency updates, workflows — signing a viewer in with GitHub. Its per-repository view renders the same widgets as the **Report** over a different **Data source**. It is not part of lydite.
+_Avoid_: "the dashboard" without saying which; "lydite" for the Console.
+
+**Data source**:
+What the **Report**'s and the **Console**'s widgets read through. The two products differ only in theirs: the Report's reads data `lydite report` inlined into the file; the Console's reads repositories through GitHub. A data source can answer that there is no history, no access, or that it is rate limited, and says how old its answer is.
 
 ## Flagged ambiguities
 **"Threshold"** for referral — there is none, deliberately (the **CRAP index**'s 30 is a **Gate**'s threshold and says nothing about referral). Because **Exemption**s are an allowlist and the default is to refer, lydite computes no riskiness score and has nothing to tune. `coverage.tolerance` and `coverage.patch.tolerance` are **Gate** knobs and say nothing about whether a change is referred.

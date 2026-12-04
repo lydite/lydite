@@ -1,0 +1,68 @@
+# Downloads an artifact this same job uploaded a moment earlier.
+#
+# An artifact is not downloadable the instant its upload finalizes, and the
+# race shows up two ways. A listing that does not hold it yet matches nothing,
+# and a pattern that matches nothing is a successful download of nothing: `path`
+# is left empty with no error, and whatever reads `path` next reports a step
+# that never uploaded. A listing that does hold it can still fail the fetch by
+# ID ("No artifacts found for ID"), which fails the download step outright. The
+# first two downloads therefore continue on error, and the download is retried
+# after a wait — at most twice — when the previous attempt failed or left `path`
+# empty. Every attempt goes through the same action, so the layout still comes
+# from `actions/download-artifact` itself — a lone match extracted straight into
+# `path`, several each into a subdirectory. A third failure fails the step; a
+# third empty download is left for the caller's own emptiness check to fail on.
+#
+# Only for an artifact the calling job uploaded itself. A download of another
+# job's artifact runs after that job finished, and an empty result there means
+# the artifact is missing, which a retry would only delay reporting.
+name: download own artifact
+description: Download an artifact the same job just uploaded, retrying while it is not yet downloadable
+
+inputs:
+  pattern:
+    description: The artifact name pattern, as actions/download-artifact takes it
+    required: true
+  path:
+    description: Where to extract, relative to the workspace
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.pattern }}
+        path: ${{ inputs.path }}
+
+    - if: steps.first.outcome == 'failure' || hashFiles(format('{0}/**', inputs.path)) == ''
+      shell: bash
+      env:
+        PATTERN: ${{ inputs.pattern }}
+      run: |
+        echo "::warning::$PATTERN was not downloadable straight after the upload; retrying in 15s"
+        sleep 15
+
+    - id: second
+      if: steps.first.outcome == 'failure' || hashFiles(format('{0}/**', inputs.path)) == ''
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.pattern }}
+        path: ${{ inputs.path }}
+
+    - if: steps.second.outcome == 'failure' || (steps.second.outcome == 'success' && hashFiles(format('{0}/**', inputs.path)) == '')
+      shell: bash
+      env:
+        PATTERN: ${{ inputs.pattern }}
+      run: |
+        echo "::warning::$PATTERN was still not downloadable; retrying in 45s"
+        sleep 45
+
+    - if: steps.second.outcome == 'failure' || (steps.second.outcome == 'success' && hashFiles(format('{0}/**', inputs.path)) == '')
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.pattern }}
+        path: ${{ inputs.path }}
