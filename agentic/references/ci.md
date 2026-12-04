@@ -182,7 +182,11 @@ with it instead of leaving orphans behind.
 
 The legs differ in two places and nowhere else. The one-shard leg sends its shard through a real
 `upload-artifact`/`download-artifact` round trip, which is what produces the flat layout its fold
-then reads; the other folds the report directories the runner already holds. And the fold with one
+then reads; the other folds the report directories the runner already holds. Every download in the
+one-shard leg is of an artifact that job itself just uploaded, and goes through
+`.github/actions/download-own-artifact`: an artifact is not listed the instant its upload
+finalizes, and a pattern that matches nothing downloads nothing without failing, so the composite
+retries an empty download twice before leaving the fold's own emptiness check to fail. And the fold with one
 shard's directory omitted — how a dead runner is exercised without one dying — belongs to the
 four-component leg: omitting the only shard is a fold of nothing, which the other leg's own
 emptiness check already covers. The assertions in `.github/assert-proving-ground.py` name the four
