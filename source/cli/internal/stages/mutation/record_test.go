@@ -13,6 +13,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/ruleset"
 )
 
 func completed(name string, s mutation.Summary, elapsed time.Duration) ComponentOutcome {
@@ -77,6 +78,32 @@ func TestExactlyTheOutcomesThatRanAreRecorded(t *testing.T) {
 	}
 }
 
+// The ruleset the stage is bound to is the one the document names, and a run
+// bound to none writes a document naming none rather than one it made up.
+func TestTheBoundRulesetIsRecorded(t *testing.T) {
+	root := mutationRepoWithOrigin(t, map[string]string{"a.txt": "seed\n"})
+	for _, id := range []*ruleset.Identity{{Version: "v1.2.3", Hash: "sha256:abc"}, nil} {
+		reports := filepath.Join(t.TempDir(), ".lydite-reports")
+		_, err := RecordMutants(t.Context(), RecordMutantsIn{
+			Dir:        root,
+			ReportsDir: reports,
+			Ignore:     func(string) error { return nil },
+			Components: []ComponentOutcome{completed("app", mutation.Summary{Killed: 1}, time.Second)},
+			Ruleset:    id,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := mutation.ReadCounts(reports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(doc.Ruleset, id) {
+			t.Errorf("ruleset = %+v, want %+v", doc.Ruleset, id)
+		}
+	}
+}
+
 // The reused count of a component travels into the document it hands on, and a
 // component that reused nothing leaves the field out of the JSON entirely.
 func TestAComponentsReusedCountIsCarriedIntoTheDocument(t *testing.T) {
@@ -84,7 +111,7 @@ func TestAComponentsReusedCountIsCarriedIntoTheDocument(t *testing.T) {
 	reusing.Reused = 3
 	fresh := completed("api", mutation.Summary{Survived: 2}, time.Second)
 
-	doc := countsOf("tree", []ComponentOutcome{reusing, fresh})
+	doc := countsOf("tree", nil, []ComponentOutcome{reusing, fresh})
 	if got := doc.Components["app"].Reused; got != 3 {
 		t.Errorf("app reused = %d, want 3", got)
 	}
@@ -177,7 +204,7 @@ func TestAnIncompleteOutcomeIsRecordedAsIncomplete(t *testing.T) {
 	cut := completed("app", mutation.Summary{Killed: 1, Survived: 1}, 7*time.Second)
 	cut.Kind, cut.Measured, cut.Wanted, cut.Reused = KindIncomplete, 2, 5, 1
 
-	doc := countsOf("tree", []ComponentOutcome{cut, completed("lib", mutation.Summary{Killed: 3}, time.Second)})
+	doc := countsOf("tree", nil, []ComponentOutcome{cut, completed("lib", mutation.Summary{Killed: 3}, time.Second)})
 	if _, ok := doc.Components["app"]; ok {
 		t.Errorf("the incomplete component is among the complete: %+v", doc.Components)
 	}
@@ -190,7 +217,7 @@ func TestAnIncompleteOutcomeIsRecordedAsIncomplete(t *testing.T) {
 	if _, ok := doc.Components["lib"]; !ok || len(doc.IncompleteComponents) != 1 {
 		t.Errorf("document = %+v, want lib complete and app alone incomplete", doc)
 	}
-	if none := countsOf("tree", []ComponentOutcome{completed("lib", mutation.Summary{Killed: 3}, time.Second)}); none.IncompleteComponents != nil {
+	if none := countsOf("tree", nil, []ComponentOutcome{completed("lib", mutation.Summary{Killed: 3}, time.Second)}); none.IncompleteComponents != nil {
 		t.Errorf("a run nothing stopped wrote incomplete components: %+v", none.IncompleteComponents)
 	}
 }

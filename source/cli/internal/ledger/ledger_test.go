@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/ruleset"
 )
 
 func at(s string) time.Time {
@@ -942,5 +943,40 @@ func TestBranchStateExcludesARecordAtBefore(t *testing.T) {
 	// tolerates.
 	if !hasPrevious || previous.Commit != "b" {
 		t.Errorf("BranchState previous = %+v, hasPrevious = %v, want commit b at exactly before", previous, hasPrevious)
+	}
+}
+
+// A line written without a ruleset reads back as naming none, never as a zero
+// identity a reader could mistake for one the run named.
+func TestARecordWithNoRulesetReadsBackAsNone(t *testing.T) {
+	var rec Record
+	line := `{"kind":"entry","at":"2026-03-15T10:00:00Z","commit":"a","branch":"main",` +
+		`"components":{"cli":{"coverage":{"covered":8,"total":10}}}}`
+	if err := json.Unmarshal([]byte(line), &rec); err != nil {
+		t.Fatalf("a record without a ruleset would not read: %v", err)
+	}
+	if rec.Ruleset != nil {
+		t.Errorf("a record naming no ruleset read back as %+v", rec.Ruleset)
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "ruleset") {
+		t.Errorf("a record naming no ruleset wrote a key for it: %s", data)
+	}
+}
+
+// The ruleset an entry names survives the partition it is appended to.
+func TestARecordsRulesetRoundTripsThroughThePartition(t *testing.T) {
+	root := t.TempDir()
+	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
+	rec.Ruleset = &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	if _, _, err := Append(root, []Record{rec}); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	recs := lines(t, root, "history/v1/2026-03.ndjson")
+	if len(recs) != 1 || recs[0].Ruleset == nil || *recs[0].Ruleset != *rec.Ruleset {
+		t.Fatalf("the partition read back as %+v, want the entry naming %+v", recs, rec.Ruleset)
 	}
 }

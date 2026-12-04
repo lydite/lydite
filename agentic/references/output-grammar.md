@@ -38,6 +38,18 @@ text mode to accommodate it.** A text-scraping consumer forces every refinement 
 surface through a synchronised release in another repo, which is the coupling `--json` exists
 to remove.
 
+**Every saved `--json` document carries an optional `ruleset` key, `{version, hash}`.** It names the
+lydite version and the hash of what lydite declares (`.lydite/config.yml`, the component declaration
+and the tool pins), so two documents can be told apart by the rules that produced them. `saveDocument`
+stamps it for `scan`, `test`, `review` and `record`, along with `measurements.json` and `mutants.json`;
+a command that renders without saving, `test plan --json` and `release check --json`, carries none,
+because it measures nothing. Review's identity does not cover `.lydite/exemptions.yml`, though a
+referral turns on it. A fold or merge of shard documents names what its shards agree on and computes
+nothing of its own; where they disagree, or one carries none, the key is absent. A reader treats an
+absent key as no identity, never as a default. See
+[ADR 0083](../../docs/adr/0083-a-ruleset-identity-hashes-what-lydite-declares-and-is-carried-from-the-run-that-measured.md)
+and [`quality-history.md`](quality-history.md) for what the identity leaves out.
+
 **stdout is the report; everything else goes to stderr.** `internal/gitstate`'s git plumbing
 runs through `executil.RunQuiet`, which captures without streaming — `git rev-parse` printing
 two SHAs into the middle of a report was how this was found. Scanners still stream live

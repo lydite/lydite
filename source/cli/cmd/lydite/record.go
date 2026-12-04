@@ -118,10 +118,19 @@ func recordBaseline(ctx context.Context, rep *ui.Report, dir, branch string, rep
 	if err != nil {
 		return recordError(err)
 	}
+	read, err := flow.Output[recordstages.ReadReportsOut](res, recordflow.StageReadReports)
+	if err != nil {
+		return err
+	}
 	rows, err := recordRows(res)
 	if err != nil {
 		return err
 	}
+	// The report names the ruleset the documents agreed on, nil included, and
+	// never the one this checkout would compute: the recording measured
+	// nothing, and saveDocument stamps only a report whose ruleset is not
+	// already decided.
+	rep.SetRuleset(read.Ruleset)
 	for _, row := range rows {
 		rep.Add(row)
 	}
@@ -144,8 +153,8 @@ func recordError(err error) error {
 }
 
 // recordRows is every row a completed run renders, in the order a reader
-// follows the recording: what each directory held, whether the measurements
-// bind to this checkout, how much of a scan was counted, what became of the
+// follows the recording: what each directory held, whether its documents
+// agree on a ruleset, whether the measurements bind to this checkout, how much of a scan was counted, what became of the
 // baseline, and what reached the quality history.
 func recordRows(res *flow.Result) ([]ui.Row, error) {
 	read, err := flow.Output[recordstages.ReadReportsOut](res, recordflow.StageReadReports)
@@ -153,6 +162,9 @@ func recordRows(res *flow.Result) ([]ui.Row, error) {
 		return nil, err
 	}
 	rows := readRows(read)
+	if read.Ruleset == nil {
+		rows = append(rows, rulesetRow(read.RulesetReason))
+	}
 
 	// A document describing another tree is refused before anything is
 	// counted or written: it describes another commit, so neither a baseline
@@ -250,6 +262,16 @@ func recordRows(res *flow.Result) ([]ui.Row, error) {
 func openFindingsRow(parts int) ui.Row {
 	return ui.Row{Status: ui.StatusContext, Label: "open findings",
 		Value: fmt.Sprintf("snapshot written in %d part(s)", parts)}
+}
+
+// rulesetRow says the recording names no ruleset, and why.
+//
+// Context and never a failure: the scalars are each still what their run
+// measured, so a recording naming no ruleset still lands them, and only the
+// claim that one ruleset measured them all is withheld. The reason names the
+// kind of document that withheld it and nothing it holds.
+func rulesetRow(reason string) ui.Row {
+	return ui.Row{Status: ui.StatusContext, Label: "ruleset", Value: reason}
 }
 
 // writeError is the error the write to the state branch failed with, which
@@ -490,7 +512,7 @@ func (r *recordReports) ReadScan(dir string) (recordstages.Scan, error) {
 	if err != nil {
 		return recordstages.Scan{}, err
 	}
-	return recordstages.Scan{Findings: doc.Findings, Crashed: doc.Crashed}, nil
+	return recordstages.Scan{Findings: doc.Findings, Crashed: doc.Crashed, Ruleset: doc.Ruleset}, nil
 }
 
 func (r *recordReports) ReadMutants(dir string) (recordstages.Mutants, error) {
@@ -547,6 +569,7 @@ func recordedMeasurements(doc measurementsDoc) recordstages.Measurements {
 		Tests:      doc.Tests,
 		Reason:     doc.Reason,
 		Snapshot:   doc.snapshot(),
+		Ruleset:    doc.Ruleset,
 	}
 }
 
@@ -564,7 +587,7 @@ func recordedMutants(doc mutantsDoc) recordstages.Mutants {
 			ElapsedSeconds: c.ElapsedSeconds,
 		}
 	}
-	return recordstages.Mutants{Tree: doc.Tree, Components: components}
+	return recordstages.Mutants{Tree: doc.Tree, Components: components, Ruleset: doc.Ruleset}
 }
 
 // missingFromRecord is recordstages.MissingFromRecord over this package's own

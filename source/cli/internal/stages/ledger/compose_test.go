@@ -11,6 +11,7 @@ import (
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
+	"lydite/lydite/internal/ruleset"
 )
 
 // A branch with no finding history has nothing open, so every claim this scan
@@ -330,6 +331,48 @@ func TestAGapIsWrittenOnlyWhereTheLastRecordIsNotThisCommitsParent(t *testing.T)
 				t.Errorf("records[1] = %+v, want this commit's entry", recs[1])
 			}
 		})
+	}
+}
+
+// The entry carries the ruleset the recording's documents agreed on, and the
+// gap ahead of it carries none: a gap measured nothing, so there are no rules
+// it was measured under.
+func TestTheEntryCarriesTheRulesetAndItsGapNone(t *testing.T) {
+	dir, _ := ledgerRepo(t, map[string]string{"README.md": "a repository\n"})
+	first := ledgerCommit(t, dir, "recorded")
+	ledgerCommit(t, dir, "never recorded")
+	head := ledgerCommit(t, dir, "the commit being recorded")
+	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+
+	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{
+		Dir: dir, BranchOverride: "main", Components: ledgerScalar(), Ruleset: id,
+	})
+	if err != nil {
+		t.Fatalf("ComposeRecords: %v", err)
+	}
+	recs := ledgerRecording(t, out, ledgerStore(t, head.At, first.SHA)).Records
+	if len(recs) != 2 || recs[0].Kind != ledger.KindGap || recs[1].Kind != ledger.KindEntry {
+		t.Fatalf("records = %+v, want a gap ahead of the entry", recs)
+	}
+	if recs[0].Ruleset != nil {
+		t.Errorf("the gap carries ruleset %+v, want none", recs[0].Ruleset)
+	}
+	if !reflect.DeepEqual(recs[1].Ruleset, id) {
+		t.Errorf("the entry carries ruleset %+v, want %+v", recs[1].Ruleset, id)
+	}
+}
+
+// A recording whose documents agreed on no ruleset files an entry naming none.
+func TestAnEntryWhoseDocumentsAgreedOnNoRulesetNamesNone(t *testing.T) {
+	dir, _ := ledgerRepo(t, map[string]string{"README.md": "a repository\n"})
+
+	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{Dir: dir, BranchOverride: "main", Components: ledgerScalar()})
+	if err != nil {
+		t.Fatalf("ComposeRecords: %v", err)
+	}
+	recs := ledgerRecording(t, out, t.TempDir()).Records
+	if len(recs) != 1 || recs[0].Ruleset != nil {
+		t.Errorf("records = %+v, want one entry naming no ruleset", recs)
 	}
 }
 

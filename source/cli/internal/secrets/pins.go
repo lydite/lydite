@@ -14,3 +14,10 @@ const (
 
 	gitleaksPkg = "github.com/zricethezav/gitleaks/v8@" + gitleaksVersion
 )
+
+// PinnedInputs answers every pin this package holds, keyed by the manifest
+// directory Dependabot watches and the tool, for the ruleset identity a report
+// is measured under.
+func PinnedInputs() map[string]string {
+	return map[string]string{"source/cli/internal/secrets/gitleaks-pin/gitleaks": gitleaksVersion}
+}

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
+	"lydite/lydite/internal/ruleset"
 	ledgerstages "lydite/lydite/internal/stages/ledger"
 	recordstages "lydite/lydite/internal/stages/record"
 	"lydite/lydite/internal/ui"
@@ -74,6 +77,38 @@ func recordCmdMeasured(t *testing.T, root string) measurementsDoc {
 	return measurementsDoc{
 		Tree:       treeOf(t, root),
 		Components: map[string]componentMeasurement{"svc": {Entry: producing(1, 2, "go 1.26")}},
+	}
+}
+
+// recordCmdRuleset is the ruleset every fixture's measurements document names,
+// fixed so an expected output can spell out what a recording carries from it.
+var recordCmdRuleset = &ruleset.Identity{Version: "v0.0.0-fixture", Hash: "sha256:" + strings.Repeat("0f", 32)}
+
+// recordCmdRulesetJSON is recordCmdRuleset as a saved document closes on it.
+const recordCmdRulesetJSON = `  ],
+  "ruleset": {
+    "version": "v0.0.0-fixture",
+    "hash": "sha256:0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+  }
+}
+`
+
+// recordCmdWriteMeasured writes doc as root's measurements document, naming
+// recordCmdRuleset rather than the ruleset this checkout resolves to: the
+// identity a recording carries is the one its documents name, so a fixture
+// fixes it.
+func recordCmdWriteMeasured(t *testing.T, root string, doc measurementsDoc) {
+	t.Helper()
+	if err := writeMeasurements(root, doc); err != nil {
+		t.Fatal(err)
+	}
+	doc.Ruleset = recordCmdRuleset
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(measurementsPath(root), append(data, '\n'), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -199,9 +234,7 @@ func TestRecordingAMeasurementTheTreeAlreadyHoldsSaysSo(t *testing.T) {
 	t.Parallel()
 	build := func(t *testing.T) recordCmdFixture {
 		root := recordCmdRepo(t, recordCmdOneComponent, "", "svc")
-		if err := writeMeasurements(root, recordCmdMeasured(t, root)); err != nil {
-			t.Fatal(err)
-		}
+		recordCmdWriteMeasured(t, root, recordCmdMeasured(t, root))
 		fx := recordCmdFixture{root: root, reports: []string{reportsDir(root)}, names: map[string]string{
 			"<REPORTS>": reportsDir(root), "<ROOT>": root, "<TREE>": shortSHA(treeOf(t, root)),
 		}}
@@ -242,9 +275,7 @@ record passed in 0.0s
       "label": "history",
       "value": "already recorded"
     }
-  ]
-}
-`, "")
+`+recordCmdRulesetJSON, "")
 }
 
 // A measurement taken on another tree is not recorded here, and nothing
@@ -257,9 +288,7 @@ func TestAMeasurementOfAnotherTreeIsRefusedAndWritesNothing(t *testing.T) {
 		root := recordCmdRepo(t, recordCmdOneComponent, "", "svc")
 		doc := recordCmdMeasured(t, root)
 		doc.Tree = strings.Repeat("5eed", 10)
-		if err := writeMeasurements(root, doc); err != nil {
-			t.Fatal(err)
-		}
+		recordCmdWriteMeasured(t, root, doc)
 		return recordCmdFixture{root: root, reports: []string{reportsDir(root)}, names: map[string]string{
 			"<REPORTS>": reportsDir(root), "<ROOT>": root, "<TREE>": shortSHA(treeOf(t, root)),
 		}}
@@ -288,9 +317,7 @@ record failed in 0.0s
         "record where the measurement was taken, or check that tree out first"
       ]
     }
-  ]
-}
-`, "exit status 1")
+`+recordCmdRulesetJSON, "exit status 1")
 	if recordCmdOnBranch(t, fx.root, ledger.Dir) || recordCmdOnBranch(t, fx.root, gitstate.StatePath(treeOf(t, fx.root))) {
 		t.Error("a measurement of another tree reached the state branch")
 	}
@@ -322,9 +349,7 @@ func TestABaselineMissingADeclaredComponentIsRefusedAndItsHistoryLands(t *testin
 	t.Parallel()
 	build := func(t *testing.T) recordCmdFixture {
 		root := recordCmdRepo(t, recordCmdOneComponent+"  - name: api\n    dir: api\n    runner: go-test\n    args: [\"./...\"]\n", "", "svc", "api")
-		if err := writeMeasurements(root, recordCmdMeasured(t, root)); err != nil {
-			t.Fatal(err)
-		}
+		recordCmdWriteMeasured(t, root, recordCmdMeasured(t, root))
 		return recordCmdFixture{root: root, reports: []string{reportsDir(root)}, names: map[string]string{
 			"<REPORTS>": reportsDir(root), "<ROOT>": root, "<TREE>": shortSHA(treeOf(t, root)),
 		}}
@@ -371,14 +396,16 @@ record failed in 0.0s
       "label": "open findings",
       "value": "snapshot written in 1 part(s)"
     }
-  ]
-}
-`, "exit status 1")
+`+recordCmdRulesetJSON, "exit status 1")
 	if recordCmdOnBranch(t, fx.root, gitstate.StatePath(treeOf(t, fx.root))) {
 		t.Error("a baseline missing a declared component reached the state branch")
 	}
 	if !recordCmdOnBranch(t, fx.root, ledger.Dir) {
-		t.Error("the history the refused baseline carried never reached the state branch")
+		t.Fatal("the history the refused baseline carried never reached the state branch")
+	}
+	recs := historyOn(t, fx.root)
+	if len(recs) != 1 || recs[0].Kind != ledger.KindEntry || !reflect.DeepEqual(recs[0].Ruleset, recordCmdRuleset) {
+		t.Errorf("history = %+v, want one entry naming the ruleset its measurements named", recs)
 	}
 }
 
@@ -386,6 +413,11 @@ record failed in 0.0s
 // it yielded a document, amber when it yielded none, and every document that is
 // there and will not parse named in its detail — a missing one only when
 // nothing else came out of that directory.
+//
+// The scans name no ruleset while the measurements name one, so the recording
+// names none: a context row says which kind of document withheld it, the
+// recording still lands, and its saved document and its history entry name no
+// ruleset either.
 //
 // Go, Semgrep and gitleaks are switched off so the findings row does not
 // depend on how many gates a language's checks report under.
@@ -398,9 +430,7 @@ func TestEachReportDirectorySaysWhatItHeldAndWhatWouldNotParse(t *testing.T) {
 
 		// Every document there and readable.
 		whole := filepath.Join(t.TempDir(), "report-directory-holding-every-document")
-		if err := writeMeasurements(whole, recordCmdMeasured(t, root)); err != nil {
-			t.Fatal(err)
-		}
+		recordCmdWriteMeasured(t, whole, recordCmdMeasured(t, root))
 		if err := writeMutants(whole, mutantsDoc{Tree: tree, Components: map[string]mutantCounts{"svc": {Killed: 3}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -428,7 +458,7 @@ func TestEachReportDirectorySaysWhatItHeldAndWhatWouldNotParse(t *testing.T) {
 			"<WHOLE>": reportsDir(whole), "<EMPTY>": empty, "<BROKEN>": broken, "<TREELESS>": treeless,
 		}}
 	}
-	recordCmdCheck(t, build, `→ read(<WHOLE>) 1 component(s) for <TREE>, 1 finding(s) from scan, 1 component(s) mutated for <TREE>
+	fx := recordCmdCheck(t, build, `→ read(<WHOLE>) 1 component(s) for <TREE>, 1 finding(s) from scan, 1 component(s) mutated for <TREE>
 ! read(<EMPTY>) no measurements
   → open <EMPTY>/measurements.json: no such file or directory
 ! read(<BROKEN>) no measurements
@@ -437,6 +467,7 @@ func TestEachReportDirectorySaysWhatItHeldAndWhatWouldNotParse(t *testing.T) {
   → <BROKEN>/mutants.json: invalid character 'n' looking for beginning of object key string
 → read(<TREELESS>) 0 finding(s) from scan
   → <TREELESS>/measurements.json: names no tree, so there is nothing it can be recorded against
+→ ruleset ....................... no ruleset identity: a scan document carries none
 → findings ...................... not counted — no declared component has a gate that reports findings
 ✓ record ........................ 1 component(s) recorded for <TREE>
 → history ....................... 1 record(s) appended
@@ -482,6 +513,11 @@ record passed in 0.0s
     },
     {
       "status": "context",
+      "label": "ruleset",
+      "value": "no ruleset identity: a scan document carries none"
+    },
+    {
+      "status": "context",
       "label": "findings",
       "value": "not counted — no declared component has a gate that reports findings"
     },
@@ -503,6 +539,10 @@ record passed in 0.0s
   ]
 }
 `, "")
+	recs := historyOn(t, fx.root)
+	if len(recs) != 1 || recs[0].Kind != ledger.KindEntry || recs[0].Ruleset != nil {
+		t.Errorf("history = %+v, want one entry naming no ruleset", recs)
+	}
 }
 
 // The reader folds the documents its reads returned, and never reads a

@@ -47,6 +47,20 @@ const (
 	gotestsumName = "gotestsum"
 )
 
+// PinnedInputs answers every pin this package holds, keyed by the manifest
+// directory Dependabot watches and the tool, for the ruleset identity a report
+// is measured under. A cargo pin's value is the whole embedded manifest, so a
+// change to it that moves no version still moves the identity; gotestsum's is
+// its constant, which internal/pins holds to its manifest.
+func PinnedInputs() map[string]string {
+	const dir = "source/cli/internal/runner/"
+	return map[string]string{
+		dir + "gotestsum-pin/gotestsum":           gotestsumVersion,
+		dir + "cargo-nextest-pin/cargo-nextest":   string(cargoNextestManifest),
+		dir + "cargo-llvm-cov-pin/cargo-llvm-cov": string(cargoLLVMCovManifest),
+	}
+}
+
 // gotestsumBinDir is where the pinned wrapper lives, for the front of PATH.
 //
 // Not keyed on the resolved Go toolchain, unlike the scanners internal/golang

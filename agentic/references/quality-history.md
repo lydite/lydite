@@ -118,6 +118,33 @@ the trap `crap/v1` is a separate directory to avoid. Nothing here is compared ag
 stored record, so a field added later costs a series that starts on the day it was added,
 which is what an append-only ledger is *for*.
 
+**A record names the ruleset its figures were measured under, and a record without the key has
+none.** `Record.Ruleset` is the lydite version and a hash of what lydite declares: `.lydite/config.yml`
+as parsed with defaults applied, the component declaration, and the tool pins compiled into the
+binary. It is an optional field under `history/v1`, with no `Dir` change, so a record lacking the
+`ruleset` key reads as having no identity. Two scalars are comparable only if the same rules produced
+them, and the identity is what lets a reader of the series tell. See
+[ADR 0083](../../docs/adr/0083-a-ruleset-identity-hashes-what-lydite-declares-and-is-carried-from-the-run-that-measured.md).
+
+**`test record` carries the identity from its documents and never recomputes it.** The recording job's
+binary and tree can differ from those of the run that measured, so an identity it computed would name
+the wrong rules. `internal/stages/record` agrees the identity over every `measurements.json`,
+`scan.json` and `mutants.json` it reads. When those documents disagree, or any one of them carries
+none, the record carries none and `test record` says so in a `ruleset` context row, which does not
+fail the run: the counts still land, and only the claim that one ruleset measured them all is
+withheld. Agreement compares the version as well as the hash, so a workflow that builds lydite
+separately in each job never agrees: a dev build names itself `dev+<sha256 of its own executable>`,
+and two different executables are two versions. A `gap` record carries no identity, since it measures
+nothing. A component whose figure was carried forward from the baseline was measured under the
+baseline's ruleset, not the record's.
+
+**The identity states its scope, and these inputs sit outside it.** The configuration files a scanner
+discovers in the consumer's tree (`deny.toml`, `.gitleaks.toml`, `biome.json`, a golangci or clippy
+config), the toolchain versions read from `go.mod`, `rust-toolchain` or `.nvmrc`, Semgrep's `auto`
+ruleset, which is resolved from the registry at run time, and `.lydite/exemptions.yml`, which decides a
+referral and no measured number, are not hashed. A figure that moved under an unchanged identity may
+have moved because of one of them.
+
 **A month grows parts; the granularity does not change.** Every file must be independently
 fetchable under the GitHub Contents API's 1 MB cap, because the dashboard reads this branch
 directly with the viewer's own credentials. A busier repository rolls to `2026-09.1.ndjson`,

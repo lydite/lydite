@@ -2699,23 +2699,23 @@ func TestAStateRootThatCannotBeMadeAbsoluteSwitchesResumingOff(t *testing.T) {
 func TestResumeInputsSwitchResumingOffWithALineSayingWhy(t *testing.T) {
 	cache := func() (string, error) { return "/cache", nil }
 	noCache := func() (string, error) { return "", errors.New("no HOME") }
-	noExe := func() (string, error) { return "", errors.New("no executable") }
-	open := func(string) (io.ReadCloser, error) { return nil, os.ErrPermission }
+	release := func() (string, error) { return "v1.2.3", nil }
+	noBuild := func() (string, error) { return "", errors.New("locating the running executable: no executable") }
 
 	var w strings.Builder
-	dir, build := resumeInputs("/scan", "", "", "v1.2.3", cache, noExe, open, &w)
+	dir, build := resumeInputs("/scan", "", "", cache, release, &w)
 	if !strings.HasPrefix(dir, filepath.Join("/cache", "lydite", "mutation")) || build != "v1.2.3" || w.Len() != 0 {
 		t.Errorf("a release resolved to dir %q, build %q, said %q", dir, build, w.String())
 	}
 
 	w.Reset()
-	if dir, build := resumeInputs("/scan", "", "", "dev", cache, noExe, open, &w); dir != "" || build != "" ||
+	if dir, build := resumeInputs("/scan", "", "", cache, noBuild, &w); dir != "" || build != "" ||
 		!strings.Contains(w.String(), "cannot be told apart from another") {
 		t.Errorf("a dev build with no executable resolved to dir %q, build %q, said %q", dir, build, w.String())
 	}
 
 	w.Reset()
-	if dir, _ := resumeInputs("/scan", "", "", "v1.2.3", noCache, noExe, open, &w); dir != "" ||
+	if dir, _ := resumeInputs("/scan", "", "", noCache, release, &w); dir != "" ||
 		!strings.Contains(w.String(), "no user cache directory") {
 		t.Errorf("no cache directory resolved to dir %q, said %q", dir, w.String())
 	}

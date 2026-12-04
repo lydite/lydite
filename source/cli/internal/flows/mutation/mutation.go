@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/flow"
+	"lydite/lydite/internal/ruleset"
 	mutationstages "lydite/lydite/internal/stages/mutation"
 )
 
@@ -87,6 +88,9 @@ const (
 	InputOutcomes = "Outcomes"
 	// InputWarnings is the io.Writer a failure to record is said on.
 	InputWarnings = "Warnings"
+	// InputRuleset is the *ruleset.Identity the run measured under, written
+	// into the counts as it is given.
+	InputRuleset = "Ruleset"
 )
 
 // The names of New's stages, in the order they run.
@@ -161,6 +165,9 @@ type RecordParams struct {
 	// failures.
 	Outcomes []mutationstages.ComponentOutcome
 	Warnings io.Writer
+	// Ruleset names the rules the run measured under, nil when it could not
+	// be resolved.
+	Ruleset *ruleset.Identity
 }
 
 // Inputs are p as NewRecord's flow is run with them.
@@ -171,6 +178,7 @@ func (p RecordParams) Inputs() flow.Inputs {
 		InputIgnore:     p.Ignore,
 		InputOutcomes:   p.Outcomes,
 		InputWarnings:   p.Warnings,
+		InputRuleset:    p.Ruleset,
 	}
 }
 
@@ -263,5 +271,6 @@ func NewRecord() (*flow.Flow, error) {
 		With("Ignore", flow.FromInput(InputIgnore)).
 		With("Components", flow.FromInput(InputOutcomes)).
 		With("Warnings", flow.FromInput(InputWarnings)).
+		With("Ruleset", flow.FromInput(InputRuleset)).
 		Build()
 }

@@ -15,6 +15,14 @@ var requirements []byte
 // scanner that quietly goes stale while still reporting [PASS].
 var version = mustPinnedVersion()
 
+// PinnedInputs answers every pin this package holds, keyed by the manifest
+// directory Dependabot watches and the tool, for the ruleset identity a report
+// is measured under. The value is the whole embedded manifest, so a change to
+// it that moves no version still moves the identity.
+func PinnedInputs() map[string]string {
+	return map[string]string{"source/cli/internal/semgrep/semgrep": string(requirements)}
+}
+
 // pinnedVersion extracts `semgrep==x.y.z` from the embedded requirements file.
 // An unparseable file fails loudly rather than yielding "", which would become
 // `pipx install semgrep==` — a confusing failure far from its cause.

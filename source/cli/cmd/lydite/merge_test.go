@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/ui"
 )
 
@@ -967,5 +970,132 @@ func TestTheFlowErrorUnwrapHelpersPassThroughAnythingThatIsNotAStageError(t *tes
 	}
 	if got := testMergeError(plain); got != plain {
 		t.Errorf("testMergeError(%v) = %v, want it unchanged", plain, got)
+	}
+}
+
+// stampReport rewrites the report a shard wrote for command to name id.
+func stampReport(t *testing.T, dir, command string, id *ruleset.Identity) {
+	t.Helper()
+	doc, err := readDocument(documentPath(dir, command))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Ruleset = id
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(documentPath(dir, command), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stampMeasurements rewrites the measurements a shard wrote to name id.
+func stampMeasurements(t *testing.T, dir string, id *ruleset.Identity) {
+	t.Helper()
+	doc, err := readMeasurements(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Ruleset = id
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, measurementsName), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shardsRuleset is an identity no checkout computes, so a fold that names it
+// names what its shards said rather than what its own root would answer.
+var shardsRuleset = &ruleset.Identity{Version: "v9.9.9", Hash: "sha256:shards"}
+
+// mergedRuleset runs the fold and returns the ruleset its --json document and
+// its saved document name, failing when the two differ.
+func mergedRuleset(t *testing.T, root string, reports ...string) *ruleset.Identity {
+	t.Helper()
+	out, err := runMergeCmd(t, root, reports...)
+	if err != nil {
+		t.Fatalf("merge: %v\n%s", err, out)
+	}
+	var doc ui.Document
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("the fold emitted no document: %v\n%s", err, out)
+	}
+	saved, err := readDocument(documentPath(reportsDir(root), "test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(saved.Ruleset, doc.Ruleset) {
+		t.Errorf("the saved document names %+v and --json names %+v", saved.Ruleset, doc.Ruleset)
+	}
+	return doc.Ruleset
+}
+
+// Shards whose reports and measurements all name one ruleset fold into a
+// report naming it.
+func TestMergeCarriesTheRulesetItsShardsAgreeOn(t *testing.T) {
+	root := mergeRepo(t)
+	a, b := shardOf(t, "a", 1, 2), shardOf(t, "b", 3, 4)
+	for _, dir := range []string{a, b} {
+		stampReport(t, dir, "test", shardsRuleset)
+		stampMeasurements(t, dir, shardsRuleset)
+	}
+	if got := mergedRuleset(t, root, a, b); !reflect.DeepEqual(got, shardsRuleset) {
+		t.Errorf("ruleset = %+v, want the shards' %+v", got, shardsRuleset)
+	}
+}
+
+// One shard naming another ruleset, or none, withdraws the claim that one
+// ruleset measured the fold. The fold itself still composes: the numbers are
+// each what their shard measured.
+func TestMergeNamesNoRulesetWhereItsShardsDoNotAgree(t *testing.T) {
+	other := &ruleset.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
+	for _, c := range []struct {
+		name                string
+		report, measurement *ruleset.Identity
+	}{
+		{"a report naming another", other, shardsRuleset},
+		{"measurements naming another", shardsRuleset, other},
+		{"a report naming none", nil, shardsRuleset},
+		{"measurements naming none", shardsRuleset, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := mergeRepo(t)
+			a, b := shardOf(t, "a", 1, 2), shardOf(t, "b", 3, 4)
+			stampReport(t, a, "test", shardsRuleset)
+			stampMeasurements(t, a, shardsRuleset)
+			stampReport(t, b, "test", c.report)
+			stampMeasurements(t, b, c.measurement)
+			if got := mergedRuleset(t, root, a, b); got != nil {
+				t.Errorf("ruleset = %+v, want none", got)
+			}
+			out, err := runMergeCmd(t, root, a, b)
+			if err != nil {
+				t.Fatalf("merge: %v\n%s", err, out)
+			}
+			if got := jsonRowByLabel(t, out, repoLabel("coverage")); got.Status != "pass" {
+				t.Errorf("coverage(repo) = %+v, want the fold composed regardless", got)
+			}
+		})
+	}
+}
+
+// A matrix run with --no-coverage writes no measurements, and its fold names
+// the ruleset its shards' reports agree on — never the one the checkout the
+// fold runs in would compute.
+func TestANoCoverageMergeCarriesTheShardsRulesetRatherThanItsOwn(t *testing.T) {
+	root := mergeRepo(t)
+	if own := rulesetIdentity(root, io.Discard); own != nil && *own == *shardsRuleset {
+		t.Fatalf("the fold's own root computes the shards' ruleset %+v, so the test cannot tell them apart", own)
+	}
+	a := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, ungatedFlaky("a")}, nil)
+	b := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(b)", Value: "passed"}, ungatedFlaky("b")}, nil)
+	for _, dir := range []string{a, b} {
+		stampReport(t, dir, "test", shardsRuleset)
+	}
+	if got := mergedRuleset(t, root, a, b); !reflect.DeepEqual(got, shardsRuleset) {
+		t.Errorf("ruleset = %+v, want the shards' %+v", got, shardsRuleset)
 	}
 }

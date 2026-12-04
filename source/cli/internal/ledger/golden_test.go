@@ -15,6 +15,7 @@ import (
 
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
+	"lydite/lydite/internal/ruleset"
 )
 
 // update rewrites testdata/golden from the writer's current output instead of
@@ -69,6 +70,7 @@ func goldenScenarios() []goldenScenario {
 		{"snapshot-multipart", buildSnapshotMultipart},
 		{"snapshot-lagging", buildSnapshotLagging},
 		{"snapshot-identity-only", buildSnapshotIdentityOnly},
+		{"ruleset-identity", buildRulesetIdentity},
 	}
 }
 
@@ -321,6 +323,27 @@ func buildSnapshotIdentityOnly(t *testing.T, root string) {
 			{Gate: "biome", Component: "web", Fingerprint: fingerprint(2)},
 		},
 	})
+}
+
+// buildRulesetIdentity records entries naming the ruleset they were measured
+// under — one ruleset, then another after a pin moved — beside a gap, which
+// names none, and an entry whose documents agreed on none.
+func buildRulesetIdentity(t *testing.T, root string) {
+	measuredUnder := func(rec ledger.Record, version, hash string) ledger.Record {
+		rec.Ruleset = &ruleset.Identity{Version: version, Hash: hash}
+		return rec
+	}
+	appendAll(t, root,
+		measuredUnder(entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700),
+			"v1.4.0", "sha256:"+strings.Repeat("ab", 32)),
+		ledger.Record{
+			Kind: ledger.KindGap, At: day(time.September, 3, 9), Commit: sha(4), Parent: sha(3), Branch: "main",
+			Gap: &ledger.Gap{From: sha(1), Missing: 2, Reason: "2 commit(s) between the last recorded one and this one were never recorded"},
+		},
+		measuredUnder(entry(day(time.September, 3, 9), sha(4), sha(3), "main", 710),
+			"v1.5.0", "sha256:"+strings.Repeat("cd", 32)),
+		entry(day(time.September, 4, 9), sha(5), sha(4), "main", 720),
+	)
 }
 
 // listFiles returns every regular file under root, slash-separated and sorted.

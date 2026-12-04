@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,22 @@ var (
 	//go:embed biome-pin/package-lock.json
 	biomePackageLock []byte
 )
+
+// PinnedInputs answers every pin this package holds, and the Biome
+// configuration lydite lints with, for the ruleset identity a report is
+// measured under. A pin is keyed by the manifest directory Dependabot watches
+// and the tool, and carries the whole embedded manifest; its lockfile, which
+// decides what `npm ci` installs, is its own entry beside it.
+func PinnedInputs() map[string]string {
+	const dir = "source/cli/internal/typescript/"
+	pins := map[string]string{
+		dir + "biome-pin/biome":                   string(biomePackageJSON),
+		dir + "biome-pin/biome/package-lock.json": string(biomePackageLock),
+		dir + "biome.json":                        string(biomeConfig),
+	}
+	maps.Copy(pins, apiExtractorPinnedInputs(dir))
+	return pins
+}
 
 // biomeReport mirrors the subset of `biome lint --reporter=json` lydite reads.
 //

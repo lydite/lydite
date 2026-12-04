@@ -14,6 +14,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/ruleset"
 	shardreport "lydite/lydite/internal/shard"
 	mutationstages "lydite/lydite/internal/stages/mutation"
 	"lydite/lydite/internal/ui"
@@ -630,5 +631,57 @@ func TestEveryIncompleteRowIsRecognisedAsIncomplete(t *testing.T) {
 	done, _ := outcomeRow(mutationCompleted("a", mutation.Summary{Survived: 1}, []mutation.Result{survivor}, time.Second), false)
 	if rowIncomplete(done) {
 		t.Errorf("a completed row %+v is recognised as incomplete", done)
+	}
+}
+
+// rulesetShard is a shard that mutated name to the end, whose report names
+// report and whose counts name counts.
+func rulesetShard(t *testing.T, name string, report, counts *ruleset.Identity) string {
+	t.Helper()
+	dir := countsShard(t,
+		mutantsDoc{Tree: "abc", Ruleset: counts, Components: map[string]mutantCounts{name: {Killed: 1, ElapsedSeconds: 1}}},
+		mutationRowOf(name))
+	stampReport(t, dir, "mutation", report)
+	return dir
+}
+
+// The fold names the ruleset every shard's report and counts name, and none
+// where any of them names another or none. Either way it folds, and it never
+// names what its own root would compute.
+func TestTheMutationFoldNamesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
+	other := &ruleset.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
+	for _, c := range []struct {
+		name           string
+		report, counts *ruleset.Identity
+		want           *ruleset.Identity
+	}{
+		{"agreeing", shardsRuleset, shardsRuleset, shardsRuleset},
+		{"a report naming another", other, shardsRuleset, nil},
+		{"counts naming another", shardsRuleset, other, nil},
+		{"a report naming none", nil, shardsRuleset, nil},
+		{"counts naming none", shardsRuleset, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := mergeRepo(t)
+			doc, err := runMutationMerge(t, root,
+				rulesetShard(t, "a", shardsRuleset, shardsRuleset),
+				rulesetShard(t, "b", c.report, c.counts))
+			if err != nil {
+				t.Fatalf("the fold failed: %v", err)
+			}
+			if !reflect.DeepEqual(doc.Ruleset, c.want) {
+				t.Errorf("ruleset = %+v, want %+v", doc.Ruleset, c.want)
+			}
+			saved, err := readDocument(documentPath(reportsDir(root), "mutation"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(saved.Ruleset, c.want) {
+				t.Errorf("the saved document names %+v, want %+v", saved.Ruleset, c.want)
+			}
+			if row, ok := rowNamed(doc, "shards"); !ok || row.Status != ui.StatusPass {
+				t.Errorf("shards = %+v, want the fold whole", row)
+			}
+		})
 	}
 }

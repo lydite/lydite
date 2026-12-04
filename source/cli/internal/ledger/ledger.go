@@ -60,6 +60,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/ruleset"
 )
 
 // Dir is the directory, inside the state branch, that the history lives in.
@@ -160,6 +161,13 @@ type Record struct {
 	// Branch is what the recording ran on. History is per branch: a line
 	// drawn across every branch at once is not a line anybody can read.
 	Branch string `json:"branch"`
+	// Ruleset names the rules this record's scalars were measured under, as
+	// the documents of the run that measured them named it. Absent on a gap,
+	// which measured nothing, and on an entry whose documents named none or
+	// disagreed: two scalars are comparable only under one ruleset, and a
+	// record claiming one its documents did not agree on would say they are.
+	// A record written without it reads back as nil.
+	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
 	// Components is each component's scalars, absent on a gap.
 	//
 	// Per component and not per repository, because the component is the unit

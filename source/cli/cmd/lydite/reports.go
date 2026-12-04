@@ -71,7 +71,17 @@ func documentName(command string) string { return command + ".json" }
 // and the reader is being shown it; a document that never arrived renders as
 // an unmeasured section, which is honest, where failing the gate over it would
 // turn a passing run red for a reason the author cannot act on.
+//
+// A report whose ruleset is not yet decided is stamped with the identity of
+// the ruleset under root before anything is written. First, so the report a
+// caller renders afterwards — `--json` on stdout among it — names the ruleset
+// even when the report directory cannot be written. A report already decided
+// keeps what it was given: a fold names what its shards agree on, which a
+// recomputation here would overwrite with what this checkout says.
 func saveDocument(root string, rep *ui.Report) {
+	if !rep.RulesetDecided() {
+		rep.SetRuleset(rulesetIdentity(root, os.Stderr))
+	}
 	dir := reportsDir(root)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		fmt.Fprintf(os.Stderr, "lydite: the report document was not written: %v\n", err)
