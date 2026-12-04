@@ -148,3 +148,8 @@ the property rather than the pin case. Nothing enforces the Dependabot entry, an
 bumps is a scanner that quietly goes stale. See
 [ADR 0006](../../docs/adr/0006-tool-pins-as-dependabot-manifests.md).
 
+
+The minisign pin under `internal/selfupdate/minisign-pin` is a release-only pin: it installs the
+tool `release.yml` signs checksums with and never runs during a scan, test or mutation
+measurement, so it stays outside the ruleset identity. `TestRulesetPinsCoverEveryDependabotDirectory`
+exempts it by name, and fails if that exemption goes stale or becomes redundant.

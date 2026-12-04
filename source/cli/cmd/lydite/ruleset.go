@@ -19,10 +19,11 @@ import (
 	"lydite/lydite/internal/typescript"
 )
 
-// rulesetPins is every tool pin lydite holds, and the configuration it lints
-// with, keyed by the manifest directory Dependabot watches. A pin missing here
-// is one whose bump would leave the ruleset identity unmoved, which is what
-// TestRulesetPinsCoverEveryDependabotDirectory guards.
+// rulesetPins is every tool pin a measurement runs, and the configuration it
+// lints with, keyed by the manifest directory Dependabot watches. A pin missing
+// here is one whose bump would leave the ruleset identity unmoved, which is
+// what TestRulesetPinsCoverEveryDependabotDirectory guards; a pin no
+// measurement runs is exempted by name there instead.
 func rulesetPins() map[string]string {
 	pins := map[string]string{}
 	for _, owner := range []func() map[string]string{
