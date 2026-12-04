@@ -131,7 +131,7 @@ It then compares the recorded fingerprint against the one the CI job submitted a
 attribution forward, on a match; `pending`, naming why, on a mismatch, an unusable fingerprint,
 a batched entry, or no usable clearance at all — never `failure`, since `clearance.Decide`
 refuses to accept a clearing comment against a `failure` status and publishing one here would
-make a mismatched entry permanently unclearable. `source/cli/cmd/lydite/mergequeue.go` (`lydite
+make a mismatched entry permanently unclearable. `source/cli/internal/app/mergequeue.go` (`lydite
 clearance queue`) is the CLI side that submits to this route; it holds no writing token of its
 own, which is the reason this route composes and writes rather than relaying. See
 [ADR 0053](../../docs/adr/0053-a-clearance-carries-forward-when-the-decision-it-was-given-for-is-unchanged.md)
@@ -287,7 +287,7 @@ own verdict.
 ## The threads
 
 **`lydite threads` runs as a flow.** Its stages live in `internal/stages/threads`, declared by
-`internal/flows/threads`; the CLI in `cmd/lydite/threads.go` renders what the flow's `Result`
+`internal/flows/threads`; the CLI in `internal/app/threads.go` renders what the flow's `Result`
 carries and reads no credential itself. Trust and the repository are declared first, before the
 findings are even read — see [`architecture.md`](architecture.md)'s "The threads flow" section
 and [ADR 0073](../../docs/adr/0073-threads-declares-trust-first-and-writes-only-what-it-listed.md).

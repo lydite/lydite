@@ -13,7 +13,7 @@ import (
 // It carries verdicts and never the material they were reached from. This
 // package runs no git, reads no report document and loads no component
 // declaration; the caller does that and hands back the answer, the same
-// separation an API break already has, where cmd/lydite builds both surfaces
+// separation an API break already has, where internal/app builds both surfaces
 // and referral is given only the Disqualification. A condition evaluated in
 // here would make an exemption's meaning depend on what this package could
 // reach at the moment it ran.

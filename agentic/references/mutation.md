@@ -8,7 +8,7 @@ produces. A mutant is one deliberate change to one line, and the suite is asked 
 fails. `lydite mutation` is that question, per component, over the lines this change touched. See
 [ADR 0027](../../docs/adr/0027-mutation-is-its-own-command.md).
 
-**Both commands run as Flow flows.** `cmd/lydite/mutation.go` and `cmd/lydite/mutation_merge.go`
+**Both commands run as Flow flows.** `internal/app/mutation.go` and `internal/app/mutation_merge.go`
 parse flags, build a flow's `Params`, run it and render the result into rows; the stages
 themselves live in `internal/stages/mutation` (`mutationstages`), the generic shard read
 `lydite mutation merge` shares with `lydite test merge` lives in `internal/stages/shards`
@@ -19,7 +19,7 @@ and [ADR 0065](../../docs/adr/0065-a-stage-reports-its-outcome-as-data-and-the-c
 and [ADR 0066](../../docs/adr/0066-shard-documents-are-read-by-one-generic-stage-both-folds-share.md)
 for why the boundary between a stage and the CLI sits where it does. `mutants.json` — its
 document, `ReadCounts`, `WriteCounts` and `FoldCounts` — lives in `internal/mutation/counts.go`,
-and `cmd/lydite/mutants.go` keeps the aliases and wrappers (`readMutants`, `foldMutants`,
+and `internal/app/mutants.go` keeps the aliases and wrappers (`readMutants`, `foldMutants`,
 `writeMutants`) a caller outside the mutation command still uses.
 
 **It is a peer of `scan`, `test` and `review`, not a flag on `lydite test`.** ADR 0016 puts every
@@ -113,7 +113,7 @@ replace the same range and are therefore both innermost — so a line where only
 be killed is answered by leaving no comparison to shift: a clamp states itself as `min`/`max`, and
 a containment test whose edges only one node could ever reach becomes a walk that prunes that
 subtree instead — which is why `visit` skips a test module rather than `emit` filtering one out, and
-why `internal/mutation` and `cmd/lydite` write their clamps the way they do. This is the cost of
+why `internal/mutation` and `internal/app` write their clamps the way they do. This is the cost of
 deciding coverage by containment rather than by operator, and it falls on exactly one shape: a
 relational operator whose two ends are not equally observable.
 
@@ -394,7 +394,7 @@ produces no document, and the fold already fails a declared component with no ro
 
 What a run does instead is state its cost before paying it. Once mutants are generated it writes
 one line to the component's live log, mirrored to stderr under `--stream`: `N mutant(s), budget Xs
-each, W worker(s): at most Ys` (`costProjection` in `cmd/lydite/mutation.go`). It is a worst case,
+each, W worker(s): at most Ys` (`costProjection` in `internal/app/mutation.go`). It is a worst case,
 `ceil(mutants/workers)` times the per-mutant budget, and a projection rather than a cap: it tells the
 reader what the run would cost, and only `--deadline` stops one. It survives
 a killed job because the log does and the final document does not. Elapsed time (baseline plus
@@ -488,7 +488,7 @@ written is reported and the component measures everything, as it would with no s
 
 **An incomplete run exits 3.** A component `--deadline` stopped before every mutant had a verdict
 renders `unmeasured`, "N of M measured, rerun to resume", and so does one the deadline reached
-before its baseline or before it started. `unmeasured` does not vote, so `cmd/lydite` marks the
+before its baseline or before it started. `unmeasured` does not vote, so `internal/app` marks the
 report incomplete (`ui.Report.MarkIncomplete`) and the verdict becomes `ui.VerdictIncomplete`,
 exit `ui.ExitIncomplete` (3) — under `--no-gate` too, since that flag silences a survivor's vote,
 not a measurement that never finished. A failure outranks it: a survivor found before the deadline
@@ -501,7 +501,7 @@ failed.
 `lydite mutation merge` folds a matrix of shards, through the same implementation `lydite test
 merge` uses: every shard reports exactly the components it was responsible for, so a declared
 component with no row is a shard whose job died and one with two rows is two jobs running the same
-work. That rule lives in `cmd/lydite/fold.go` with two consumers rather than in two copies that
+work. That rule lives in `internal/app/fold.go` with two consumers rather than in two copies that
 agree until one learns something.
 
 For a component with no row the fold says only that. When the component's uploaded mutation log

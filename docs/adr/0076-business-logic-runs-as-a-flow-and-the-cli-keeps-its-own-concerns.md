@@ -103,3 +103,6 @@ layering this decision governs, [ADR 0059](0059-a-flow-is-a-hand-rolled-engine-o
 for the engine's own scope, and [ADR 0074](0074-publish-runs-as-a-flow-of-ordinary-stages.md) and
 [ADR 0078](0078-the-merge-queue-submission-is-a-flow-over-a-relay-client.md) for the two commands
 whose own reasoning states this record's principle in full for the shape each of them is.
+
+The CLI's own concerns now live in `internal/app` rather than `cmd/lydite`, and a referral exits 4;
+see [ADR 0084](0084-the-commands-run-on-vipengele-cli-core-and-a-referral-exits-4.md).

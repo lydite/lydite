@@ -292,10 +292,9 @@ func goRequirement(root, dir string) (Requirement, error) {
 	if err != nil {
 		return req, nil
 	}
-	// modfile is golang.org/x/mod's own parser, already a direct dependency
-	// (cmd/lydite/update.go uses x/mod/semver). Hand-rolling a line sniff
-	// would be reimplementing a parser that ships in the module graph and
-	// that Go itself uses.
+	// modfile is golang.org/x/mod's own parser, already a direct dependency.
+	// Hand-rolling a line sniff would be reimplementing a parser that ships in
+	// the module graph and that Go itself uses.
 	f, err := modfile.Parse(path, data, nil)
 	if err != nil {
 		return req, nil

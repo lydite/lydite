@@ -127,7 +127,7 @@ compares: the comparison itself is `internal/apisurface`'s `golang.org/x/exp/api
 `internal/rustapisurface`'s pinned `cargo-semver-checks` subprocess for Rust, and
 `internal/tsapisurface`'s pinned `@microsoft/api-extractor` subprocess for TypeScript — see the
 ADR's amendments for those two halves. `internal/reviewdecision`'s `referSurfaces` folds the
-verdict into the `referral.Decision` that `Decide` returns; `cmd/lydite`'s `renderAPISurfaceRows`
+verdict into the `referral.Decision` that `Decide` returns; `internal/app`'s `renderAPISurfaceRows`
 (`review_apisurface.go`) only renders the row for a result the decision already classified, and
 never decides anything itself. The three verdicts are:
 
@@ -174,7 +174,7 @@ loading components, resolving a Go toolchain, and materialising the merge-base a
 disk, since `go/packages` loads a module by running the `go` tool over one and `git show
 <base>:<path>` cannot supply that. `baseWorktree` in `internal/reviewdecision/surface.go` does
 the last of those with `git worktree add --detach` and a `context.WithoutCancel` cleanup — the
-same shape `cmd/lydite/coverage.go`'s `measureBaseTree` already uses, kept as its own separate
+same shape `internal/app/coverage.go`'s `measureBaseTree` already uses, kept as its own separate
 implementation rather than shared, since `coverage.go` is not this feature's file to touch. A
 repository where no component opts in pays none of it: `CompareSurfaces` returns before
 loading a toolchain or adding a worktree once it finds no component asked, the same "day-one
@@ -187,7 +187,7 @@ nothing here that could fail to run.
 change touches, the packages the merge-base pins against the ones HEAD pins — both sides read
 with `git show <rev>:<path>`, never off the working tree or a worktree, since
 `internal/depdelta`'s readers only need a manifest's bytes. `referDependencies` folds that
-comparison into the decision `Decide` returns; `cmd/lydite`'s `addDependencyRows`
+comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRows`
 (`review_depdelta.go`) only turns the same comparison into rows:
 
 - a package present at HEAD and absent at the base is `referral.DisqualificationDependencyAdded`,
@@ -259,7 +259,7 @@ exactly as it was before the flag existed. Every local run is that case.
 
 `internal/referral` learns none of this. It takes a `referral.Evidence` — one boolean,
 `PatchAndMinor` — beside the change and the file, the same separation the API-break declaration
-has: `cmd/lydite` measures, and the package is handed only the verdict. A caller that measured
+has: `internal/app` measures, and the package is handed only the verdict. A caller that measured
 nothing passes the zero value, under which every condition fails. Evaluating the condition
 inside the package would make an exemption's meaning depend on what that package could reach at
 the moment it ran, and would put git, report documents and component loading behind a function
@@ -494,7 +494,7 @@ wrote none, and any description the platform truncated past its closing marker �
 field is present but empty. Both are unusable for a comparison, and both have to be refusable as
 such rather than silently read as a match.
 
-**`lydite clearance queue`** (`source/cli/cmd/lydite/mergequeue.go`, `newQueueCmd`/`runQueue`) is
+**`lydite clearance queue`** (`source/cli/internal/app/mergequeue.go`, `newQueueCmd`/`runQueue`) is
 the merge_group-aware CLI path. It answers a `merge_group` event payload rather than a pull
 request: it reads the queue ref's own `QueueEntry` (`internal/forge.MergeGroupEvent.QueueEntry`)
 for the originating pull-request number, resolves the base commit the same way `review` does,
@@ -612,7 +612,7 @@ the referral still resolves on this head, and the clearance simply does not carr
 merge-queue entry — named on stderr every time, so a clearance that quietly stopped travelling is
 never indistinguishable from one that legitimately re-refers.
 
-**What still does not carry forward.** `queueDecision` (`cmd/lydite/mergequeue.go`) still calls
+**What still does not carry forward.** `queueDecision` (`internal/app/mergequeue.go`) still calls
 `reviewdecision.DecideFromDiff` against the zero `referral.Evidence{}` — never `CompareSurfaces`,
 never `measureDependencies` — so however faithfully `/lydite clear` computed the fingerprint, an entry
 referred for a declared API break or an added dependency fingerprints differently at queue time

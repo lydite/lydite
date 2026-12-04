@@ -5,7 +5,9 @@
 
 ```
 source/cli/                       # the Go module (module path lydite/lydite); every go command runs here
-source/cli/cmd/lydite/            # the lydite CLI (scan, test, review, version, update)
+source/cli/cmd/lydite/            # main.go only: the binary's version stamp and a call to internal/app
+source/cli/internal/app/          # the lydite CLI: every command, the App, and the exit codes
+source/cli/internal/selfupdate/   # lydite's releases as go.vipengele.org/update reads them (see ADR 0084)
 source/cli/internal/flow/         # the flow engine: stages, bindings, conditions and policies
                                   #   (see architecture.md)
 source/cli/internal/stages/       # per-concern stage packages a flow definition wires together,

@@ -8,7 +8,7 @@ import (
 
 // mutantsDoc is the counts document a mutation run leaves beside its report.
 // It lives in internal/mutation, because the fold and the ledger both read it
-// and neither may import cmd/lydite.
+// and neither may import internal/app.
 type mutantsDoc = mutation.CountsDocument
 
 // mutantCounts is what became of one component's mutants, and how long that

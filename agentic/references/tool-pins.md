@@ -142,7 +142,7 @@ declaration excludes it. The current glob is `source/cli/internal/**/*-pin/**`.
 log nobody reads, and that pin silently stops being bumped — the "pin nothing ages out" failure
 ADR 0006 exists to prevent, arriving through the mechanism meant to prevent it. Both
 `internal/runner` pins were in that state until this was noticed.
-`cmd/lydite`'s `TestLyditesOwnDeclarationLeavesNothingUnscanned` fails when a pin falls outside
+`internal/app`'s `TestLyditesOwnDeclarationLeavesNothingUnscanned` fails when a pin falls outside
 it — the replacement for `internal/config`'s deleted `TestPinDirectoriesAreExcluded`, asserting
 the property rather than the pin case. Nothing enforces the Dependabot entry, and a pin no bot
 bumps is a scanner that quietly goes stale. See

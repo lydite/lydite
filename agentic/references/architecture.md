@@ -1,7 +1,7 @@
 # Flow architecture: `internal/flow`, `internal/stages`, `internal/flows`
 
 > **The reference for `internal/flow`, `internal/stages/*`, `internal/flows/*`, `internal/trust`,
-> `internal/forge`'s `SCMRepository`, and any `cmd/lydite` command built as a Flow.**
+> `internal/forge`'s `SCMRepository`, and any `internal/app` command built as a Flow.**
 
 `clearance` is the first command built this way; `internal/flow`'s own doc comment names the
 rest of the shape. Business logic — what lydite does to, or concludes about, a repository:
@@ -14,9 +14,9 @@ for the principle and the verdict for every command.
 
 A command built this way is four layers, each importing only the one below it:
 
-1. **CLI** (`cmd/lydite`) — presentation. Parses flags, builds a flow's `Params`, runs it, and
-   renders `flow.Result` into a `ui.Row`. It is the only layer that imports `cobra`, `ui.Report`,
-   or a command's own options struct.
+1. **CLI** (`internal/app`) — presentation. Parses flags, builds a flow's `Params`, runs it, and
+   renders `flow.Result` into a `ui.Row`. It is the only layer that imports vipengele's `cli/core` and `cli/spec`,
+   `ui.Report`, or a command's own options struct.
 2. **Flow definitions** (`internal/flows/<command>`) — orchestration. Declares which stages run,
    in what order, wired by what bindings, under what conditions and policies. A declaration and
    nothing else: it reads no environment, prints nothing, and decides no report row.
@@ -26,11 +26,11 @@ A command built this way is four layers, each importing only the one below it:
    `internal/trust`, `internal/reviewdecision`, …) — the packages that already existed, or exist
    independently of Flow, and know nothing about it.
 
-Nothing below the CLI imports `cobra`, a CLI options struct, `internal/ui`'s report type, or
-`cmd/lydite`. Domain packages never import `internal/flow`, and neither do stages: a stage's
+Nothing below the CLI imports `cli/core`, `cli/spec`, a CLI options struct, `internal/ui`'s report type, or
+`internal/app`, which would be an import cycle: `internal/app` imports every stage. Domain packages never import `internal/flow`, and neither do stages: a stage's
 signature is `func(context.Context, In) (Out, error)`, which compiles and tests without the flow
 package in scope at all. The dependency arrow points one way — CLI → flow definitions → stages →
-domain — and a change that needs to jump it (a stage that wants a `cobra.Command`, a domain
+domain — and a change that needs to jump it (a stage that wants a `spec.Invocation`, a domain
 package that wants to read a `flow.Result`) is a sign the thing that needs it belongs in a
 different layer, not a reason to add the import.
 
@@ -179,8 +179,8 @@ to a condition reading a stage that itself runs conditionally; `load-config` nev
 is no earlier condition to declare first.
 
 **Three inputs are declared as interfaces in `scanstages` and adapted by the CLI**, so no stage
-below it imports `cobra` or reads the process environment: `Toolchains.Ensure` provisions each
-scan unit's language toolchain (`cmd/lydite`'s `scanToolchains` wraps the command's own
+below it imports `cli/spec` or reads the process environment: `Toolchains.Ensure` provisions each
+scan unit's language toolchain (`internal/app`'s `scanToolchains` wraps the command's own
 toolchain provisioning); `Environment.Compose`/`.Declared` composes a component's checks
 environment and reports what its declaration alone contributed (`scanEnvironment` wraps the
 command's `childEnv`/`splitPath`); `Diagnostics io.Writer` is where a stage writes its own
@@ -189,7 +189,7 @@ warnings as they arise rather than returning them — see
 and the CLI supplies `cmd.ErrOrStderr()`.
 
 **The CLI renders by walking the same plan the stages walked.** `recordComponents`
-(`cmd/lydite/scan.go`) reads `plan-components`'s `[]Planned` once and, per entry in declaration
+(`internal/app/scan.go`) reads `plan-components`'s `[]Planned` once and, per entry in declaration
 order, reads `run-checks`'s and `gate-licences`'s output at that same index — a non-`Scan` entry's
 unscanned, off-by-default or duplicate row; a `Scan` entry's check rows, findings and licence
 verdict, in that order. `semgrep` and `secrets` are read afterwards, each only when
@@ -205,7 +205,7 @@ states for a gate that could not run at all.
 `CountFindings`, `BindMutants`, `ComposeLedgerInputs` and `DecideBaseline`; `ledgerstages`
 (`internal/stages/ledger`) holds `ComposeRecords` and `WriteState`; `recordflow`
 (`internal/flows/record`) wires the two packages' stages together in that order;
-`cmd/lydite/record.go` builds `recordflow.Params`, runs the flow, and renders every row from
+`internal/app/record.go` builds `recordflow.Params`, runs the flow, and renders every row from
 `flow.Result`.
 
 `load-declaration`, `read-reports`, `fold-measurements` and `bind-tree` run unconditionally, each
@@ -265,11 +265,11 @@ completion and returned no error of its own.
 measurements document (`lydite test`'s `measurementsDoc`), the mutant-counts document
 (`lydite mutation`'s `mutantsDoc`, read and folded by `readMutants`/`foldMutants`) and the scan
 document (`lydite scan`'s reporting) are each read and folded by the code that already owns that
-logic, in `cmd/lydite`. `ReportReader` is a five-method interface — `ReadMeasurements`, `ReadScan`,
+logic, in `internal/app`. `ReportReader` is a five-method interface — `ReadMeasurements`, `ReadScan`,
 `ReadMutants`, `FoldMeasurements`, `FoldMutants` — typed entirely in `recordstages`' own boundary
 types (`Measurements`, `Scan`, `Mutants`, each holding only the fields a stage reads), and
 `record.go`'s adapter is the only thing that converts one command's document into another's stage
-input. No `package main` type reaches `internal/stages/record`.
+input. No `internal/app` type reaches `internal/stages/record`: `internal/app` imports the stage, so the stage importing it back is an import cycle.
 
 ## Package layout
 
@@ -345,7 +345,7 @@ shards that would take one name, fail the stage with the error that says so; `pl
 the flow's `*flow.StageError` back to that error, the same unwrap `release check`'s `ResolveTag`
 performs for `ErrNoTag` (see "The release flow" below) to keep a stage's own words intact rather
 than the flow's framing of them. The `--out` matrix's own row type, `matrixEntry`, stays in
-`cmd/lydite/plan.go`: the stage returns plain shard-grouping data (`PlanShard`), and the CLI is
+`internal/app/plan.go`: the stage returns plain shard-grouping data (`PlanShard`), and the CLI is
 what turns it into the matrix's JSON shape.
 
 `NewMerge()` runs `LoadMergeComponents`, then, both `.When(Declared)`, the generic
@@ -355,19 +355,19 @@ not parse becomes that shard's own `Err`, the same shape mutation's `ReadShardCo
 uses for a shard whose counts document will not parse (see "Mutation flows" below). It reads
 through `teststages.MeasurementsReader` — a stage-owned interface, not a reuse of
 `recordstages.ReportReader`, because that interface is a different concern's own boundary type.
-`cmd/lydite`'s implementation, `shardMeasurements` (`cmd/lydite/measurements.go`), caches each real
+`internal/app`'s implementation, `shardMeasurements` (`internal/app/measurements.go`), caches each real
 `measurementsDoc` it reads, keyed by directory, mirroring `record.go`'s `recordReports`; the
 stage's own `Out` carries only which directories were read and each shard's error, never the
 document itself — the same shape the section below states for keeping that schema off a stage
 boundary at all. No fold stage exists for `test merge`: `foldMeasured` and every row it renders
-stay in `cmd/lydite/merge.go`, calling `fold.go`'s row-fold helpers (`shardInputs`, `rowsFor`,
+stay in `internal/app/merge.go`, calling `fold.go`'s row-fold helpers (`shardInputs`, `rowsFor`,
 `carryUnhandled`) directly, the way `mutation_merge.go` already does, rather than duplicating
 them.
 
-### `componentPlan`, `componentLog`, `measurementsDoc` and `componentMeasurement` stay in `cmd/lydite`
+### `componentPlan`, `componentLog`, `measurementsDoc` and `componentMeasurement` stay in `internal/app`
 
 These four types are test/coverage logic by every other measure, and were left out of the move
-anyway: `cmd/lydite/mutants.go`, `merge.go` and `record.go` reach into their *unexported fields and
+anyway: `internal/app/mutants.go`, `merge.go` and `record.go` reach into their *unexported fields and
 methods* directly (`p.c`, `p.log`, `folded.snapshot()`, `e.asMeasurement(c)`), and no alias or
 rename survives a type changing package: a field selector or a method call on a value of that type
 breaks the moment the type is no longer the one declared where the caller's own compiler unit
@@ -383,9 +383,9 @@ values the composition still reaches into once the flow has returned. It is the 
 `recordstages.ReportReader` already establishes for `record` (above), not an exception carved out
 for `test merge`.
 
-### `measurements.json` stays a `cmd/lydite` document
+### `measurements.json` stays an `internal/app` document
 
-`cmd/lydite` still builds and writes `measurements.json` through the pre-existing
+`internal/app` still builds and writes `measurements.json` through the pre-existing
 `measurementsFrom`/`writeMeasurements`, fed by a `teststages.Candidate` the `Coverage` stage
 returns — not a document type duplicated into `internal/test/measure` or anywhere else. The
 symbol-table analysis that preceded the move found duplicating the schema into the new package
@@ -409,7 +409,7 @@ check today, run over the fused sequence and the two-stage sequence side by side
 ### Two behavioral divergences from the pre-migration engine
 
 - **`Coverage`'s output findings do not reach the report.** `CoverageOut.Findings` carries the
-  patch findings and gated-CRAP findings `gatedRows` produces, and `addCoverage` in `cmd/lydite`
+  patch findings and gated-CRAP findings `gatedRows` produces, and `addCoverage` in `internal/app`
   does not call `rep.AddFindings` on them — the same gap the pre-migration `addCoverageRows` had.
   The drop predates this migration; #285 tracks it as a separate change, since fixing it here
   would add findings to some reports that #270's own byte-diff verification depends on being
@@ -446,7 +446,7 @@ three; until then, each is a seam a change to either side's copy has to notice a
 
 See [ADR 0059](../../docs/adr/0059-a-flow-is-a-hand-rolled-engine-of-typed-bindings-not-a-pipeline-library-or-a-shared-context.md)
 for the decision and its rejected alternatives — a pipeline library, a shared typed context, and
-stages defined inside `cmd/lydite`.
+stages defined inside `internal/app`.
 
 `internal/flow` is under 700 lines across its two files and depends on nothing beyond the
 standard library's `context`, `errors`, `reflect` and `io`. Reaching for a general pipeline
@@ -556,7 +556,7 @@ in names nothing `internal/flow` actually distinguishes — see
 [ADR 0074](../../docs/adr/0074-publish-runs-as-a-flow-of-ordinary-stages.md). What `GatherReports`
 reads with (`ReadDocuments`) and what `BuildComment` reads a failing row's log with (`ReadLog`)
 are both injected as `In` fields rather than imported — the functions stay defined in
-`cmd/lydite/reports.go`, where other commands already call them, and the CLI passes them in as
+`internal/app/reports.go`, where other commands already call them, and the CLI passes them in as
 flow inputs the same way `review` hands a stage `reviewdecision.Toolchains`. Which rows' logs get
 read is an assembly decision `BuildComment` makes from each row's status and from `detailCap`, so
 the reader is a field on `BuildIn` rather than something `GatherReports` resolves ahead of it.
@@ -582,7 +582,7 @@ only when their rows would be byte-identical — plus the facts that kind's row 
 `Scheduled` for what it handed to the scheduler and `Interrupted` for a run cancellation cut
 short, and it never renders a row itself.
 
-The CLI is the only place a `ComponentOutcome` becomes a `ui.Row`: `cmd/lydite/mutation.go`'s
+The CLI is the only place a `ComponentOutcome` becomes a `ui.Row`: `internal/app/mutation.go`'s
 `addMutationRows` walks the outcomes in declaration order, adds the select row, the schedule
 row, one row per component (a skipped one interleaved where its declaration named it), every
 survivor's finding, and the summary — and, when `RunMutants` reports the run interrupted, calls

@@ -24,7 +24,7 @@ commit before a standing `lydite/clearance` status is read at all, trusted only 
 status's own `creator` login is the lydite App's bot user — see
 [the rule on checking a status's creator before trusting it as authority](../../agentic/rules/a-status-read-back-as-authority-must-be-checked-against-its-own-creator.md).
 See [ADR 0053](../../docs/adr/0053-a-clearance-carries-forward-when-the-decision-it-was-given-for-is-unchanged.md).
-`source/cli/cmd/lydite/mergequeue.go` is the CLI side that submits to this route
+`source/cli/internal/app/mergequeue.go` is the CLI side that submits to this route
 (`lydite clearance queue`); as of this writing `/lydite clear` does not yet embed a fingerprint
 in the clearance it records, so a *referred* entry's merge-queue comparison answers `pending`
 until that lands ([lydite/lydite#254](https://github.com/lydite/lydite/issues/254)) — an

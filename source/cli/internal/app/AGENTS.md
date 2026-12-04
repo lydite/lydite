@@ -1,4 +1,4 @@
-# `cmd/lydite` — the commands
+# `internal/app` — the commands
 
 Each command assembles gates that live in `internal/`, so the reference that governs a change
 here is usually the one named after the package it drives rather than after this file. Read it
@@ -17,5 +17,10 @@ before changing the command.
 | `history.go`, the ledger rows | [`quality-history.md`](../../../../agentic/references/quality-history.md) |
 | anything that adds a row or a status | [`output-grammar.md`](../../../../agentic/references/output-grammar.md) |
 
-`var version = "dev"` is overridden at release via `-ldflags "-X main.version=<tag>"`. Keep the
-variable name and the package stable.
+`cmd/lydite/main.go` holds `var version = "dev"`, `commit` and `date`, overridden at release via
+`-ldflags "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>"`, and calls
+`app.Run(version, commit, date)`. Keep those variable names and the package stable.
+
+Every command is a `spec.Command` run by the vipengele `cli/core` App built in `app.go`; nothing
+here imports cobra. A verdict leaves as a `ui.ExitError` and the App turns it into the exit code
+(fail 1, usage 2, incomplete 3, refer 4, interrupted 130), so a command never calls `os.Exit`.
