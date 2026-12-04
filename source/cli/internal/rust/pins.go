@@ -36,6 +36,19 @@ var (
 	CargoSemverChecksVersion = cargotool.MustPinnedVersion(cargoSemverChecksManifest, "cargo-semver-checks")
 )
 
+// PinnedInputs answers every pin this package holds, keyed by the manifest
+// directory Dependabot watches and the tool, for the ruleset identity a report
+// is measured under. Each value is the whole embedded manifest, so a change to
+// one that moves no version still moves the identity.
+func PinnedInputs() map[string]string {
+	const dir = "source/cli/internal/rust/"
+	return map[string]string{
+		dir + "cargo-audit-pin/cargo-audit":                 string(cargoAuditManifest),
+		dir + "cargo-deny-pin/cargo-deny":                   string(cargoDenyManifest),
+		dir + "cargo-semver-checks-pin/cargo-semver-checks": string(cargoSemverChecksManifest),
+	}
+}
+
 // The parsing and the install both live in internal/cargotool, because the
 // component test runners pin cargo subcommands the same way and a second copy
 // of either would drift from this one.

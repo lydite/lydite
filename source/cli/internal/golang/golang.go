@@ -37,6 +37,20 @@ const (
 	govulncheckPkg = "golang.org/x/vuln/cmd/govulncheck@" + govulncheckVersion
 )
 
+// pinDir is the go-pin manifest's directory, relative to the repository root.
+const pinDir = "source/cli/internal/golang/go-pin"
+
+// PinnedInputs answers every pin this package holds, keyed by the manifest
+// directory Dependabot watches and the tool, for the ruleset identity a report
+// is measured under.
+func PinnedInputs() map[string]string {
+	return map[string]string{
+		pinDir + "/gosec":              gosecVersion,
+		pinDir + "/govulncheck":        govulncheckVersion,
+		pinDir + "/golang.org/x/tools": xToolsVersion,
+	}
+}
+
 // The gates this package reports under. A gate's name is the label its row
 // carries and the key its finding count is recorded under, so the two are one
 // constant rather than two literals that agree until one is edited.

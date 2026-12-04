@@ -18,6 +18,15 @@ var (
 // directory's node_modules/.bin.
 const APIExtractorBin = "api-extractor"
 
+// apiExtractorPinnedInputs answers the api-extractor pin for PinnedInputs,
+// keyed under dir the way every other pin in this package is.
+func apiExtractorPinnedInputs(dir string) map[string]string {
+	return map[string]string{
+		dir + "api-extractor-pin/api-extractor":                   string(apiExtractorPackageJSON),
+		dir + "api-extractor-pin/api-extractor/package-lock.json": string(apiExtractorPackageLock),
+	}
+}
+
 // EnsureAPIExtractor installs the pinned @microsoft/api-extractor and answers
 // the toolchain directory holding it.
 //
