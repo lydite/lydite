@@ -31,8 +31,6 @@ exemptions:
       - source/cli/internal/rust/cargo-semver-checks-pin/Cargo.lock
       - source/cli/internal/secrets/gitleaks-pin/go.mod
       - source/cli/internal/secrets/gitleaks-pin/go.sum
-      - source/cli/internal/selfupdate/minisign-pin/go.mod
-      - source/cli/internal/selfupdate/minisign-pin/go.sum
       - source/cli/internal/typescript/api-extractor-pin/package-lock.json
       - source/cli/internal/typescript/biome-pin/package-lock.json
       - source/cloud-services/package-lock.json
