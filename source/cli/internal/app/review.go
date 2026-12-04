@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
 	"lydite/lydite/internal/flow"
@@ -19,20 +21,31 @@ import (
 	"lydite/lydite/internal/ui"
 )
 
-func newReviewCmd() *cobra.Command {
-	var dir, base, baseBranch, eventPath, surfacesPath, statusOut string
-	var asJSON, noColor, doPublish bool
-	var reports []string
-	cmd := &cobra.Command{
-		Use: "review",
-		// A non-zero verdict is an answer, not a misuse of the command and
-		// not a malfunction. Cobra prints usage and an "Error:" line for any
-		// error a RunE returns, which would bury the report under the flag
-		// list every time a gate failed. main owns error reporting.
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Decide whether this change needs a human before it merges",
-		Long: `Decide whether this change needs a human before it merges.
+func newReviewCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+referral.FileName+" applies", spec.Default("."))
+	base := spec.StringFlag("base", `commit this change is measured against ("auto" resolves the merge-base with the base branch)`,
+		spec.Default("auto"))
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	// Publishing is off by default and errors rather than skipping when the
+	// platform's environment is absent, so a local review can neither post
+	// by accident nor appear to have posted when it did not.
+	doPublish := spec.BoolFlag("publish", "record the verdict as the "+clearance.Context+" commit status")
+	// The rendered document is the whole of the write, so this needs no
+	// credential: the step that posts it holds the identity, and this run
+	// holds only the verdict.
+	statusOutPath := spec.StringFlag("status-out",
+		"with --publish, render the "+clearance.Context+" status as a JSON document at this path for another step to post, instead of posting it here")
+	eventPath := spec.StringFlag("event", "webhook payload naming the pull request (defaults to GITHUB_EVENT_PATH)")
+	surfacesPath := spec.StringFlag("surfaces", "read a comparison 'review compare' already made instead of running it here, and decide from that instead")
+	// Evidence only, never a gate of its own: an exemption conditioned on
+	// `versions: patch-and-minor` needs a scan that ran, and a run given no
+	// directory refers exactly as it does without the flag.
+	reports := spec.StringSliceFlag("reports",
+		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs; repeatable")
+	return &spec.Command{
+		Name:    "review",
+		Summary: "Decide whether this change needs a human before it merges",
+		Description: `Decide whether this change needs a human before it merges.
 
 review compares the change against the exemptions declared in ` + referral.FileName + `
 and reports one of two things: the change matches a declared shape and may
@@ -63,57 +76,37 @@ publish in another that never runs the change's own code.
 of posting it, for a step that posts it under lydite's App identity. Posting it
 here is the path for a repository that has not adopted the reusable workflows,
 and keeps every property of the status; the two are alternatives, not a ladder.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Flags:    []spec.Flag{dir, base, baseBranch, doPublish, statusOutPath, eventPath, surfacesPath, reports},
+		Commands: []*spec.Command{newReviewCompareCmd()},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			statusOut, publish := statusOutPath.Get(inv), doPublish.Get(inv)
 			// Refused before anything is measured. A flag that renders what
 			// another flag decides, given on its own, would otherwise leave a
 			// run that named a destination with nothing written to it and
 			// nothing said about that.
-			if statusOut != "" && !doPublish {
+			if statusOut != "" && !publish {
 				return fmt.Errorf("%s renders the status --publish decides: pass both, or neither", statusOutFlag)
 			}
-			return runReviewFlow(cmd, reviewflow.Params{
-				Dir:              dir,
-				Base:             base,
-				BaseBranch:       baseBranch,
-				SurfacesDocument: surfacesPath,
-				Toolchains:       commandToolchains{cmd},
-				Progress:         cmd.ErrOrStderr(),
+			return runReviewFlow(ctx, inv.Env.Stdout, inv.Env.Stderr, reviewflow.Params{
+				Dir:              dir.Get(inv),
+				Base:             base.Get(inv),
+				BaseBranch:       baseBranch.Get(inv),
+				SurfacesDocument: surfacesPath.Get(inv),
+				Toolchains:       commandToolchains{inv.Env.Stderr},
+				Progress:         inv.Env.Stderr,
 				// Resolved once, here: the title the decision reads and the
 				// pull request a status names come from the same payload.
-				EventPath:     firstNonEmpty(eventPath, os.Getenv("GITHUB_EVENT_PATH")),
-				Reports:       reports,
+				EventPath:     firstNonEmpty(eventPath.Get(inv), os.Getenv("GITHUB_EVENT_PATH")),
+				Reports:       reports.Get(inv),
 				Scan:          commandScanReader{},
 				TargetURL:     runURL(),
 				StatusOut:     statusOut,
-				Publish:       doPublish,
-				PostsDirectly: doPublish && statusOut == "",
-				RendersOnly:   doPublish && statusOut != "",
-			}, asJSON, noColor)
+				Publish:       publish,
+				PostsDirectly: publish && statusOut == "",
+				RendersOnly:   publish && statusOut != "",
+			}, inv.Output.JSON(), inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+referral.FileName+" applies")
-	cmd.Flags().StringVar(&base, "base", "auto", `commit this change is measured against ("auto" resolves the merge-base with the base branch)`)
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	// Publishing is off by default and errors rather than skipping when the
-	// platform's environment is absent, so a local review can neither post
-	// by accident nor appear to have posted when it did not.
-	cmd.Flags().BoolVar(&doPublish, "publish", false, "record the verdict as the "+clearance.Context+" commit status")
-	// The rendered document is the whole of the write, so this needs no
-	// credential: the step that posts it holds the identity, and this run
-	// holds only the verdict.
-	cmd.Flags().StringVar(&statusOut, "status-out", "",
-		"with --publish, render the "+clearance.Context+" status as a JSON document at this path for another step to post, instead of posting it here")
-	cmd.Flags().StringVar(&eventPath, "event", "", "webhook payload naming the pull request (defaults to GITHUB_EVENT_PATH)")
-	cmd.Flags().StringVar(&surfacesPath, "surfaces", "", "read a comparison 'review compare' already made instead of running it here, and decide from that instead")
-	// Evidence only, never a gate of its own: an exemption conditioned on
-	// `versions: patch-and-minor` needs a scan that ran, and a run given no
-	// directory refers exactly as it does without the flag.
-	cmd.Flags().StringSliceVar(&reports, "reports", nil,
-		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs; repeatable")
-	cmd.AddCommand(newReviewCompareCmd())
-	return cmd
 }
 
 // runReviewFlow runs the review flow and renders what it decided.
@@ -123,17 +116,17 @@ and keeps every property of the status; the two are alternatives, not a ladder.`
 // failure reads. A run that failed writes no rows, no review.json and no
 // report — the status it was asked to publish was not, and a report saying
 // otherwise would be the only record a reader has.
-func runReviewFlow(cmd *cobra.Command, p reviewflow.Params, asJSON, noColor bool) error {
+func runReviewFlow(ctx context.Context, stdout, stderr io.Writer, p reviewflow.Params, asJSON, color bool) error {
 	// Made first: a report times the run from its own creation.
 	report := ui.NewReport("review")
 	review, err := reviewflow.New()
 	if err != nil {
 		return err
 	}
-	r, err := review.Run(cmd.Context(), p.Inputs())
+	r, err := review.Run(ctx, p.Inputs())
 	if decided, outErr := flow.Output[reviewstages.DecideOut](r, reviewflow.StageDecide); outErr == nil {
 		for _, warning := range decided.Warnings {
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), warning)
+			_, _ = fmt.Fprintln(stderr, warning)
 		}
 	}
 	if err != nil {
@@ -161,7 +154,7 @@ func runReviewFlow(cmd *cobra.Command, p reviewflow.Params, asJSON, noColor bool
 
 	saveDocument(p.Dir, report)
 
-	if err := report.Write(cmd.OutOrStdout(), asJSON, ui.ColorEnabled(cmd.OutOrStdout(), noColor)); err != nil {
+	if err := report.Write(stdout, asJSON, color); err != nil {
 		return err
 	}
 	return report.Err()

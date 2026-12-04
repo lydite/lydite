@@ -1,23 +1,26 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/flow"
 	reviewflow "lydite/lydite/internal/flows/review"
 )
 
-func newReviewCompareCmd() *cobra.Command {
-	var dir, base, baseBranch, surfacesPath string
-	cmd := &cobra.Command{
-		Use:           "compare",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Compare every opted-in component's public API against the merge-base, and write the raw result",
-		Long: `Compare every opted-in component's public API against the merge-base, and
+func newReviewCompareCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose .lydite/components.yml applies", spec.Default("."))
+	base := spec.StringFlag("base", `commit this change is measured against ("auto" resolves the merge-base with the base branch)`,
+		spec.Default("auto"))
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	surfacesPath := spec.StringFlag("write-surfaces", "write the raw comparison result to this path")
+	return &spec.Command{
+		Name:    "compare",
+		Summary: "Compare every opted-in component's public API against the merge-base, and write the raw result",
+		Description: `Compare every opted-in component's public API against the merge-base, and
 write the raw result.
 
 This is the only half of what review decides that runs any of the change's
@@ -26,30 +29,27 @@ build.rs and proc-macros. It computes no decision and reads no exemptions —
 --write-surfaces names where the raw result goes, for a later
 'review --surfaces' in a job that holds the publishing credential this one
 need not, and never re-runs this comparison to reach it.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if surfacesPath == "" {
+		Flags: []spec.Flag{dir, base, baseBranch, surfacesPath},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			path := surfacesPath.Get(inv)
+			if path == "" {
 				return fmt.Errorf("--write-surfaces names where to write the result")
 			}
 			compare, err := reviewflow.NewCompare()
 			if err != nil {
 				return err
 			}
-			_, err = compare.Run(cmd.Context(), reviewflow.CompareParams{
-				Dir:        dir,
-				Base:       base,
-				BaseBranch: baseBranch,
-				Toolchains: commandToolchains{cmd},
-				Progress:   cmd.ErrOrStderr(),
-				Path:       surfacesPath,
+			_, err = compare.Run(ctx, reviewflow.CompareParams{
+				Dir:        dir.Get(inv),
+				Base:       base.Get(inv),
+				BaseBranch: baseBranch.Get(inv),
+				Toolchains: commandToolchains{inv.Env.Stderr},
+				Progress:   inv.Env.Stderr,
+				Path:       path,
 			}.Inputs())
 			return compareError(err)
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose .lydite/components.yml applies")
-	cmd.Flags().StringVar(&base, "base", "auto", `commit this change is measured against ("auto" resolves the merge-base with the base branch)`)
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	cmd.Flags().StringVar(&surfacesPath, "write-surfaces", "", "write the raw comparison result to this path")
-	return cmd
 }
 
 // compareError is a comparison's failure as this command reports it: the

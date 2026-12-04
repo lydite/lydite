@@ -68,15 +68,19 @@ func reviewRepoSaying(t *testing.T, baseFiles, headFiles map[string]string, mess
 	return dir, base
 }
 
+// runReview runs review against dir and base, returning everything it wrote
+// to either stream and the error its run returned. A command line refused
+// before the run starts returns an error naming its exit code, so a refusal
+// is never read as a run that succeeded.
 func runReview(t *testing.T, dir, base string, extra ...string) (string, error) {
 	t.Helper()
-	cmd := newReviewCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	cmd.SetArgs(append([]string{"--dir", dir, "--base", base, "--no-color"}, extra...))
-	err := cmd.Execute()
-	return out.String(), err
+	args := append([]string{"review", "--dir", dir, "--base", base, "--no-color"}, extra...)
+	run := executeCmd(context.Background(), newReviewCmd(), args...)
+	out := run.Stdout + run.Stderr
+	if run.Err == nil && run.Code != 0 {
+		return out, fmt.Errorf("review exited %d before running: %s", run.Code, run.Stderr)
+	}
+	return out, run.Err
 }
 
 // The exemption set is read from the base commit, never from the branch. A
@@ -193,7 +197,8 @@ func TestReviewJSONCarriesTheVerdict(t *testing.T) {
 		map[string]string{"README.md": "hello again"},
 	)
 
-	out, _ := runReview(t, dir, base, "--json")
+	// Stdout alone: the document is the whole of what that stream carries.
+	out := executeCmd(context.Background(), newReviewCmd(), "review", "--dir", dir, "--base", base, "--json").Stdout
 	var got struct {
 		Command string `json:"command"`
 		Verdict string `json:"verdict"`
@@ -203,7 +208,7 @@ func TestReviewJSONCarriesTheVerdict(t *testing.T) {
 		t.Fatalf("the machine report must be valid JSON: %v\n%s", err, out)
 	}
 	if got.Command != "review" || got.Verdict != "refer" || got.Exit != 4 {
-		t.Errorf("got %+v, want review/refer/2", got)
+		t.Errorf("got %+v, want review/refer/4", got)
 	}
 }
 
@@ -1199,14 +1204,9 @@ func TestReviewCompareAndSurfacesReachTheSameVerdictAsOneInvocation(t *testing.T
 	dir, base := reviewRepo(t, crateBase(crateOptIn),
 		map[string]string{"probe/src/lib.rs": "pub fn other() {}\n"})
 
-	compare := newReviewCompareCmd()
-	var compareOut bytes.Buffer
-	compare.SetOut(&compareOut)
-	compare.SetErr(&compareOut)
 	surfacesPath := filepath.Join(t.TempDir(), "surfaces.json")
-	compare.SetArgs([]string{"--dir", dir, "--base", base, "--write-surfaces", surfacesPath})
-	if err := compare.Execute(); err != nil {
-		t.Fatalf("review compare: %v: %s", err, compareOut.String())
+	if run := executeCmd(context.Background(), newReviewCompareCmd(), "compare", "--dir", dir, "--base", base, "--write-surfaces", surfacesPath); run.Code != 0 {
+		t.Fatalf("review compare: exit %d, %v: %s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	// Proves --surfaces never re-runs the comparison: the stub that would
@@ -1232,14 +1232,9 @@ func TestReviewCompareRecordsTheBaseItResolved(t *testing.T) {
 	dir, base := reviewRepo(t, crateBase(crateOptIn),
 		map[string]string{"probe/src/lib.rs": "pub fn other() {}\npub fn also() {}\n"})
 
-	compare := newReviewCompareCmd()
-	var compareOut bytes.Buffer
-	compare.SetOut(&compareOut)
-	compare.SetErr(&compareOut)
 	surfacesPath := filepath.Join(t.TempDir(), "surfaces.json")
-	compare.SetArgs([]string{"--dir", dir, "--base", base, "--write-surfaces", surfacesPath})
-	if err := compare.Execute(); err != nil {
-		t.Fatalf("review compare: %v: %s", err, compareOut.String())
+	if run := executeCmd(context.Background(), newReviewCompareCmd(), "compare", "--dir", dir, "--base", base, "--write-surfaces", surfacesPath); run.Code != 0 {
+		t.Fatalf("review compare: exit %d, %v: %s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	doc, err := reviewdecision.ReadSurfaces(surfacesPath)
@@ -1263,14 +1258,9 @@ func TestReviewCompareRunsAsASubcommandOfReview(t *testing.T) {
 	dir, base := reviewRepo(t, crateBase(crateOptIn),
 		map[string]string{"probe/src/lib.rs": "pub fn other() {}\n"})
 
-	review := newReviewCmd()
-	var out bytes.Buffer
-	review.SetOut(&out)
-	review.SetErr(&out)
 	surfacesPath := filepath.Join(t.TempDir(), "surfaces.json")
-	review.SetArgs([]string{"compare", "--dir", dir, "--base", base, "--write-surfaces", surfacesPath})
-	if err := review.Execute(); err != nil {
-		t.Fatalf("review compare: %v: %s", err, out.String())
+	if run := executeCmd(context.Background(), newReviewCmd(), "review", "compare", "--dir", dir, "--base", base, "--write-surfaces", surfacesPath); run.Code != 0 {
+		t.Fatalf("review compare: exit %d, %v: %s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 	if _, err := reviewdecision.ReadSurfaces(surfacesPath); err != nil {
 		t.Fatalf("readSurfaces: %v", err)
@@ -1299,14 +1289,9 @@ func TestReviewCompareAutoBaseUsesBaseBranch(t *testing.T) {
 	run(dir, "remote", "add", "origin", "file://"+origin)
 	run(dir, "push", "--quiet", "origin", base+":refs/heads/trunk")
 
-	compare := newReviewCompareCmd()
-	var out bytes.Buffer
-	compare.SetOut(&out)
-	compare.SetErr(&out)
 	surfacesPath := filepath.Join(t.TempDir(), "surfaces.json")
-	compare.SetArgs([]string{"--dir", dir, "--base", "auto", "--base-branch", "trunk", "--write-surfaces", surfacesPath})
-	if err := compare.Execute(); err != nil {
-		t.Fatalf("review compare: %v: %s", err, out.String())
+	if run := executeCmd(context.Background(), newReviewCompareCmd(), "compare", "--dir", dir, "--base", "auto", "--base-branch", "trunk", "--write-surfaces", surfacesPath); run.Code != 0 {
+		t.Fatalf("review compare: exit %d, %v: %s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	doc, err := reviewdecision.ReadSurfaces(surfacesPath)
@@ -1400,13 +1385,9 @@ func TestReviewRefersAMissingResultInTheSurfacesDocument(t *testing.T) {
 // so it refuses before running any comparison rather than doing the work
 // and discarding the result.
 func TestReviewCompareNeedsAWriteSurfacesFlag(t *testing.T) {
-	cmd := newReviewCompareCmd()
-	cmd.SetArgs([]string{"--dir", t.TempDir()})
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	if err := cmd.Execute(); err == nil {
-		t.Error("review compare with no --write-surfaces was accepted")
+	run := executeCmd(context.Background(), newReviewCompareCmd(), "compare", "--dir", t.TempDir())
+	if run.Code == 0 || run.Err == nil {
+		t.Errorf("review compare with no --write-surfaces was accepted: exit %d, %v", run.Code, run.Err)
 	}
 }
 
@@ -1899,10 +1880,8 @@ func reviewFlowDecide(t *testing.T, dir, base string) (*ui.Report, reviewdecisio
 	if err != nil {
 		t.Fatalf("ResolveBase: %v", err)
 	}
-	cmd := newReviewCmd()
 	var progress bytes.Buffer
-	cmd.SetErr(&progress)
-	surfaces, err := reviewdecision.Surfaces(ctx, dir, baseSHA, "", false, commandToolchains{cmd}, &progress)
+	surfaces, err := reviewdecision.Surfaces(ctx, dir, baseSHA, "", false, commandToolchains{&progress}, &progress)
 	if err != nil {
 		t.Fatalf("Surfaces: %v\n%s", err, progress.String())
 	}

@@ -3,9 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
-
-	"github.com/spf13/cobra"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -24,10 +23,10 @@ const gateAPISurface = reviewdecision.GateAPISurface
 // component's toolchain and composes the environment its own code runs under:
 // the same resolution `scan` and `test` do, with its diagnostics on the
 // command's stderr.
-type commandToolchains struct{ cmd *cobra.Command }
+type commandToolchains struct{ stderr io.Writer }
 
 func (t commandToolchains) Ensure(ctx context.Context, dir string, cfg config.Config, components []component.Component) (toolchain.Envs, error) {
-	return ensureToolchains(ctx, t.cmd, dir, cfg, componentUnits(components))
+	return ensureToolchains(ctx, t.stderr, dir, cfg, componentUnits(components))
 }
 
 func (commandToolchains) CheckEnv(tc *toolchain.Env, c component.Component) []string {
@@ -114,4 +113,3 @@ func locate(findings []finding.Finding, dir string) []string {
 	}
 	return out
 }
-
