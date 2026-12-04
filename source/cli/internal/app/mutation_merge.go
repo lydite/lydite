@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/flow"
@@ -36,40 +36,34 @@ import (
 // can compute — survived == 0 for every component is survived == 0 for the
 // repository — so the row gates nothing and carries the counts and the elapsed
 // time that make a runtime budget a measured decision later.
-func newMutationMergeCmd() *cobra.Command {
-	var dir string
-	var reports []string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use:           "merge",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Fold a matrix of shards' mutation reports into one",
-		Long: `Fold the ` + documentName("mutation") + ` documents one or more shards wrote into a
+func newMutationMergeCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	reports := spec.StringSliceFlag("reports", "a "+runner.ReportDir+" directory one shard wrote; repeatable")
+	return &spec.Command{
+		Name:    "merge",
+		Summary: "Fold a matrix of shards' mutation reports into one",
+		Description: `Fold the ` + documentName("mutation") + ` documents one or more shards wrote into a
 single report.
 
 Each --reports directory is a ` + runner.ReportDir + ` directory a lydite mutation run wrote.
 Nothing from the repository is executed and nothing is fetched: the declaration
 says which components a complete run covers, and each shard's own rows say what
 became of the mutants it ran.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(reports) == 0 {
+		Flags: []spec.Flag{dir, reports},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			if len(reports.Get(inv)) == 0 {
 				return errors.New("no report directories: pass --reports <dir>, once per directory")
 			}
+			asJSON := inv.Output.JSON()
 			streamDiagnostics(asJSON)
-			rep, err := mergeMutationShards(cmd.Context(), dir, reports)
+			root := dir.Get(inv)
+			rep, err := mergeMutationShards(ctx, root, reports.Get(inv))
 			if err != nil {
 				return err
 			}
-			return renderReport(cmd, rep, dir, asJSON, noColor)
+			return renderReport(inv.Env.Stdout, rep, root, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	cmd.Flags().StringSliceVar(&reports, "reports", nil,
-		"a "+runner.ReportDir+" directory one shard wrote; repeatable")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // mutationWholeTreeRows are the gates a mutation run computes over the whole

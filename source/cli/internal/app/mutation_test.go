@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	cli "go.vipengele.org/cli/core"
+	"go.vipengele.org/cli/spec"
+
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
@@ -130,10 +133,20 @@ func TestARelativeStateRootBecomesAbsolute(t *testing.T) {
 func TestTheMutationCommandRegistersTheStateFlags(t *testing.T) {
 	cmd := newMutationCmd()
 	for _, name := range []string{"state-dir", "fresh"} {
-		if cmd.Flags().Lookup(name) == nil {
+		if flagNamed(cmd, name) == nil {
 			t.Errorf("--%s is not registered", name)
 		}
 	}
+}
+
+// flagNamed is the flag cmd itself declares under name, and nil for none.
+func flagNamed(cmd *spec.Command, name string) spec.Flag {
+	for _, f := range cmd.Flags {
+		if f.Name() == name {
+			return f
+		}
+	}
+	return nil
 }
 
 func testLog(t *testing.T) *componentLog {
@@ -437,23 +450,18 @@ func mutationShard(t *testing.T, rows ...ui.Row) string {
 
 func runMutationMerge(t *testing.T, root string, reports ...string) (ui.Document, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
 	args := []string{"mutation", "merge", "--dir", root, "--no-color", "--json"}
 	for _, r := range reports {
 		args = append(args, "--reports", r)
 	}
-	cmd.SetArgs(args)
-	err := cmd.Execute()
+	run := executeCmd(context.Background(), newMutationCmd(), args...)
 	var doc ui.Document
-	if out.Len() > 0 {
-		if decodeErr := json.Unmarshal(out.Bytes(), &doc); decodeErr != nil {
-			t.Fatalf("the fold emitted no document: %v\n%s", decodeErr, out.String())
+	if run.Stdout != "" {
+		if decodeErr := json.Unmarshal([]byte(run.Stdout), &doc); decodeErr != nil {
+			t.Fatalf("the fold emitted no document: %v\n%s", decodeErr, run.Stdout)
 		}
 	}
-	return doc, err
+	return doc, run.Err
 }
 
 func rowNamed(doc ui.Document, label string) (ui.Row, bool) {
@@ -820,17 +828,12 @@ func mutationRepo(t *testing.T, decl string) string {
 
 func runMutationCmd(t *testing.T, args ...string) (ui.Document, string, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(append([]string{"mutation", "--no-color", "--json"}, args...))
-	err := cmd.Execute()
+	run := executeCmd(context.Background(), newMutationCmd(), append([]string{"mutation", "--no-color", "--json"}, args...)...)
 	var doc ui.Document
-	if out.Len() > 0 {
-		_ = json.Unmarshal(out.Bytes(), &doc)
+	if run.Stdout != "" {
+		_ = json.Unmarshal([]byte(run.Stdout), &doc)
 	}
-	return doc, errOut.String(), err
+	return doc, run.Stderr, run.Err
 }
 
 // A repository that declares no component is reported rather than silently
@@ -909,7 +912,7 @@ func TestADeclinedMutationDocumentRendersAsADeclinedSection(t *testing.T) {
 func TestAFlagIsRefusedBeforeAnyWorkHappens(t *testing.T) {
 	root := mutationRepo(t, "components:\n  - name: app\n    dir: app\n    runner: go-test\n")
 	// The message and not merely that something failed. A flag the command
-	// never registered is refused by cobra as unknown, which is also an
+	// never registered is refused by the command line as unknown, which is also an
 	// error — so a test asserting only that one occurred passes over a run
 	// that lost the flag entirely.
 	for _, c := range []struct {
@@ -1401,7 +1404,7 @@ func TestTheAsideNamesOnlyTheMutantsThatAreThere(t *testing.T) {
 // author who places it on the line above, or lets Biome relocate it, gets a
 // mutant the gate never reads the marker for.
 func TestTheHelpTextExplainsWhereTheMarkerGoes(t *testing.T) {
-	long := newMutationCmd().Long
+	long := newMutationCmd().Description
 	for _, want := range []string{
 		"trailing the mutated line",
 		"every innermost mutant",
@@ -1523,11 +1526,7 @@ func TestUnderJSONAToolsLiveOutputGoesToStderr(t *testing.T) {
 			executil.StreamTo(os.Stdout)
 			t.Cleanup(func() { executil.StreamTo(os.Stdout) })
 			got := capturedStderr(t, func() {
-				cmd := newRootCmd()
-				cmd.SetOut(&bytes.Buffer{})
-				cmd.SetErr(&bytes.Buffer{})
-				cmd.SetArgs(c.args)
-				_ = cmd.Execute()
+				_ = executeCmd(t.Context(), newMutationCmd(), c.args...)
 				executil.Run(t.Context(), root, "sh", "-c", "echo "+probe)
 			})
 			if !strings.Contains(got, probe) {
@@ -1539,7 +1538,7 @@ func TestUnderJSONAToolsLiveOutputGoesToStderr(t *testing.T) {
 
 // capturedStderr runs during with the process's own stderr replaced, which is
 // the only way to see what a command wrote there rather than to the writer
-// cobra was given. One test at a time: os.Stderr is process-wide.
+// its invocation was given. One test at a time: os.Stderr is process-wide.
 func capturedStderr(t *testing.T, during func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -1809,13 +1808,14 @@ func TestABaseBranchAndABaseSHATogetherAreRefused(t *testing.T) {
 	root := mutationRepo(t, "components:\n  - name: app\n    dir: app\n    runner: go-test\n")
 	// Both of them resolvable in this fixture, so what is under test is the
 	// refusal rather than one of the two failing on its own.
-	_, _, err := runMutationCmd(t, "--dir", root, "--base-branch", "main", "--base-sha", "HEAD")
-	if err == nil {
-		t.Fatal("both bases were accepted, so one of them silently decided the range")
+	run := executeCmd(context.Background(), newMutationCmd(),
+		"mutation", "--no-color", "--json", "--dir", root, "--base-branch", "main", "--base-sha", "HEAD")
+	if run.Code != cli.ExitUsage {
+		t.Fatalf("exit = %d, want the command line refused; both bases were accepted, so one of them silently decided the range\nstderr: %s", run.Code, run.Stderr)
 	}
 	for _, want := range []string{"base-branch", "base-sha"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the run failed with %q, want it to name %s", err, want)
+		if !strings.Contains(run.Stderr, want) {
+			t.Errorf("the run was refused with %q, want it to name %s", run.Stderr, want)
 		}
 	}
 }
@@ -2066,12 +2066,12 @@ func TestAComponentThatCouldNotRunFailsUnderNoGateToo(t *testing.T) {
 // default: mutation gates unless a caller says otherwise, and a run that
 // forgot the flag gates exactly as it does today.
 func TestMutationGatesUnlessNoGateIsPassed(t *testing.T) {
-	flag := newMutationCmd().Flags().Lookup("no-gate")
+	flag := flagNamed(newMutationCmd(), "no-gate")
 	if flag == nil {
 		t.Fatal("mutation declares no --no-gate, so the post-merge run has no way to record without gating")
 	}
-	if flag.DefValue != "false" {
-		t.Errorf("--no-gate defaults to %q, want a run that gates unless asked otherwise", flag.DefValue)
+	if def, _ := flag.DefaultValue().(bool); def {
+		t.Errorf("--no-gate defaults to %v, want a run that gates unless asked otherwise", flag.DefaultValue())
 	}
 }
 
@@ -2204,10 +2204,8 @@ func TestARunWritesMutantsJSONAndIgnoresItsOwnReports(t *testing.T) {
 // not offer up.
 func TestRecordMutantsIgnoresItsOwnReportsWithNoOtherWriter(t *testing.T) {
 	root := mutationRepo(t, "components:\n  - name: app\n    dir: app\n    runner: go-test\n")
-	cmd := newRootCmd()
 	var errOut bytes.Buffer
-	cmd.SetErr(&errOut)
-	if err := recordMutants(context.Background(), cmd, root, nil); err != nil {
+	if err := recordMutants(context.Background(), &errOut, root, nil); err != nil {
 		t.Fatalf("recordMutants failed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(reportsDir(root), ".gitignore")); err != nil {

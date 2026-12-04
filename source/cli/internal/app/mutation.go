@@ -9,16 +9,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
@@ -50,18 +48,70 @@ import (
 // instrumented variant is both that baseline and where the executed lines come
 // from. So each component's instrumented run happens here, once, and the test
 // matrix's copy of it runs beside this one rather than ahead of it.
-func newMutationCmd() *cobra.Command {
-	var dir string
-	var components []string
-	var asJSON, noColor, stream, onlyAffected, declined, noGate, fresh bool
-	var concurrency, baseBranch, baseSHA, memory, stateDir string
-	var timeout, deadline time.Duration
-	cmd := &cobra.Command{
-		Use:           "mutation",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Change each component's changed code and ask whether its tests notice",
-		Long: `Mutate the lines this change touched, and run each component's suite against them.
+//
+// An interrupt cancels the run's ctx rather than killing the process where it
+// stands, for the reason it does under `lydite test`: this command starts a
+// component's compose stack and removes it in a deferred teardown, and a signal
+// that skipped those defers would leave one stack per started component holding
+// the ports the next run has to bind.
+func newMutationCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	components := spec.StringSliceFlag("component",
+		"component this run is responsible for; repeatable, and every declared component by default")
+	concurrency := spec.StringFlag("concurrency", `how many suites to run at once, or "max" for no bound`,
+		spec.Default(strconv.Itoa(defaultConcurrency)))
+	onlyAffected := spec.BoolFlag("affected",
+		"of the components this run is responsible for, mutate only those the change against the base could have broken")
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	// The base a caller states rather than one lydite discovers. A post-merge
+	// run is where the difference is load-bearing: on the default branch the
+	// merge-base against the default branch is HEAD itself, so a run there has
+	// no diff and nothing to mutate.
+	baseSHA := spec.StringFlag("base-sha",
+		"exact commit the change is measured against, as a SHA or a relative ref such as HEAD~1; "+
+			"resolved with git rev-parse and never fetched, so no merge-base is computed")
+	// Overrides the budget derived from the component's own baseline. A
+	// number nobody measured is what ADR 0027 refuses as a runtime budget;
+	// this is the escape for a suite whose own timing is not representative,
+	// and it is a flag rather than a key for the reason --concurrency is.
+	timeout := spec.DurationFlag("timeout",
+		"how long one mutant's suite may run before it counts as killed; derived from the component's own baseline by default")
+	// The same escape as --timeout, for the other half of what bounds a
+	// mutant: a suite whose own peak is not representative of what its mutants
+	// need. A bound below what the component's baseline itself held leaves the
+	// component unmeasured rather than reporting every mutant as killed.
+	memory := spec.StringFlag("memory",
+		"how much memory one mutant's suite may hold before it counts as killed, e.g. 4GiB; derived from the component's own baseline by default")
+	// Measured from the process's start rather than from the first mutant, so
+	// provisioning, the base, the baselines and the setup all count against it:
+	// set below a job's own timeout, it is the point a run stops and keeps what
+	// it measured rather than being killed and keeping nothing. See ADR 0075.
+	deadline := spec.DurationFlag("deadline",
+		"how long after lydite starts to stop dispatching mutants and cancel those in flight, "+
+			"keeping every verdict reached for a rerun to resume from and exiting 3 if any went unmeasured; no deadline by default")
+	stream := spec.BoolFlag("stream", "mirror each component's output to stderr as it runs, as well as to its log")
+	declined := spec.BoolFlag("declined",
+		"write a report saying this repository declined mutation testing for this run, and do nothing else")
+	// The post-merge run, where a survivor is history rather than a verdict:
+	// the change has landed, the branch is gone, and the remedy a failing row
+	// prints is addressed to a pull request that no longer exists. Only a
+	// completed measurement stops voting — a variant that is not runnable, an
+	// unresolvable base and every error still fail, which is the family a
+	// `continue-on-error` on the step could not tell a survivor from. Spelled
+	// as the negation of a default because mutation gates by default, the way
+	// `lydite test`'s --no-coverage is. See ADR 0048.
+	noGate := spec.BoolFlag("no-gate",
+		"measure and record every mutant as usual, and let no survivor fail the command")
+	stateDir := spec.StringFlag("state-dir",
+		"root under which each component's resumable verdicts are kept, also named by $"+mutationStateEnv+
+			"; a cache directory keyed by the scan root by default")
+	fresh := spec.BoolFlag("fresh",
+		"discard the recorded state of each component and measure every mutant again")
+
+	return &spec.Command{
+		Name:    "mutation",
+		Summary: "Change each component's changed code and ask whether its tests notice",
+		Description: `Mutate the lines this change touched, and run each component's suite against them.
 
 Coverage measures execution. A test that calls a function and asserts nothing
 scores full marks on every line it touches; a mutant is a single deliberate
@@ -90,43 +140,40 @@ reads "N of M measured, rerun to resume", and the command exits 3 — under
 --no-gate too, because an unmeasured row does not vote and a job that ran out
 of time must not exit as green as one that measured everything. A survivor
 already found still fails the run, and then it exits 1.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Flags: []spec.Flag{dir, components, concurrency, onlyAffected, baseBranch, baseSHA,
+			timeout, memory, deadline, stream, declined, noGate, stateDir, fresh},
+		// Two answers to one question. Picking a winner silently would let a
+		// mis-wired workflow mutate a range nobody asked for.
+		FlagGroups: []spec.FlagGroup{{Kind: spec.MutuallyExclusive, Flags: []string{"base-branch", "base-sha"}}},
+		Commands:   []*spec.Command{newMutationMergeCmd()},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			asJSON := inv.Output.JSON()
+			color := inv.Output.Color(spec.Stdout)
 			streamDiagnostics(asJSON)
 			rep := ui.NewReport("mutation")
+			root := dir.Get(inv)
 
-			// Checked before anything else in this RunE, and answered with
+			// Checked before anything else in this run, and answered with
 			// no component loaded, planned, scheduled or built: a repository
 			// that told CI not to run mutation this run has nothing here to
 			// measure, and the row says so rather than the section going
 			// missing the way an unrun job would leave it. See ADR 0044.
-			if declined {
+			if declined.Get(inv) {
 				rep.Add(ui.Row{Status: ui.StatusDeclined, Label: "mutation", Value: "declined for this run"})
-				return renderReport(cmd, rep, dir, asJSON, noColor)
+				return renderReport(inv.Env.Stdout, rep, root, asJSON, color)
 			}
 
-			// The same interrupt handling `lydite test` installs, and for the
-			// same reason: this command starts a component's compose stack
-			// and removes it in a deferred teardown, so a signal that skipped
-			// those defers would leave one stack per started component
-			// holding the ports the next run has to bind.
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			go func() {
-				<-ctx.Done()
-				stop() // [lydite:exclude_from_mutation][its only effect is to restore the default disposition for the second interrupt, and a test that observed that would be a test signalling the test binary to death]
-			}()
-
-			limit, err := resolveConcurrency(concurrency)
+			limit, err := resolveConcurrency(concurrency.Get(inv))
 			if err != nil {
 				return err
 			}
-			if timeout < 0 {
-				return fmt.Errorf("--timeout must not be negative, got %s", timeout)
+			if t := timeout.Get(inv); t < 0 {
+				return fmt.Errorf("--timeout must not be negative, got %s", t)
 			}
-			if deadline < 0 {
-				return fmt.Errorf("--deadline must not be negative, got %s", deadline)
+			if d := deadline.Get(inv); d < 0 {
+				return fmt.Errorf("--deadline must not be negative, got %s", d)
 			}
-			maxMemory, err := parseBytes(memory)
+			maxMemory, err := parseBytes(memory.Get(inv))
 			if err != nil {
 				return fmt.Errorf("--memory: %w", err)
 			}
@@ -136,37 +183,38 @@ already found still fails the run, and then it exits 1.`,
 			// the fix rather than mutating nothing and reporting a pass.
 			// --base-sha names the commit outright and --base-branch asks where
 			// this branch diverged from one; they answer the same question two
-			// ways, which is why cobra refuses both at once.
+			// ways, which is why the command line refuses both at once.
 			mutate, err := mutationflow.New()
 			if err != nil {
 				return err
 			}
 			// The environment is read here and nowhere below: the stages
 			// receive the resolved root as a field.
-			scanRoot, err := filepath.Abs(dir)
+			scanRoot, err := filepath.Abs(root)
 			if err != nil {
 				return err
 			}
-			resolvedState, build := resumeInputs(scanRoot, stateDir, os.Getenv(mutationStateEnv),
+			resolvedState, build := resumeInputs(scanRoot, stateDir.Get(inv), os.Getenv(mutationStateEnv),
 				os.UserCacheDir, processBuild, os.Stderr)
+			own := components.Get(inv)
 			r, err := mutate.Run(ctx, mutationflow.Params{
-				Dir:           dir,
-				Components:    components,
-				Toolchains:    commandToolchains{cmd},
-				BaseBranch:    baseBranch,
-				BaseSHA:       baseSHA,
-				OnlyAffected:  onlyAffected,
+				Dir:           root,
+				Components:    own,
+				Toolchains:    commandToolchains{inv.Env.Stderr},
+				BaseBranch:    baseBranch.Get(inv),
+				BaseSHA:       baseSHA.Get(inv),
+				OnlyAffected:  onlyAffected.Get(inv),
 				Affected:      affectedFrom,
 				Shape:         mutationShape{},
 				Lifecycle:     &mutationLifecycle{},
 				Limit:         limit,
-				Timeout:       timeout,
+				Timeout:       timeout.Get(inv),
 				Memory:        maxMemory,
-				Deadline:      deadlineAt(processStart, deadline),
+				Deadline:      deadlineAt(processStart, deadline.Get(inv)),
 				StateDir:      resolvedState,
 				LyditeVersion: build,
-				Fresh:         fresh,
-				Stream:        stream,
+				Fresh:         fresh.Get(inv),
+				Stream:        stream.Get(inv),
 				// The process's own stderr, where a declaration that matched
 				// no mutant is named beside the per-component mirror.
 				Diagnostics: os.Stderr,
@@ -181,7 +229,7 @@ already found still fails the run, and then it exits 1.`,
 			if !loaded.Declared {
 				rep.Add(ui.Row{Status: ui.StatusUnmeasured, Label: "mutation",
 					Value: "no components declared in " + component.FileName})
-				return renderReport(cmd, rep, dir, asJSON, noColor)
+				return renderReport(inv.Env.Stdout, rep, root, asJSON, color)
 			}
 			selection, err := flow.Output[mutationstages.SelectAffectedOut](r, mutationflow.StageSelectAffected)
 			if err != nil {
@@ -192,82 +240,23 @@ already found still fails the run, and then it exits 1.`,
 				return err
 			}
 			kept := addMutationRows(rep, selection, ran, mutationReporting{
-				onlyAffected: onlyAffected,
+				onlyAffected: onlyAffected.Get(inv),
 				declared:     len(loaded.File.Components),
 				limit:        limit,
-				noGate:       noGate,
+				noGate:       noGate.Get(inv),
 				// A run responsible for part of the declaration emits no
 				// summary row, for the reason it emits no coverage(repo):
 				// the figure counts over the whole repository, and a shard
 				// holding two of four components would publish its own two
 				// under a label about all of them.
-				summary: len(components) == 0,
+				summary: len(own) == 0,
 			})
-			if err := recordMutants(ctx, cmd, dir, kept); err != nil {
+			if err := recordMutants(ctx, inv.Env.Stderr, root, kept); err != nil {
 				return err
 			}
-			return renderReport(cmd, rep, dir, asJSON, noColor)
+			return renderReport(inv.Env.Stdout, rep, root, asJSON, color)
 		},
 	}
-	cmd.AddCommand(newMutationMergeCmd())
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	cmd.Flags().StringSliceVar(&components, "component", nil,
-		"component this run is responsible for; repeatable, and every declared component by default")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	cmd.Flags().StringVar(&concurrency, "concurrency", strconv.Itoa(defaultConcurrency),
-		`how many suites to run at once, or "max" for no bound`)
-	cmd.Flags().BoolVar(&onlyAffected, "affected", false,
-		"of the components this run is responsible for, mutate only those the change against the base could have broken")
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	// The base a caller states rather than one lydite discovers. A post-merge
-	// run is where the difference is load-bearing: on the default branch the
-	// merge-base against the default branch is HEAD itself, so a run there has
-	// no diff and nothing to mutate.
-	cmd.Flags().StringVar(&baseSHA, "base-sha", "",
-		"exact commit the change is measured against, as a SHA or a relative ref such as HEAD~1; "+
-			"resolved with git rev-parse and never fetched, so no merge-base is computed")
-	// Two answers to one question. Picking a winner silently would let a
-	// mis-wired workflow mutate a range nobody asked for.
-	cmd.MarkFlagsMutuallyExclusive("base-branch", "base-sha")
-	// Overrides the budget derived from the component's own baseline. A
-	// number nobody measured is what ADR 0027 refuses as a runtime budget;
-	// this is the escape for a suite whose own timing is not representative,
-	// and it is a flag rather than a key for the reason --concurrency is.
-	cmd.Flags().DurationVar(&timeout, "timeout", 0,
-		"how long one mutant's suite may run before it counts as killed; derived from the component's own baseline by default")
-	// The same escape as --timeout, for the other half of what bounds a
-	// mutant: a suite whose own peak is not representative of what its mutants
-	// need. A bound below what the component's baseline itself held leaves the
-	// component unmeasured rather than reporting every mutant as killed.
-	cmd.Flags().StringVar(&memory, "memory", "",
-		"how much memory one mutant's suite may hold before it counts as killed, e.g. 4GiB; derived from the component's own baseline by default")
-	// Measured from the process's start rather than from the first mutant, so
-	// provisioning, the base, the baselines and the setup all count against it:
-	// set below a job's own timeout, it is the point a run stops and keeps what
-	// it measured rather than being killed and keeping nothing. See ADR 0075.
-	cmd.Flags().DurationVar(&deadline, "deadline", 0,
-		"how long after lydite starts to stop dispatching mutants and cancel those in flight, "+
-			"keeping every verdict reached for a rerun to resume from and exiting 3 if any went unmeasured; no deadline by default")
-	cmd.Flags().BoolVar(&stream, "stream", false, "mirror each component's output to stderr as it runs, as well as to its log")
-	cmd.Flags().BoolVar(&declined, "declined", false,
-		"write a report saying this repository declined mutation testing for this run, and do nothing else")
-	// The post-merge run, where a survivor is history rather than a verdict:
-	// the change has landed, the branch is gone, and the remedy a failing row
-	// prints is addressed to a pull request that no longer exists. Only a
-	// completed measurement stops voting — a variant that is not runnable, an
-	// unresolvable base and every error still fail, which is the family a
-	// `continue-on-error` on the step could not tell a survivor from. Spelled
-	// as the negation of a default because mutation gates by default, the way
-	// `lydite test`'s --no-coverage is. See ADR 0048.
-	cmd.Flags().BoolVar(&noGate, "no-gate", false,
-		"measure and record every mutant as usual, and let no survivor fail the command")
-	cmd.Flags().StringVar(&stateDir, "state-dir", "",
-		"root under which each component's resumable verdicts are kept, also named by $"+mutationStateEnv+
-			"; a cache directory keyed by the scan root by default")
-	cmd.Flags().BoolVar(&fresh, "fresh", false,
-		"discard the recorded state of each component and measure every mutant again")
-	return cmd
 }
 
 // processStart is when this process started, as near as the process can tell:
@@ -415,7 +404,7 @@ func (m componentMutation) kept() bool { return m.ran || m.incomplete }
 // mutants ran, their verdict is in the report, and losing the byproduct is not
 // a reason to discard it. The one error returned is the record flow itself
 // failing to build or start.
-func recordMutants(ctx context.Context, cmd *cobra.Command, dir string, kept []mutationstages.ComponentOutcome) error {
+func recordMutants(ctx context.Context, stderr io.Writer, dir string, kept []mutationstages.ComponentOutcome) error {
 	record, err := mutationflow.NewRecord()
 	if err != nil {
 		return err
@@ -428,8 +417,8 @@ func recordMutants(ctx context.Context, cmd *cobra.Command, dir string, kept []m
 			return nil
 		},
 		Outcomes: kept,
-		Warnings: cmd.ErrOrStderr(),
-		Ruleset:  rulesetIdentity(dir, cmd.ErrOrStderr()),
+		Warnings: stderr,
+		Ruleset:  rulesetIdentity(dir, stderr),
 	}.Inputs())
 	return mutationError(err)
 }
