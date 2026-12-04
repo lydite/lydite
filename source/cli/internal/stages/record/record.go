@@ -27,6 +27,7 @@ import (
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/ruleset"
 )
 
 // Measurements is what a `lydite test` run measured, as far as a recording
@@ -48,6 +49,9 @@ type Measurements struct {
 	// everything that says how one run arrived at an entry dropped. The
 	// reader takes it, because the document's own type decides what that is.
 	Snapshot gitstate.Snapshot
+	// Ruleset names the rules the measuring run read, nil when the document
+	// names none.
+	Ruleset *ruleset.Identity
 }
 
 // Measurement is one component's entry in Measurements.
@@ -72,6 +76,9 @@ type Mutants struct {
 	// Components is the counts for each component that ran. A component that
 	// did not run is absent, never present with zeros.
 	Components map[string]MutantCounts
+	// Ruleset names the rules the mutants were generated and judged under,
+	// nil when the document names none.
+	Ruleset *ruleset.Identity
 }
 
 // MutantCounts is what became of one component's mutants, and how long that
@@ -95,6 +102,9 @@ type Scan struct {
 	// Crashed is every gate that did not finish a trustworthy scan, whose
 	// findings are therefore not a complete answer.
 	Crashed []finding.Crash
+	// Ruleset names the rules the scan ran under, nil when the document names
+	// none.
+	Ruleset *ruleset.Identity
 }
 
 // ReportReader reads and folds the documents a recording's report directories

@@ -11,6 +11,7 @@ import (
 
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/ruleset"
 )
 
 // recordRead is one document's answer from recordReader: its value, or the
@@ -390,5 +391,83 @@ func TestADocumentThatWillNotParseIsReportedRatherThanReadAsAbsent(t *testing.T)
 		if err == nil || errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s error = %v, want the parse failure rather than an absence", name, err)
 		}
+	}
+}
+
+// The ruleset is the one every document read names. A document naming none,
+// or two naming different ones, withdraws it, and the reason names the kind of
+// document that did — never a version or a digest. A document that could not
+// be read is not one the recording carries, so it has no say.
+func TestReadReportsAgreesTheRulesetOverEveryDocumentRead(t *testing.T) {
+	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	same := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:def"}
+	measured := func(id *ruleset.Identity) recordRead[Measurements] {
+		return recordRead[Measurements]{value: Measurements{Tree: "deadbeef", Ruleset: id}}
+	}
+	scanned := func(id *ruleset.Identity) recordRead[Scan] { return recordRead[Scan]{value: Scan{Ruleset: id}} }
+	mutated := func(id *ruleset.Identity) recordRead[Mutants] {
+		return recordRead[Mutants]{value: Mutants{Tree: "deadbeef", Ruleset: id}}
+	}
+	for _, c := range []struct {
+		name         string
+		measurements map[string]recordRead[Measurements]
+		scans        map[string]recordRead[Scan]
+		mutants      map[string]recordRead[Mutants]
+		want         *ruleset.Identity
+		reason       string
+	}{
+		{
+			name:         "every document agrees",
+			measurements: map[string]recordRead[Measurements]{"a": measured(id), "b": measured(same)},
+			scans:        map[string]recordRead[Scan]{"c": scanned(same)},
+			mutants:      map[string]recordRead[Mutants]{"c": mutated(same)},
+			want:         id,
+		},
+		{
+			name: "an unreadable document has no say",
+			measurements: map[string]recordRead[Measurements]{
+				"a": measured(id), "b": {value: Measurements{Ruleset: other}, err: errors.New("b/measurements.json: unexpected EOF")},
+			},
+			want: id,
+		},
+		{
+			name:         "the measurements disagree",
+			measurements: map[string]recordRead[Measurements]{"a": measured(id), "b": measured(other)},
+			reason:       "no ruleset identity: the measurements documents disagree",
+		},
+		{
+			name:         "a measurements document carries none",
+			measurements: map[string]recordRead[Measurements]{"a": measured(id), "b": measured(nil)},
+			reason:       "no ruleset identity: a measurements document carries none",
+		},
+		{
+			name:         "a scan document carries none",
+			measurements: map[string]recordRead[Measurements]{"a": measured(id)},
+			scans:        map[string]recordRead[Scan]{"c": scanned(nil)},
+			reason:       "no ruleset identity: a scan document carries none",
+		},
+		{
+			name:         "the mutant counts disagree with the measurements",
+			measurements: map[string]recordRead[Measurements]{"a": measured(id)},
+			scans:        map[string]recordRead[Scan]{"c": scanned(same)},
+			mutants:      map[string]recordRead[Mutants]{"c": mutated(other)},
+			reason:       "no ruleset identity: the measurements and mutant-counts documents disagree",
+		},
+		{
+			name:   "nothing was read",
+			reason: "no ruleset identity: no document was read",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reader := &recordReader{t: t, measurements: c.measurements, scans: c.scans, mutants: c.mutants}
+			out, err := ReadReports(context.Background(), ReadReportsIn{Reader: reader, Reports: []string{"a", "b", "c"}})
+			if err != nil {
+				t.Fatalf("ReadReports: %v", err)
+			}
+			if !reflect.DeepEqual(out.Ruleset, c.want) || out.RulesetReason != c.reason {
+				t.Errorf("ruleset = %+v, %q; want %+v, %q", out.Ruleset, out.RulesetReason, c.want, c.reason)
+			}
+		})
 	}
 }

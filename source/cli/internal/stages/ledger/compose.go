@@ -9,6 +9,7 @@ import (
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
+	"lydite/lydite/internal/ruleset"
 )
 
 // ComposeRecordsIn is every scalar a recording carries, the findings it
@@ -30,6 +31,10 @@ type ComposeRecordsIn struct {
 	Scope map[ledger.FindingBucket]bool
 	// Found is every located claim the recording's scan made.
 	Found []finding.Finding
+	// Ruleset is the ruleset the documents the recording read agree on, nil
+	// when they agree on none. It is carried from them and never computed
+	// here: the recording measured nothing itself.
+	Ruleset *ruleset.Identity
 }
 
 // ComposeRecordsOut is the quality history the recording appends, and why
@@ -89,6 +94,7 @@ func ComposeRecords(ctx context.Context, in ComposeRecordsIn) (ComposeRecordsOut
 		Parent:       head.Parent,
 		Tree:         head.Tree,
 		Branch:       branch,
+		Ruleset:      in.Ruleset,
 		Components:   in.Components,
 		RootFindings: in.RootFindings,
 	}

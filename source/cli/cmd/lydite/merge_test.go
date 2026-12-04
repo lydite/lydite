@@ -1053,7 +1053,7 @@ func TestMergeCarriesTheRulesetItsShardsAgreeOn(t *testing.T) {
 func TestMergeNamesNoRulesetWhereItsShardsDoNotAgree(t *testing.T) {
 	other := &ruleset.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
 	for _, c := range []struct {
-		name               string
+		name                string
 		report, measurement *ruleset.Identity
 	}{
 		{"a report naming another", other, shardsRuleset},

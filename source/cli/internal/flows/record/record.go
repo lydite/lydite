@@ -102,8 +102,10 @@ func (p Params) Inputs() flow.Inputs {
 //
 // compose-ledger-inputs turns what the recording measured into the ledger's
 // own vocabulary — each component's scalars, and which finding buckets were
-// in scope — and compose-records composes the history from those alone.
-// compose-records reads compose-ledger-inputs' output under the same one
+// in scope — and compose-records composes the history from those, and from
+// the ruleset read-reports agreed over the documents. That ruleset is carried,
+// never computed: the recording measures nothing, so the only rules it can
+// name are the ones the measuring run named. compose-records reads compose-ledger-inputs' output under the same one
 // condition and needs no second: whenever that condition holds,
 // compose-ledger-inputs held it too and ran, and it fails the run on any error
 // of its own, so its output is always there to read.
@@ -169,6 +171,7 @@ func New() (*flow.Flow, error) {
 		With("RootFindings", flow.FromStage(StageComposeLedgerInputs, "RootFindings")).
 		With("Scope", flow.FromStage(StageComposeLedgerInputs, "Scope")).
 		With("Found", found).
+		With("Ruleset", flow.FromStage(StageReadReports, "Ruleset")).
 		Stage(StageDecideBaseline, recordstages.DecideBaseline).
 		When(bound).
 		With("Dir", dir).
