@@ -598,6 +598,9 @@ func TestWithoutStateLeavesTheListingAloneWhenPathsCannotBeResolved(t *testing.T
 	if err := os.Remove(gone); err != nil {
 		t.Skipf("the working directory cannot be removed here: %v", err)
 	}
+	if _, err := os.Getwd(); err == nil {
+		t.Skip("this platform still resolves a working directory that has been removed")
+	}
 	files := []string{"a.go", "state/x"}
 	abs := t.TempDir()
 	if got := withoutState(files, ".", "state"); !slices.Equal(got, files) {
