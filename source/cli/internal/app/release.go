@@ -69,7 +69,7 @@ undeclared break is caught by ` + "`lydite review`" + ` at pull-request time.`,
 const declarationsLabel = "declared breaks"
 
 func runReleaseCheck(ctx context.Context, stdout io.Writer, dir, tag string, asJSON, color bool) error {
-	streamDiagnostics(asJSON) // [lydite:exclude_from_mutation][every command calls this by convention, but release check runs no executil.Run that could stream — nothing here observes whether it ran]
+	streamDiagnostics(asJSON) // [lydite:exclude_from_mutation][every command calls this by convention, but release check runs git only through executil.RunQuiet, which never streams — nothing here observes whether it ran]
 
 	check, err := releaseflow.New()
 	if err != nil {

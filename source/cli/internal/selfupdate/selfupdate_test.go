@@ -191,9 +191,15 @@ func TestWithNoTrustedKeysIsInvalidRatherThanUnsigned(t *testing.T) {
 func TestNewGivesABareReleaseVersionItsV(t *testing.T) {
 	for in, want := range map[string]string{
 		"1.2.3":  "v1.2.3",
+		"0.1.0":  "v0.1.0",
+		"9.9.9":  "v9.9.9",
 		"v1.2.3": "v1.2.3",
 		"dev":    "dev",
 		"":       "",
+		// '/' and ':' are the bytes either side of the digits, so they hold
+		// the range's bounds where they are.
+		"/x": "/x",
+		":x": ":x",
 	} {
 		if got := New(in).Version; got != want {
 			t.Errorf("New(%q).Version = %q, want %q", in, got, want)
