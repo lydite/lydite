@@ -1,5 +1,7 @@
 # The dashboard signs in through a Worker that keeps the refresh token in an HttpOnly cookie
 
+> **Status:** belongs to the Console per [ADR 0082](0082-the-report-renders-shared-widgets-over-a-data-source-and-the-console-leaves-lydite.md). The Worker stays deployed from this repository until the Console's own repository takes it over.
+
 [ADR 0009](0009-quality-history-storage-and-access.md) has the dashboard read the ledger with the
 *viewer's* GitHub credentials, so lydite holds none of anyone's data. A GitHub App's user-to-server
 flow needs a client secret to exchange a code, and a static bundle cannot hold one. Something

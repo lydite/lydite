@@ -1,5 +1,7 @@
 # Quality history is stored in the repo and read with the viewer's own GitHub credentials
 
+> **Status:** partly superseded by [ADR 0082](0082-the-report-renders-shared-widgets-over-a-data-source-and-the-console-leaves-lydite.md). The ledger, cache, projection and snapshot hold; the hosted dashboard and its access model belong to the Console, outside this repository, and lydite keeps the offline Report.
+
 lydite is growing a dashboard: coverage over time, tests run vs. failed, CRAP, and finding
 counts per branch — the reporting Codecov and Semgrep AppSec Platform provide today, brought
 in-house so lydite stops depending on two external services for data it already computes
