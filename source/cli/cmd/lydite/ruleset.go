@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -113,7 +112,7 @@ func computeRulesetIdentity(root string, diagnostics io.Writer) *ruleset.Identit
 	if err != nil {
 		return fail(component.FileName)
 	}
-	build, err := lyditeVersion(version, os.Executable, openExecutable)
+	build, err := processBuild()
 	if err != nil {
 		return fail("the lydite version")
 	}

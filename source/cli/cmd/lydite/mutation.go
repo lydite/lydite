@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -146,8 +147,8 @@ already found still fails the run, and then it exits 1.`,
 			if err != nil {
 				return err
 			}
-			resolvedState, build := resumeInputs(scanRoot, stateDir, os.Getenv(mutationStateEnv), version,
-				os.UserCacheDir, os.Executable, openExecutable, os.Stderr)
+			resolvedState, build := resumeInputs(scanRoot, stateDir, os.Getenv(mutationStateEnv),
+				os.UserCacheDir, processBuild, os.Stderr)
 			r, err := mutate.Run(ctx, mutationflow.Params{
 				Dir:           dir,
 				Components:    components,
@@ -294,13 +295,13 @@ func openExecutable(path string) (io.ReadCloser, error) {
 // root, and the name of the lydite whose verdicts it would reuse. What cannot
 // be resolved switches resuming off, with a line on w saying why, and never
 // fails the run.
-func resumeInputs(scanRoot, flag, env, version string, userCacheDir, executable func() (string, error),
-	open func(string) (io.ReadCloser, error), w io.Writer) (stateDir, build string) {
+func resumeInputs(scanRoot, flag, env string, userCacheDir, buildName func() (string, error),
+	w io.Writer) (stateDir, build string) {
 	stateDir, note := resolveStateDir(flag, env, scanRoot, userCacheDir)
 	if note != "" {
 		_, _ = fmt.Fprintln(w, note)
 	}
-	build, err := lyditeVersion(version, executable, open)
+	build, err := buildName()
 	if err != nil {
 		_, _ = fmt.Fprintln(w, "mutation state is off: this dev build cannot be told apart from another: "+err.Error())
 		return "", ""
@@ -332,6 +333,13 @@ func resolveStateDir(flag, env, scanRoot string, userCacheDir func() (string, er
 	sum := sha256.Sum256([]byte(scanRoot))
 	return filepath.Join(cache, "lydite", "mutation", hex.EncodeToString(sum[:])), ""
 }
+
+// processBuild names this process's lydite once. A dev build is named by the
+// hash of its own executable, which is read in full, so the resume state and the
+// ruleset identity share one read instead of each hashing the binary.
+var processBuild = sync.OnceValues(func() (string, error) {
+	return lyditeVersion(version, os.Executable, openExecutable)
+})
 
 // lyditeVersion names the lydite whose verdicts a resumed run would reuse. A
 // release is its tag. A dev build is "dev" for every local build, so it is
