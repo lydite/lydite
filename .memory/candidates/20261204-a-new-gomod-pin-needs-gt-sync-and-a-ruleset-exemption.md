@@ -11,10 +11,10 @@ saw:
 Adding a pin entry to `.gt-repo.yaml` and running `gt repo sync` rewrites two generated files, not one:
 `.github/dependabot.yml` gains the Dependabot entry, and `.lydite/exemptions.yml`'s
 `dependency-version-bump` entry gains the pin's `go.mod` and `go.sum` in its `paths:`. Both are
-generated and never hand-edited. The `exemptions.yml` change cannot ride in the same pull request as anything
-else: a change that edits the exemption set may edit nothing else, and `lydite review` reports it as a
-failure (`describe` in `internal/stages/review/compose_status.go`). The pin's pull request therefore leaves
-`exemptions.yml` out, and the weekly `gt-sync` workflow opens the separate pull request that repairs it.
+generated and never hand-edited. That edit conflicts with the isolation gate: a change that edits the exemption set may edit nothing
+else, and `lydite review` reports it as a failure (`describe` in
+`internal/stages/review/compose_status.go`), while the gt governance check fails when the file is not the
+synced one. A pull request registering a new gomod pin satisfies one check or the other.
 
 `ruleset_test.go`'s `TestRulesetPinsCoverEveryDependabotDirectory` then fails for any Dependabot
 directory under `/source/cli/internal/` that no `rulesetPins()` key (the `PinnedInputs` of the
