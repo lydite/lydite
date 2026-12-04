@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -18,6 +19,7 @@ import (
 	"lydite/lydite/internal/flow"
 	scanflow "lydite/lydite/internal/flows/scan"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/gotool"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/orphan"
 	"lydite/lydite/internal/runner"
@@ -170,18 +172,53 @@ func TestScanRefusesARepositoryThatDeclaresNoComponents(t *testing.T) {
 
 // A cancelled run kills every scanner in flight, and a killed scanner reads as
 // a crashed check, so the report it would write says every check ran and
-// crashed. An interrupted scan writes no document at all.
+// crashed. The flow stops at the next stage boundary on its own; only a
+// cancellation landing inside the last stage returns without a stage error, so
+// that is where the command itself has to refuse to write a document. The
+// secret gate is the last stage, and its gitleaks here announces itself and then
+// blocks, so the cancellation lands while it runs.
 func TestAnInterruptedScanWritesNoReport(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	binDir, err := gotool.BinDir("gitleaks", secrets.PinnedInputs()["source/cli/internal/secrets/gitleaks-pin/gitleaks"], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	started := filepath.Join(cache, "started")
+	script := "#!/bin/sh\ntouch \"" + started + "\"\nexec sleep 60\n"
+	if err := os.WriteFile(filepath.Join(binDir, "gitleaks"), []byte(script), 0o700); err != nil { //nolint:gosec // a test executable
+		t.Fatal(err)
+	}
+
 	dir := t.TempDir()
-	writeLydite(t, dir, config.FileName, "semgrep:\n  enabled: false\nsecrets:\n  enabled: false\n")
+	writeLydite(t, dir, config.FileName, "semgrep:\n  enabled: false\n")
 	writeLydite(t, dir, component.FileName,
 		"components:\n  - name: legacy\n    dir: .\n    command: [\"make\", \"check\"]\n")
+	gitInit(t, dir)
+
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	defer cancel()
+	go func() {
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
 
 	run := executeCmd(ctx, newScanCmd(), "scan", "--dir", dir)
-	if !errors.Is(run.Err, context.Canceled) {
-		t.Fatalf("err = %v, want the interruption", run.Err)
+	if _, err := os.Stat(started); err != nil {
+		t.Fatalf("the scanner never started, so the cancellation did not land mid-check: %v", err)
+	}
+	if !errors.Is(run.Err, context.Canceled) || !strings.Contains(run.Err.Error(), "scan interrupted") {
+		t.Fatalf("err = %v, want the scan's own interruption error", run.Err)
 	}
 	if run.Stdout != "" {
 		t.Errorf("an interrupted scan rendered a report: %q", run.Stdout)
