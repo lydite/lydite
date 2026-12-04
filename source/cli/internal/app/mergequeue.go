@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
 	"lydite/lydite/internal/flow"
@@ -41,15 +42,21 @@ type doer = relay.Doer
 // branch's current exemptions, fingerprints the reasons it refers on, and asks
 // the relay to compare that against the fingerprint the originating pull
 // request's clearance recorded.
-func newQueueCmd() *cobra.Command {
-	var dir, eventPath, relayOrigin, base string
-	var noColor bool
-	cmd := &cobra.Command{
-		Use:           "queue",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Carry a clearance forward onto a merge-queue entry",
-		Long: `Carry a clearance forward onto a merge-queue entry.
+func newQueueCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+referral.FileName+" applies", spec.Default("."))
+	eventPath := spec.StringFlag("event", "merge_group payload to answer (defaults to GITHUB_EVENT_PATH)")
+	relayOrigin := spec.StringFlag("relay", "origin of the relay the comparison is submitted to")
+	// "auto" resolves the merge-base against the branch the payload says this
+	// entry is queued for, so this command needs no --base-branch of its own:
+	// the event names the branch, which is the dead end a workflow input
+	// evaluating to empty outside a pull_request run otherwise leaves.
+	base := spec.StringFlag("base",
+		`commit the decision is recomputed against ("auto" resolves the merge-base with the branch the entry is queued for)`,
+		spec.Default("auto"))
+	return &spec.Command{
+		Name:    "queue",
+		Summary: "Carry a clearance forward onto a merge-queue entry",
+		Description: `Carry a clearance forward onto a merge-queue entry.
 
 A merge queue replays the change onto the base branch's current tip, so the
 revision it builds carries no ` + clearance.Context + ` and no ` + clearance.ClearanceContext + `:
@@ -73,27 +80,17 @@ required — there is no fallback to a token this job does not have.
 
 The input is the merge_group payload the platform delivers, which a workflow
 writes to the path in GITHUB_EVENT_PATH.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runQueue(cmd.Context(), cmd, http.DefaultClient, queueOptions{
-				dir:       dir,
-				eventPath: eventPath,
-				relay:     relayOrigin,
-				base:      base,
-				noColor:   noColor,
+		Flags: []spec.Flag{dir, eventPath, relayOrigin, base},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runQueue(ctx, inv.Env.Stdout, http.DefaultClient, queueOptions{
+				dir:       dir.Get(inv),
+				eventPath: eventPath.Get(inv),
+				relay:     relayOrigin.Get(inv),
+				base:      base.Get(inv),
+				color:     inv.Output.Color(spec.Stdout),
 			})
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+referral.FileName+" applies")
-	cmd.Flags().StringVar(&eventPath, "event", "", "merge_group payload to answer (defaults to GITHUB_EVENT_PATH)")
-	cmd.Flags().StringVar(&relayOrigin, "relay", "", "origin of the relay the comparison is submitted to")
-	// "auto" resolves the merge-base against the branch the payload says this
-	// entry is queued for, so this command needs no --base-branch of its own:
-	// the event names the branch, which is the dead end a workflow input
-	// evaluating to empty outside a pull_request run otherwise leaves.
-	cmd.Flags().StringVar(&base, "base", "auto",
-		`commit the decision is recomputed against ("auto" resolves the merge-base with the branch the entry is queued for)`)
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // queueOptions is what runQueue was asked for.
@@ -102,10 +99,11 @@ type queueOptions struct {
 	eventPath string
 	relay     string
 	base      string
-	noColor   bool
+	// color is whether the report may be coloured.
+	color bool
 }
 
-func runQueue(ctx context.Context, cmd *cobra.Command, client doer, opt queueOptions) error {
+func runQueue(ctx context.Context, stdout io.Writer, client doer, opt queueOptions) error {
 	report := ui.NewReport("queue")
 
 	if opt.relay == "" {
@@ -140,7 +138,7 @@ func runQueue(ctx context.Context, cmd *cobra.Command, client doer, opt queueOpt
 	if err != nil {
 		return err
 	}
-	return writeReport(cmd, report, opt.noColor, rows...)
+	return writeReport(stdout, report, opt.color, rows...)
 }
 
 // queueError is a run's failure as this command reports it: the stage's own

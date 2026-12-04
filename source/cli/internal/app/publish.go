@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/flow"
 	publishflow "lydite/lydite/internal/flows/publish"
@@ -24,52 +24,46 @@ import (
 // refining the comment never needs a release of whatever posts it, which is
 // the coupling that made every change to the human surface a two-repository
 // release the last time.
-func newPublishCmd() *cobra.Command {
-	var (
-		reports []string
-		expect  []string
-		out     string
-		base    string
-	)
-	cmd := &cobra.Command{
-		Use:   "publish",
-		Short: "Render the standing pull-request comment from one or more report directories",
-		Long: "Render the standing pull-request comment from the report documents lydite wrote.\n\n" +
+func newPublishCmd() *spec.Command {
+	reports := spec.StringSliceFlag("reports", "a "+runner.ReportDir+" directory to read; repeatable")
+	expect := spec.StringSliceFlag("expect",
+		"a command this run expected a report from; repeatable, and unmeasured when none arrived")
+	out := spec.StringFlag("out", `file to write the comment to ("-" is stdout)`, spec.Default("-"))
+	base := spec.StringFlag("base", "commit the change was measured against, for the footer")
+	return &spec.Command{
+		Name:    "publish",
+		Summary: "Render the standing pull-request comment from one or more report directories",
+		Description: "Render the standing pull-request comment from the report documents lydite wrote.\n\n" +
 			"Each --reports directory is a " + runner.ReportDir + " directory: one per job that ran a\n" +
 			"lydite command, or one for every command when they shared a scan root. Nothing is\n" +
 			"posted — the markdown goes to --out, and posting it is a separate step.\n\n" +
 			"--expect names the commands this run was supposed to produce a report for. One that\n" +
 			"reaches no --reports directory at all renders as an unmeasured section naming it,\n" +
 			"rather than being absent from the comment.",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(reports) == 0 {
+		Flags: []spec.Flag{reports, expect, out, base},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			dirs := reports.Get(inv)
+			if len(dirs) == 0 {
 				return errors.New("no report directories: pass --reports <dir>, once per directory")
 			}
 			render, err := publishflow.New()
 			if err != nil {
 				return err
 			}
-			_, err = render.Run(cmd.Context(), publishflow.Params{
-				Dirs:          reports,
-				Expect:        expect,
-				Base:          base,
+			_, err = render.Run(ctx, publishflow.Params{
+				Dirs:          dirs,
+				Expect:        expect.Get(inv),
+				Base:          base.Get(inv),
 				Version:       version,
 				ReadDocuments: readDocuments,
 				ReadLog:       readLog,
 				TailLines:     tailLines,
-				Out:           out,
-				Stdout:        cmd.OutOrStdout(),
+				Out:           out.Get(inv),
+				Stdout:        inv.Env.Stdout,
 			}.Inputs())
 			return publishError(err)
 		},
 	}
-	cmd.Flags().StringSliceVar(&reports, "reports", nil,
-		"a "+runner.ReportDir+" directory to read; repeatable")
-	cmd.Flags().StringSliceVar(&expect, "expect", nil,
-		"a command this run expected a report from; repeatable, and unmeasured when none arrived")
-	cmd.Flags().StringVar(&out, "out", "-", `file to write the comment to ("-" is stdout)`)
-	cmd.Flags().StringVar(&base, "base", "", "commit the change was measured against, for the footer")
-	return cmd
 }
 
 // publishError is a run's failure as this command reports it: the stage's own

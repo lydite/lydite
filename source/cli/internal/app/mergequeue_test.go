@@ -137,7 +137,6 @@ func runQueueCmd(t *testing.T, relay *fakeRelay, dir, base, eventPath string) (s
 		eventPath: eventPath,
 		relay:     "https://relay.example",
 		base:      base,
-		noColor:   true,
 	}, testMintURL, testMintToken)
 }
 
@@ -150,10 +149,7 @@ func runQueueCmdWith(t *testing.T, relay *fakeRelay, opt queueOptions, mintURL, 
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", mintURL)
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", mintToken)
 	var out bytes.Buffer
-	cmd := newQueueCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	err := runQueue(context.Background(), cmd, relay, opt)
+	err := runQueue(context.Background(), &out, relay, opt)
 	return out.String(), err
 }
 
@@ -468,7 +464,6 @@ func TestQueueFailsWithoutAMintEndpoint(t *testing.T) {
 		base:      base,
 		eventPath: queueEvent(t, 7, "beef1234beef1234beef1234beef1234beef1234", "main"),
 		relay:     "https://relay.example",
-		noColor:   true,
 	}, "", "")
 	if err == nil {
 		t.Fatal("a job that cannot mint an OIDC token must say so")
@@ -558,20 +553,16 @@ func TestTheQueueCommandReadsEveryFlagTheWorkflowPasses(t *testing.T) {
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", mint.URL+"/idtoken?api-version=2.0")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "the-mint-token")
 
-	var out bytes.Buffer
-	cmd := newClearanceCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	cmd.SetArgs([]string{
-		"queue",
+	run := executeCmd(context.Background(), newClearanceCmd(),
+		"clearance", "queue",
 		"--dir", dir,
 		"--base", base,
 		"--event", queueEvent(t, 21, headSHA, "main"),
 		"--relay", relay.URL,
 		"--no-color",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v\n%s", err, out.String())
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("clearance queue: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	var body queueRequest
@@ -589,13 +580,13 @@ func TestTheQueueCommandReadsEveryFlagTheWorkflowPasses(t *testing.T) {
 	if body.BaseSHA != base {
 		t.Errorf("BaseSHA = %q, want the revision --base named", body.BaseSHA)
 	}
-	if !strings.Contains(out.String(), "cleared by @octocat") {
-		t.Errorf("the report does not say what the relay answered:\n%s", out.String())
+	if !strings.Contains(run.Stdout, "cleared by @octocat") {
+		t.Errorf("the report does not say what the relay answered:\n%s", run.Stdout)
 	}
 	// --no-color was honoured rather than merely accepted: an escape in the
 	// report is colour a flag asked for the absence of.
-	if strings.Contains(out.String(), "\x1b[") {
-		t.Errorf("the report carries colour --no-color asked to drop:\n%q", out.String())
+	if strings.Contains(run.Stdout, "\x1b[") {
+		t.Errorf("the report carries colour --no-color asked to drop:\n%q", run.Stdout)
 	}
 }
 
@@ -603,7 +594,7 @@ func TestTheQueueCommandReadsEveryFlagTheWorkflowPasses(t *testing.T) {
 // is measured rather than recomputing a decision it has nowhere to submit.
 func TestQueueNeedsARelay(t *testing.T) {
 	relay := newFakeRelay()
-	err := runQueue(context.Background(), newQueueCmd(), relay, queueOptions{dir: t.TempDir(), base: "auto", noColor: true})
+	err := runQueue(context.Background(), io.Discard, relay, queueOptions{dir: t.TempDir(), base: "auto"})
 	if err == nil || !strings.Contains(err.Error(), "--relay") {
 		t.Fatalf("err = %v, want a refusal naming --relay", err)
 	}
@@ -617,12 +608,11 @@ func TestQueueRefusesAPayloadThatIsNotAMergeGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := runQueue(context.Background(), newQueueCmd(), newFakeRelay(), queueOptions{
+	err := runQueue(context.Background(), io.Discard, newFakeRelay(), queueOptions{
 		dir:       t.TempDir(),
 		base:      "auto",
 		eventPath: path,
 		relay:     "https://relay.example",
-		noColor:   true,
 	})
 	if err == nil || !strings.Contains(err.Error(), "merge_group") {
 		t.Fatalf("err = %v, want a refusal naming the event this command answers", err)
@@ -641,11 +631,10 @@ func TestQueueRefusesAnEventItCannotRead(t *testing.T) {
 	)
 	t.Setenv("GITHUB_EVENT_PATH", "")
 
-	err := runQueue(context.Background(), newQueueCmd(), newFakeRelay(), queueOptions{
-		dir:     dir,
-		base:    base,
-		relay:   "https://relay.example",
-		noColor: true,
+	err := runQueue(context.Background(), io.Discard, newFakeRelay(), queueOptions{
+		dir:   dir,
+		base:  base,
+		relay: "https://relay.example",
 	})
 	if err == nil || !strings.Contains(err.Error(), "GITHUB_EVENT_PATH") {
 		t.Fatalf("err = %v, want a refusal naming where the payload is looked for", err)
@@ -752,7 +741,6 @@ func TestQueueRefusesAnOriginThatComposesNoURL(t *testing.T) {
 		base:      base,
 		eventPath: queueEvent(t, 7, "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef", "main"),
 		relay:     "https://relay.example\n",
-		noColor:   true,
 	}, testMintURL, testMintToken)
 	if err == nil {
 		t.Fatalf("an origin carrying a control character composes no request, and must say so:\n%s", out)
@@ -898,7 +886,6 @@ func TestQueueReportsEachRefusalInItsOwnWords(t *testing.T) {
 				base:      tc.base,
 				eventPath: queueEvent(t, 7, "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef", "main"),
 				relay:     "https://relay.example",
-				noColor:   true,
 			}, tc.mintURL, tc.mintToken)
 			if err == nil {
 				t.Fatalf("the run must fail:\n%s", out)
@@ -930,7 +917,6 @@ func TestQueueRefusesAnUnresolvableBaseBeforeAMissingMintEndpoint(t *testing.T) 
 		base:      unresolvable,
 		eventPath: queueEvent(t, 7, "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef", "main"),
 		relay:     "https://relay.example",
-		noColor:   true,
 	}, "", "")
 	if err == nil {
 		t.Fatalf("the run must fail:\n%s", out)

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/clearance"
@@ -214,7 +213,7 @@ func runClearanceCmd(t *testing.T, eventPath string) string {
 // where the declarations in force are read from.
 func runClearanceCmdIn(t *testing.T, dir, eventPath string) string {
 	t.Helper()
-	out, err := runClearanceWith(t, clearanceOptions{dir: dir, eventPath: eventPath, base: "auto", noColor: true})
+	out, err := runClearanceWith(t, clearanceOptions{dir: dir, eventPath: eventPath, base: "auto"})
 	if err != nil {
 		t.Fatalf("runClearance: %v", err)
 	}
@@ -226,7 +225,7 @@ func runClearanceCmdIn(t *testing.T, dir, eventPath string) string {
 func runClearanceRendering(t *testing.T, eventPath, statusOut string) error {
 	t.Helper()
 	_, err := runClearanceWith(t, clearanceOptions{
-		dir: ".", eventPath: eventPath, statusOut: statusOut, base: "auto", noColor: true,
+		dir: ".", eventPath: eventPath, statusOut: statusOut, base: "auto",
 	})
 	return err
 }
@@ -236,11 +235,8 @@ func runClearanceRendering(t *testing.T, eventPath, statusOut string) error {
 // reported on stderr, and a test asserting that reads it there.
 func runClearanceWith(t *testing.T, opt clearanceOptions) (string, error) {
 	t.Helper()
-	cmd := &cobra.Command{}
 	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	err := runClearance(context.Background(), cmd, opt)
+	err := runClearance(context.Background(), &out, &out, opt)
 	return out.String(), err
 }
 
@@ -302,7 +298,7 @@ func TestClearPostsTheClearanceThenResolvesTheReferralOnTheHead(t *testing.T) {
 	t.Setenv("GITHUB_RUN_ID", "12")
 
 	out, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, noColor: true,
+		dir: dir, base: base,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	})
 	if err != nil {
@@ -353,7 +349,7 @@ func TestAClearanceRecordsTheFingerprintTheQueueRecomputes(t *testing.T) {
 	forge.start(t)
 
 	out, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, noColor: true,
+		dir: dir, base: base,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	})
 	if err != nil {
@@ -394,7 +390,7 @@ func TestAClearanceRecordsNoFingerprintOffTheRevisionItClears(t *testing.T) {
 	forge.start(t)
 
 	out, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, noColor: true,
+		dir: dir, base: base,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	})
 	if err != nil {
@@ -439,12 +435,9 @@ func comparedSurfaces(t *testing.T, dir, base string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "surfaces.json")
 	compare := newReviewCompareCmd()
-	var out bytes.Buffer
-	compare.SetOut(&out)
-	compare.SetErr(&out)
-	compare.SetArgs([]string{"--dir", dir, "--base", base, "--write-surfaces", path})
-	if err := compare.Execute(); err != nil {
-		t.Fatalf("review compare: %v\n%s", err, out.String())
+	run := executeCmd(context.Background(), compare, "compare", "--dir", dir, "--base", base, "--write-surfaces", path)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("review compare: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 	return path
 }
@@ -475,7 +468,7 @@ func TestAClearanceRecordsWhatThePullRequestTitleDeclares(t *testing.T) {
 	plain := &fakeForge{permission: "admin", headSHA: head, statuses: []map[string]any{statusEntry("pending", earlier)}}
 	plain.start(t)
 	if _, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: undeclared, noColor: true,
+		dir: dir, base: base, statusOut: undeclared,
 		eventPath: plain.event(t, "/lydite clear", "pedromvgomes", commented),
 	}); err != nil {
 		t.Fatalf("runClearance: %v", err)
@@ -488,7 +481,7 @@ func TestAClearanceRecordsWhatThePullRequestTitleDeclares(t *testing.T) {
 	}
 	declaring.start(t)
 	if _, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: declared, noColor: true,
+		dir: dir, base: base, statusOut: declared,
 		eventPath: declaring.event(t, "/lydite clear", "pedromvgomes", commented),
 	}); err != nil {
 		t.Fatalf("runClearance: %v", err)
@@ -539,7 +532,7 @@ func TestAClearanceWarnsWhenTheTitleCannotBeResolved(t *testing.T) {
 	t.Setenv("GITHUB_REPOSITORY", "lydite/lydite")
 
 	out, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: filepath.Join(t.TempDir(), "status.json"), noColor: true,
+		dir: dir, base: base, statusOut: filepath.Join(t.TempDir(), "status.json"),
 		eventPath: payloadFile(t, commentPayload("lydite/lydite", "/lydite clear", "pedromvgomes", commented)),
 	})
 	if err != nil {
@@ -582,19 +575,16 @@ func TestAClearanceFromASurfacesDocumentFingerprintsWhatTheComparisonItselfDoes(
 	// Through the command, because --surfaces is a flag a workflow runs and
 	// not only a field runClearance happens to take.
 	fromDocument := filepath.Join(t.TempDir(), "from-document.json")
-	cmd := newClearanceCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{
+	run := executeCmd(context.Background(), newClearanceCmd(),
+		"clearance",
 		"--dir", dir,
 		"--base", base,
 		"--surfaces", document,
 		"--status-out", fromDocument,
 		"--event", forge.event(t, "/lydite clear", "pedromvgomes", commented),
-		"--no-color",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v", err)
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("clearance: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	// No document at all is always guarded now, so it fingerprints the
@@ -602,7 +592,7 @@ func TestAClearanceFromASurfacesDocumentFingerprintsWhatTheComparisonItselfDoes(
 	// comparison the document above carries.
 	noDocument := filepath.Join(t.TempDir(), "no-document.json")
 	if _, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: noDocument, noColor: true,
+		dir: dir, base: base, statusOut: noDocument,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	}); err != nil {
 		t.Fatalf("runClearance: %v", err)
@@ -634,7 +624,7 @@ func TestAClearanceFromAnUnreadableSurfacesDocumentFingerprintsTheUncomparedSurf
 	clear := func(surfaces, statusOut string) {
 		t.Helper()
 		if _, err := runClearanceWith(t, clearanceOptions{
-			dir: dir, base: base, surfaces: surfaces, statusOut: statusOut, noColor: true,
+			dir: dir, base: base, surfaces: surfaces, statusOut: statusOut,
 			eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 		}); err != nil {
 			t.Fatalf("runClearance: %v", err)
@@ -700,7 +690,7 @@ func TestClearRendersTheStatusDocumentInsteadOfPostingIt(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "clearance", "status.json")
 	if _, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: out, noColor: true,
+		dir: dir, base: base, statusOut: out,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	}); err != nil {
 		t.Fatalf("runClearance: %v", err)
@@ -794,15 +784,13 @@ func TestTheStatusOutFlagIsWiredIntoTheCommand(t *testing.T) {
 	forge.start(t)
 
 	out := filepath.Join(t.TempDir(), "status.json")
-	cmd := newClearanceCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetArgs([]string{
+	run := executeCmd(context.Background(), newClearanceCmd(),
+		"clearance",
 		"--event", forge.event(t, "/lydite clear", "pedromvgomes", commented),
 		"--status-out", out,
-		"--no-color",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v", err)
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("clearance: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	if len(forge.published) != 0 {
@@ -825,19 +813,16 @@ func TestTheBaseFlagsAreWiredIntoTheCommand(t *testing.T) {
 	forge.start(t)
 
 	out := filepath.Join(t.TempDir(), "status.json")
-	cmd := newClearanceCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{
+	run := executeCmd(context.Background(), newClearanceCmd(),
+		"clearance",
 		"--dir", dir,
 		"--base", base,
 		"--base-branch", "main",
 		"--event", forge.event(t, "/lydite clear", "pedromvgomes", commented),
 		"--status-out", out,
-		"--no-color",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v", err)
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("clearance: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	got := readRenderedStatus(t, out)["description"]
@@ -864,7 +849,7 @@ func TestARenderedClearanceAlsoRendersTheResolvedReferral(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "rendered", "lydite-status.json")
 	if _, err := runClearanceWith(t, clearanceOptions{
-		dir: dir, base: base, statusOut: out, noColor: true,
+		dir: dir, base: base, statusOut: out,
 		eventPath: forge.event(t, "/lydite clear", "pedromvgomes", commented),
 	}); err != nil {
 		t.Fatalf("runClearance: %v", err)
@@ -1137,16 +1122,13 @@ func TestTheDirFlagIsWiredIntoTheCommand(t *testing.T) {
 	}
 	forge.start(t)
 
-	cmd := newClearanceCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{
+	run := executeCmd(context.Background(), newClearanceCmd(),
+		"clearance",
 		"--dir", "source",
 		"--event", forge.event(t, "/lydite exempt sources", "pedromvgomes", commented),
-		"--no-color",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute: %v", err)
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("clearance: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
 
 	if len(forge.comments) != 1 {
@@ -1548,9 +1530,7 @@ func TestExemptWithoutAShapeIsAnswered(t *testing.T) {
 
 func TestClearanceNeedsAnEventPayload(t *testing.T) {
 	t.Setenv("GITHUB_EVENT_PATH", "")
-	cmd := &cobra.Command{}
-	cmd.SetOut(&bytes.Buffer{})
-	err := runClearance(context.Background(), cmd, clearanceOptions{dir: ".", base: "auto", noColor: true})
+	err := runClearance(context.Background(), &bytes.Buffer{}, &bytes.Buffer{}, clearanceOptions{dir: ".", base: "auto"})
 	if err == nil || !strings.Contains(err.Error(), "event payload") {
 		t.Fatalf("err = %v, want a message naming the missing payload", err)
 	}
@@ -1602,7 +1582,7 @@ func TestAPayloadNamingAnotherRepositoryIsRefused(t *testing.T) {
 	forge.event(t, "/lydite clear", "pedromvgomes", commented)
 	foreign := payloadFile(t, commentPayload("someone/else", "/lydite clear", "pedromvgomes", commented))
 
-	_, err := runClearanceWith(t, clearanceOptions{dir: ".", eventPath: foreign, base: "auto", noColor: true})
+	_, err := runClearanceWith(t, clearanceOptions{dir: ".", eventPath: foreign, base: "auto"})
 
 	if err == nil || !strings.Contains(err.Error(), "someone/else") {
 		t.Fatalf("err = %v, want a refusal naming the payload's repository", err)
@@ -1638,7 +1618,7 @@ func TestClearanceNeedsACredentialForEveryComment(t *testing.T) {
 	t.Setenv("GITHUB_REPOSITORY", "lydite/lydite")
 	payload := payloadFile(t, commentPayload("lydite/lydite", "looks good, merging tomorrow", "pedromvgomes", commented))
 
-	_, err := runClearanceWith(t, clearanceOptions{dir: ".", eventPath: payload, base: "auto", noColor: true})
+	_, err := runClearanceWith(t, clearanceOptions{dir: ".", eventPath: payload, base: "auto"})
 
 	want := "clearance needs GITHUB_TOKEN with `statuses: write` and `pull-requests: write`"
 	if err == nil || err.Error() != want {

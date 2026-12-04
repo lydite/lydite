@@ -1,7 +1,7 @@
 package app
 
 import (
-	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -142,16 +142,12 @@ func TestAnExpectedUndeclaredConcernThatArrivesIsNotAlsoReportedMissing(t *testi
 func TestTheExpectFlagIsWiredToTheRun(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
 
-	cmd := newPublishCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	cmd.SetArgs([]string{"--reports", present, "--expect", "review,test"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("publish: %v\n%s", err, out.String())
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--reports", present, "--expect", "review,test")
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("publish: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
 	}
-	if !strings.Contains(out.String(), "the run expected a `review` report") {
-		t.Fatalf("--expect did not reach the run:\n%s", out.String())
+	if !strings.Contains(run.Stdout, "the run expected a `review` report") {
+		t.Fatalf("--expect did not reach the run:\n%s", run.Stdout)
 	}
 }
 

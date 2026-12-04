@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
 	"lydite/lydite/internal/flow"
@@ -18,20 +19,26 @@ import (
 	"lydite/lydite/internal/ui"
 )
 
-func newClearanceCmd() *cobra.Command {
-	var dir string
-	var eventPath string
-	var statusOut string
-	var base string
-	var baseBranch string
-	var surfacesPath string
-	var noColor bool
-	cmd := &cobra.Command{
-		Use:           "clearance",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Answer a lydite command posted on a pull request",
-		Long: `Answer a lydite command posted on a pull request.
+func newClearanceCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+referral.FileName+" applies", spec.Default("."))
+	eventPath := spec.StringFlag("event", "webhook payload to answer (defaults to GITHUB_EVENT_PATH)")
+	// The base the cleared decision is recomputed against, the same two flags
+	// review resolves its own with: a fingerprint is taken over a decision, and
+	// a decision is taken over a diff, which needs the revision that diff is
+	// read against.
+	base := spec.StringFlag("base",
+		`commit the cleared decision is recomputed against ("auto" resolves the merge-base with the base branch)`,
+		spec.Default("auto"))
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	surfacesPath := spec.StringFlag("surfaces",
+		"read a comparison 'review compare' already made instead of running it here, and fingerprint the decision it feeds")
+	statusOut := spec.StringFlag("status-out",
+		"render the "+clearance.ClearanceContext+" status as a JSON document at this path, and the "+clearance.Context+
+			" status it resolves at the .referral sibling, for another step to post instead of posting them here")
+	return &spec.Command{
+		Name:    "clearance",
+		Summary: "Answer a lydite command posted on a pull request",
+		Description: `Answer a lydite command posted on a pull request.
 
 A referral is resolved by a person, not by pushing more code, and this is
 where they say so. ` + "`/lydite clear`" + ` resolves the referral standing on the
@@ -68,39 +75,24 @@ step that posts them: the ` + clearance.ClearanceContext + ` status at <file>, a
 extension. Posting here is the path for a repository that has not adopted the
 reusable workflows. The two routes are alternatives, not a ladder. A comment
 that clears nothing writes no document.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runClearance(cmd.Context(), cmd, clearanceOptions{
-				dir:        dir,
-				eventPath:  eventPath,
-				statusOut:  statusOut,
-				base:       base,
-				baseBranch: baseBranch,
-				surfaces:   surfacesPath,
-				noColor:    noColor,
+		Flags: []spec.Flag{dir, eventPath, base, baseBranch, surfacesPath, statusOut},
+		// The queue path answers a merge_group event rather than a comment, and it
+		// belongs here because what it decides is a clearance's reach: a merge
+		// queue's own revision is one nobody can be asked to clear, so the question
+		// is whether the clearance the pull request already holds still applies.
+		Commands: []*spec.Command{newQueueCmd()},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runClearance(ctx, inv.Env.Stdout, inv.Env.Stderr, clearanceOptions{
+				dir:        dir.Get(inv),
+				eventPath:  eventPath.Get(inv),
+				statusOut:  statusOut.Get(inv),
+				base:       base.Get(inv),
+				baseBranch: baseBranch.Get(inv),
+				surfaces:   surfacesPath.Get(inv),
+				color:      inv.Output.Color(spec.Stdout),
 			})
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+referral.FileName+" applies")
-	cmd.Flags().StringVar(&eventPath, "event", "", "webhook payload to answer (defaults to GITHUB_EVENT_PATH)")
-	// The base the cleared decision is recomputed against, the same two flags
-	// review resolves its own with: a fingerprint is taken over a decision, and
-	// a decision is taken over a diff, which needs the revision that diff is
-	// read against.
-	cmd.Flags().StringVar(&base, "base", "auto",
-		`commit the cleared decision is recomputed against ("auto" resolves the merge-base with the base branch)`)
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	cmd.Flags().StringVar(&surfacesPath, "surfaces", "",
-		"read a comparison 'review compare' already made instead of running it here, and fingerprint the decision it feeds")
-	cmd.Flags().StringVar(&statusOut, "status-out", "",
-		"render the "+clearance.ClearanceContext+" status as a JSON document at this path, and the "+clearance.Context+
-			" status it resolves at the .referral sibling, for another step to post instead of posting them here")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	// The queue path answers a merge_group event rather than a comment, and it
-	// belongs here because what it decides is a clearance's reach: a merge
-	// queue's own revision is one nobody can be asked to clear, so the question
-	// is whether the clearance the pull request already holds still applies.
-	cmd.AddCommand(newQueueCmd())
-	return cmd
 }
 
 // clearanceOptions is what runClearance was asked for.
@@ -113,10 +105,11 @@ type clearanceOptions struct {
 	// surfaces names the comparison document a computing job already wrote,
 	// and is empty for a run that makes the comparison itself.
 	surfaces string
-	noColor  bool
+	// color is whether the report may be coloured.
+	color bool
 }
 
-func runClearance(ctx context.Context, cmd *cobra.Command, opt clearanceOptions) error {
+func runClearance(ctx context.Context, stdout, stderr io.Writer, opt clearanceOptions) error {
 	report := ui.NewReport("clearance")
 
 	eventPath := firstNonEmpty(opt.eventPath, os.Getenv("GITHUB_EVENT_PATH"))
@@ -140,13 +133,13 @@ func runClearance(ctx context.Context, cmd *cobra.Command, opt clearanceOptions)
 		Base:             opt.base,
 		BaseBranch:       opt.baseBranch,
 		SurfacesDocument: opt.surfaces,
-		Toolchains:       commandToolchains{cmd},
-		Progress:         cmd.ErrOrStderr(),
+		Toolchains:       commandToolchains{stderr},
+		Progress:         stderr,
 		Version:          version,
 		TargetURL:        runURL(),
 		StatusOut:        opt.statusOut,
 	}.Inputs())
-	logClearance(cmd, r)
+	logClearance(stderr, r)
 	if err != nil {
 		return clearanceError(err)
 	}
@@ -154,7 +147,7 @@ func runClearance(ctx context.Context, cmd *cobra.Command, opt clearanceOptions)
 	if err != nil {
 		return err
 	}
-	return writeReport(cmd, report, opt.noColor, row)
+	return writeReport(stdout, report, opt.color, row)
 }
 
 // logClearance writes to the job log what the run had to say there, whether or
@@ -165,7 +158,7 @@ func runClearance(ctx context.Context, cmd *cobra.Command, opt clearanceOptions)
 // what the fingerprint could not take goes to the command's. A reply that was
 // not posted is named once per reply, and fails nothing — the decision it
 // answers already stands.
-func logClearance(cmd *cobra.Command, r *flow.Result) {
+func logClearance(stderr io.Writer, r *flow.Result) {
 	if decided, err := flow.Output[clearancestages.DecideOut](r, clearanceflow.StageDecide); err == nil {
 		for _, warning := range decided.Warnings {
 			_, _ = fmt.Fprintln(os.Stderr, warning)
@@ -173,7 +166,7 @@ func logClearance(cmd *cobra.Command, r *flow.Result) {
 	}
 	if taken, err := flow.Output[clearancestages.FingerprintOut](r, clearanceflow.StageFingerprint); err == nil {
 		for _, warning := range taken.Warnings {
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), warning)
+			_, _ = fmt.Fprintln(stderr, warning)
 		}
 	}
 	for _, failed := range r.Errors() {
@@ -254,10 +247,9 @@ func clearanceRow(r *flow.Result) (ui.Row, error) {
 // amber in the log and leaves the standing referral exactly as it was.
 // Exiting non-zero here would report a stranger's mistyped comment as a
 // broken pipeline.
-func writeReport(cmd *cobra.Command, report *ui.Report, noColor bool, rows ...ui.Row) error {
+func writeReport(out io.Writer, report *ui.Report, color bool, rows ...ui.Row) error {
 	for _, row := range rows {
 		report.Add(row)
 	}
-	out := cmd.OutOrStdout()
-	return report.Write(out, false, ui.ColorEnabled(out, noColor))
+	return report.Write(out, false, color)
 }
