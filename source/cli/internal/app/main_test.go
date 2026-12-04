@@ -23,6 +23,7 @@ var gitTraceFile string
 // empty" although nothing the test asserted is wrong. The settings are appended
 // to GIT_CONFIG_COUNT so any the environment already carries survive.
 func TestMain(m *testing.M) {
+	clearPlatformEnv()
 	appendGitConfig(map[string]string{
 		"gc.auto":          "0",
 		"receive.autogc":   "false",
@@ -40,6 +41,41 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(dir)
 	}
 	os.Exit(code)
+}
+
+// platformEnv is every variable the platform sets for a job that a command
+// reads as a statement about the run it is in: the event a pull request's
+// title is read from, the repository and token a write goes through, the run
+// a status links to, the ref a release is cut from, the OIDC mint.
+var platformEnv = []string{
+	"GITHUB_ACTIONS",
+	"GITHUB_EVENT_NAME",
+	"GITHUB_EVENT_PATH",
+	"GITHUB_REPOSITORY",
+	"GITHUB_TOKEN",
+	"GH_TOKEN",
+	"GITHUB_API_URL",
+	"GITHUB_SERVER_URL",
+	"GITHUB_RUN_ID",
+	"GITHUB_REF",
+	"GITHUB_REF_NAME",
+	"GITHUB_REF_TYPE",
+	"GITHUB_SHA",
+	"GITHUB_BASE_REF",
+	"GITHUB_HEAD_REF",
+	"ACTIONS_ID_TOKEN_REQUEST_URL",
+	"ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+}
+
+// clearPlatformEnv unsets platformEnv, so every test starts from a run outside
+// any CI job and names, with t.Setenv, whatever platform state it means to
+// exercise. Without it a suite run inside a pull_request job reads that job's
+// own event: a pull request titled with a Conventional Commits `!` is a
+// declared API break, and every review the suite runs is referred for it.
+func clearPlatformEnv() {
+	for _, name := range platformEnv {
+		_ = os.Unsetenv(name)
+	}
 }
 
 // explainLeftoverDirs logs what was left behind and which git processes ran in
