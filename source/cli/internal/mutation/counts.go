@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"lydite/lydite/internal/ruleset"
 )
 
 // CountsFileName is the file a mutation run writes its counts to, inside the
@@ -63,6 +65,10 @@ type CountsDocument struct {
 	// own the same reader finds the component absent, which is the answer it
 	// already gives a component nothing measured to completion.
 	IncompleteComponents map[string]ComponentCounts `json:"incomplete_components,omitempty"`
+	// Ruleset names the rules these mutants were generated and judged under,
+	// and is absent when the run could not resolve it. A fold carries it only
+	// where every shard names the same one.
+	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
 }
 
 // ComponentCounts is what became of one component's mutants, and how long that
@@ -230,12 +236,19 @@ func WriteCounts(reportsDir string, doc CountsDocument) error {
 // entry is kept whole rather than summed with another, because two entries for
 // one component are the same mutants measured twice, and a sum would count
 // them twice.
+//
+// The folded ruleset is the one every shard names, and absent when any shard
+// names none or two disagree. A disagreement does not refuse the fold: the
+// counts are each still what their shard measured, and only the claim that
+// one ruleset measured them all is withdrawn.
 func FoldCounts(docs []CountsDocument) (CountsDocument, error) {
 	if len(docs) == 0 {
 		return CountsDocument{}, fmt.Errorf("no mutant counts were found in any of the named report directories")
 	}
 	out := CountsDocument{Tree: docs[0].Tree, Components: map[string]ComponentCounts{}}
+	ids := make([]*ruleset.Identity, 0, len(docs))
 	for _, doc := range docs {
+		ids = append(ids, doc.Ruleset)
 		if doc.Tree != out.Tree {
 			return CountsDocument{}, fmt.Errorf(
 				"the mutant counts describe different trees (%s and %s), so they are not shards of one run",
@@ -261,6 +274,7 @@ func FoldCounts(docs []CountsDocument) (CountsDocument, error) {
 			out.Components[name] = counts
 		}
 	}
+	out.Ruleset = ruleset.Agree(ids...)
 	return out, nil
 }
 

@@ -20,6 +20,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/runner"
 	teststages "lydite/lydite/internal/stages/test"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -678,9 +679,11 @@ func TestFoldingCarriesNoTestCountsWhenNoShardReported(t *testing.T) {
 }
 
 // measurementsGolden is the document measurementsGoldenRun writes, byte for
-// byte. `lydite test merge` and `lydite test record` read it, in a later job
-// and from a binary that may be built from another commit, so its shape is a
-// contract rather than an implementation detail.
+// byte, with the ruleset identity it is stamped with filled in last.
+// `lydite test merge` and `lydite test record` read it, in a later job and from
+// a binary that may be built from another commit, so its shape is a contract
+// rather than an implementation detail. The identity is a format verb because
+// its version is the running binary's own.
 const measurementsGolden = `{
   "tree": "4b8e9bc",
   "components": {
@@ -741,6 +744,10 @@ const measurementsGolden = `{
       "failed": 2,
       "skipped": 0
     }
+  },
+  "ruleset": {
+    "version": "%s",
+    "hash": "%s"
   }
 }
 `
@@ -787,12 +794,17 @@ func TestTheMeasurementsDocumentKeepsTheShapeItsReadersParse(t *testing.T) {
 	if err := writeMeasurements(root, doc); err != nil {
 		t.Fatalf("writeMeasurements: %v", err)
 	}
+	id := rulesetIdentity(root, io.Discard)
+	if id == nil {
+		t.Fatal("the ruleset identity of the run's root did not resolve")
+	}
+	doc.Ruleset = id
 	got, err := os.ReadFile(measurementsPath(root))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != measurementsGolden {
-		t.Errorf("measurements.json =\n%s\nwant\n%s", got, measurementsGolden)
+	if want := fmt.Sprintf(measurementsGolden, id.Version, id.Hash); string(got) != want {
+		t.Errorf("measurements.json =\n%s\nwant\n%s", got, want)
 	}
 	read, err := readMeasurements(reportsDir(root))
 	if err != nil {
@@ -800,5 +812,61 @@ func TestTheMeasurementsDocumentKeepsTheShapeItsReadersParse(t *testing.T) {
 	}
 	if !reflect.DeepEqual(read, doc) {
 		t.Errorf("read back %+v, want %+v", read, doc)
+	}
+}
+
+// A run's measurements name the ruleset of the root they were taken under,
+// whatever the document handed to the writer said.
+func TestWrittenMeasurementsNameTheRulesetOfTheirRoot(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".lydite/components.yml", "components:\n  - name: api\n    dir: api\n    runner: go-test\n")
+	write(t, root, "api/.keep", "")
+	doc := measurementsDoc{Tree: "deadbeef", Ruleset: &ruleset.Identity{Version: "v0", Hash: "sha256:stale"}}
+	if err := writeMeasurements(root, doc); err != nil {
+		t.Fatal(err)
+	}
+	read, err := readMeasurements(reportsDir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rulesetIdentity(root, io.Discard)
+	if want == nil {
+		t.Fatal("the ruleset identity of the run's root did not resolve")
+	}
+	if !reflect.DeepEqual(read.Ruleset, want) {
+		t.Errorf("ruleset = %+v, want %+v", read.Ruleset, want)
+	}
+}
+
+// The fold names a ruleset only where every shard names the same one. Shards
+// that disagree, or one that names none, still fold — each number is still
+// what its shard measured — and the fold names no ruleset at all.
+func TestTheMeasurementsFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
+	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &ruleset.Identity{Version: "v1.2.4", Hash: "sha256:abc"}
+	for _, c := range []struct {
+		name string
+		ids  []*ruleset.Identity
+		want *ruleset.Identity
+	}{
+		{"agreeing", []*ruleset.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
+		{"disagreeing", []*ruleset.Identity{id, other}, nil},
+		{"one absent", []*ruleset.Identity{nil, id}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := foldMeasurements([]measurementsDoc{
+				{Tree: "t1", Ruleset: c.ids[0], Components: map[string]componentMeasurement{"api": {Entry: producing(5, 10, "go 1.26")}}},
+				{Tree: "t1", Ruleset: c.ids[1], Components: map[string]componentMeasurement{"web": {Entry: producing(1, 2, "go 1.26")}}},
+			})
+			if err != nil {
+				t.Fatalf("the fold refused: %v", err)
+			}
+			if !reflect.DeepEqual(got.Ruleset, c.want) {
+				t.Errorf("ruleset = %+v, want %+v", got.Ruleset, c.want)
+			}
+			if len(got.Components) != 2 {
+				t.Errorf("the fold holds %+v, want both shards' entries", got.Components)
+			}
+		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"lydite/lydite/internal/flow"
 	mutationflow "lydite/lydite/internal/flows/mutation"
 	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/runner"
 	mutationstages "lydite/lydite/internal/stages/mutation"
 	shardstages "lydite/lydite/internal/stages/shards"
@@ -151,6 +152,7 @@ func addMergedMutationRows(rep *ui.Report, decl component.File, read mutationMer
 		return progressDetail(progressed[dir])
 	})
 
+	rep.SetRuleset(mutationShardsRuleset(inputs, read.counts))
 	problems := wholeTreeRows(rep, inputs, mutationWholeTreeRows)
 	if row, ok := foldedScheduleRow(inputs); ok {
 		rep.Add(row)
@@ -169,6 +171,29 @@ func addMergedMutationRows(rep *ui.Report, decl component.File, read mutationMer
 	if foldIncomplete(inputs, read.folded.Counts, decl) {
 		rep.MarkIncomplete()
 	}
+}
+
+// mutationShardsRuleset is the ruleset every shard's report and every shard's
+// counts name, and nil when any of them names none or two disagree.
+//
+// Each shard's counts are agreed one by one rather than through their fold,
+// so counts that do not fold still withdraw the claim that one ruleset
+// measured them all. The report is always given the answer, nil included: a
+// fold names what its shards agree on, never what the checkout it runs in
+// would compute.
+func mutationShardsRuleset(inputs []shardInput, counts mutationstages.ReadShardCountsOut) *ruleset.Identity {
+	var ids []*ruleset.Identity
+	for _, in := range inputs {
+		if in.read {
+			ids = append(ids, in.doc.Ruleset)
+		}
+	}
+	for _, c := range counts.Shards {
+		if c.Read {
+			ids = append(ids, c.Counts.Ruleset)
+		}
+	}
+	return ruleset.Agree(ids...)
 }
 
 // foldIncomplete reports whether any shard left a measurement it was asked for

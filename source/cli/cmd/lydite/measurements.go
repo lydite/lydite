@@ -10,6 +10,7 @@ import (
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/ruleset"
 	teststages "lydite/lydite/internal/stages/test"
 )
 
@@ -75,6 +76,10 @@ type measurementsDoc struct {
 	// the quality history, which asks what happened rather than what the tree
 	// measures, and nothing compares them against a previous value.
 	Tests map[string]junit.Counts `json:"tests,omitempty"`
+	// Ruleset names the rules these measurements were taken under, and is
+	// absent when the run could not resolve it. A fold carries it only where
+	// every shard names the same one.
+	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
 }
 
 // componentMeasurement is one component's contribution: what would be
@@ -149,7 +154,11 @@ func measurementsPath(root string) string {
 // Unconditionally, exactly as saveDocument writes the report: a measurement
 // that reaches the recording step only when somebody remembered a flag records
 // nothing when they forget.
+//
+// The document is stamped with the identity of the ruleset under root, which
+// is the ruleset the run that measured it read.
 func writeMeasurements(root string, doc measurementsDoc) error {
+	doc.Ruleset = rulesetIdentity(root, os.Stderr)
 	if err := os.MkdirAll(reportsDir(root), 0o750); err != nil {
 		return err
 	}
@@ -219,13 +228,20 @@ func (s *shardMeasurements) ReadMeasurements(dir string) error {
 // that actually measured it. Two measured entries for one component mean two
 // runs measured it; the first is kept and the fold does not pretend to
 // arbitrate.
+//
+// The folded ruleset is the one every shard names, and absent when any shard
+// names none or two disagree. A disagreement does not refuse the fold: the
+// numbers are each still what their shard measured, and only the claim that
+// one ruleset measured them all is withdrawn.
 func foldMeasurements(docs []measurementsDoc) (measurementsDoc, error) {
 	if len(docs) == 0 {
 		return measurementsDoc{}, fmt.Errorf("no measurements were found in any of the named report directories")
 	}
 	out := measurementsDoc{Tree: docs[0].Tree, Components: map[string]componentMeasurement{}}
 	var reasons []string
+	ids := make([]*ruleset.Identity, 0, len(docs))
 	for _, doc := range docs {
+		ids = append(ids, doc.Ruleset)
 		if doc.Tree != out.Tree {
 			return measurementsDoc{}, fmt.Errorf(
 				"the measurements describe different trees (%s and %s), so they are not shards of one run",
@@ -266,6 +282,7 @@ func foldMeasurements(docs []measurementsDoc) (measurementsDoc, error) {
 			out.Reason = "no component produced a measurement"
 		}
 	}
+	out.Ruleset = ruleset.Agree(ids...)
 	return out, nil
 }
 

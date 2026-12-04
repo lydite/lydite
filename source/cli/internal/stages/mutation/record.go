@@ -8,6 +8,7 @@ import (
 
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/ruleset"
 )
 
 // RecordMutantsIn is what a run made of its mutants, and where it is written.
@@ -25,6 +26,9 @@ type RecordMutantsIn struct {
 	// withdrew; every outcome here whose Ran is true is recorded, and so is
 	// every KindIncomplete one, as incomplete.
 	Components []ComponentOutcome
+	// Ruleset names the rules the run measured under, and is written into the
+	// document as it is given: nil leaves the document naming none.
+	Ruleset *ruleset.Identity
 	// Warnings is where a failure to record is said. Nil discards.
 	Warnings io.Writer
 }
@@ -56,17 +60,17 @@ func RecordMutants(ctx context.Context, in RecordMutantsIn) (RecordMutantsOut, e
 		_, _ = fmt.Fprintf(in.Warnings, "warning: could not resolve this tree, so the mutant counts were not written: %v\n", err)
 		return RecordMutantsOut{}, nil
 	}
-	if err := writeCounts(in.ReportsDir, in.Ignore, countsOf(tree, in.Components)); err != nil {
+	if err := writeCounts(in.ReportsDir, in.Ignore, countsOf(tree, in.Ruleset, in.Components)); err != nil {
 		_, _ = fmt.Fprintf(in.Warnings, "warning: could not write the mutant counts: %v\n", err)
 	}
 	return RecordMutantsOut{}, nil
 }
 
-// countsOf is the document one run hands on: the tree it mutated, the counts
-// for exactly the components that ran, and those of the components the
-// deadline stopped, kept apart from them.
-func countsOf(tree string, outcomes []ComponentOutcome) mutation.CountsDocument {
-	doc := mutation.CountsDocument{Tree: tree}
+// countsOf is the document one run hands on: the tree it mutated, the ruleset
+// it measured under, the counts for exactly the components that ran, and those
+// of the components the deadline stopped, kept apart from them.
+func countsOf(tree string, id *ruleset.Identity, outcomes []ComponentOutcome) mutation.CountsDocument {
+	doc := mutation.CountsDocument{Tree: tree, Ruleset: id}
 	for _, o := range outcomes {
 		counts := mutation.CountsOf(o.Summary, o.Elapsed)
 		counts.Reused = o.Reused

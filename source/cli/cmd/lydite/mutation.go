@@ -421,6 +421,7 @@ func recordMutants(ctx context.Context, cmd *cobra.Command, dir string, kept []m
 		},
 		Outcomes: kept,
 		Warnings: cmd.ErrOrStderr(),
+		Ruleset:  rulesetIdentity(dir, cmd.ErrOrStderr()),
 	}.Inputs())
 	return mutationError(err)
 }

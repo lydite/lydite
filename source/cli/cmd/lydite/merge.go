@@ -13,6 +13,7 @@ import (
 	"lydite/lydite/internal/flow"
 	testflow "lydite/lydite/internal/flows/test"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/runner"
 	shardstages "lydite/lydite/internal/stages/shards"
 	teststages "lydite/lydite/internal/stages/test"
@@ -211,6 +212,7 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 	}
 
 	folded := foldMeasured(rep, decl, inputs)
+	rep.SetRuleset(testShardsRuleset(inputs))
 	switch {
 	case folded.measured && folded.gated:
 		composedRows(rep, folded.ms, folded.carried, folded.baseline, folded.parts, cfg)
@@ -259,6 +261,28 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 
 	carryUnhandled(rep, inputs, func(label string) bool { return foldedRow(label, decl) })
 	shardsRow(rep, decl, inputs, problems)
+}
+
+// testShardsRuleset is the ruleset every shard's report and every shard's
+// measurements name, and nil when any of them names none or two disagree.
+//
+// Each shard's measurements are agreed one by one rather than through their
+// fold, so a set of measurements that does not fold still withdraws the claim
+// that one ruleset measured them all. The report is always given the answer,
+// nil included: a fold names what its shards agree on, never what the
+// checkout it runs in would compute.
+func testShardsRuleset(inputs []shardInput) *ruleset.Identity {
+	var ids []*ruleset.Identity
+	for _, in := range inputs {
+		if !in.read {
+			continue
+		}
+		ids = append(ids, in.doc.Ruleset)
+		if in.measured.Tree != "" {
+			ids = append(ids, in.measured.Ruleset)
+		}
+	}
+	return ruleset.Agree(ids...)
 }
 
 // suiteRows is componentRows over the declaration, with every component that

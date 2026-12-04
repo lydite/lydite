@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lydite/lydite/internal/ruleset"
 )
 
 // A document naming no tree cannot be bound to a checkout, so nothing can be
@@ -348,5 +350,59 @@ func TestAnIncompleteEntryWinsTheFold(t *testing.T) {
 				t.Errorf("incomplete = %+v, want %+v", folded.IncompleteComponents, c.wantIncomplete)
 			}
 		})
+	}
+}
+
+// The fold names a ruleset only where every shard names the same one. Shards
+// that disagree, or one that names none, still fold — the counts are each what
+// their shard measured — and the fold names no ruleset at all.
+func TestTheFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
+	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:def"}
+	for _, c := range []struct {
+		name string
+		ids  []*ruleset.Identity
+		want *ruleset.Identity
+	}{
+		{"agreeing", []*ruleset.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
+		{"disagreeing", []*ruleset.Identity{id, other}, nil},
+		{"one absent", []*ruleset.Identity{id, nil}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			folded, err := FoldCounts([]CountsDocument{
+				{Tree: "abc", Ruleset: c.ids[0], Components: map[string]ComponentCounts{"a": {Killed: 1}}},
+				{Tree: "abc", Ruleset: c.ids[1], Components: map[string]ComponentCounts{"b": {Killed: 2}}},
+			})
+			if err != nil {
+				t.Fatalf("the fold refused: %v", err)
+			}
+			if !reflect.DeepEqual(folded.Ruleset, c.want) {
+				t.Errorf("ruleset = %+v, want %+v", folded.Ruleset, c.want)
+			}
+			if len(folded.Components) != 2 {
+				t.Errorf("the fold holds %+v, want both shards' counts", folded.Components)
+			}
+		})
+	}
+}
+
+// The identity round-trips through the stored document, and a document naming
+// none writes no key for it.
+func TestTheRulesetRoundTripsThroughTheDocument(t *testing.T) {
+	dir := t.TempDir()
+	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	if err := WriteCounts(dir, CountsDocument{Tree: "abc", Ruleset: id}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadCounts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Ruleset, id) {
+		t.Errorf("ruleset = %+v, want %+v", got.Ruleset, id)
+	}
+	data, err := json.Marshal(CountsDocument{Tree: "abc"})
+	if err != nil || strings.Contains(string(data), "ruleset") {
+		t.Errorf("a document naming no ruleset wrote a key for it: %s, %v", data, err)
 	}
 }
