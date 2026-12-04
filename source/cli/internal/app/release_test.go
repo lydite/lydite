@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,13 +75,8 @@ func releaseShallowClone(t *testing.T, origin, tag string) string {
 
 func runReleaseCheckCmd(t *testing.T, dir string, extra ...string) (string, error) {
 	t.Helper()
-	cmd := newReleaseCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	cmd.SetArgs(append([]string{"check", "--dir", dir, "--no-color"}, extra...))
-	err := cmd.Execute()
-	return out.String(), err
+	run := executeCmd(context.Background(), newReleaseCmd(), append([]string{"release", "check", "--dir", dir, "--no-color"}, extra...)...)
+	return run.Stdout, run.Err
 }
 
 // A declared break on the bump that admits it publishes, and the declaring

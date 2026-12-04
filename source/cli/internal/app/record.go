@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -50,16 +50,16 @@ import (
 // produced, because it runs in a job `merge` does not precede: recording is one
 // write after every shard has measured, in a workflow whose other jobs hold no
 // token that can push.
-func newRecordCmd() *cobra.Command {
-	var dir, branch string
-	var reports []string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use:           "record",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Record the coverage baseline a run measured, running none of the repository",
-		Long: `Write the baseline one or more ` + measurementsName + ` documents hold to the ` +
+func newRecordCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	reports := spec.StringSliceFlag("reports",
+		"a "+runner.ReportDir+" directory holding a "+measurementsName+"; repeatable")
+	branch := spec.StringFlag("branch",
+		"the branch this recording's quality history is filed under; defaults to the checked-out branch, which a detached checkout does not have")
+	return &spec.Command{
+		Name:    "record",
+		Summary: "Record the coverage baseline a run measured, running none of the repository",
+		Description: `Write the baseline one or more ` + measurementsName + ` documents hold to the ` +
 			gitstate.BranchName + ` branch.
 
 Each --reports directory is a ` + runner.ReportDir + ` directory a lydite test run wrote —
@@ -68,30 +68,20 @@ executed: no suite, no setup or teardown command, and no compose service.
 
 The documents must all describe the tree that is checked out, so a measurement
 cannot be recorded anywhere but where it was taken.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(reports) == 0 {
+		Flags: []spec.Flag{dir, reports, branch},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			dirs := reports.Get(inv)
+			if len(dirs) == 0 {
 				return errors.New("no report directories: pass --reports <dir>, once per directory")
 			}
+			root := dir.Get(inv)
 			rep := ui.NewReport("record")
-			if err := recordBaseline(cmd.Context(), rep, dir, branch, reports); err != nil {
+			if err := recordBaseline(ctx, rep, root, branch.Get(inv), dirs); err != nil {
 				return err
 			}
-			saveDocument(dir, rep)
-			out := cmd.OutOrStdout()
-			if err := rep.Write(out, asJSON, ui.ColorEnabled(out, noColor)); err != nil {
-				return err
-			}
-			return rep.Err()
+			return renderReport(inv.Env.Stdout, rep, root, inv.Output.JSON(), inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	cmd.Flags().StringSliceVar(&reports, "reports", nil,
-		"a "+runner.ReportDir+" directory holding a "+measurementsName+"; repeatable")
-	cmd.Flags().StringVar(&branch, "branch", "",
-		"the branch this recording's quality history is filed under; defaults to the checked-out branch, which a detached checkout does not have")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // recordBaseline folds the named documents and lands the result.

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/flow"
 	releaseflow "lydite/lydite/internal/flows/release"
@@ -14,15 +15,12 @@ import (
 	"lydite/lydite/internal/ui"
 )
 
-func newReleaseCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:           "release",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Checks on the tag a release is about to publish",
+func newReleaseCmd() *spec.Command {
+	return &spec.Command{
+		Name:     "release",
+		Summary:  "Checks on the tag a release is about to publish",
+		Commands: []*spec.Command{newReleaseCheckCmd()},
 	}
-	cmd.AddCommand(newReleaseCheckCmd())
-	return cmd
 }
 
 // newReleaseCheckCmd refuses a tag whose range declares a break its bump does
@@ -33,15 +31,13 @@ func newReleaseCmd() *cobra.Command {
 // there is: the number itself, and it is the entire warning a consumer
 // resolving `latest` ever gets. See
 // docs/adr/0045-a-tag-that-is-not-the-breaking-bump-cannot-carry-a-declared-break.md.
-func newReleaseCheckCmd() *cobra.Command {
-	var dir, tag string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use:           "check",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Refuse a tag whose range declares a break its bump does not admit",
-		Long: `Refuse a tag whose commit range declares a breaking change its bump does not admit.
+func newReleaseCheckCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory of the repository whose tags are read", spec.Default("."))
+	tag := spec.StringFlag("tag", "tag being released (defaults to the tag the run is on, else the checked-out tag)")
+	return &spec.Command{
+		Name:    "check",
+		Summary: "Refuse a tag whose range declares a break its bump does not admit",
+		Description: `Refuse a tag whose commit range declares a breaking change its bump does not admit.
 
 A breaking change lands on a tag whose leftmost non-zero version component
 increases relative to the previous release: the minor while the line is 0.x, so
@@ -59,15 +55,12 @@ footer — in the messages of the commits the range contains, and it never
 re-derives whether an API actually broke. A pass is therefore not evidence that
 nothing broke, only that nothing that was declared is under-versioned; an
 undeclared break is caught by ` + "`lydite review`" + ` at pull-request time.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runReleaseCheck(cmd.Context(), cmd, dir, tag, asJSON, noColor)
+		Flags: []spec.Flag{dir, tag},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			return runReleaseCheck(ctx, inv.Env.Stdout, dir.Get(inv), tag.Get(inv),
+				inv.Output.JSON(), inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory of the repository whose tags are read")
-	cmd.Flags().StringVar(&tag, "tag", "", "tag being released (defaults to the tag the run is on, else the checked-out tag)")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the report as JSON on stdout")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // declarationsLabel is the one label every outcome of the check reports under,
@@ -75,7 +68,7 @@ undeclared break is caught by ` + "`lydite review`" + ` at pull-request time.`,
 // whatever the range turned out to hold.
 const declarationsLabel = "declared breaks"
 
-func runReleaseCheck(ctx context.Context, cmd *cobra.Command, dir, tag string, asJSON, noColor bool) error {
+func runReleaseCheck(ctx context.Context, stdout io.Writer, dir, tag string, asJSON, color bool) error {
 	streamDiagnostics(asJSON) // [lydite:exclude_from_mutation][every command calls this by convention, but release check runs no executil.Run that could stream — nothing here observes whether it ran]
 
 	check, err := releaseflow.New()
@@ -103,7 +96,7 @@ func runReleaseCheck(ctx context.Context, cmd *cobra.Command, dir, tag string, a
 	if err != nil {
 		return err
 	}
-	return writeReleaseReport(cmd, rep, asJSON, noColor, row)
+	return writeReleaseReport(stdout, rep, asJSON, color, row)
 }
 
 // releaseError is a run's failure as this command reports it: the stage's own
@@ -170,10 +163,9 @@ func releaseRow(r *flow.Result) (ui.Row, error) {
 }
 
 // writeReleaseReport renders the verdict and returns the exit code it owns.
-func writeReleaseReport(cmd *cobra.Command, rep *ui.Report, asJSON, noColor bool, row ui.Row) error {
+func writeReleaseReport(out io.Writer, rep *ui.Report, asJSON, color bool, row ui.Row) error {
 	rep.Add(row)
-	out := cmd.OutOrStdout()
-	if err := rep.Write(out, asJSON, ui.ColorEnabled(out, noColor)); err != nil {
+	if err := rep.Write(out, asJSON, color); err != nil {
 		return err
 	}
 	return rep.Err()

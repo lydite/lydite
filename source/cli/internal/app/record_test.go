@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -143,20 +142,15 @@ func recordCmdNormalise(fx recordCmdFixture, s string) string {
 // returned.
 func recordCmdExec(t *testing.T, fx recordCmdFixture, asJSON bool) (string, error) {
 	t.Helper()
-	args := []string{"--dir", fx.root, "--no-color"}
+	args := []string{"record", "--dir", fx.root, "--no-color"}
 	for _, dir := range fx.reports {
 		args = append(args, "--reports", dir)
 	}
 	if asJSON {
 		args = append(args, "--json")
 	}
-	cmd := newRecordCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(args)
-	err := cmd.ExecuteContext(context.Background())
-	return recordCmdNormalise(fx, out.String()), err
+	run := executeCmd(context.Background(), newRecordCmd(), args...)
+	return recordCmdNormalise(fx, run.Stdout), run.Err
 }
 
 // recordCmdCheck runs the command over a fresh fixture once per grammar, and

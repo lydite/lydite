@@ -556,7 +556,7 @@ func TestNoCoverageAndGateCoverageAreRefusedTogether(t *testing.T) {
 	}
 }
 
-// `lydite coverage` is gone, and says so. Cobra's unknown-command answer leaves
+// `lydite coverage` is gone, and says so. An unknown-command answer leaves
 // a consumer to guess whether it was renamed, dropped, or never existed — the
 // same guess a silently ignored config key produces, one layer out.
 func TestTheRemovedCoverageCommandNamesWhatReplacedIt(t *testing.T) {

@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/threads"
 	"lydite/lydite/internal/trust"
@@ -130,12 +128,8 @@ func pullRequestEvent(t *testing.T) string {
 
 func runThreadsCmd(t *testing.T, reports []string, opsPath string, apply bool) (string, string, error) {
 	t.Helper()
-	cmd := &cobra.Command{}
 	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetContext(context.Background())
-	err := runThreads(cmd, reports, opsPath, pullRequestEvent(t), apply)
+	err := runThreads(context.Background(), &out, &errOut, reports, opsPath, pullRequestEvent(t), apply, false, false)
 	return out.String(), errOut.String(), err
 }
 
@@ -484,19 +478,15 @@ func TestTheThreadsFlagsAreWiredToTheRun(t *testing.T) {
 	dir := t.TempDir()
 	opsPath := filepath.Join(dir, "ops.json")
 
-	cmd := newThreadsCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&out)
-	cmd.SetContext(context.Background())
-	cmd.SetArgs([]string{
+	run := executeCmd(context.Background(), newThreadsCmd(),
+		"threads",
 		"--reports", reportsWith(t, located("a.ts", 3)),
 		"--ops", opsPath,
 		"--event", pullRequestEvent(t),
 		"--apply",
-	})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("threads: %v\n%s", err, out.String())
+	)
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("threads: %v (exit %d)\n%s%s", run.Err, run.Code, run.Stdout, run.Stderr)
 	}
 	if ops := readOps(t, opsPath); len(ops.Create) != 1 {
 		t.Fatalf("--reports and --ops did not reach the run: %+v", ops)
@@ -513,12 +503,7 @@ func TestThreadsRefusesWithNoReportsAndNoOpsFile(t *testing.T) {
 		{"--ops", "ops.json"},
 		{"--reports", "somewhere"},
 	} {
-		cmd := newThreadsCmd()
-		var out bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetErr(&out)
-		cmd.SetArgs(args)
-		if err := cmd.Execute(); err == nil {
+		if run := executeCmd(context.Background(), newThreadsCmd(), append([]string{"threads"}, args...)...); run.Err == nil {
 			t.Errorf("%v was accepted", args)
 		}
 	}
@@ -593,12 +578,8 @@ func TestEveryFileThreadThatLandedIsOneFewerClaimLost(t *testing.T) {
 // with no event at all is reachable, which runThreadsCmd never makes.
 func threadsFlowRun(t *testing.T, reports []string, opsPath, eventPath string, apply bool) (string, string, error) {
 	t.Helper()
-	cmd := &cobra.Command{}
 	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetContext(context.Background())
-	err := runThreads(cmd, reports, opsPath, eventPath, apply)
+	err := runThreads(context.Background(), &out, &errOut, reports, opsPath, eventPath, apply, false, false)
 	return out.String(), errOut.String(), err
 }
 

@@ -1,10 +1,12 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -46,9 +48,9 @@ func ungatedComposedRow(label string, ms []measurement, carried map[string]bool,
 // The row is `record` rather than `candidate`, because what a reader wants to
 // know is whether the next change has a baseline to gate against, and the
 // answer travels through this file whether or not the write lands here.
-func candidateRow(cmd *cobra.Command, root string, doc measurementsDoc, value string) ui.Row {
+func candidateRow(stderr io.Writer, root string, doc measurementsDoc, value string) ui.Row {
 	if err := writeMeasurements(root, doc); err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not write the candidate baseline: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "warning: could not write the candidate baseline: %v\n", err)
 		return ui.Row{Status: ui.StatusContext, Label: "record",
 			Value: "not recorded — the candidate baseline could not be written, so there is nothing for `lydite test record` to land"}
 	}
@@ -128,25 +130,31 @@ func firstNonEmpty(vals ...string) string {
 // newRemovedCoverageCmd keeps the name `lydite coverage` addressable, so a
 // workflow still invoking it is told what happened.
 //
-// Cobra's answer to an unknown command names the binary and lists what it does
-// accept, which leaves a consumer to guess whether the command was renamed,
-// dropped, or never existed. That guess is the same failure a silently ignored
-// config key produces, one layer out: the flags this command carried are
-// refused by name for exactly that reason, and the command that carried them
-// should not be less clear than its flags.
+// An unknown-command answer names the binary and lists what it does accept,
+// which leaves a consumer to guess whether the command was renamed, dropped, or
+// never existed. That guess is the same failure a silently ignored config key
+// produces, one layer out: the flags this command carried are refused by name
+// for exactly that reason, and the command that carried them should not be less
+// clear than its flags.
 //
-// It accepts unknown flags so `lydite coverage --source=report` reaches this
-// message rather than cobra's flag parser, which would report an unknown flag
-// on a command that no longer exists at all.
-func newRemovedCoverageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:                "coverage",
-		Hidden:             true,
-		SilenceUsage:       true,
-		SilenceErrors:      true,
-		DisableFlagParsing: true,
-		Short:              "removed — lydite test measures and gates coverage",
-		RunE: func(*cobra.Command, []string) error {
+// It declares each flag the command carried, and accepts any positional
+// argument, so `lydite coverage --source=report` reaches this message rather
+// than a parser's unknown-flag error on a command that no longer exists at all.
+func newRemovedCoverageCmd() *spec.Command {
+	const gone = "removed with the command"
+	return &spec.Command{
+		Name:    "coverage",
+		Hidden:  true,
+		Summary: "removed — lydite test measures and gates coverage",
+		Args:    spec.AnyArgs(),
+		Flags: []spec.Flag{
+			spec.StringFlag("source", gone),
+			spec.StringFlag("tests", gone),
+			spec.StringFlag("go-report", gone),
+			spec.StringFlag("rust-report", gone),
+			spec.StringFlag("rust-lcov-report", gone),
+		},
+		Run: func(context.Context, *spec.Invocation) error {
 			return errors.New("`lydite coverage` is no longer a command: `lydite test` measures each component's coverage from its runner's instrumented variant, " +
 				"and `lydite test --gate-coverage` gates it against the baseline\n" +
 				"       --source, --tests, --go-report, --rust-report and --rust-lcov-report went with it; lydite writes every report itself\n" +
