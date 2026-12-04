@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -28,37 +29,35 @@ import (
 	"lydite/lydite/internal/ui"
 )
 
-func newScanCmd() *cobra.Command {
-	var dir, diffBase, baseBranch string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use: "scan",
-		// A non-zero verdict is an answer, not a misuse of the command and
-		// not a malfunction. Cobra prints usage and an "Error:" line for any
-		// error a RunE returns, which would bury the report under the flag
-		// list every time a gate failed. main owns error reporting.
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Run code-quality and security checks for every declared component",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+func newScanCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory to scan", spec.Default("."))
+	diffBase := spec.StringFlag("diff-base", `only report findings introduced since this commit ("auto" resolves the merge-base with the base branch); empty scans everything`)
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	return &spec.Command{
+		Name:    "scan",
+		Summary: "Run code-quality and security checks for every declared component",
+		Flags:   []spec.Flag{dir, diffBase, baseBranch},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			// Both before the flow runs: the report's clock starts here, so the
 			// duration on the verdict line covers the scan and not just its
 			// rendering, and every check the flow runs streams where --json
 			// needs it to.
+			asJSON := inv.Output.JSON()
 			streamDiagnostics(asJSON)
 			rep := ui.NewReport("scan")
+			root, stderr := dir.Get(inv), inv.Env.Stderr
 
 			scan, err := scanflow.New()
 			if err != nil {
 				return err
 			}
-			r, err := scan.Run(cmd.Context(), scanflow.Params{
-				Dir:         dir,
-				DiffBase:    diffBase,
-				BaseBranch:  baseBranch,
-				Toolchains:  scanToolchains{cmd},
+			r, err := scan.Run(ctx, scanflow.Params{
+				Dir:         root,
+				DiffBase:    diffBase.Get(inv),
+				BaseBranch:  baseBranch.Get(inv),
+				Toolchains:  scanToolchains{stderr},
 				Environment: scanEnvironment{},
-				Diagnostics: cmd.ErrOrStderr(),
+				Diagnostics: stderr,
 				// `semgrep ci` scopes itself to the diff when a token is set,
 				// which decides the base Semgrep is handed. Read here because
 				// no stage reads the process environment.
@@ -68,10 +67,10 @@ func newScanCmd() *cobra.Command {
 				return scanError(err)
 			}
 
-			if err := recordComponents(rep, dir, r); err != nil {
+			if err := recordComponents(rep, root, r); err != nil {
 				return err
 			}
-			root, err := rootScanned(r)
+			scanned, err := rootScanned(r)
 			if err != nil {
 				return err
 			}
@@ -97,7 +96,7 @@ func newScanCmd() *cobra.Command {
 			// it would be lydite refusing a configuration it was handed. What
 			// must not happen is silence, and the row and its `--json` status
 			// are what remove it.
-			if !ranAnyCheck(rep) && len(root.results) == 0 {
+			if !ranAnyCheck(rep) && len(scanned.results) == 0 {
 				rep.Add(ui.Row{
 					Status: ui.StatusUnmeasured,
 					Label:  "scan",
@@ -107,24 +106,18 @@ func newScanCmd() *cobra.Command {
 
 			// Root-scoped, so each crash names no component — the bucket
 			// their findings already sit in.
-			rep.AddCrashed(root.crashes...)
-			return report(cmd, rep, dir, root.results, root.findings, asJSON, noColor)
+			rep.AddCrashed(scanned.crashes...)
+			return report(inv.Env.Stdout, rep, root, scanned.results, scanned.findings, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory to scan")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	cmd.Flags().StringVar(&diffBase, "diff-base", "", `only report findings introduced since this commit ("auto" resolves the merge-base with the base branch); empty scans everything`)
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	return cmd
 }
 
 // scanToolchains is the toolchain provisioning the scan flow is handed: the
 // command's own, reporting what it downloads on the command's stderr.
-type scanToolchains struct{ cmd *cobra.Command }
+type scanToolchains struct{ stderr io.Writer }
 
 func (t scanToolchains) Ensure(ctx context.Context, dir string, cfg config.Config, units []toolchain.Unit) (toolchain.Envs, error) {
-	return ensureToolchains(ctx, t.cmd, dir, cfg, units)
+	return ensureToolchains(ctx, t.stderr, dir, cfg, units)
 }
 
 // scanEnvironment composes a component's declared environment exactly as
@@ -527,11 +520,10 @@ func record(rep *ui.Report, root string, results []executil.Result, found []find
 // reprinting, and Detail carries the claim instead. Printing only a status
 // line left the developer to re-run the pinned toolchain by hand to find out
 // what was wrong, and put nothing in the PR comment either.
-func report(cmd *cobra.Command, rep *ui.Report, root string, results []executil.Result, found []finding.Finding, asJSON, noColor bool) error {
+func report(out io.Writer, rep *ui.Report, root string, results []executil.Result, found []finding.Finding, asJSON, color bool) error {
 	record(rep, root, results, found)
 	saveDocument(root, rep)
-	out := cmd.OutOrStdout()
-	if err := rep.Write(out, asJSON, ui.ColorEnabled(out, noColor)); err != nil {
+	if err := rep.Write(out, asJSON, color); err != nil {
 		return err
 	}
 	return rep.Err()

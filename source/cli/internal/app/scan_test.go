@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/executil"
@@ -48,15 +46,10 @@ func TestScanPassesItsStderrToSemgrepsWriter(t *testing.T) {
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 	writeLydite(t, dir, ".semgrepignore", "docs/\n")
 
-	var out, errOut bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
-	if !strings.Contains(errOut.String(), ".semgrepignore") {
-		t.Fatalf("stderr = %q, want the .semgrepignore warning cmd.ErrOrStderr() was told about", errOut.String())
+	if !strings.Contains(run.Stderr, ".semgrepignore") {
+		t.Fatalf("stderr = %q, want the .semgrepignore warning the diagnostics writer was told about", run.Stderr)
 	}
 }
 
@@ -66,10 +59,8 @@ func TestScanPassesItsStderrToSemgrepsWriter(t *testing.T) {
 // status line left the developer to re-run the pinned toolchain by hand to
 // find out what was wrong, and put nothing in the PR comment either.
 func TestReportPrintsDetailForFailingChecks(t *testing.T) {
-	cmd := &cobra.Command{}
 	var out bytes.Buffer
-	cmd.SetOut(&out)
-	err := report(cmd, ui.NewReport("scan"), t.TempDir(), []executil.Result{
+	err := report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{
 			Name:   "biome(.)",
 			Detail: "src/bad.ts:1  lint/security/noGlobalEval  eval() is dangerous\nsrc/bad.ts:4  lint/correctness/noUnusedVariables  unused",
@@ -94,10 +85,8 @@ func TestReportPrintsDetailForFailingChecks(t *testing.T) {
 // same verdict and the same findings as the text — a machine surface that
 // can disagree with the human one is worse than no machine surface.
 func TestReportJSONCarriesVerdictAndDetail(t *testing.T) {
-	cmd := &cobra.Command{}
 	var out bytes.Buffer
-	cmd.SetOut(&out)
-	_ = report(cmd, ui.NewReport("scan"), t.TempDir(), []executil.Result{
+	_ = report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{Name: "biome(.)", Detail: "src/bad.ts:1  noGlobalEval", Err: errors.New("1 finding(s)")},
 	}, nil, true, false)
 	var got struct {
@@ -129,10 +118,8 @@ func TestReportJSONCarriesVerdictAndDetail(t *testing.T) {
 // detail line is indented so it can never begin a line the way a status row
 // does, which is what stops a finding from forging one.
 func TestReportDetailCannotForgeAStatusLine(t *testing.T) {
-	cmd := &cobra.Command{}
 	var out bytes.Buffer
-	cmd.SetOut(&out)
-	_ = report(cmd, ui.NewReport("scan"), t.TempDir(), []executil.Result{
+	_ = report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{Name: "biome(.)", Detail: "✓ biome(.) ... passed", Err: errors.New("1 finding(s)")},
 	}, nil, false, true)
 	statusLines := 0
@@ -149,10 +136,8 @@ func TestReportDetailCannotForgeAStatusLine(t *testing.T) {
 // Passing checks print no detail, and a tool that streamed its own output is
 // not reprinted: doing either would duplicate the log or bury the summary.
 func TestReportPrintsNoDetailForPassingOrStreamingChecks(t *testing.T) {
-	cmd := &cobra.Command{}
 	var out bytes.Buffer
-	cmd.SetOut(&out)
-	_ = report(cmd, ui.NewReport("scan"), t.TempDir(), []executil.Result{
+	_ = report(&out, ui.NewReport("scan"), t.TempDir(), []executil.Result{
 		{Name: "biome(.)", Detail: "should not appear"},
 		{Name: "semgrep", Output: "already streamed to the terminal", Err: errors.New("findings")},
 	}, nil, false, true)
@@ -169,12 +154,8 @@ func TestReportPrintsNoDetailForPassingOrStreamingChecks(t *testing.T) {
 func TestScanRefusesARepositoryThatDeclaresNoComponents(t *testing.T) {
 	dir := t.TempDir()
 
-	cmd := newScanCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir})
-
-	err := cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir)
+	err := run.Err
 	if err == nil {
 		t.Fatal("a repository declaring no components was scanned anyway")
 	}
@@ -197,12 +178,8 @@ func TestScanRejectsARetiredExcludeKey(t *testing.T) {
 			writeLydite(t, dir, config.FileName, key+":\n  exclude: [\"legacy\"]\n")
 			writeLydite(t, dir, component.FileName, "components:\n  - name: c\n    dir: .\n    runner: go-test\n")
 
-			cmd := newScanCmd()
-			cmd.SetOut(&bytes.Buffer{})
-			cmd.SetErr(&bytes.Buffer{})
-			cmd.SetArgs([]string{"--dir", dir})
-
-			err := cmd.ExecuteContext(context.Background())
+			run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir)
+			err := run.Err
 			if err == nil {
 				t.Fatal("a retired exclude key was accepted")
 			}
@@ -223,19 +200,14 @@ func TestScanReportsAComponentWithNoDerivableLanguage(t *testing.T) {
 	writeLydite(t, dir, component.FileName,
 		"components:\n  - name: legacy\n    dir: .\n    command: [\"make\", \"check\"]\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	if err := run.Err; err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 	var doc struct {
 		Rows []struct{ Status, Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	// One row per gate the component would have had, and — because nothing
@@ -351,19 +323,14 @@ func TestScanReportsADeclaredLanguageWithNoScannerAsUnmeasured(t *testing.T) {
 	writeLydite(t, dir, component.FileName,
 		"components:\n  - name: tools\n    dir: .\n    lang: python\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	if err := run.Err; err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 	var doc struct {
 		Rows []struct{ Status, Label, Value string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	rows := map[string]struct{ status, value string }{}
@@ -429,19 +396,14 @@ func TestAShellComponentWithShellOnIsScannedByShellCheck(t *testing.T) {
 	writeLydite(t, dir, "scripts/install.sh", "#!/bin/sh\necho $1\n")
 	gitInit(t, dir)
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
 	var doc struct {
 		Rows     []struct{ Status, Label, Value string } `json:"rows"`
 		Findings []finding.Finding                       `json:"findings"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatalf("parsing the report: %v\n%s", err, out.String())
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
+		t.Fatalf("parsing the report: %v\n%s", err, run.Stdout)
 	}
 	rows := map[string]string{}
 	for _, r := range doc.Rows {
@@ -475,18 +437,14 @@ func TestAShellComponentWithShellOnIsScannedByShellCheck(t *testing.T) {
 // scanRows runs a scan over dir and answers its rows by label.
 func scanRows(t *testing.T, dir string) map[string]struct{ status, value string } {
 	t.Helper()
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	if err := run.Err; err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 	var doc struct {
 		Rows []struct{ Status, Label, Value string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	rows := map[string]struct{ status, value string }{}
@@ -529,19 +487,15 @@ func TestAScanThatRanNothingSaysSo(t *testing.T) {
 	writeLydite(t, dir, config.FileName, "go:\n  enabled: false\nsemgrep:\n  enabled: false\nsecrets:\n  enabled: false\n")
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	if err := run.Err; err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 
 	var doc struct {
 		Rows []struct{ Status, Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	if len(doc.Rows) != 1 || doc.Rows[0].Status != string(ui.StatusUnmeasured) || doc.Rows[0].Label != "scan" {
@@ -576,17 +530,12 @@ func TestTwoComponentsOverOneDirectoryAreScannedOnce(t *testing.T) {
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 	writeLydite(t, dir, "main.go", "package main\n\nfunc main() {}\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
 	var doc struct {
 		Rows []struct{ Status, Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	// One set of checks, run under the first component in declaration order.
@@ -628,17 +577,12 @@ func TestAScannedComponentCarriesNoneOfTheRowsForAComponentNothingScans(t *testi
 	writeLydite(t, dir, "main.go", "package main\n\nfunc main() {}\n")
 	writeLydite(t, dir, "legacy/Makefile", "check:\n\t@true\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
 	var doc struct {
 		Rows []struct{ Status, Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	var scanned, unscanned []string
@@ -705,17 +649,12 @@ func TestTwoComponentsOverOneDirectoryWithDifferentEnvironmentsBothRun(t *testin
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 	writeLydite(t, dir, "main.go", "package main\n\nfunc main() {}\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
 	var doc struct {
 		Rows []struct{ Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	var sawCGO bool
@@ -773,19 +712,15 @@ func TestARunOfOnlyUnmeasuredRowsIsNotAPass(t *testing.T) {
 			"  - name: tools\n    dir: .\n    command: [\"make\", \"tools\"]\n")
 	writeLydite(t, dir, config.FileName, "semgrep:\n  enabled: false\nsecrets:\n  enabled: false\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	if err := run.Err; err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 
 	var doc struct {
 		Rows []struct{ Status, Label string } `json:"rows"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
 	var sawRunRow bool
@@ -892,13 +827,8 @@ func TestTheSecretGateIsRootScopedAndSwitchesOffWithOneKey(t *testing.T) {
 		writeLydite(t, dir, config.FileName, cfgYAML)
 		writeLydite(t, dir, "config.yml", leaky)
 
-		var out bytes.Buffer
-		cmd := newScanCmd()
-		cmd.SetOut(&out)
-		cmd.SetErr(&bytes.Buffer{})
-		cmd.SetArgs([]string{"--dir", dir, "--json"})
-		_ = cmd.ExecuteContext(context.Background())
-		return out.Bytes()
+		run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+		return []byte(run.Stdout)
 	}
 
 	var doc struct {
@@ -1313,18 +1243,13 @@ func TestScanWarnsAboutADeclaredEnvironmentOnItsStderr(t *testing.T) {
 		"toolchain:\n  enabled: false\nsemgrep:\n  enabled: false\nsecrets:\n  enabled: false\n")
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 
-	var out, errOut bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	_ = cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
 
-	if !strings.Contains(errOut.String(), "GOFLAGS") {
-		t.Fatalf("stderr = %q, want the declared environment named on the stream warnings go to", errOut.String())
+	if !strings.Contains(run.Stderr, "GOFLAGS") {
+		t.Fatalf("stderr = %q, want the declared environment named on the stream warnings go to", run.Stderr)
 	}
-	if strings.Contains(errOut.String()+out.String(), "secretvalue") {
-		t.Fatalf("a declared value reached the scan's output:\nstderr: %s\nstdout: %s", errOut.String(), out.String())
+	if strings.Contains(run.Stderr+run.Stdout, "secretvalue") {
+		t.Fatalf("a declared value reached the scan's output:\nstderr: %s\nstdout: %s", run.Stderr, run.Stdout)
 	}
 }
 
@@ -1597,18 +1522,14 @@ func TestARootScopedGateThatCouldNotRunIsNamedCrashed(t *testing.T) {
 	writeLydite(t, dir, config.FileName, "go:\n  enabled: false\nsecrets:\n  enabled: false\n")
 	writeLydite(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 
-	var out bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--dir", dir, "--json"})
-	err := cmd.ExecuteContext(context.Background())
+	run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json")
+	err := run.Err
 	var exitErr ui.ExitError
 	if !errors.As(err, &exitErr) {
 		t.Fatalf("err = %v, want the failing verdict of a Semgrep that did not install", err)
 	}
 
-	doc, err := ui.ReadDocument(&out)
+	doc, err := ui.ReadDocument(strings.NewReader(run.Stdout))
 	if err != nil {
 		t.Fatalf("reading the document: %v", err)
 	}
@@ -1653,11 +1574,8 @@ func TestSemgrepIsHandedTheDiffBaseOnlyWithoutAnAppToken(t *testing.T) {
 			gitIn(t, dir, "-c", "user.email=t@e.com", "-c", "user.name=t", "commit", "--quiet", "-m", "base")
 			head := strings.TrimSpace(executil.RunQuiet(context.Background(), dir, "git", "rev-parse", "HEAD").Output)
 
-			cmd := newScanCmd()
-			cmd.SetOut(&bytes.Buffer{})
-			cmd.SetErr(&bytes.Buffer{})
-			cmd.SetArgs([]string{"--dir", dir, "--json", "--diff-base", head})
-			if err := cmd.ExecuteContext(context.Background()); err != nil {
+			run := executeCmd(context.Background(), newScanCmd(), "scan", "--dir", dir, "--json", "--diff-base", head)
+			if err := run.Err; err != nil {
 				t.Fatalf("scan: %v", err)
 			}
 

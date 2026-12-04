@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -236,13 +235,8 @@ func scanOrderWrite(t *testing.T, root, name, contents string) {
 // own stdout and stderr, and the error it returned.
 func scanOrderRun(t *testing.T, dir string, args ...string) (string, string, error) {
 	t.Helper()
-	var out, errOut bytes.Buffer
-	cmd := newScanCmd()
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(append([]string{"--dir", dir}, args...))
-	err := cmd.ExecuteContext(context.Background())
-	return out.String(), errOut.String(), err
+	run := executeCmd(context.Background(), newScanCmd(), append([]string{"scan", "--dir", dir}, args...)...)
+	return run.Stdout, run.Stderr, run.Err
 }
 
 // scanOrderExitsFailing requires the verdict's exit code and nothing else: two
