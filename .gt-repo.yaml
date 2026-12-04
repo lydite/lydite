@@ -153,6 +153,19 @@ dependabot:
     allow:
       - dependency_name: github.com/zricethezav/gitleaks/v8
         dependency_type: all
+  - ecosystem: gomod
+    directory: /source/cli/internal/selfupdate/minisign-pin
+    note: |
+      minisign (internal/selfupdate), which signs a release's checksums file
+      with the key whose public half is internal/selfupdate/minisign.pub.
+
+      The allow rule is load-bearing for the same reason go-pin's is: this
+      module has no .go files, so `go mod tidy` marks minisign itself
+      `// indirect`, and Dependabot's default allow rule is direct
+      dependencies only.
+    allow:
+      - dependency_name: aead.dev/minisign
+        dependency_type: all
   - ecosystem: npm
     directory: /source/cloud-services
     note: |
