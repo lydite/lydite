@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -37,16 +37,13 @@ import (
 // It touches no network. The shards' measurements carry each component's
 // counts, its patch part and the baseline entry it was gated against, so the
 // composition needs neither the lydite branch nor a merge-base.
-func newMergeCmd() *cobra.Command {
-	var dir string
-	var reports []string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use:           "merge",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Fold a matrix of shards' test reports into one",
-		Long: `Fold the ` + documentName("test") + ` documents one or more shards wrote into a single
+func newMergeCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	reports := spec.StringSliceFlag("reports", "a "+runner.ReportDir+" directory one shard wrote; repeatable")
+	return &spec.Command{
+		Name:    "merge",
+		Summary: "Fold a matrix of shards' test reports into one",
+		Description: `Fold the ` + documentName("test") + ` documents one or more shards wrote into a single
 report, and compute the figures no shard can: coverage over the repository, and
 patch coverage over the repository.
 
@@ -54,24 +51,21 @@ Each --reports directory is a ` + runner.ReportDir + ` directory a lydite test r
 Nothing from the repository is executed and nothing is fetched: the declaration
 says which components a complete run covers, and the shards' own measurements
 carry everything the composition needs.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(reports) == 0 {
+		Flags: []spec.Flag{dir, reports},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			if len(reports.Get(inv)) == 0 {
 				return errors.New("no report directories: pass --reports <dir>, once per directory")
 			}
+			asJSON := inv.Output.JSON()
 			streamDiagnostics(asJSON)
-			rep, err := mergeTestShards(cmd.Context(), dir, reports)
+			root := dir.Get(inv)
+			rep, err := mergeTestShards(ctx, root, reports.Get(inv))
 			if err != nil {
 				return err
 			}
-			return renderReport(cmd, rep, dir, asJSON, noColor)
+			return renderReport(inv.Env.Stdout, rep, root, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	cmd.Flags().StringSliceVar(&reports, "reports", nil,
-		"a "+runner.ReportDir+" directory one shard wrote; repeatable")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // testWholeTreeRows are the gates `lydite test` computes over the whole tree,

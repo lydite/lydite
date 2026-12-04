@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,17 +78,12 @@ func ungatedFlaky(name string) ui.Row {
 
 func runMergeCmd(t *testing.T, root string, reports ...string) (string, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
 	args := []string{"test", "merge", "--dir", root, "--no-color", "--json"}
 	for _, r := range reports {
 		args = append(args, "--reports", r)
 	}
-	cmd.SetArgs(args)
-	err := cmd.ExecuteContext(context.Background())
-	return out.String(), err
+	run := executeCmd(context.Background(), newTestCmd(), args...)
+	return run.Stdout, run.Err
 }
 
 // shardOf is one shard's rows and measurements for component name, as a run

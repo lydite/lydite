@@ -197,13 +197,8 @@ func runTestCmd(t *testing.T, root string, extra ...string) (string, error) {
 // is a diagnostic rather than the report.
 func runTestCmdStreams(t *testing.T, root string, extra ...string) (string, string, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(append([]string{"test", "--dir", root, "--no-color"}, extra...))
-	err := cmd.ExecuteContext(context.Background())
-	return out.String(), errOut.String(), err
+	run := executeCmd(context.Background(), newTestCmd(), append([]string{"test", "--dir", root, "--no-color"}, extra...)...)
+	return run.Stdout, run.Stderr, run.Err
 }
 
 // runRecordCmd lands what a `lydite test` run in root left in its report
@@ -214,16 +209,11 @@ func runTestCmdStreams(t *testing.T, root string, extra ...string) (string, stri
 // tests exercise the same split a workflow does.
 func runRecordCmd(t *testing.T, root string, extra ...string) (string, string, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(append([]string{
+	run := executeCmd(context.Background(), newTestCmd(), append([]string{
 		"test", "record", "--dir", root, "--no-color",
 		"--reports", filepath.Join(root, runner.ReportDir),
-	}, extra...))
-	err := cmd.ExecuteContext(context.Background())
-	return out.String(), errOut.String(), err
+	}, extra...)...)
+	return run.Stdout, run.Stderr, run.Err
 }
 
 // fixtureRepo is a scan root holding one buildable Go module with a passing
@@ -1053,26 +1043,21 @@ func TestAnInterruptedRunStillRendersItsReport(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := newRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"test", "--dir", root, "--no-color", "--json"})
-	done := make(chan error, 1)
-	go func() { done <- cmd.ExecuteContext(ctx) }()
+	done := make(chan cmdRun, 1)
+	go func() { done <- executeCmd(ctx, newTestCmd(), "test", "--dir", root, "--no-color", "--json") }()
 	waitForFile(t, started)
 	cancel()
-	err := <-done
+	run := <-done
 
 	var exit ui.ExitError
-	if !errors.As(err, &exit) || exit.Code != 1 {
-		t.Fatalf("err = %v, want the report's own exit 1\nstdout: %s\nstderr: %s", err, out.String(), errOut.String())
+	if !errors.As(run.Err, &exit) || exit.Code != 1 {
+		t.Fatalf("err = %v, want the report's own exit 1\nstdout: %s\nstderr: %s", run.Err, run.Stdout, run.Stderr)
 	}
-	if schedule := jsonRowByLabel(t, out.String(), "schedule"); schedule.Status != "fail" ||
+	if schedule := jsonRowByLabel(t, run.Stdout, "schedule"); schedule.Status != "fail" ||
 		!strings.HasPrefix(schedule.Value, "interrupted after") {
 		t.Errorf("schedule = %+v, want a failure saying the run was interrupted", schedule)
 	}
-	if row := jsonRowByLabel(t, out.String(), "test(slow)"); row.Status != "unmeasured" || row.Value != "not completed" {
+	if row := jsonRowByLabel(t, run.Stdout, "test(slow)"); row.Status != "unmeasured" || row.Value != "not completed" {
 		t.Errorf("test(slow) = %+v, want the killed suite not completed", row)
 	}
 	if _, err := os.Stat(filepath.Join(reportsDir(root), documentName("test"))); err != nil {
@@ -1090,17 +1075,12 @@ func TestARunCancelledBeforeItsSuitesIsAnError(t *testing.T) {
 `)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cmd := newRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(io.Discard)
-	cmd.SetArgs([]string{"test", "--dir", root, "--no-color"})
-	err := cmd.ExecuteContext(ctx)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled\n%s", err, out.String())
+	run := executeCmd(ctx, newTestCmd(), "test", "--dir", root, "--no-color")
+	if !errors.Is(run.Err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled\n%s", run.Err, run.Stdout)
 	}
-	if out.Len() != 0 {
-		t.Errorf("stdout = %q, want no report", out.String())
+	if run.Stdout != "" {
+		t.Errorf("stdout = %q, want no report", run.Stdout)
 	}
 }
 
@@ -1620,7 +1600,7 @@ func TestASelectionOfOnlyNoSuiteComponentsTakesNoComposedRows(t *testing.T) {
 	own := []component.Component{{Name: "scripts", Dir: "scripts", DeclaredLang: runner.Shell}}
 	file := component.File{Components: own}
 	rep := ui.NewReport("test")
-	addCoverageSection(t, newRootCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, io.Discard, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: file, Own: own, Config: config.Default(), Instrument: true,
 	})
 	var labels []string

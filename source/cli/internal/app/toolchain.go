@@ -2,16 +2,14 @@ package app
 
 import (
 	"context"
-
-	"github.com/spf13/cobra"
+	"io"
 
 	"lydite/lydite/internal/config"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/toolchain"
 )
 
-// ensureToolchains is testrun.EnsureToolchains, with its diagnostics on the
-// command's stderr.
-func ensureToolchains(ctx context.Context, cmd *cobra.Command, dir string, cfg config.Config, units []toolchain.Unit) (toolchain.Envs, error) {
-	return testrun.EnsureToolchains(ctx, cmd.ErrOrStderr(), dir, cfg, units)
+// ensureToolchains is testrun.EnsureToolchains, with its diagnostics on stderr.
+func ensureToolchains(ctx context.Context, stderr io.Writer, dir string, cfg config.Config, units []toolchain.Unit) (toolchain.Envs, error) {
+	return testrun.EnsureToolchains(ctx, stderr, dir, cfg, units)
 }

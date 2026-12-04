@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/flow"
@@ -45,15 +45,13 @@ import (
 // It cannot narrow by --affected, which needs a merge-base, git history and a
 // checkout that is not shallow. The shards narrow instead, running
 // `--affected --component <slice>`.
-func newPlanCmd() *cobra.Command {
-	var dir, out string
-	var asJSON, noColor bool
-	cmd := &cobra.Command{
-		Use:           "plan",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Group the declared components into shards, and emit the matrix",
-		Long: `Group every component declared in ` + component.FileName + ` into shards, and write the
+func newPlanCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	out := spec.StringFlag("out", "write the matrix here as JSON; omit to emit only the report")
+	return &spec.Command{
+		Name:    "plan",
+		Summary: "Group the declared components into shards, and emit the matrix",
+		Description: `Group every component declared in ` + component.FileName + ` into shards, and write the
 matrix a CI job runs one of.
 
 A shard is a set of components that must run in one process: two publishing the
@@ -69,9 +67,12 @@ covers the tree. Outside a git repository the orphan row is unmeasured and the
 plan passes.
 
 The matrix goes to --out; stdout carries the report.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Flags: []spec.Flag{dir, out},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			asJSON := inv.Output.JSON()
 			streamDiagnostics(asJSON)
-			file, shards, err := planShards(cmd.Context(), dir)
+			root := dir.Get(inv)
+			file, shards, err := planShards(ctx, root)
 			if err != nil {
 				return err
 			}
@@ -86,12 +87,12 @@ The matrix goes to --out; stdout carries the report.`,
 			// components a run selects, or on the sharding — a file under no
 			// component is one the matrix never gives to any job, and the plan
 			// is where that is cheapest to say.
-			rep.Add(orphanRow(cmd.Context(), dir, file))
+			rep.Add(orphanRow(ctx, root, file))
 			for _, s := range shards {
 				rep.Add(shardRow(s))
 			}
 			rep.Add(planRow(file, shards))
-			if err := writeMatrix(out, shards); err != nil {
+			if err := writeMatrix(out.Get(inv), shards); err != nil {
 				return err
 			}
 			// No .lydite-reports/plan.json. Every other command writes one so
@@ -101,18 +102,12 @@ The matrix goes to --out; stdout carries the report.`,
 			// from its own report, and a second document would put it in that
 			// comment twice. Here it is read from stdout, the job log and the
 			// exit code.
-			w := cmd.OutOrStdout()
-			if err := rep.Write(w, asJSON, ui.ColorEnabled(w, noColor)); err != nil {
+			if err := rep.Write(inv.Env.Stdout, asJSON, inv.Output.Color(spec.Stdout)); err != nil {
 				return err
 			}
 			return rep.Err()
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	cmd.Flags().StringVar(&out, "out", "", "write the matrix here as JSON; omit to emit only the report")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	return cmd
 }
 
 // planShards runs the plan's flow over dir and answers the declaration it

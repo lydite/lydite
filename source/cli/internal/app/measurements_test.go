@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/coverage"
@@ -47,13 +45,13 @@ func selfBasedRepo(t *testing.T, files map[string]string) string {
 
 // proposed is what a gated run over root proposes from ms: the document the
 // candidate is saved as, and what the record row says of it.
-func proposed(t *testing.T, cmd *cobra.Command, root string, decl component.File, ms []measurement) (measurementsDoc, string) {
+func proposed(t *testing.T, stderr io.Writer, root string, decl component.File, ms []measurement) (measurementsDoc, string) {
 	t.Helper()
 	out, err := teststages.Coverage(context.Background(), teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true, Gate: true, Concurrency: 1,
-		Logs: componentLogs, Stderr: cmd.ErrOrStderr(),
+		Logs: componentLogs, Stderr: stderr,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -289,12 +287,11 @@ func TestRecordSaysWhenNoDirectoryHoldsACandidate(t *testing.T) {
 // reasons it was. A document that simply omitted its components would be
 // indistinguishable from one describing a repository that declares none.
 func TestACandidateSaysWhyItIsEmpty(t *testing.T) {
-	cmd := newRootCmd()
 	root := selfBasedRepo(t, map[string]string{"api/x.go": "package api\n"})
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: "api", Runner: "go-test"}}}
 	ms := []measurement{unmeasuredComponent(decl.Components[0], "the suite failed")}
 
-	doc, value := proposed(t, cmd, root, decl, ms)
+	doc, value := proposed(t, os.Stderr, root, decl, ms)
 	if len(doc.Components) != 0 || doc.Reason == "" {
 		t.Errorf("doc = %+v, want no components and a reason", doc)
 	}
@@ -478,14 +475,13 @@ func TestTheRecordRowSaysHowMuchOfTheDeclarationItCovers(t *testing.T) {
 		{Name: "api", Dir: "api", Runner: "go-test"},
 		{Name: "web", Dir: "web", Runner: "vitest"},
 	}}
-	cmd := newRootCmd()
 	// A real tree, because the row names the one it would be recorded for.
 	root := selfBasedRepo(t, map[string]string{"api/x.go": "package api\n"})
 	// One component measured, the other never reached: the shape a shard, and
 	// an --affected run over a newly declared component, both produce.
 	unrun := unmeasuredComponent(decl.Components[1], "the component was not selected for this run")
 	unrun.Unselected = true
-	_, value := proposed(t, cmd, root, decl, []measurement{measured("api", runner.Go, 1, 2), unrun})
+	_, value := proposed(t, os.Stderr, root, decl, []measurement{measured("api", runner.Go, 1, 2), unrun})
 	if !strings.HasPrefix(value, "1 of 2 component(s)") {
 		t.Errorf("record row = %q, want it to name the declaration's count as well as its own", value)
 	}
@@ -534,8 +530,6 @@ func TestMeasurementsKeepWhatWasMeasuredBesideWhatIsRecorded(t *testing.T) {
 // of that shard out of `coverage(repo)`, which is then composed over a strict
 // subset and rendered as a pass.
 func TestABlockedRunHandsOnItsMeasurementsAndTheFoldRefusesThem(t *testing.T) {
-	cmd := newRootCmd()
-	cmd.SetErr(io.Discard)
 	root := selfBasedRepo(t, map[string]string{"api/x.go": "package api\n"})
 	decl := component.File{Components: []component.Component{
 		{Name: "api", Dir: "api", Runner: "go-test"},
@@ -548,7 +542,7 @@ func TestABlockedRunHandsOnItsMeasurementsAndTheFoldRefusesThem(t *testing.T) {
 		unmeasuredComponent(decl.Components[1], "the coverage report lists no coverable line"),
 	}
 
-	doc, value := proposed(t, cmd, root, decl, ms)
+	doc, value := proposed(t, io.Discard, root, decl, ms)
 
 	if _, ok := doc.Components["api"]; !ok {
 		t.Errorf("the run discarded the component it measured: %+v", doc)

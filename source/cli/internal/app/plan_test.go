@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -45,13 +44,8 @@ func planRepo(t *testing.T) string {
 
 func runPlanCmd(t *testing.T, root string, extra ...string) (string, error) {
 	t.Helper()
-	cmd := newRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs(append([]string{"test", "plan", "--dir", root, "--no-color"}, extra...))
-	err := cmd.ExecuteContext(context.Background())
-	return out.String(), err
+	run := executeCmd(context.Background(), newTestCmd(), append([]string{"test", "plan", "--dir", root, "--no-color"}, extra...)...)
+	return run.Stdout, run.Err
 }
 
 // Two components that publish one host port belong in one job, where the

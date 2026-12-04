@@ -8,15 +8,13 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
+	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/component"
@@ -33,53 +31,86 @@ import (
 	"lydite/lydite/internal/ui"
 )
 
-func newTestCmd() *cobra.Command {
-	var dir string
-	var components []string
-	var asJSON, noColor, stream, onlyAffected, noCoverage, gateCoverage, gateFlaky bool
-	var concurrency, baseBranch string
-	cmd := &cobra.Command{
-		Use:           "test",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Short:         "Run each declared component's test suite",
-		Long: `Run the test suite of every component declared in ` + component.FileName + `.
+// newTestCmd is `lydite test`, with `plan`, `merge` and `record` beneath it.
+//
+// An interrupt cancels the run's ctx rather than killing the process where it
+// stands, so the deferred teardown of every container stack a component
+// started still runs: a stack left running holds the host ports the next run
+// has to bind, and the leak would surface as an unrelated failure one run
+// later. The suites turn that cancellation into rows of their own — a failing
+// schedule row, each unfinished component not completed — so the report is
+// still rendered. A second interrupt ends the process without waiting for the
+// teardown, so a container daemon that stops answering cannot hold it forever.
+func newTestCmd() *spec.Command {
+	dir := spec.StringFlag("dir", "root directory whose "+component.FileName+" applies", spec.Default("."))
+	// What this run is responsible for. It reports one row per component
+	// named here and nothing at all about any other, which is what lets
+	// `lydite test merge` fold a matrix of shards into one document — and
+	// what `--affected` then narrows within.
+	components := spec.StringSliceFlag("component", "component this run is responsible for; repeatable, and every declared component by default")
+	// A flag and never a key in .lydite/config.yml: how many components a
+	// machine can run at once is a fact about the machine, and a four-core
+	// runner reading a number committed from a thirty-two-core workstation is
+	// exactly the drift a flag avoids.
+	concurrency := spec.StringFlag("concurrency",
+		`how many components to run at once, or "max" for one slot per selected component`,
+		spec.Default(strconv.Itoa(defaultConcurrency)))
+	// Off by default, and never inferred. Every signal for "is this a pull
+	// request" is unreliable where lydite runs — a detached HEAD, a shallow
+	// clone, a fork with no upstream fetched, a default branch not called
+	// main — and guessing wrong in the narrowing direction is the one failure
+	// selection cannot report. The caller already knows the event, so it says
+	// so; a bare `lydite test` always runs every component.
+	onlyAffected := spec.BoolFlag("affected",
+		"of the components this run is responsible for, run only those the change against the merge-base could have broken")
+	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	// Instrumentation is on by default despite costing real time — cargo
+	// llvm-cov forces a separate instrumented build, and Go's -coverpkg=./...
+	// recompiles every package per test binary. The fast inner loop is `go
+	// test` or `cargo nextest` run directly; nothing reaches for lydite to
+	// re-run one package. A gate that is opt-in is a gate that is off where
+	// it matters.
+	noCoverage := spec.BoolFlag("no-coverage",
+		"run each component's plain variant and report no coverage at all")
+	// Explicit, the way --affected is. Measuring is local; gating fetches the
+	// baseline branch and pushes to it, and a developer's local run must
+	// never write to a shared branch. Inferring "am I in CI" is what ADR 0018
+	// already refused for selection, for the same reason.
+	gateCoverage := spec.BoolFlag("gate-coverage",
+		"compare each component's coverage against the baseline for the merge-base, and record this tree's")
+	// Explicit, the sibling of --gate-coverage, for the reason ADR 0018 gave
+	// for selection: a gate inferred from "am I in CI" guesses, and the caller
+	// already knows the event. Asking for it makes a Go component's suite write
+	// a JUnit report whichever variant it ran, since the first of the two
+	// outcomes is read from the report the run already wrote.
+	gateFlaky := spec.BoolFlag("gate-flaky",
+		"rerun each Go component's new tests once, in a process of their own, and fail on a test whose two outcomes disagree")
+	// Every run captures; this only adds the terminal. A suite that hangs
+	// prints nothing until it is killed, and its log is written but not yet
+	// interesting — watching it is the case a captured file cannot serve.
+	stream := spec.BoolFlag("stream", "mirror each component's output to stderr as it runs, as well as to its log")
+
+	return &spec.Command{
+		Name:    "test",
+		Summary: "Run each declared component's test suite",
+		Description: `Run the test suite of every component declared in ` + component.FileName + `.
 
 lydite invokes each component's runner in the component's own directory; it
 never learns to run anyone's tests. What runs, and with which arguments, is
 the component's to declare.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Flags: []spec.Flag{dir, components, concurrency, onlyAffected, baseBranch, noCoverage, gateCoverage, gateFlaky, stream},
+		// Subcommands beside a run function: a subcommand's name is resolved
+		// before positional arguments, so `lydite test` still runs the suites
+		// and `lydite test record` lands what they measured.
+		Commands: []*spec.Command{newRecordCmd(), newPlanCmd(), newMergeCmd()},
+		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			asJSON := inv.Output.JSON()
 			streamDiagnostics(asJSON)
 			rep := ui.NewReport("test")
 
-			// An interrupt cancels this command's context rather than killing
-			// the process where it stands. `lydite test` starts containers and
-			// removes them in a deferred teardown, and a signal that skips
-			// those defers leaves one stack running per component that had
-			// started — holding the host ports the next run has to bind, so
-			// the leak surfaces as an unrelated failure one run later.
-			//
-			// Scoped to this command and not installed in main, because it is
-			// the only one that reports a cancelled run honestly. `scan` and
-			// `coverage` would render every killed tool as a finding, and
-			// publish a complete-looking document saying every scanner failed
-			// — a check that could not run reading as one that did, which is
-			// worse than the process dying.
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			// Unregister as soon as the first signal lands, so the second one
-			// gets the default disposition and kills the process. The handler
-			// otherwise stays installed with nothing reading its channel, and
-			// a teardown hanging on an unresponsive container daemon could not
-			// be interrupted at all.
-			go func() {
-				<-ctx.Done()
-				stop()
-			}()
-
 			// Before any work: a typo must not pay for a git walk first, and
 			// must not discard a report the run had already computed.
-			limit, err := resolveConcurrency(concurrency)
+			limit, err := resolveConcurrency(concurrency.Get(inv))
 			if err != nil {
 				return err
 			}
@@ -87,33 +118,35 @@ the component's to declare.`,
 			// above: the gates each walk the whole tree, and a flag conflict
 			// must not pay for that first and then discard a report the run
 			// had already computed.
-			if noCoverage && gateCoverage {
+			if noCoverage.Get(inv) && gateCoverage.Get(inv) {
 				// Gating what was never measured has no answer to give, and
 				// silently ignoring one of the two flags would leave a
 				// workflow believing it gates.
 				return errors.New("--no-coverage measures nothing for --gate-coverage to gate; pass one")
 			}
+			root := dir.Get(inv)
+			stderr := inv.Env.Stderr
 			tests, err := testflow.New()
 			if err != nil {
 				return err
 			}
 			r, err := tests.Run(ctx, testflow.Params{
-				Dir:          dir,
-				Components:   components,
-				BaseBranch:   baseBranch,
-				Affected:     onlyAffected,
-				GateFlaky:    gateFlaky,
-				GateCoverage: gateCoverage,
+				Dir:          root,
+				Components:   components.Get(inv),
+				BaseBranch:   baseBranch.Get(inv),
+				Affected:     onlyAffected.Get(inv),
+				GateFlaky:    gateFlaky.Get(inv),
+				GateCoverage: gateCoverage.Get(inv),
 				Concurrency:  limit,
-				Stream:       stream,
-				Instrument:   !noCoverage,
+				Stream:       stream.Get(inv),
+				Instrument:   !noCoverage.Get(inv),
 				Logs:         componentLogs,
-				Stderr:       cmd.ErrOrStderr(),
+				Stderr:       stderr,
 			}.Inputs())
 			if err != nil && !interrupted(err, r) {
 				return testError(err)
 			}
-			if err := addTestRows(cmd, rep, dir, r); err != nil {
+			if err := addTestRows(stderr, rep, root, r); err != nil {
 				return err
 			}
 			// A run cut short after its suites reports what they did through
@@ -123,62 +156,9 @@ the component's to declare.`,
 			if err != nil && rep.Err() == nil {
 				return testError(err)
 			}
-			return renderReport(cmd, rep, dir, asJSON, noColor)
+			return renderReport(inv.Env.Stdout, rep, root, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
-	// A subcommand beside a runnable command: cobra resolves subcommands
-	// before positional arguments, so `lydite test` still runs the suites and
-	// `lydite test record` lands what they measured.
-	cmd.AddCommand(newRecordCmd(), newPlanCmd(), newMergeCmd())
-	cmd.Flags().StringVar(&dir, "dir", ".", "root directory whose "+component.FileName+" applies")
-	// What this run is responsible for. It reports one row per component
-	// named here and nothing at all about any other, which is what lets
-	// `lydite test merge` fold a matrix of shards into one document — and
-	// what `--affected` then narrows within.
-	cmd.Flags().StringSliceVar(&components, "component", nil, "component this run is responsible for; repeatable, and every declared component by default")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the machine-readable report instead of the terminal one")
-	cmd.Flags().BoolVar(&noColor, "no-color", false, "drop colour; glyphs are kept")
-	// A flag and never a key in .lydite/config.yml: how many components a
-	// machine can run at once is a fact about the machine, and a four-core
-	// runner reading a number committed from a thirty-two-core workstation is
-	// exactly the drift a flag avoids.
-	cmd.Flags().StringVar(&concurrency, "concurrency", strconv.Itoa(defaultConcurrency),
-		`how many components to run at once, or "max" for one slot per selected component`)
-	// Off by default, and never inferred. Every signal for "is this a pull
-	// request" is unreliable where lydite runs — a detached HEAD, a shallow
-	// clone, a fork with no upstream fetched, a default branch not called
-	// main — and guessing wrong in the narrowing direction is the one failure
-	// selection cannot report. The caller already knows the event, so it says
-	// so; a bare `lydite test` always runs every component.
-	cmd.Flags().BoolVar(&onlyAffected, "affected", false,
-		"of the components this run is responsible for, run only those the change against the merge-base could have broken")
-	cmd.Flags().StringVar(&baseBranch, "base-branch", "", baseBranchUsage)
-	// Instrumentation is on by default despite costing real time — cargo
-	// llvm-cov forces a separate instrumented build, and Go's -coverpkg=./...
-	// recompiles every package per test binary. The fast inner loop is `go
-	// test` or `cargo nextest` run directly; nothing reaches for lydite to
-	// re-run one package. A gate that is opt-in is a gate that is off where
-	// it matters.
-	cmd.Flags().BoolVar(&noCoverage, "no-coverage", false,
-		"run each component's plain variant and report no coverage at all")
-	// Explicit, the way --affected is. Measuring is local; gating fetches the
-	// baseline branch and pushes to it, and a developer's local run must
-	// never write to a shared branch. Inferring "am I in CI" is what ADR 0018
-	// already refused for selection, for the same reason.
-	cmd.Flags().BoolVar(&gateCoverage, "gate-coverage", false,
-		"compare each component's coverage against the baseline for the merge-base, and record this tree's")
-	// Explicit, the sibling of --gate-coverage, for the reason ADR 0018 gave
-	// for selection: a gate inferred from "am I in CI" guesses, and the caller
-	// already knows the event. Asking for it makes a Go component's suite write
-	// a JUnit report whichever variant it ran, since the first of the two
-	// outcomes is read from the report the run already wrote.
-	cmd.Flags().BoolVar(&gateFlaky, "gate-flaky", false,
-		"rerun each Go component's new tests once, in a process of their own, and fail on a test whose two outcomes disagree")
-	// Every run captures; this only adds the terminal. A suite that hangs
-	// prints nothing until it is killed, and its log is written but not yet
-	// interesting — watching it is the case a captured file cannot serve.
-	cmd.Flags().BoolVar(&stream, "stream", false, "mirror each component's output to stderr as it runs, as well as to its log")
-	return cmd
 }
 
 // testLabel is testrun.TestLabel.
@@ -241,7 +221,7 @@ func interrupted(err error, r *flow.Result) bool {
 //
 // A stage after the run that an interruption stopped the flow before adds
 // nothing: the schedule row already says the run was cut short.
-func addTestRows(cmd *cobra.Command, rep *ui.Report, root string, r *flow.Result) error {
+func addTestRows(stderr io.Writer, rep *ui.Report, root string, r *flow.Result) error {
 	declared, err := flow.Output[teststages.DeclarationOut](r, testflow.StageDeclaration)
 	if err != nil {
 		return err
@@ -268,7 +248,7 @@ func addTestRows(cmd *cobra.Command, rep *ui.Report, root string, r *flow.Result
 		}
 	}
 	rep.AddFindings(flaky.Findings...)
-	addCoverage(cmd, rep, root, measured)
+	addCoverage(stderr, rep, root, measured)
 	return nil
 }
 
@@ -285,8 +265,9 @@ func reachedOutput[T any](r *flow.Result, stage string) (T, error) {
 
 // addCoverage adds the coverage section to rep: every coverage, patch, CRAP and
 // floor row, then the record row once the candidate the run proposes is saved,
-// then the rows of each component declaring no suite.
-func addCoverage(cmd *cobra.Command, rep *ui.Report, root string, out teststages.CoverageOut) {
+// then the rows of each component declaring no suite. A candidate that cannot
+// be saved is warned about on stderr.
+func addCoverage(stderr io.Writer, rep *ui.Report, root string, out teststages.CoverageOut) {
 	for _, row := range out.Rows {
 		rep.Add(row)
 	}
@@ -295,7 +276,7 @@ func addCoverage(cmd *cobra.Command, rep *ui.Report, root string, out teststages
 	// change leaves for the next one. Sharing a label would put two rows under
 	// it, which is what a consumer keying rows by label cannot survive.
 	if c := out.Candidate; c != nil {
-		rep.Add(candidateRow(cmd, root, candidateDoc(*c), c.Value))
+		rep.Add(candidateRow(stderr, root, candidateDoc(*c), c.Value))
 	}
 	for _, row := range out.NoSuiteRows {
 		rep.Add(row)
@@ -768,11 +749,11 @@ func orphanRow(ctx context.Context, dir string, file component.File) ui.Row {
 }
 
 // renderReport writes the run's document, renders the terminal or JSON
-// report, and returns the verdict as an exit code.
-func renderReport(cmd *cobra.Command, rep *ui.Report, root string, asJSON, noColor bool) error {
+// report to out, in colour when color allows it, and returns the verdict as an
+// exit code.
+func renderReport(out io.Writer, rep *ui.Report, root string, asJSON, color bool) error {
 	saveDocument(root, rep)
-	out := cmd.OutOrStdout()
-	if err := rep.Write(out, asJSON, ui.ColorEnabled(out, noColor)); err != nil {
+	if err := rep.Write(out, asJSON, color); err != nil {
 		return err
 	}
 	return rep.Err()

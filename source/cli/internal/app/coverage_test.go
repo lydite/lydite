@@ -3,12 +3,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
@@ -57,16 +56,16 @@ func reportRows(rep *ui.Report, rows []ui.Row) {
 }
 
 // addCoverageSection runs the coverage stage over in the way `lydite test`
-// does — through this command's logs, warning on the command's stderr — and
-// adds the section it produces to rep, the record row included.
-func addCoverageSection(t *testing.T, cmd *cobra.Command, rep *ui.Report, in teststages.CoverageIn) {
+// does — through this command's logs, warning on stderr — and adds the
+// section it produces to rep, the record row included.
+func addCoverageSection(t *testing.T, stderr io.Writer, rep *ui.Report, in teststages.CoverageIn) {
 	t.Helper()
-	in.Logs, in.Stderr = componentLogs, cmd.ErrOrStderr()
+	in.Logs, in.Stderr = componentLogs, stderr
 	out, err := teststages.Coverage(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addCoverage(cmd, rep, in.Dir, out)
+	addCoverage(stderr, rep, in.Dir, out)
 }
 
 // A run that measured but did not gate must not render as a pass. A workflow
@@ -86,7 +85,7 @@ func TestAnUngatedRunNeverRendersAsAPass(t *testing.T) {
 		measured("api", runner.Go, 9, 10),
 		measured("sdk", runner.Go, 8, 10),
 	}
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true,
@@ -117,7 +116,7 @@ func TestAnUngatedRunNeverRendersAsAPass(t *testing.T) {
 func TestNoCoverageEmitsNoRows(t *testing.T) {
 	rep := ui.NewReport("test")
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: "api", Runner: runner.GoTest}}}
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: []measurement{unmeasuredComponent(decl.Components[0], "coverage is off for this run")}, Config: config.Default(),
 	})
@@ -349,7 +348,7 @@ func TestEveryDeclaredComponentIsAccountedFor(t *testing.T) {
 		{Name: "web", Dir: "web", Runner: runner.Vitest},
 	}}
 	rep := ui.NewReport("test")
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: []measurement{measured("api", runner.Go, 1, 2)}, Config: config.Default(),
 		Instrument: true, Affected: true,
@@ -548,11 +547,7 @@ func TestTheMeasuredPathIsTheOneTheInvocationWrites(t *testing.T) {
 // nothing measured for the gate to compare. Silently honouring one of the two
 // would leave a workflow believing it gates.
 func TestNoCoverageAndGateCoverageAreRefusedTogether(t *testing.T) {
-	cmd := newRootCmd()
-	cmd.SetArgs([]string{"test", "--dir", t.TempDir(), "--no-coverage", "--gate-coverage"})
-	cmd.SetOut(&strings.Builder{})
-	cmd.SetErr(&strings.Builder{})
-	err := cmd.Execute()
+	err := executeCmd(context.Background(), newTestCmd(), "test", "--dir", t.TempDir(), "--no-coverage", "--gate-coverage").Err
 	if err == nil {
 		t.Fatal("the two flags were accepted together")
 	}
@@ -570,11 +565,7 @@ func TestTheRemovedCoverageCommandNamesWhatReplacedIt(t *testing.T) {
 		{"coverage", "--source=report"},
 		{"coverage", "--go-report", "coverage.out"},
 	} {
-		cmd := newRootCmd()
-		cmd.SetArgs(args)
-		cmd.SetOut(&strings.Builder{})
-		cmd.SetErr(&strings.Builder{})
-		err := cmd.Execute()
+		err := executeCmd(context.Background(), newRemovedCoverageCmd(), args...).Err
 		if err == nil {
 			t.Fatalf("%v was accepted", args)
 		}
@@ -630,7 +621,7 @@ func TestAFigureOverEveryComponentSaysHowManyItCovered(t *testing.T) {
 		unmeasuredComponent(decl.Components[1], "test(web) did not pass: failed"),
 		unmeasuredComponent(decl.Components[2], "test(admin) did not pass: failed"),
 	}
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true,
@@ -662,7 +653,7 @@ func TestAGlobalFigureThatMeasuredNothingIsUnmeasured(t *testing.T) {
 	rep := ui.NewReport("test")
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: "api", Runner: runner.GoTest}}}
 	ms := []measurement{unmeasuredComponent(decl.Components[0], "test(api) did not pass: failed")}
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true,
@@ -738,9 +729,8 @@ func TestGatingOnTheDefaultBranchRecordsRatherThanRemeasures(t *testing.T) {
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: ".", Runner: runner.GoTest}}}
 	ms := []measurement{measured("api", runner.Go, 9, 10)}
 	rep := ui.NewReport("test")
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
-	addCoverageSection(t, cmd, rep, teststages.CoverageIn{
+	stderr := &strings.Builder{}
+	addCoverageSection(t, stderr, rep, teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true, Gate: true, Concurrency: 1,
@@ -793,9 +783,8 @@ func TestOnlyAffectedSelectionMakesAComponentCarryable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rep := ui.NewReport("test")
-			cmd := newTestCmd()
-			cmd.SetErr(&strings.Builder{})
-			addCoverageSection(t, cmd, rep, teststages.CoverageIn{
+			stderr := &strings.Builder{}
+			addCoverageSection(t, stderr, rep, teststages.CoverageIn{
 				Dir: root, Decl: decl, Own: decl.Components,
 				Measurements: ran, Config: config.Default(),
 				Instrument: true, Gate: true, Concurrency: 1, Affected: tc.selected,
@@ -822,12 +811,11 @@ func TestAGateThatCouldNotRunFailsThroughARowAndKeepsTheReport(t *testing.T) {
 	// No git repository at all, so the merge-base cannot be resolved.
 	root := t.TempDir()
 	rep := ui.NewReport("test")
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
+	stderr := &strings.Builder{}
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: "api", Runner: runner.GoTest}}}
 	ms := []measurement{measured("api", runner.Go, 9, 10)}
 
-	addCoverageSection(t, cmd, rep, teststages.CoverageIn{
+	addCoverageSection(t, stderr, rep, teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: config.Default(),
 		Instrument: true, Gate: true, Concurrency: 1,
@@ -900,8 +888,7 @@ func TestAFailedGateLeavesNoDuplicateRows(t *testing.T) {
 	// No git repository, so the merge-base resolution fails before any gated
 	// row is written; the assertion is about the labels either way.
 	rep := ui.NewReport("test")
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
+	stderr := &strings.Builder{}
 	decl := component.File{Components: []component.Component{
 		{Name: "api", Dir: "api", Runner: runner.GoTest},
 		{Name: "web", Dir: "web", Runner: runner.Vitest},
@@ -910,7 +897,7 @@ func TestAFailedGateLeavesNoDuplicateRows(t *testing.T) {
 	cfg := config.Default()
 	cfg.Coverage.Floor = 50
 
-	addCoverageSection(t, cmd, rep, teststages.CoverageIn{
+	addCoverageSection(t, stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: cfg,
 		Instrument: true, Gate: true, Concurrency: 1,
@@ -1268,10 +1255,9 @@ func TestTheBaselineReadAndTheRecordAreDifferentRows(t *testing.T) {
 	run(root, "push", "-u", "origin", "main")
 
 	rep := ui.NewReport("test")
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
+	stderr := &strings.Builder{}
 	decl := component.File{Components: []component.Component{{Name: "api", Dir: ".", Runner: runner.GoTest}}}
-	addCoverageSection(t, cmd, rep, teststages.CoverageIn{
+	addCoverageSection(t, stderr, rep, teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
 		Measurements: []measurement{measured("api", runner.Go, 9, 10)}, Config: config.Default(),
 		Instrument: true, Gate: true, Concurrency: 1,
@@ -1530,12 +1516,11 @@ func TestTheSelfBasePathAnchorsAgainstThePreviousCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
+	stderr := &strings.Builder{}
 	out, err := teststages.Coverage(context.Background(), teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components, Config: config.Default(),
 		Instrument: true, Gate: true, Concurrency: 1, Affected: true,
-		Logs: componentLogs, Stderr: cmd.ErrOrStderr(),
+		Logs: componentLogs, Stderr: stderr,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1681,9 +1666,8 @@ func TestANarrowedGatedRunPublishesNoFigureOverTheRepository(t *testing.T) {
 	cfg.Coverage.Floor = 50
 
 	narrowed := ui.NewReport("test")
-	cmd := newTestCmd()
-	cmd.SetErr(&strings.Builder{})
-	addCoverageSection(t, cmd, narrowed, teststages.CoverageIn{
+	stderr := &strings.Builder{}
+	addCoverageSection(t, stderr, narrowed, teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components[:1],
 		Measurements: []measurement{measured("api", runner.Go, 9, 10)}, Config: cfg,
 		Instrument: true, Gate: true, Concurrency: 1, Narrowed: true,
@@ -1707,7 +1691,7 @@ func TestANarrowedGatedRunPublishesNoFigureOverTheRepository(t *testing.T) {
 	// The same run unnarrowed does emit the figure, which is what says the
 	// suppression above is the flag's doing rather than the fixture's.
 	whole := ui.NewReport("test")
-	addCoverageSection(t, cmd, whole, teststages.CoverageIn{
+	addCoverageSection(t, stderr, whole, teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
 		Measurements: []measurement{measured("api", runner.Go, 9, 10), measured("web", runner.TypeScript, 1, 2)}, Config: cfg,
 		Instrument: true, Gate: true, Concurrency: 1,
@@ -1738,7 +1722,7 @@ func TestAComposedDenominatorExcludesWhatNothingCouldMeasure(t *testing.T) {
 	cfg.Coverage.Floor = 50
 
 	rep := ui.NewReport("test")
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: ms, Config: cfg,
 		Instrument: true,
@@ -1774,10 +1758,8 @@ func TestACoverageDeclarationCoveringNoFunctionIsNamedInEveryLanguage(t *testing
 	web := measured("web", runner.TypeScript, 9, 10)
 	web.Unused = []string{"web/src/index.ts:4"}
 
-	cmd := newTestCmd()
 	var errOut strings.Builder
-	cmd.SetErr(&errOut)
-	addCoverageSection(t, cmd, ui.NewReport("test"), teststages.CoverageIn{
+	addCoverageSection(t, &errOut, ui.NewReport("test"), teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: []measurement{api, web}, Config: config.Default(),
 		Instrument: true,

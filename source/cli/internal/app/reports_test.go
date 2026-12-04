@@ -9,8 +9,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/ui"
 )
@@ -82,9 +80,7 @@ func TestJSONOnStdoutNamesTheRulesetWhenTheReportDirectoryIsUnwritable(t *testin
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetOut(&out)
-	if err := renderReport(cmd, ui.NewReport("scan"), root, true, true); err != nil {
+	if err := renderReport(&out, ui.NewReport("scan"), root, true, false); err != nil {
 		t.Fatalf("renderReport: %v", err)
 	}
 	var doc ui.Document

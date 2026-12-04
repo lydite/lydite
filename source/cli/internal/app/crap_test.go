@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -161,7 +162,7 @@ func TestAnUngatedRunStillReportsWhatItScored(t *testing.T) {
 	decl := component.File{Components: []component.Component{
 		{Name: "api", Dir: "api", Runner: runner.GoTest},
 	}}
-	addCoverageSection(t, newTestCmd(), rep, teststages.CoverageIn{
+	addCoverageSection(t, os.Stderr, rep, teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: []measurement{scored("api", 3, 41.5)}, Config: config.Default(),
 		Instrument: true,
@@ -787,10 +788,8 @@ func TestADeclarationCoveringNoFunctionIsNamedOnTheCommandsStderr(t *testing.T) 
 	m := scored("api", 1, 41.5)
 	m.CRAP.Unused = []string{"api/lib.go:12"}
 
-	cmd := newTestCmd()
 	var errOut strings.Builder
-	cmd.SetErr(&errOut)
-	addCoverageSection(t, cmd, ui.NewReport("test"), teststages.CoverageIn{
+	addCoverageSection(t, &errOut, ui.NewReport("test"), teststages.CoverageIn{
 		Dir: t.TempDir(), Decl: decl, Own: decl.Components,
 		Measurements: []measurement{m}, Config: config.Default(),
 		Instrument: true,
