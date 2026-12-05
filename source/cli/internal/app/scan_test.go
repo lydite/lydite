@@ -946,7 +946,7 @@ func TestTheSecretGateIsRootScopedAndSwitchesOffWithOneKey(t *testing.T) {
 }
 
 // A root-scoped gate's claims are counted over the repository rather than
-// inside a component, which is where ledger.Record.RootFindings holds them.
+// inside a component, which is where contract.Record.RootFindings holds them.
 //
 // Semgrep is not the only such gate any more, and a count that landed inside
 // whichever component happened to contain the path would answer an ownership

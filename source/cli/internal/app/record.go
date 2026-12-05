@@ -15,7 +15,6 @@ import (
 	"lydite/lydite/internal/flow"
 	recordflow "lydite/lydite/internal/flows/record"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/ledger"
 	"lydite/lydite/internal/runner"
 	ledgerstages "lydite/lydite/internal/stages/ledger"
 	recordstages "lydite/lydite/internal/stages/record"
@@ -434,7 +433,7 @@ func findingsRow(perComponent map[string]map[string]int, root map[string]int, sc
 // which is the whole reason the ledger tolerates gaps and records them instead
 // — so the row is amber, and the next successful append is what says how wide
 // the hole was.
-func historyRow(landed []ledger.Record, why, failure string) ui.Row {
+func historyRow(landed []contract.Record, why, failure string) ui.Row {
 	const label = "history"
 	switch {
 	case failure != "":
@@ -449,9 +448,9 @@ func historyRow(landed []ledger.Record, why, failure string) ui.Row {
 		// would claim a data point this run did not add.
 		return ui.Row{Status: ui.StatusContext, Label: label, Value: "already recorded"}
 	}
-	var gap *ledger.Gap
+	var gap *contract.Gap
 	for _, rec := range landed {
-		if rec.Kind == ledger.KindGap {
+		if rec.Kind == contract.KindGap {
 			gap = rec.Gap
 		}
 	}

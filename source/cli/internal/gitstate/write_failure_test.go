@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -44,8 +45,8 @@ func recordingWith(open *ledger.OpenFindings) Records {
 	at := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
 	return func(string) (Recording, error) {
 		return Recording{
-			Records: []ledger.Record{{Kind: ledger.KindEntry, At: at, Commit: "cafe", Branch: "main",
-				Components: map[string]ledger.Component{"api": {Findings: map[string]int{"gosec": 1}}}}},
+			Records: []contract.Record{{Kind: contract.KindEntry, At: at, Commit: "cafe", Branch: "main",
+				Components: map[string]contract.Component{"api": {Findings: map[string]int{"gosec": 1}}}}},
 			OpenFindings: open,
 		}, nil
 	}
@@ -53,7 +54,7 @@ func recordingWith(open *ledger.OpenFindings) Records {
 
 func openOn(branch string) *ledger.OpenFindings {
 	return &ledger.OpenFindings{Branch: branch, Commit: "cafe", At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
-		Findings: []ledger.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: "v1:a"}}}
+		Findings: []contract.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: "v1:a"}}}
 }
 
 // Every way a write can fail between the fetch and the push is an error the

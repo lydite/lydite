@@ -21,7 +21,7 @@ type ComposeRecordsIn struct {
 	BranchOverride string
 	// Components is each component's scalars as the ledger records them. A
 	// component holding none is absent.
-	Components map[string]ledger.Component
+	Components map[string]contract.Component
 	// RootFindings is the per-gate finding counts taken over the repository
 	// rather than any one component.
 	RootFindings map[string]int
@@ -86,8 +86,8 @@ func ComposeRecords(ctx context.Context, in ComposeRecordsIn) (ComposeRecordsOut
 	if err != nil {
 		return ComposeRecordsOut{Reason: Undescribable{Err: err}}, nil
 	}
-	entry := ledger.Record{
-		Kind:         ledger.KindEntry,
+	entry := contract.Record{
+		Kind:         contract.KindEntry,
 		At:           head.At,
 		Commit:       head.SHA,
 		Parent:       head.Parent,
@@ -120,9 +120,9 @@ func ComposeRecords(ctx context.Context, in ComposeRecordsIn) (ComposeRecordsOut
 			Findings: openFindings(in.Scope, in.Found, applyEvents(open, rec.FindingEvents), prior.Findings),
 		}
 		if gap, ok := gapBefore(ctx, in.Dir, branch, head, previous, hasPrevious); ok {
-			return gitstate.Recording{Records: []ledger.Record{gap, rec}, OpenFindings: snapshot}, nil
+			return gitstate.Recording{Records: []contract.Record{gap, rec}, OpenFindings: snapshot}, nil
 		}
-		return gitstate.Recording{Records: []ledger.Record{rec}, OpenFindings: snapshot}, nil
+		return gitstate.Recording{Records: []contract.Record{rec}, OpenFindings: snapshot}, nil
 	}
 	return ComposeRecordsOut{Records: records}, nil
 }
@@ -141,7 +141,7 @@ func ComposeRecords(ctx context.Context, in ComposeRecordsIn) (ComposeRecordsOut
 //
 // Sorted, so the same scan over the same history writes the same line.
 func findingEvents(scope map[ledger.FindingBucket]bool, found []contract.Finding,
-	open map[ledger.FindingBucket]map[string]bool) []ledger.FindingEvent {
+	open map[ledger.FindingBucket]map[string]bool) []contract.FindingEvent {
 	current := map[ledger.FindingBucket]map[string]contract.Finding{}
 	for _, f := range found {
 		bucket := ledger.FindingBucket{Gate: f.Gate, Component: f.Component}
@@ -156,20 +156,20 @@ func findingEvents(scope map[ledger.FindingBucket]bool, found []contract.Finding
 			current[bucket][fp] = f
 		}
 	}
-	var events []ledger.FindingEvent
+	var events []contract.FindingEvent
 	for bucket := range scope {
 		for fp, f := range current[bucket] {
 			if !open[bucket][fp] {
-				events = append(events, ledger.FindingEvent{
-					Transition: ledger.FindingAppeared, Fingerprint: fp,
+				events = append(events, contract.FindingEvent{
+					Transition: contract.FindingAppeared, Fingerprint: fp,
 					Gate: bucket.Gate, Component: bucket.Component, Path: f.Path, Rule: f.Rule,
 				})
 			}
 		}
 		for fp := range open[bucket] {
 			if _, still := current[bucket][fp]; !still {
-				events = append(events, ledger.FindingEvent{
-					Transition: ledger.FindingResolved, Fingerprint: fp,
+				events = append(events, contract.FindingEvent{
+					Transition: contract.FindingResolved, Fingerprint: fp,
 					Gate: bucket.Gate, Component: bucket.Component,
 				})
 			}
@@ -178,7 +178,7 @@ func findingEvents(scope map[ledger.FindingBucket]bool, found []contract.Finding
 	// No two events share all four keys — a bucket's appearances come from one
 	// map keyed by fingerprint and its resolutions from another — so the order
 	// is total.
-	slices.SortFunc(events, func(a, b ledger.FindingEvent) int {
+	slices.SortFunc(events, func(a, b contract.FindingEvent) int {
 		return cmp.Or(
 			cmp.Compare(a.Gate, b.Gate),
 			cmp.Compare(a.Component, b.Component),
@@ -192,7 +192,7 @@ func findingEvents(scope map[ledger.FindingBucket]bool, found []contract.Finding
 // applyEvents is the open set once events have been applied to open: an
 // appearance adds its fingerprint to its bucket, and a resolution removes it.
 // open itself is left as it was.
-func applyEvents(open map[ledger.FindingBucket]map[string]bool, events []ledger.FindingEvent) map[ledger.FindingBucket]map[string]bool {
+func applyEvents(open map[ledger.FindingBucket]map[string]bool, events []contract.FindingEvent) map[ledger.FindingBucket]map[string]bool {
 	after := make(map[ledger.FindingBucket]map[string]bool, len(open))
 	for bucket, fps := range open {
 		after[bucket] = make(map[string]bool, len(fps))
@@ -203,12 +203,12 @@ func applyEvents(open map[ledger.FindingBucket]map[string]bool, events []ledger.
 	for _, e := range events {
 		bucket := ledger.FindingBucket{Gate: e.Gate, Component: e.Component}
 		switch e.Transition {
-		case ledger.FindingAppeared:
+		case contract.FindingAppeared:
 			if after[bucket] == nil {
 				after[bucket] = map[string]bool{}
 			}
 			after[bucket][e.Fingerprint] = true
-		case ledger.FindingResolved:
+		case contract.FindingResolved:
 			delete(after[bucket], e.Fingerprint)
 		}
 	}
@@ -229,7 +229,7 @@ func applyEvents(open map[ledger.FindingBucket]map[string]bool, events []ledger.
 // scanner flagged would gain a second copy in the branch's history, which
 // nobody scrubs when the source is.
 func openFindings(scope map[ledger.FindingBucket]bool, found []contract.Finding,
-	open map[ledger.FindingBucket]map[string]bool, prior []ledger.OpenFinding) []ledger.OpenFinding {
+	open map[ledger.FindingBucket]map[string]bool, prior []contract.OpenFinding) []contract.OpenFinding {
 	type key struct {
 		bucket      ledger.FindingBucket
 		fingerprint string
@@ -245,15 +245,15 @@ func openFindings(scope map[ledger.FindingBucket]bool, found []contract.Finding,
 			current[k] = f
 		}
 	}
-	carried := map[key]ledger.OpenFinding{}
+	carried := map[key]contract.OpenFinding{}
 	for _, o := range prior {
 		carried[key{ledger.FindingBucket{Gate: o.Gate, Component: o.Component}, o.Fingerprint}] = o
 	}
-	var out []ledger.OpenFinding
+	var out []contract.OpenFinding
 	for bucket, fps := range open {
 		for fp := range fps {
 			k := key{bucket, fp}
-			entry := ledger.OpenFinding{Gate: bucket.Gate, Component: bucket.Component, Fingerprint: fp}
+			entry := contract.OpenFinding{Gate: bucket.Gate, Component: bucket.Component, Fingerprint: fp}
 			if f, ok := current[k]; ok && scope[bucket] {
 				entry.Path, entry.Line, entry.EndLine = f.Path, f.Line, f.EndLine
 				entry.Rule, entry.Severity, entry.Message = f.Rule, f.Severity, f.Message
@@ -283,17 +283,17 @@ func openFindings(scope map[ledger.FindingBucket]bool, found []contract.Finding,
 // previous and hasPrevious are the caller's own ledger.BranchState answer, not
 // a fresh ledger.Latest lookup here: the caller already paid for one walk of
 // the branch's partitions and this does not pay for a second.
-func gapBefore(ctx context.Context, dir, branch string, head gitstate.Commit, previous ledger.Record, hasPrevious bool) (ledger.Record, bool) {
+func gapBefore(ctx context.Context, dir, branch string, head gitstate.Commit, previous contract.Record, hasPrevious bool) (contract.Record, bool) {
 	// Nothing recorded on this branch yet is not a gap: a repository adopting
 	// the ledger has no history to be missing, and claiming one would put a
 	// break at the start of every line ever drawn.
 	if !hasPrevious {
-		return ledger.Record{}, false
+		return contract.Record{}, false
 	}
 	if previous.Commit == head.Parent || previous.Commit == head.SHA {
-		return ledger.Record{}, false
+		return contract.Record{}, false
 	}
-	gap := ledger.Gap{From: previous.Commit}
+	gap := contract.Gap{From: previous.Commit}
 	// At least one commit lies between, and never nought: CommitsBetween
 	// answers nought only when the last recorded commit is this one's first
 	// parent, and that is the contiguous case the return above already took.
@@ -308,8 +308,8 @@ func gapBefore(ctx context.Context, dir, branch string, head gitstate.Commit, pr
 		gap.Reason = fmt.Sprintf("%d commit(s) between the last recorded one and this one were never recorded", missing)
 		gap.Missing = missing
 	}
-	return ledger.Record{
-		Kind: ledger.KindGap, At: head.At, Commit: head.SHA,
+	return contract.Record{
+		Kind: contract.KindGap, At: head.At, Commit: head.SHA,
 		Parent: head.Parent, Branch: branch, Gap: &gap,
 	}, true
 }

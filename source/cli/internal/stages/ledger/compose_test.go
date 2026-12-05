@@ -20,13 +20,13 @@ func TestEveryFindingOfAFirstRecordingAppears(t *testing.T) {
 	leak := contract.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key", Site: "token"}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, map[string]int{"gitleaks": 1},
+		map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, map[string]int{"gitleaks": 1},
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true, {Gate: "gitleaks"}: true},
 		[]contract.Finding{a, leak})
 
-	want := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: leak.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
-		{Transition: ledger.FindingAppeared, Fingerprint: a.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
+	want := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: leak.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
+		{Transition: contract.FindingAppeared, Fingerprint: a.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("events = %+v, want %+v", got, want)
@@ -38,18 +38,18 @@ func TestEveryFindingOfAFirstRecordingAppears(t *testing.T) {
 // nothing — growth follows churn, not the size of the open set.
 func TestAFindingThatIsGoneResolvesAndOneThatStaysWritesNothing(t *testing.T) {
 	stays, goes := ledgerGosecClaim("a.go", "stays"), ledgerGosecClaim("a.go", "goes")
-	prior := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: stays.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
-		{Transition: ledger.FindingAppeared, Fingerprint: goes.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
+	prior := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: stays.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
+		{Transition: contract.FindingAppeared, Fingerprint: goes.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
 	}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
+		map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
 		[]contract.Finding{stays}, prior)
 
-	want := []ledger.FindingEvent{
-		{Transition: ledger.FindingResolved, Fingerprint: goes.Fingerprint(), Gate: "gosec", Component: "cli"},
+	want := []contract.FindingEvent{
+		{Transition: contract.FindingResolved, Fingerprint: goes.Fingerprint(), Gate: "gosec", Component: "cli"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("events = %+v, want only the resolution of the claim that is gone", got)
@@ -60,12 +60,12 @@ func TestAFindingThatIsGoneResolvesAndOneThatStaysWritesNothing(t *testing.T) {
 // events at all.
 func TestAnUnchangedScanWritesNoFindingEvents(t *testing.T) {
 	a := ledgerGosecClaim("a.go", "stays")
-	prior := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: a.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
+	prior := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: a.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
 	}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
+		map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
 		[]contract.Finding{a}, prior)
 
@@ -79,14 +79,14 @@ func TestAnUnchangedScanWritesNoFindingEvents(t *testing.T) {
 // Its findings' absence from this scan is the gate not looking, and a
 // resolution recorded there would close a finding nothing looked for.
 func TestABucketThisRecordingDidNotMeasureResolvesNothing(t *testing.T) {
-	prior := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: "v1:0000000000000001", Gate: "staticcheck", Component: "cli", Path: "a.go"},
-		{Transition: ledger.FindingAppeared, Fingerprint: "v1:0000000000000002", Gate: "gosec", Component: "web", Path: "b.go"},
-		{Transition: ledger.FindingAppeared, Fingerprint: "v1:0000000000000003", Gate: "semgrep", Path: "c.go"},
+	prior := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: "v1:0000000000000001", Gate: "staticcheck", Component: "cli", Path: "a.go"},
+		{Transition: contract.FindingAppeared, Fingerprint: "v1:0000000000000002", Gate: "gosec", Component: "web", Path: "b.go"},
+		{Transition: contract.FindingAppeared, Fingerprint: "v1:0000000000000003", Gate: "semgrep", Path: "c.go"},
 	}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 0}}}, map[string]int{"gitleaks": 0},
+		map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 0}}}, map[string]int{"gitleaks": 0},
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true, {Gate: "gitleaks"}: true},
 		nil, prior)
 
@@ -99,12 +99,12 @@ func TestABucketThisRecordingDidNotMeasureResolvesNothing(t *testing.T) {
 // scalars carries no finding events — not a resolution of every finding the
 // branch held open.
 func TestARecordingWithNoScanWritesNoFindingEvents(t *testing.T) {
-	prior := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: "v1:0000000000000001", Gate: "gosec", Component: "cli", Path: "a.go"},
+	prior := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: "v1:0000000000000001", Gate: "gosec", Component: "cli", Path: "a.go"},
 	}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Tests: &contract.Counts{Total: 3}}}, nil,
+		map[string]contract.Component{"cli": {Tests: &contract.Counts{Total: 3}}}, nil,
 		map[ledger.FindingBucket]bool{}, nil, prior)
 
 	if got != nil {
@@ -119,7 +119,7 @@ func TestARecordingWithNoScanWritesNoFindingEvents(t *testing.T) {
 func TestHistoryIsNotAppendedForARecordingWithNoScalars(t *testing.T) {
 	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: t.TempDir(), BranchOverride: "main",
-		Components: map[string]ledger.Component{},
+		Components: map[string]contract.Component{},
 	})
 	if err != nil {
 		t.Fatalf("ComposeRecords: %v", err)
@@ -224,10 +224,10 @@ func TestTheRecordDescribesTheCommitItIsFiledAgainst(t *testing.T) {
 		t.Fatalf("ComposeRecords: %v", err)
 	}
 	recs := ledgerRecording(t, out, t.TempDir()).Records
-	want := []ledger.Record{{
-		Kind: ledger.KindEntry, At: head.At, Commit: head.SHA, Parent: head.Parent, Tree: head.Tree,
+	want := []contract.Record{{
+		Kind: contract.KindEntry, At: head.At, Commit: head.SHA, Parent: head.Parent, Tree: head.Tree,
 		Branch:       "main",
-		Components:   map[string]ledger.Component{"svc": {Tests: &contract.Counts{Total: 3}}},
+		Components:   map[string]contract.Component{"svc": {Tests: &contract.Counts{Total: 3}}},
 		RootFindings: root,
 	}}
 	if !reflect.DeepEqual(recs, want) {
@@ -247,7 +247,7 @@ func TestEachAttemptDiffsAgainstTheBranchItIsHanded(t *testing.T) {
 	a := ledgerGosecClaim("a.go", "first")
 	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: dir, BranchOverride: "main",
-		Components: map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}},
+		Components: map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 1}}},
 		Scope:      map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
 		Found:      []contract.Finding{a},
 	})
@@ -261,15 +261,15 @@ func TestEachAttemptDiffsAgainstTheBranchItIsHanded(t *testing.T) {
 	}
 
 	advanced := t.TempDir()
-	if _, _, err := ledger.Append(advanced, []ledger.Record{{
-		Kind: ledger.KindEntry, At: head.At.Add(-time.Hour), Commit: head.Parent + "x", Branch: "main",
+	if _, _, err := ledger.Append(advanced, []contract.Record{{
+		Kind: contract.KindEntry, At: head.At.Add(-time.Hour), Commit: head.Parent + "x", Branch: "main",
 		FindingEvents: fresh[0].FindingEvents,
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	retried := ledgerRecording(t, out, advanced).Records
 	for _, rec := range retried {
-		if rec.Kind == ledger.KindEntry && rec.FindingEvents != nil {
+		if rec.Kind == contract.KindEntry && rec.FindingEvents != nil {
 			t.Errorf("the retry's entry carries %+v, want nothing: the branch it was handed already holds the claim open", rec.FindingEvents)
 		}
 	}
@@ -293,16 +293,16 @@ func TestAGapIsWrittenOnlyWhereTheLastRecordIsNotThisCommitsParent(t *testing.T)
 	for _, tc := range []struct {
 		name    string
 		store   string
-		wantGap *ledger.Gap
+		wantGap *contract.Gap
 	}{
 		{name: "nothing recorded yet", store: ledgerStore(t, head.At)},
 		{name: "the parent recorded", store: ledgerStore(t, head.At, first.SHA, head.Parent)},
 		{name: "this commit recorded", store: ledgerStore(t, head.At, head.SHA)},
-		{name: "an ancestor recorded", store: ledgerStore(t, head.At, first.SHA), wantGap: &ledger.Gap{
+		{name: "an ancestor recorded", store: ledgerStore(t, head.At, first.SHA), wantGap: &contract.Gap{
 			From: first.SHA, Missing: 1,
 			Reason: "1 commit(s) between the last recorded one and this one were never recorded",
 		}},
-		{name: "a commit off this history recorded", store: ledgerStore(t, head.At, "0123456789abcdef0123456789abcdef01234567"), wantGap: &ledger.Gap{
+		{name: "a commit off this history recorded", store: ledgerStore(t, head.At, "0123456789abcdef0123456789abcdef01234567"), wantGap: &contract.Gap{
 			From:   "0123456789abcdef0123456789abcdef01234567",
 			Reason: "the last recorded commit is not an ancestor of this one, so how many recordings are missing cannot be established",
 		}},
@@ -310,7 +310,7 @@ func TestAGapIsWrittenOnlyWhereTheLastRecordIsNotThisCommitsParent(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			recs := ledgerRecording(t, out, tc.store).Records
 			if tc.wantGap == nil {
-				if len(recs) != 1 || recs[0].Kind != ledger.KindEntry {
+				if len(recs) != 1 || recs[0].Kind != contract.KindEntry {
 					t.Errorf("records = %+v, want the entry alone", recs)
 				}
 				return
@@ -318,14 +318,14 @@ func TestAGapIsWrittenOnlyWhereTheLastRecordIsNotThisCommitsParent(t *testing.T)
 			if len(recs) != 2 {
 				t.Fatalf("records = %+v, want a gap ahead of the entry", recs)
 			}
-			wantGap := ledger.Record{
-				Kind: ledger.KindGap, At: head.At, Commit: head.SHA, Parent: head.Parent,
+			wantGap := contract.Record{
+				Kind: contract.KindGap, At: head.At, Commit: head.SHA, Parent: head.Parent,
 				Branch: "main", Gap: tc.wantGap,
 			}
 			if !reflect.DeepEqual(recs[0], wantGap) {
 				t.Errorf("gap = %+v (%+v), want %+v (%+v)", recs[0], recs[0].Gap, wantGap, wantGap.Gap)
 			}
-			if recs[1].Kind != ledger.KindEntry || recs[1].Commit != head.SHA {
+			if recs[1].Kind != contract.KindEntry || recs[1].Commit != head.SHA {
 				t.Errorf("records[1] = %+v, want this commit's entry", recs[1])
 			}
 		})
@@ -349,7 +349,7 @@ func TestTheEntryCarriesTheRulesetAndItsGapNone(t *testing.T) {
 		t.Fatalf("ComposeRecords: %v", err)
 	}
 	recs := ledgerRecording(t, out, ledgerStore(t, head.At, first.SHA)).Records
-	if len(recs) != 2 || recs[0].Kind != ledger.KindGap || recs[1].Kind != ledger.KindEntry {
+	if len(recs) != 2 || recs[0].Kind != contract.KindGap || recs[1].Kind != contract.KindEntry {
 		t.Fatalf("records = %+v, want a gap ahead of the entry", recs)
 	}
 	if recs[0].Ruleset != nil {
@@ -396,12 +396,12 @@ func TestFindingEventsAreSortedAndEachFingerprintAppearsOnce(t *testing.T) {
 
 	got := findingEvents(scope, []contract.Finding{web, first, again, root, outside}, open)
 
-	want := []ledger.FindingEvent{
-		{Transition: ledger.FindingAppeared, Fingerprint: root.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
-		{Transition: ledger.FindingAppeared, Fingerprint: first.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
-		{Transition: ledger.FindingResolved, Fingerprint: "v1:0000", Gate: "gosec", Component: "cli"},
-		{Transition: ledger.FindingResolved, Fingerprint: "v1:ffff", Gate: "gosec", Component: "cli"},
-		{Transition: ledger.FindingAppeared, Fingerprint: web.Fingerprint(), Gate: "gosec", Component: "web", Path: "w.go", Rule: "G101"},
+	want := []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: root.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
+		{Transition: contract.FindingAppeared, Fingerprint: first.Fingerprint(), Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101"},
+		{Transition: contract.FindingResolved, Fingerprint: "v1:0000", Gate: "gosec", Component: "cli"},
+		{Transition: contract.FindingResolved, Fingerprint: "v1:ffff", Gate: "gosec", Component: "cli"},
+		{Transition: contract.FindingAppeared, Fingerprint: web.Fingerprint(), Gate: "gosec", Component: "web", Path: "w.go", Rule: "G101"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("findingEvents = %+v, want %+v", got, want)
@@ -429,20 +429,20 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	ran := ledger.FindingBucket{Gate: "gosec", Component: "cli"}
 	crashed := ledger.FindingBucket{Gate: "biome", Component: "web"}
 	notRun := ledger.FindingBucket{Gate: "gitleaks"}
-	appeared := func(b ledger.FindingBucket, fp string) ledger.FindingEvent {
-		return ledger.FindingEvent{Transition: ledger.FindingAppeared, Fingerprint: fp, Gate: b.Gate, Component: b.Component}
+	appeared := func(b ledger.FindingBucket, fp string) contract.FindingEvent {
+		return contract.FindingEvent{Transition: contract.FindingAppeared, Fingerprint: fp, Gate: b.Gate, Component: b.Component}
 	}
 
 	store := t.TempDir()
-	for i, events := range [][]ledger.FindingEvent{
+	for i, events := range [][]contract.FindingEvent{
 		{appeared(ran, stays.Fingerprint()), appeared(ran, goes.Fingerprint()),
 			appeared(crashed, "v1:carried"), appeared(crashed, "v1:unworded"),
 			appeared(notRun, "v1:kept"), appeared(notRun, "v1:resolved-since")},
-		{{Transition: ledger.FindingResolved, Fingerprint: "v1:resolved-since", Gate: notRun.Gate},
+		{{Transition: contract.FindingResolved, Fingerprint: "v1:resolved-since", Gate: notRun.Gate},
 			appeared(notRun, "v1:opened-since")},
 	} {
-		if _, _, err := ledger.Append(store, []ledger.Record{{
-			Kind: ledger.KindEntry, At: head.At.Add(-time.Duration(2-i) * time.Hour),
+		if _, _, err := ledger.Append(store, []contract.Record{{
+			Kind: contract.KindEntry, At: head.At.Add(-time.Duration(2-i) * time.Hour),
 			Commit: "prior" + string(rune('a'+i)), Branch: "main", FindingEvents: events,
 		}}); err != nil {
 			t.Fatal(err)
@@ -450,11 +450,11 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	}
 	// Lagging the ledger: it still holds the fingerprint resolved since, and
 	// never learned of the one opened since.
-	carried := ledger.OpenFinding{Gate: "biome", Component: "web", Path: "d.ts", Line: 4, Rule: "noVar", Message: "carried",
+	carried := contract.OpenFinding{Gate: "biome", Component: "web", Path: "d.ts", Line: 4, Rule: "noVar", Message: "carried",
 		Fix: "upgrade serde to 1.0.200"}
-	kept := ledger.OpenFinding{Gate: "gitleaks", Path: ".env", Line: 1, Rule: "generic-api-key", Message: "kept"}
+	kept := contract.OpenFinding{Gate: "gitleaks", Path: ".env", Line: 1, Rule: "generic-api-key", Message: "kept"}
 	ledgerPriorSnapshot(t, store, ledger.OpenFindings{Branch: "main", Commit: "priora", At: head.At.Add(-2 * time.Hour),
-		Findings: []ledger.OpenFinding{
+		Findings: []contract.OpenFinding{
 			{Gate: "gosec", Component: "cli", Path: "old.go", Message: "stale words", Fix: "stale fix", Fingerprint: stays.Fingerprint()},
 			{Gate: "gosec", Component: "cli", Path: "a.go", Fingerprint: goes.Fingerprint()},
 			withFingerprint(carried, "v1:carried"),
@@ -464,7 +464,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 
 	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: repo, BranchOverride: "main",
-		Components: map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 2}}},
+		Components: map[string]contract.Component{"cli": {Findings: map[string]int{"gosec": 2}}},
 		Scope:      map[ledger.FindingBucket]bool{ran: true},
 		Found:      []contract.Finding{stays, appears},
 	})
@@ -480,7 +480,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	if got.Branch != "main" || got.Commit != head.SHA || !got.At.Equal(head.At) {
 		t.Errorf("header = %s %s %s, want main %s %s: the record's own", got.Branch, got.Commit, got.At, head.SHA, head.At)
 	}
-	want := map[string]ledger.OpenFinding{
+	want := map[string]contract.OpenFinding{
 		stays.Fingerprint(): {Gate: "gosec", Component: "cli", Path: "a.go", Line: 7, EndLine: 9, Rule: "G101",
 			Severity: "HIGH", Message: "hardcoded credential", Ordinal: 1, Fix: "upgrade golang.org/x/net to v0.40.0",
 			Fingerprint: stays.Fingerprint()},
@@ -491,7 +491,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 		"v1:kept":         withFingerprint(kept, "v1:kept"),
 		"v1:opened-since": {Gate: "gitleaks", Fingerprint: "v1:opened-since"},
 	}
-	held := map[string]ledger.OpenFinding{}
+	held := map[string]contract.OpenFinding{}
 	for _, f := range got.Findings {
 		if _, dup := held[f.Fingerprint]; dup {
 			t.Errorf("%s is in the snapshot twice", f.Fingerprint)
@@ -503,7 +503,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	}
 }
 
-func withFingerprint(f ledger.OpenFinding, fp string) ledger.OpenFinding {
+func withFingerprint(f contract.OpenFinding, fp string) contract.OpenFinding {
 	f.Fingerprint = fp
 	return f
 }
@@ -520,15 +520,15 @@ func TestEachAttemptTakesItsOpenFindingsFromTheBranchItIsHanded(t *testing.T) {
 	notRun := ledger.FindingBucket{Gate: "semgrep"}
 	branch := func(message string) string {
 		store := t.TempDir()
-		if _, _, err := ledger.Append(store, []ledger.Record{{
-			Kind: ledger.KindEntry, At: head.At.Add(-time.Hour), Commit: "prior", Branch: "main",
-			FindingEvents: []ledger.FindingEvent{{Transition: ledger.FindingAppeared, Fingerprint: "v1:open", Gate: notRun.Gate}},
+		if _, _, err := ledger.Append(store, []contract.Record{{
+			Kind: contract.KindEntry, At: head.At.Add(-time.Hour), Commit: "prior", Branch: "main",
+			FindingEvents: []contract.FindingEvent{{Transition: contract.FindingAppeared, Fingerprint: "v1:open", Gate: notRun.Gate}},
 		}}); err != nil {
 			t.Fatal(err)
 		}
 		if message != "" {
 			ledgerPriorSnapshot(t, store, ledger.OpenFindings{Branch: "main", Commit: "prior", At: head.At.Add(-time.Hour),
-				Findings: []ledger.OpenFinding{{Gate: notRun.Gate, Message: message, Fingerprint: "v1:open"}}})
+				Findings: []contract.OpenFinding{{Gate: notRun.Gate, Message: message, Fingerprint: "v1:open"}}})
 		}
 		return store
 	}
@@ -541,7 +541,7 @@ func TestEachAttemptTakesItsOpenFindingsFromTheBranchItIsHanded(t *testing.T) {
 
 	for _, message := range []string{"", "the words a concurrent run wrote"} {
 		got := ledgerRecording(t, out, branch(message)).OpenFindings
-		want := []ledger.OpenFinding{{Gate: notRun.Gate, Message: message, Fingerprint: "v1:open"}}
+		want := []contract.OpenFinding{{Gate: notRun.Gate, Message: message, Fingerprint: "v1:open"}}
 		if got == nil || !reflect.DeepEqual(got.Findings, want) {
 			t.Errorf("open findings over a branch whose snapshot says %q = %+v, want %+v", message, got, want)
 		}

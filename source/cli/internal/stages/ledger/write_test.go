@@ -30,22 +30,22 @@ func TestWriteStateWithNothingToLandLandsNothing(t *testing.T) {
 func TestWriteStateLandsTheBaselineAndTheRecordsInOneWrite(t *testing.T) {
 	dir, tree := ledgerRemote(t)
 	snap := gitstate.Snapshot{Coverage: gitstate.Baseline{"svc": ledgerEntry(1, 2)}}
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC),
 		Commit: "0123456789abcdef0123456789abcdef01234567", Branch: "main",
-		Components: map[string]ledger.Component{"svc": {Tests: &contract.Counts{Total: 1}}},
+		Components: map[string]contract.Component{"svc": {Tests: &contract.Counts{Total: 1}}},
 	}
 	var asked []string
 	records := func(worktree string) (gitstate.Recording, error) {
 		asked = append(asked, worktree)
-		return gitstate.Recording{Records: []ledger.Record{rec}}, nil
+		return gitstate.Recording{Records: []contract.Record{rec}}, nil
 	}
 
 	out, err := WriteState(context.Background(), WriteStateIn{Dir: dir, Head: tree, Snapshot: snap, Records: records})
 	if err != nil {
 		t.Fatalf("WriteState: %v", err)
 	}
-	if !reflect.DeepEqual(out.Landed, []ledger.Record{rec}) {
+	if !reflect.DeepEqual(out.Landed, []contract.Record{rec}) {
 		t.Errorf("Landed = %+v, want the one record offered", out.Landed)
 	}
 	if len(asked) != 1 {

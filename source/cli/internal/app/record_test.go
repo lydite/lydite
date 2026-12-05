@@ -398,7 +398,7 @@ record failed in 0.0s
 		t.Fatal("the history the refused baseline carried never reached the state branch")
 	}
 	recs := historyOn(t, fx.root)
-	if len(recs) != 1 || recs[0].Kind != ledger.KindEntry || !reflect.DeepEqual(recs[0].Ruleset, recordCmdRuleset) {
+	if len(recs) != 1 || recs[0].Kind != contract.KindEntry || !reflect.DeepEqual(recs[0].Ruleset, recordCmdRuleset) {
 		t.Errorf("history = %+v, want one entry naming the ruleset its measurements named", recs)
 	}
 }
@@ -534,7 +534,7 @@ record passed in 0.0s
 }
 `, "")
 	recs := historyOn(t, fx.root)
-	if len(recs) != 1 || recs[0].Kind != ledger.KindEntry || recs[0].Ruleset != nil {
+	if len(recs) != 1 || recs[0].Kind != contract.KindEntry || recs[0].Ruleset != nil {
 		t.Errorf("history = %+v, want one entry naming no ruleset", recs)
 	}
 }

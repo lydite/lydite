@@ -124,7 +124,7 @@ func TestTheMutantCountsReachTheComponentTheyWereTakenFor(t *testing.T) {
 	// The time the run cost travels with the counts it bought: a mutation run
 	// cannot be recomputed after the merge, so a cost this recording drops is
 	// one nothing can ever measure again.
-	want := ledger.Mutation{Killed: 4, TimedOut: 1, OutOfMemory: 2, Survived: 0, Unviable: 3, Acknowledged: 5, ElapsedSeconds: 90}
+	want := contract.Mutation{Killed: 4, TimedOut: 1, OutOfMemory: 2, Survived: 0, Unviable: 3, Acknowledged: 5, ElapsedSeconds: 90}
 	if c := got["measured"]; c.Mutation == nil || *c.Mutation != want {
 		t.Errorf("measured = %+v, want %+v", c.Mutation, want)
 	}
@@ -166,9 +166,9 @@ func TestHistoryComponentsRecordsTheUnanchoredCounts(t *testing.T) {
 
 	got := historyComponents(folded, nil, nil)
 
-	want := map[string]ledger.Component{
-		"dipped": {Producer: "go 1.26", Coverage: &ledger.Lines{Covered: 799, Total: 1000}},
-		"steady": {Producer: "go 1.26", Coverage: &ledger.Lines{Covered: 5, Total: 10}},
+	want := map[string]contract.Component{
+		"dipped": {Producer: "go 1.26", Coverage: &contract.Lines{Covered: 799, Total: 1000}},
+		"steady": {Producer: "go 1.26", Coverage: &contract.Lines{Covered: 5, Total: 10}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("historyComponents = %+v, want %+v", got, want)
@@ -188,11 +188,11 @@ func TestHistoryComponentsCarriesEveryScalarToItsComponent(t *testing.T) {
 
 	got := historyComponents(folded, perComponent, nil)
 
-	want := map[string]ledger.Component{
+	want := map[string]contract.Component{
 		"svc": {
 			Producer: "go 1.26",
-			Coverage: &ledger.Lines{Covered: 1, Total: 2},
-			CRAP:     &ledger.CRAP{Above: 2, Worst: 40},
+			Coverage: &contract.Lines{Covered: 1, Total: 2},
+			CRAP:     &contract.CRAP{Above: 2, Worst: 40},
 			Tests:    &contract.Counts{Total: 4, Failed: 1},
 			Findings: map[string]int{"gosec": 2},
 		},
