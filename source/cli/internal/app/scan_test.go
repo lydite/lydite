@@ -14,8 +14,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/flow"
 	scanflow "lydite/lydite/internal/flows/scan"
 	"lydite/lydite/internal/golang"
@@ -460,7 +460,7 @@ func TestAShellComponentWithShellOnIsScannedByShellCheck(t *testing.T) {
 
 	var doc struct {
 		Rows     []struct{ Status, Label, Value string } `json:"rows"`
-		Findings []finding.Finding                       `json:"findings"`
+		Findings []contract.Finding                      `json:"findings"`
 	}
 	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v\n%s", err, run.Stdout)
@@ -480,7 +480,7 @@ func TestAShellComponentWithShellOnIsScannedByShellCheck(t *testing.T) {
 			t.Errorf("rows = %+v, want no %s beside the checks that ran", doc.Rows, label)
 		}
 	}
-	var claim *finding.Finding
+	var claim *contract.Finding
 	for i, f := range doc.Findings {
 		if f.Gate == shell.Gate && f.Rule == "SC2086" {
 			claim = &doc.Findings[i]
@@ -802,11 +802,11 @@ func TestARunOfOnlyUnmeasuredRowsIsNotAPass(t *testing.T) {
 // into the standing comment.
 func TestACheckSFindingsReachTheDocumentNamingTheirRow(t *testing.T) {
 	rep := ui.NewReport("scan")
-	claim := finding.Finding{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3,
-		Message: "a finding", Site: "one", Anchor: finding.AnchorLine, Row: "biome(cli)"}
+	claim := contract.Finding{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3,
+		Message: "a finding", Site: "one", Anchor: contract.AnchorLine, Row: "biome(cli)"}
 	record(rep, t.TempDir(), []executil.Result{{
-		Name: "biome(cli)", Err: errors.New("failed"), Findings: []finding.Finding{claim},
-	}}, []finding.Finding{claim})
+		Name: "biome(cli)", Err: errors.New("failed"), Findings: []contract.Finding{claim},
+	}}, []contract.Finding{claim})
 	found := rep.Findings()
 	if len(found) != 1 {
 		t.Fatalf("the check's claim did not reach the document: %+v", found)
@@ -814,8 +814,8 @@ func TestACheckSFindingsReachTheDocumentNamingTheirRow(t *testing.T) {
 	if found[0].Row != "biome(cli)" {
 		t.Errorf("the claim does not name the row that made it: %q", found[0].Row)
 	}
-	if found[0].Anchor != finding.AnchorLine {
-		t.Errorf("the claim was anchored again: %q, want the stage's %q", found[0].Anchor, finding.AnchorLine)
+	if found[0].Anchor != contract.AnchorLine {
+		t.Errorf("the claim was anchored again: %q, want the stage's %q", found[0].Anchor, contract.AnchorLine)
 	}
 	if rows := rep.Rows(); len(rows) != 1 || rows[0].Label != "biome(cli)" {
 		t.Errorf("the row went missing with it: %+v", rows)
@@ -893,7 +893,7 @@ func TestTheSecretGateIsRootScopedAndSwitchesOffWithOneKey(t *testing.T) {
 
 	var doc struct {
 		Rows     []struct{ Status, Label string } `json:"rows"`
-		Findings []finding.Finding                `json:"findings"`
+		Findings []contract.Finding               `json:"findings"`
 	}
 	if err := json.Unmarshal(scan(t, "semgrep:\n  enabled: false\n"), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
@@ -946,7 +946,7 @@ func TestTheSecretGateIsRootScopedAndSwitchesOffWithOneKey(t *testing.T) {
 }
 
 // A root-scoped gate's claims are counted over the repository rather than
-// inside a component, which is where ledger.Record.RootFindings holds them.
+// inside a component, which is where contract.Record.RootFindings holds them.
 //
 // Semgrep is not the only such gate any more, and a count that landed inside
 // whichever component happened to contain the path would answer an ownership
@@ -956,7 +956,7 @@ func TestASecretClaimIsCountedOverTheRepositoryAndNotInAComponent(t *testing.T) 
 		{Name: "cli", Dir: "cli", Runner: "go-test"},
 	}}
 
-	perComponent, root := findingCounts(t.TempDir(), decl, config.Default(), []finding.Finding{{
+	perComponent, root := findingCounts(t.TempDir(), decl, config.Default(), []contract.Finding{{
 		Gate: secrets.Gate, Path: "cli/config.yml", Line: 3,
 		Message: "Detected a Generic API Key. " + "Rotate this credential",
 		Site:    "generic-api-key\x1faws_key: ",
@@ -1091,7 +1091,7 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 				Gated:        true,
 				Err:          errors.New("the dependency graph would not load"),
 				PolicySource: rust.PolicyFromLydite,
-				Crashes:      []finding.Crash{{Gate: licence.Gate, Component: "api"}},
+				Crashes:      []contract.Crash{{Gate: licence.Gate, Component: "api"}},
 			})
 
 			rows := rep.Rows()
@@ -1107,7 +1107,7 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 			if len(rep.Findings()) != 0 {
 				t.Errorf("claims = %+v, want none from a gate that decided nothing", rep.Findings())
 			}
-			if got := rep.Crashed(); !slices.Equal(got, []finding.Crash{{Gate: licence.Gate, Component: "api"}}) {
+			if got := rep.Crashed(); !slices.Equal(got, []contract.Crash{{Gate: licence.Gate, Component: "api"}}) {
 				t.Errorf("crashed = %+v, want the licence bucket named crashed", got)
 			}
 		})
@@ -1138,15 +1138,15 @@ func TestTheRustLicenceRowNamesTheDocumentThatDecidedNothing(t *testing.T) {
 // against the merge-base, names the document that decided the licences, and
 // carries the claims the verdict is about exactly as the gate located them.
 func TestTheRustLicenceRowUnderLyditesPolicyNamesWhatTheChangeIntroduced(t *testing.T) {
-	claim := finding.Finding{Gate: licence.Gate, Component: "svc", Path: "svc/Cargo.lock", Line: 12,
-		Row: "licence(svc)", Anchor: finding.AnchorLine}
+	claim := contract.Finding{Gate: licence.Gate, Component: "svc", Path: "svc/Cargo.lock", Line: 12,
+		Row: "licence(svc)", Anchor: contract.AnchorLine}
 	rep := ui.NewReport("scan")
 	recordLicence(rep, "svc", runner.Rust, scanstages.LicenceVerdict{
 		Gated:        true,
 		PolicySource: rust.PolicyFromLydite,
 		Comparison: licence.Comparison{Verdict: licence.VerdictFail,
 			Pairs: []licence.Dependency{{Package: "cbindgen", Version: "0.26.0", Licence: "MPL-2.0"}}},
-		Findings: []finding.Finding{claim},
+		Findings: []contract.Finding{claim},
 	})
 
 	rows := rep.Rows()
@@ -1159,7 +1159,7 @@ func TestTheRustLicenceRowUnderLyditesPolicyNamesWhatTheChangeIntroduced(t *test
 	if !strings.Contains(rows[0].Value, config.FileName) {
 		t.Errorf("value = %q, want the document that decided the licences named on it", rows[0].Value)
 	}
-	if found := rep.Findings(); len(found) != 1 || found[0].Path != "svc/Cargo.lock" || found[0].Anchor != finding.AnchorLine {
+	if found := rep.Findings(); len(found) != 1 || found[0].Path != "svc/Cargo.lock" || found[0].Anchor != contract.AnchorLine {
 		t.Errorf("claims = %+v, want the one claim as the gate located and anchored it", found)
 	}
 }
@@ -1212,7 +1212,7 @@ func TestAGoOrTypeScriptLicenceRowIsTheComparisonsOwn(t *testing.T) {
 		{Package: "copyleft", Version: "v1.0.0", Licence: "GPL-3.0-only"},
 		{Package: "weak", Version: "v2.0.0", Licence: "MPL-2.0"},
 	}}
-	claims := []finding.Finding{
+	claims := []contract.Finding{
 		{Gate: licence.Gate, Component: "api", Path: "api/go.mod", Line: 7, Row: "licence(api)", Message: "copyleft", Site: "copyleft"},
 		{Gate: licence.Gate, Component: "api", Path: "api/go.mod", Line: 9, Row: "licence(api)", Message: "weak", Site: "weak"},
 	}
@@ -1352,19 +1352,19 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	}
 	stray := scanstages.Checked{
 		Results: []executil.Result{{Name: "gosec(stray)"}},
-		Crashes: []finding.Crash{{Gate: "gosec", Component: "stray"}},
+		Crashes: []contract.Crash{{Gate: "gosec", Component: "stray"}},
 	}
-	strayLicence := scanstages.LicenceVerdict{Gated: true, Crashes: []finding.Crash{{Gate: licence.Gate, Component: "stray"}}}
+	strayLicence := scanstages.LicenceVerdict{Gated: true, Crashes: []contract.Crash{{Gate: licence.Gate, Component: "stray"}}}
 	checks := []scanstages.Checked{
 		{
 			Results:  []executil.Result{{Name: "gosec(a)"}},
-			Findings: []finding.Finding{{Gate: "gosec", Component: "a", Path: "a/main.go", Line: 6, Message: "m", Row: "gosec(a)"}},
-			Crashes:  []finding.Crash{{Gate: "govulncheck", Component: "a"}},
+			Findings: []contract.Finding{{Gate: "gosec", Component: "a", Path: "a/main.go", Line: 6, Message: "m", Row: "gosec(a)"}},
+			Crashes:  []contract.Crash{{Gate: "govulncheck", Component: "a"}},
 		},
 		stray, stray, stray,
 		{
 			Results: []executil.Result{{Name: "gosec(b)"}},
-			Crashes: []finding.Crash{{Gate: "gosec", Component: "b"}},
+			Crashes: []contract.Crash{{Gate: "gosec", Component: "b"}},
 		},
 	}
 	licences := []scanstages.LicenceVerdict{
@@ -1372,13 +1372,13 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 			Gated: true,
 			Comparison: licence.Comparison{Verdict: licence.VerdictFail,
 				Pairs: []licence.Dependency{{Package: "x", Version: "1.0.0", Licence: "GPL-3.0"}}},
-			Findings: []finding.Finding{{Gate: licence.Gate, Component: "a", Path: "a/go.mod", Line: 3, Message: "m", Row: "licence(a)"}},
+			Findings: []contract.Finding{{Gate: licence.Gate, Component: "a", Path: "a/go.mod", Line: 3, Message: "m", Row: "licence(a)"}},
 		},
 		strayLicence, strayLicence, strayLicence,
 		{
 			Gated:      true,
 			Comparison: licence.Comparison{Verdict: licence.VerdictContext},
-			Crashes:    []finding.Crash{{Gate: licence.Gate, Component: "b"}},
+			Crashes:    []contract.Crash{{Gate: licence.Gate, Component: "b"}},
 		},
 	}
 
@@ -1496,13 +1496,13 @@ func rootRan(t *testing.T, semgrepOn bool, sg scanstages.SemgrepOut, sgErr error
 func TestTheRootScopedGatesContributeOnlyWhereTheyRan(t *testing.T) {
 	sg := scanstages.SemgrepOut{
 		Result:   executil.Result{Name: "semgrep"},
-		Findings: []finding.Finding{{Gate: "semgrep", Path: "a.go", Line: 1, Message: "m", Row: "semgrep"}},
-		Crashes:  []finding.Crash{{Gate: "semgrep"}},
+		Findings: []contract.Finding{{Gate: "semgrep", Path: "a.go", Line: 1, Message: "m", Row: "semgrep"}},
+		Crashes:  []contract.Crash{{Gate: "semgrep"}},
 	}
 	sec := scanstages.SecretsOut{
 		Result:   executil.Result{Name: "gitleaks"},
-		Findings: []finding.Finding{{Gate: "gitleaks", Path: "b.yml", Line: 2, Message: "m", Row: "gitleaks"}},
-		Crashes:  []finding.Crash{{Gate: "gitleaks"}},
+		Findings: []contract.Finding{{Gate: "gitleaks", Path: "b.yml", Line: 2, Message: "m", Row: "gitleaks"}},
+		Crashes:  []contract.Crash{{Gate: "gitleaks"}},
 	}
 	cases := []struct {
 		name               string
@@ -1593,7 +1593,7 @@ func TestARootScopedGateThatCouldNotRunIsNamedCrashed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading the document: %v", err)
 	}
-	want := []finding.Crash{{Gate: "semgrep"}}
+	want := []contract.Crash{{Gate: "semgrep"}}
 	if !slices.Equal(doc.Crashed, want) {
 		t.Fatalf("crashed = %+v, want %+v", doc.Crashed, want)
 	}

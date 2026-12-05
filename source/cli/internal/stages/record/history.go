@@ -3,7 +3,7 @@ package recordstages
 import (
 	"context"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -16,7 +16,7 @@ type ComposeLedgerInputsIn struct {
 	PerComponent map[string]map[string]int
 	Root         map[string]int
 	// Crashed is ReadReportsOut.Crashed.
-	Crashed []finding.Crash
+	Crashed []contract.Crash
 	// Mutants is BindMutantsOut.Components.
 	Mutants map[string]MutantCounts
 }
@@ -26,7 +26,7 @@ type ComposeLedgerInputsIn struct {
 type ComposeLedgerInputsOut struct {
 	// Components is each component's scalars as the ledger records them. A
 	// component holding none is absent.
-	Components map[string]ledger.Component
+	Components map[string]contract.Component
 	// RootFindings is the per-gate finding counts taken over the repository
 	// rather than any one component.
 	RootFindings map[string]int
@@ -66,7 +66,7 @@ func ComposeLedgerInputs(_ context.Context, in ComposeLedgerInputsIn) (ComposeLe
 // ledger nothing is ever removed from. The scan document names each crash as
 // data, and a crashed bucket is left out so the open set it holds carries over
 // untouched.
-func findingScope(perComponent map[string]map[string]int, root map[string]int, crashed []finding.Crash) map[ledger.FindingBucket]bool {
+func findingScope(perComponent map[string]map[string]int, root map[string]int, crashed []contract.Crash) map[ledger.FindingBucket]bool {
 	scope := map[ledger.FindingBucket]bool{}
 	for name, gates := range perComponent {
 		for gate := range gates {
@@ -104,19 +104,19 @@ func findingScope(perComponent map[string]map[string]int, root map[string]int, c
 // records no mutation at all, because a zeroed one reads as a suite that killed
 // everything and nothing later corrects it.
 func historyComponents(folded Measurements, perComponent map[string]map[string]int,
-	mutants map[string]MutantCounts) map[string]ledger.Component {
-	out := map[string]ledger.Component{}
+	mutants map[string]MutantCounts) map[string]contract.Component {
+	out := map[string]contract.Component{}
 	for name, m := range folded.Components {
-		c := ledger.Component{Producer: m.Producer}
+		c := contract.Component{Producer: m.Producer}
 		lines := m.LineCount
 		if m.Unanchored != nil {
 			lines = *m.Unanchored
 		}
 		if lines.Measured() {
-			c.Coverage = &ledger.Lines{Covered: lines.Covered, Total: lines.Total}
+			c.Coverage = &contract.Lines{Covered: lines.Covered, Total: lines.Total}
 		}
 		if m.CRAP != nil {
-			c.CRAP = &ledger.CRAP{Above: m.CRAP.Above, Worst: m.CRAP.Worst}
+			c.CRAP = &contract.CRAP{Above: m.CRAP.Above, Worst: m.CRAP.Worst}
 		}
 		out[name] = c
 	}
@@ -139,7 +139,7 @@ func historyComponents(folded Measurements, perComponent map[string]map[string]i
 	// whatever its suite was carried or measured by.
 	for name, counts := range mutants {
 		c := out[name]
-		c.Mutation = &ledger.Mutation{
+		c.Mutation = &contract.Mutation{
 			Killed:         counts.Killed,
 			TimedOut:       counts.TimedOut,
 			OutOfMemory:    counts.OutOfMemory,

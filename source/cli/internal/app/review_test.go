@@ -14,8 +14,8 @@ import (
 	"lydite/lydite/internal/cargotool"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/reviewdecision"
 	"lydite/lydite/internal/rust"
@@ -1441,7 +1441,7 @@ func TestReviewPublishWithoutSurfacesRefusesToRunARustComparison(t *testing.T) {
 // component's directory, which would point at the directory as though it
 // were the file.
 func TestLocateReportsAnUnplacedFindingsMessageAlone(t *testing.T) {
-	got := locate([]finding.Finding{{Message: "Removed: removed"}}, "sdk")
+	got := locate([]contract.Finding{{Message: "Removed: removed"}}, "sdk")
 	if len(got) != 1 || got[0] != "Removed: removed" {
 		t.Errorf("locate = %v, want the bare message", got)
 	}

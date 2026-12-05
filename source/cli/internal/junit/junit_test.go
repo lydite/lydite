@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"lydite/lydite/internal/contract"
 )
 
 // The three reports lydite actually reads, as their producers write them. They
@@ -56,7 +58,7 @@ func TestEveryProducersReportIsCounted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		report string
-		want   Counts
+		want   contract.Counts
 	}{
 		// nextest leaves an ignored test out of the document entirely, so its
 		// total is the two it ran. That is the producer's own definition of a
@@ -64,9 +66,9 @@ func TestEveryProducersReportIsCounted(t *testing.T) {
 		// the elements: reading the `tests` attribute here and the `skipped`
 		// attribute on the suite below would blend two producers' definitions
 		// into one number.
-		{"cargo-nextest", nextestReport, Counts{Total: 2, Failed: 1}},
-		{"gotestsum", gotestsumReport, Counts{Total: 3, Failed: 1, Skipped: 1}},
-		{"vitest", vitestReport, Counts{Total: 3, Failed: 1, Skipped: 1}},
+		{"cargo-nextest", nextestReport, contract.Counts{Total: 2, Failed: 1}},
+		{"gotestsum", gotestsumReport, contract.Counts{Total: 3, Failed: 1, Skipped: 1}},
+		{"vitest", vitestReport, contract.Counts{Total: 3, Failed: 1, Skipped: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Read(strings.NewReader(tc.report))
@@ -96,7 +98,7 @@ func TestATestWithTwoOutcomesIsCountedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if want := (Counts{Total: 1, Failed: 1}); got != want {
+	if want := (contract.Counts{Total: 1, Failed: 1}); got != want {
 		t.Errorf("Read = %+v, want %+v", got, want)
 	}
 }
@@ -121,7 +123,7 @@ func TestAnOutcomeAfterANestedElementStillCounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if want := (Counts{Total: 2, Failed: 1, Skipped: 1}); got != want {
+	if want := (contract.Counts{Total: 2, Failed: 1, Skipped: 1}); got != want {
 		t.Errorf("Read = %+v, want %+v", got, want)
 	}
 }
@@ -139,7 +141,7 @@ func TestAnOutcomeOutsideATestcaseIsNotOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if want := (Counts{Total: 1}); got != want {
+	if want := (contract.Counts{Total: 1}); got != want {
 		t.Errorf("Read = %+v, want %+v", got, want)
 	}
 }
@@ -154,7 +156,7 @@ func TestAReportWithNoTestIsEmpty(t *testing.T) {
 	if !got.Empty() {
 		t.Errorf("Read = %+v, want Empty", got)
 	}
-	if (Counts{Total: 1}).Empty() {
+	if (contract.Counts{Total: 1}).Empty() {
 		t.Error("a report holding a test reported Empty")
 	}
 }

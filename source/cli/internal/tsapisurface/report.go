@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // The rules lydite reports under.
@@ -158,10 +158,10 @@ const manifestLine = 1
 //
 // The findings come out in the base report's own order, which api-extractor
 // already sorted by name.
-func compare(base, head []declaration, p pkg, subpath string, req Request) []finding.Finding {
+func compare(base, head []declaration, p pkg, subpath string, req Request) []contract.Finding {
 	headTexts, _ := index(head)
 	baseTexts, baseKeys := index(base)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, key := range baseKeys {
 		for at, text := range baseTexts[key] {
 			switch {
@@ -193,14 +193,14 @@ func index(ds []declaration) (map[string][]string, []string) {
 //
 // Path is relative to the tree, not to the scan root, and Ordinal and Anchor
 // are left at their zero values — see Compare for why.
-func claim(key, rule, opening, baseText, headText string, p pkg, subpath string, req Request) finding.Finding {
+func claim(key, rule, opening, baseText, headText string, p pkg, subpath string, req Request) contract.Finding {
 	detail := []string{entryDetail(p, subpath), locationDetail, opening}
 	detail = append(detail, indent(baseText)...)
 	if headText != "" {
 		detail = append(detail, "and this change declares:")
 		detail = append(detail, indent(headText)...)
 	}
-	return finding.Finding{
+	return contract.Finding{
 		Gate:      req.Gate,
 		Component: req.Component,
 		Rule:      rule,

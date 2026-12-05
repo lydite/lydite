@@ -11,8 +11,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/golang"
 	"lydite/lydite/internal/ledger"
@@ -34,7 +34,7 @@ import (
 // feature is worth is entirely a property of what is on the branch: a record
 // that reached a struct and not the remote is a data point nobody will ever
 // see again.
-func historyOn(t *testing.T, root string) []ledger.Record {
+func historyOn(t *testing.T, root string) []contract.Record {
 	t.Helper()
 	ctx := context.Background()
 	if r := executil.RunQuiet(ctx, root, "git", "fetch", "origin", gitstate.BranchName); !r.Ok() {
@@ -46,12 +46,12 @@ func historyOn(t *testing.T, root string) []ledger.Record {
 	if !r.Ok() {
 		t.Fatalf("%s is not on %s: %v", path, gitstate.BranchName, r.Err)
 	}
-	var recs []ledger.Record
+	var recs []contract.Record
 	for _, line := range strings.Split(strings.TrimSpace(r.Output), "\n") {
 		if line == "" {
 			continue
 		}
-		var rec ledger.Record
+		var rec contract.Record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			t.Fatalf("%s holds a line that is not a record: %v", path, err)
 		}
@@ -106,7 +106,7 @@ func TestARecordingLandsThisCommitsScalars(t *testing.T) {
 	// A commit, and not the tree a baseline is keyed by. A baseline answers
 	// "what was measured for this content", so a pull request and the commit
 	// it becomes share one deliberately; history is a sequence of events.
-	if rec.Kind != ledger.KindEntry || rec.Commit != head.SHA {
+	if rec.Kind != contract.KindEntry || rec.Commit != head.SHA {
 		t.Errorf("the record = %s/%s, want an entry for %s", rec.Kind, rec.Commit, head.SHA)
 	}
 	if rec.Branch != "main" {
@@ -168,7 +168,7 @@ func TestAnUnrecordedCommitIsRecordedAsAGap(t *testing.T) {
 		t.Fatalf("the branch holds %d records, want the first entry, a gap and the second entry", len(recs))
 	}
 	gap := recs[1]
-	if gap.Kind != ledger.KindGap || gap.Gap == nil {
+	if gap.Kind != contract.KindGap || gap.Gap == nil {
 		t.Fatalf("the second record = %+v, want a gap", gap)
 	}
 	if gap.Gap.From != first.SHA {
@@ -197,7 +197,7 @@ func TestAContiguousRecordingWritesNoGap(t *testing.T) {
 	measureAndRecord(t, root)
 
 	for _, rec := range historyOn(t, root) {
-		if rec.Kind == ledger.KindGap {
+		if rec.Kind == contract.KindGap {
 			t.Fatalf("a gap was recorded between two consecutive recordings: %+v", rec.Gap)
 		}
 	}
@@ -209,7 +209,7 @@ func TestTheFirstRecordingIsNotAGap(t *testing.T) {
 	root := gateRepo(t)
 	measureAndRecord(t, root)
 	for _, rec := range historyOn(t, root) {
-		if rec.Kind == ledger.KindGap {
+		if rec.Kind == contract.KindGap {
 			t.Fatalf("the first recording on a fresh branch wrote a gap: %+v", rec.Gap)
 		}
 	}
@@ -408,7 +408,7 @@ func TestARecordedEntryCarriesTheMutantCounts(t *testing.T) {
 	if m == nil {
 		t.Fatalf("the record carries no mutation: %+v", recs[0].Components["svc"])
 	}
-	want := ledger.Mutation{Killed: 7, Survived: 0, Unviable: 2, Acknowledged: 1, ElapsedSeconds: 42.5}
+	want := contract.Mutation{Killed: 7, Survived: 0, Unviable: 2, Acknowledged: 1, ElapsedSeconds: 42.5}
 	if *m != want {
 		t.Errorf("mutation = %+v, want %+v", *m, want)
 	}
@@ -599,9 +599,9 @@ func TestAPredecessorThatIsNotAnAncestorIsAGapOfUnknownWidth(t *testing.T) {
 	run("commit", "-m", "what replaced it")
 	measureAndRecord(t, root)
 
-	var gap *ledger.Gap
+	var gap *contract.Gap
 	for _, rec := range historyOn(t, root) {
-		if rec.Kind == ledger.KindGap {
+		if rec.Kind == contract.KindGap {
 			gap = rec.Gap
 		}
 	}
@@ -620,7 +620,7 @@ func TestAPredecessorThatIsNotAnAncestorIsAGapOfUnknownWidth(t *testing.T) {
 // Written through ui.Report rather than as literal JSON, so a test plants the
 // shape scan actually writes rather than a hand-built one that agrees with it
 // until one of the two changes.
-func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...finding.Finding) {
+func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...contract.Finding) {
 	t.Helper()
 	rep := ui.NewReport("scan")
 	for _, row := range rows {
@@ -641,8 +641,8 @@ func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...finding.F
 }
 
 // gosecFinding is one claim attributed to a component, as a scanner reports it.
-func gosecFinding(component, site string) finding.Finding {
-	return finding.Finding{
+func gosecFinding(component, site string) contract.Finding {
+	return contract.Finding{
 		Gate: golang.GateGosec, Component: component, Path: component + "/lib.go", Line: 5,
 		Rule: "G401", Severity: "HIGH", Message: "weak cryptographic primitive",
 		Site: "G401\x1f" + site, Row: golang.GateGosec + "(" + component + ")",
@@ -664,7 +664,7 @@ func TestAScannerGateThatFoundNothingRecordsZeroAndOneThatDoesNotApplyRecordsNoK
 	// made about the repository rather than about any component.
 	scanDocument(t, filepath.Join(root, runner.ReportDir), nil,
 		gosecFinding("svc", "sha1.New()"),
-		finding.Finding{
+		contract.Finding{
 			Gate: semgrep.Gate, Path: "svc/lib.go", Line: 2,
 			Rule: "go.lang.security.audit", Message: "tainted input",
 			Site: "go.lang.security.audit\x1fn + 1", Row: semgrep.Gate,
@@ -882,7 +882,7 @@ func TestALicenceCountIsSeededOnlyWhereAPolicyGates(t *testing.T) {
 func TestARootScopedClaimIsRecordedWithItsGateSwitchedOff(t *testing.T) {
 	cfg := config.Default()
 	cfg.Semgrep.Enabled = false
-	_, root := findingCounts(t.TempDir(), component.File{}, cfg, []finding.Finding{{
+	_, root := findingCounts(t.TempDir(), component.File{}, cfg, []contract.Finding{{
 		Gate: semgrep.Gate, Path: "svc/lib.go", Line: 2, Message: "tainted input",
 		Site: "rule\x1fn + 1",
 	}}, true)

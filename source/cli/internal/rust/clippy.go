@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -61,10 +62,10 @@ type clippySpan struct {
 // The collapse is therefore here, keyed on what identifies the lint — file,
 // span and rule — and before the numbering, so the ordinals are assigned over
 // the real claims rather than over the copies.
-func clippyFindings(dir string, messages []clippyMessage) []finding.Finding {
+func clippyFindings(dir string, messages []clippyMessage) []contract.Finding {
 	src := finding.NewSource(dir)
 	seen := map[string]bool{}
-	var out []finding.Finding
+	var out []contract.Finding
 	for i := range messages {
 		m := messages[i]
 		if m.Reason != "compiler-message" || m.Message == nil {
@@ -88,7 +89,7 @@ func clippyFindings(dir string, messages []clippyMessage) []finding.Finding {
 			continue
 		}
 		seen[key] = true
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateClippy,
 			Path:     path,
 			Line:     span.LineStart,

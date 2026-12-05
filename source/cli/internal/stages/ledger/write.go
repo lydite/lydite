@@ -3,8 +3,8 @@ package ledgerstages
 import (
 	"context"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/ledger"
 )
 
 // WriteStateIn is everything a recording lands on the state branch.
@@ -28,7 +28,7 @@ type WriteStateOut struct {
 	// the ones Records offered: a record already on the branch is not
 	// appended again, so a commit recorded twice lands nothing the second
 	// time.
-	Landed []ledger.Record
+	Landed []contract.Record
 	// OpenFindingsParts is how many parts of the open-findings snapshot were
 	// written beside the records, nought when none was: a commit already
 	// recorded lands no record and so writes no snapshot.

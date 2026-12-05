@@ -15,19 +15,13 @@ import (
 	"fmt"
 	"hash"
 	"slices"
+
+	"lydite/lydite/internal/contract"
 )
 
 // tag opens every digest, so a digest of a different shape can never equal
 // one of this shape.
 const tag = "lydite-ruleset-v1"
-
-// Identity names the ruleset a document or ledger record was measured under.
-type Identity struct {
-	// Version is the lydite version that measured it.
-	Version string `json:"version"`
-	// Hash is Digest's answer over the effective ruleset.
-	Hash string `json:"hash"`
-}
 
 // Digest hashes the effective ruleset and returns it as `sha256:<hex>`.
 //
@@ -87,7 +81,7 @@ func appendFrame(dst, b []byte) []byte {
 // version or hash. A fold over documents measured under different rulesets has
 // no single ruleset to report, and naming one of them would claim the rest
 // were measured under it too.
-func Agree(ids ...*Identity) *Identity {
+func Agree(ids ...*contract.Identity) *contract.Identity {
 	if len(ids) == 0 {
 		return nil
 	}

@@ -44,8 +44,8 @@ func changed(d Delta) []string {
 // because the changed paths are what a diff answers completely.
 func TestDetectReadsTheBaseName(t *testing.T) {
 	for path, want := range map[string]Manifest{
-		"go.mod":                                        ManifestGoMod,
-		"source/cli/go.sum":                             ManifestGoSum,
+		"go.mod":            ManifestGoMod,
+		"source/cli/go.sum": ManifestGoSum,
 		"source/cli/internal/rust/deny-pin/Cargo.lock":  ManifestCargoLock,
 		"source/cloud-services/package-lock.json":       ManifestNPMLock,
 		"source/web/yarn.lock":                          ManifestYarnLock,

@@ -7,9 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -31,22 +30,22 @@ func TestWriteStateWithNothingToLandLandsNothing(t *testing.T) {
 func TestWriteStateLandsTheBaselineAndTheRecordsInOneWrite(t *testing.T) {
 	dir, tree := ledgerRemote(t)
 	snap := gitstate.Snapshot{Coverage: gitstate.Baseline{"svc": ledgerEntry(1, 2)}}
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC),
 		Commit: "0123456789abcdef0123456789abcdef01234567", Branch: "main",
-		Components: map[string]ledger.Component{"svc": {Tests: &junit.Counts{Total: 1}}},
+		Components: map[string]contract.Component{"svc": {Tests: &contract.Counts{Total: 1}}},
 	}
 	var asked []string
 	records := func(worktree string) (gitstate.Recording, error) {
 		asked = append(asked, worktree)
-		return gitstate.Recording{Records: []ledger.Record{rec}}, nil
+		return gitstate.Recording{Records: []contract.Record{rec}}, nil
 	}
 
 	out, err := WriteState(context.Background(), WriteStateIn{Dir: dir, Head: tree, Snapshot: snap, Records: records})
 	if err != nil {
 		t.Fatalf("WriteState: %v", err)
 	}
-	if !reflect.DeepEqual(out.Landed, []ledger.Record{rec}) {
+	if !reflect.DeepEqual(out.Landed, []contract.Record{rec}) {
 		t.Errorf("Landed = %+v, want the one record offered", out.Landed)
 	}
 	if len(asked) != 1 {
@@ -115,18 +114,18 @@ func TestWriteStateReturnsAWriteThatNeverLandedAsItsError(t *testing.T) {
 func TestTheOpenFindingsSnapshotLandsWithoutSourceAndOnlyOnce(t *testing.T) {
 	dir, tree := ledgerRemote(t)
 	const site, declared, quoted = "AKIAIOSFODNN7EXAMPLE-site-text", "s3cr3t-declared-env-value", "password := \"hunter2-quoted-detail\""
-	leak := finding.Finding{Gate: "gitleaks", Path: "config/app.env", Line: 3, Rule: "aws-access-token",
+	leak := contract.Finding{Gate: "gitleaks", Path: "config/app.env", Line: 3, Rule: "aws-access-token",
 		Message: "AWS access token", Site: site}
-	env := finding.Finding{Gate: "gitleaks", Path: ".lydite/components.yml", Line: 9, Rule: "generic-api-key",
+	env := contract.Finding{Gate: "gitleaks", Path: ".lydite/components.yml", Line: 9, Rule: "generic-api-key",
 		Message: "generic API key", Site: "API_TOKEN: " + declared}
-	gosec := finding.Finding{Gate: "gosec", Component: "cli", Path: "creds.go", Line: 4, Rule: "G101",
+	gosec := contract.Finding{Gate: "gosec", Component: "cli", Path: "creds.go", Line: 4, Rule: "G101",
 		Message: "hardcoded credential", Detail: []string{"4: " + quoted, "5: next line"}, Site: quoted}
-	vuln := finding.Finding{Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-2025-0001",
+	vuln := contract.Finding{Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-2025-0001",
 		Message: "vulnerable module", Fix: "upgrade golang.org/x/net to v0.40.0"}
 	history, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: dir, Components: ledgerScalar(), RootFindings: map[string]int{"gitleaks": 2},
 		Scope: map[ledger.FindingBucket]bool{{Gate: "gitleaks"}: true, {Gate: "gosec", Component: "cli"}: true, {Gate: "govulncheck", Component: "cli"}: true},
-		Found: []finding.Finding{leak, env, gosec, vuln},
+		Found: []contract.Finding{leak, env, gosec, vuln},
 	})
 	if err != nil {
 		t.Fatalf("ComposeRecords: %v", err)

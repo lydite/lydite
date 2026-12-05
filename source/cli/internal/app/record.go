@@ -11,11 +11,10 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	recordflow "lydite/lydite/internal/flows/record"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/ledger"
 	"lydite/lydite/internal/runner"
 	ledgerstages "lydite/lydite/internal/stages/ledger"
 	recordstages "lydite/lydite/internal/stages/record"
@@ -434,7 +433,7 @@ func findingsRow(perComponent map[string]map[string]int, root map[string]int, sc
 // which is the whole reason the ledger tolerates gaps and records them instead
 // — so the row is amber, and the next successful append is what says how wide
 // the hole was.
-func historyRow(landed []ledger.Record, why, failure string) ui.Row {
+func historyRow(landed []contract.Record, why, failure string) ui.Row {
 	const label = "history"
 	switch {
 	case failure != "":
@@ -449,9 +448,9 @@ func historyRow(landed []ledger.Record, why, failure string) ui.Row {
 		// would claim a data point this run did not add.
 		return ui.Row{Status: ui.StatusContext, Label: label, Value: "already recorded"}
 	}
-	var gap *ledger.Gap
+	var gap *contract.Gap
 	for _, rec := range landed {
-		if rec.Kind == ledger.KindGap {
+		if rec.Kind == contract.KindGap {
 			gap = rec.Gap
 		}
 	}
@@ -596,7 +595,7 @@ func unmeasurableByDeclaration(c component.Component) bool {
 
 // findingCounts is recordstages.FindingCounts under `lydite scan`'s own
 // answers to which languages are checked and which gates each reports under.
-func findingCounts(dir string, decl component.File, cfg config.Config, found []finding.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
+func findingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
 	return recordstages.FindingCounts(dir, decl, cfg, found, scanned, langEnabled, scannerGates)
 }
 

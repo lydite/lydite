@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
@@ -215,7 +215,7 @@ func TestAClaimWithNoLineIsShownAsTheFileAlone(t *testing.T) {
 	// zero deliberately: the lookup refuses to guess rather than point at code
 	// the author cannot act on. Rendering `go.mod:0` would put that invented
 	// reference straight back.
-	unlocated := finding.Finding{
+	unlocated := contract.Finding{
 		Path: "go.mod", Line: 0, Rule: "GO-2020-0036", Message: "an advisory",
 	}
 	if got := claimLine(unlocated); strings.Contains(got, ":0") {
@@ -235,9 +235,9 @@ func TestAFailingRowSClaimsAreBoundedInTheComment(t *testing.T) {
 	// Every scanner emits findings, so one row over a repository with standing
 	// debt lists hundreds. A comment over the platform's byte limit is refused
 	// outright, and a section that vanishes reads as a concern that passed.
-	var found []finding.Finding
+	var found []contract.Finding
 	for i := range 200 {
-		found = append(found, finding.Finding{
+		found = append(found, contract.Finding{
 			Gate: "gosec", Path: "a.go", Line: i + 1, Rule: "G401",
 			Message: strings.Repeat("long ", 400),
 			Site:    fmt.Sprintf("site-%d", i),
@@ -262,7 +262,7 @@ func TestAFailingRowSaysNothingAboutClaimsItDidNotDrop(t *testing.T) {
 	// The overflow line is what tells a reader the quote stops short. A row
 	// whose claims all fit must not carry it, or every comment says findings
 	// were withheld when none were.
-	found := []finding.Finding{
+	found := []contract.Finding{
 		{Gate: "gosec", Path: "a.go", Line: 1, Rule: "G401", Message: "a claim", Site: "one"},
 	}
 	lines := detailFor(t.TempDir(), ui.Row{Status: ui.StatusFail, Label: "gosec(cli)"}, found, noLog, tailLines)
@@ -272,9 +272,9 @@ func TestAFailingRowSaysNothingAboutClaimsItDidNotDrop(t *testing.T) {
 		}
 	}
 	// And exactly at the cap it still says nothing.
-	var atCap []finding.Finding
+	var atCap []contract.Finding
 	for i := range tailLines {
-		atCap = append(atCap, finding.Finding{
+		atCap = append(atCap, contract.Finding{
 			Gate: "gosec", Path: "a.go", Line: i + 1, Rule: "G401",
 			Message: "a claim", Site: fmt.Sprintf("site-%d", i),
 		})

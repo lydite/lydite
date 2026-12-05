@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/golang"
@@ -39,10 +40,10 @@ type Checked struct {
 	Results []executil.Result
 	// Findings is every located claim Results made, each naming the row that
 	// made it and anchored against the lines the change touched.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashes is each check whose findings are not a complete answer, as the
 	// bare gate and the component.
-	Crashes []finding.Crash
+	Crashes []contract.Crash
 }
 
 // RunChecksOut is one entry per entry of the plan it was given, at the same
@@ -234,11 +235,11 @@ func declaredEnvNames(dirs, vars, composed []string) []string {
 //
 // Read before labelled, whose suffix makes the gate prose; a crash is data a
 // consumer buckets by, never a label it parses.
-func crashesOf(results []executil.Result, component string) []finding.Crash {
-	var out []finding.Crash
+func crashesOf(results []executil.Result, component string) []contract.Crash {
+	var out []contract.Crash
 	for _, r := range results {
 		if r.Crashed {
-			out = append(out, finding.Crash{Gate: r.Name, Component: component})
+			out = append(out, contract.Crash{Gate: r.Name, Component: component})
 		}
 	}
 	return out
@@ -261,7 +262,7 @@ func labelled(results []executil.Result, component, dir string) []executil.Resul
 	out := make([]executil.Result, 0, len(results))
 	for _, r := range results {
 		r.Name += "(" + component + ")"
-		findings := make([]finding.Finding, len(r.Findings))
+		findings := make([]contract.Finding, len(r.Findings))
 		for i, f := range r.Findings {
 			f.Component = component
 			f.Path = path.Join(dir, f.Path)
@@ -281,8 +282,8 @@ func labelled(results []executil.Result, component, dir string) []executil.Resul
 // does not match the row's is one the standing comment cannot partition: it
 // would be rendered there as well as on the line a thread anchors it to, or
 // dropped from both.
-func findingsOf(results []executil.Result) []finding.Finding {
-	var out []finding.Finding
+func findingsOf(results []executil.Result) []contract.Finding {
+	var out []contract.Finding
 	for _, r := range results {
 		for _, f := range r.Findings {
 			f.Row = r.Name
@@ -297,7 +298,7 @@ func findingsOf(results []executil.Result) []finding.Finding {
 //
 // Given results labelled already: changed is keyed by path from the scan root,
 // and a claim still named from inside its component would match nothing in it.
-func anchoredFindings(results []executil.Result, changed map[string][]int) []finding.Finding {
+func anchoredFindings(results []executil.Result, changed map[string][]int) []contract.Finding {
 	found := findingsOf(results)
 	finding.Anchored(found, changed)
 	return found

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
-func claim(gate, path string, line int, anchor finding.Anchor) finding.Finding {
-	return finding.Finding{
+func claim(gate, path string, line int, anchor contract.Anchor) contract.Finding {
+	return contract.Finding{
 		Gate: gate, Component: "cli", Path: path, Line: line,
 		Message: "a claim", Site: gate + path, Row: gate + "(cli)", Anchor: anchor,
 	}
@@ -18,7 +18,7 @@ func claim(gate, path string, line int, anchor finding.Anchor) finding.Finding {
 // The token after the prefix is the fingerprint itself, so nothing has to
 // derive a second identifier and the two can never disagree.
 func TestTheMarkerCarriesTheFingerprintVerbatim(t *testing.T) {
-	f := claim("crap", "a.go", 10, finding.AnchorFile)
+	f := claim("crap", "a.go", 10, contract.AnchorFile)
 	if got := FingerprintIn(Marker(f.Fingerprint())); got != f.Fingerprint() {
 		t.Fatalf("round trip: got %q, want %q", got, f.Fingerprint())
 	}
@@ -80,10 +80,10 @@ func TestThreadsGroupRepliesUnderTheirRoot(t *testing.T) {
 // Only a claim that reaches the change goes to a review; everything else is
 // the standing comment's, and the partition is read off the anchor alone.
 func TestOnlyLocatedClaimsReachAReview(t *testing.T) {
-	got := Located([]finding.Finding{
-		claim("crap", "a.go", 1, finding.AnchorNowhere),
-		claim("patch", "b.go", 2, finding.AnchorFile),
-		claim("mutation", "c.go", 3, finding.AnchorLine),
+	got := Located([]contract.Finding{
+		claim("crap", "a.go", 1, contract.AnchorNowhere),
+		claim("patch", "b.go", 2, contract.AnchorFile),
+		claim("mutation", "c.go", 3, contract.AnchorLine),
 	})
 	if len(got) != 2 || got[0].Gate != "patch" || got[1].Gate != "mutation" {
 		t.Fatalf("got %+v", got)
@@ -93,9 +93,9 @@ func TestOnlyLocatedClaimsReachAReview(t *testing.T) {
 // A claim with no thread gets one, on the line when the change touches it and
 // on the file when it does not.
 func TestAClaimWithNoThreadIsOpened(t *testing.T) {
-	line := claim("mutation", "a.go", 12, finding.AnchorLine)
-	file := claim("crap", "b.go", 400, finding.AnchorFile)
-	ops := Delta([]finding.Finding{line, file}, nil, 42, "abc123")
+	line := claim("mutation", "a.go", 12, contract.AnchorLine)
+	file := claim("crap", "b.go", 400, contract.AnchorFile)
+	ops := Delta([]contract.Finding{line, file}, nil, 42, "abc123")
 
 	if ops.Version != Version || ops.PullRequest != 42 || ops.Head != "abc123" {
 		t.Fatalf("the document does not name the run: %+v", ops)
@@ -117,8 +117,8 @@ func TestAClaimWithNoThreadIsOpened(t *testing.T) {
 // A thread already standing for a claim is left exactly as it is: reposting it
 // on every push is the churn the fingerprint exists to prevent.
 func TestAStandingThreadIsLeftAlone(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
-	ops := Delta([]finding.Finding{f}, []Thread{{Root: Comment{ID: 7, Body: Body(f), Line: 12}}}, 42, "abc")
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
+	ops := Delta([]contract.Finding{f}, []Thread{{Root: Comment{ID: 7, Body: Body(f), Line: 12}}}, 42, "abc")
 	if len(ops.Create) != 0 || len(ops.Reply) != 0 || len(ops.Delete) != 0 {
 		t.Fatalf("nothing should have happened: %+v", ops)
 	}
@@ -128,7 +128,7 @@ func TestAStandingThreadIsLeftAlone(t *testing.T) {
 // the root goes last so a refusal partway through never leaves a headless run
 // of replies the platform shows under nothing.
 func TestAClearedClaimDeletesItsOwnThread(t *testing.T) {
-	gone := claim("mutation", "a.go", 12, finding.AnchorLine)
+	gone := claim("mutation", "a.go", 12, contract.AnchorLine)
 	thread := Thread{
 		Root: Comment{ID: 7, Body: Body(gone)},
 		Replies: []Comment{
@@ -154,7 +154,7 @@ func TestAClearedClaimDeletesItsOwnThread(t *testing.T) {
 // Somebody else's words are worth more than a tidy conversation, so a thread
 // they spoke in is answered and left standing.
 func TestAClearedClaimRepliesWhereSomebodyElseSpoke(t *testing.T) {
-	gone := claim("mutation", "a.go", 12, finding.AnchorLine)
+	gone := claim("mutation", "a.go", 12, contract.AnchorLine)
 	thread := Thread{
 		Root:    Comment{ID: 7, Body: Body(gone)},
 		Replies: []Comment{{ID: 8, Body: "not convinced", InReplyTo: 7}},
@@ -172,8 +172,8 @@ func TestAClearedClaimRepliesWhereSomebodyElseSpoke(t *testing.T) {
 // toggle, so a blocking thread becomes one the author cannot see. It is
 // reopened on the line the claim is on now.
 func TestAnOutdatedThreadIsMovedToTheCurrentLine(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
-	ops := Delta([]finding.Finding{f},
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
+	ops := Delta([]contract.Finding{f},
 		[]Thread{{Root: Comment{ID: 7, Body: Body(f), Outdated: true}}}, 42, "abc")
 	if len(ops.Delete) != 1 || ops.Delete[0].Comment != 7 {
 		t.Fatalf("the outdated thread was not taken down: %+v", ops.Delete)
@@ -186,12 +186,12 @@ func TestAnOutdatedThreadIsMovedToTheCurrentLine(t *testing.T) {
 // The same rule governs the other branch: a thread somebody spoke in stays
 // where it is, outdated, and is told where the claim went.
 func TestAnOutdatedThreadSomebodySpokeInStaysPut(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
 	thread := Thread{
 		Root:    Comment{ID: 7, Body: Body(f), Outdated: true},
 		Replies: []Comment{{ID: 8, Body: "why?", InReplyTo: 7}},
 	}
-	ops := Delta([]finding.Finding{f}, []Thread{thread}, 42, "abc")
+	ops := Delta([]contract.Finding{f}, []Thread{thread}, 42, "abc")
 	if len(ops.Delete) != 0 || len(ops.Create) != 0 {
 		t.Fatalf("their thread was moved anyway: %+v", ops)
 	}
@@ -212,8 +212,8 @@ func TestAThreadLyditeDidNotWriteIsNeverTouched(t *testing.T) {
 // The document is lydite's own wire, and the keys are what the relay and the
 // CLI both read it by.
 func TestTheOpsDocumentKeys(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
-	ops := Delta([]finding.Finding{f}, []Thread{{Root: Comment{ID: 7, Body: Marker("v1:stale")}}}, 42, "abc")
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
+	ops := Delta([]contract.Finding{f}, []Thread{{Root: Comment{ID: 7, Body: Marker("v1:stale")}}}, 42, "abc")
 	raw, err := json.Marshal(ops)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -245,7 +245,7 @@ func TestTheOpsDocumentKeys(t *testing.T) {
 // A file-anchored claim names the line it is really about in its prose, since
 // the thread cannot sit on it.
 func TestAFileAnchoredBodyNamesTheLineItCannotReach(t *testing.T) {
-	body := Body(claim("crap", "internal/a.go", 400, finding.AnchorFile))
+	body := Body(claim("crap", "internal/a.go", 400, contract.AnchorFile))
 	if !strings.Contains(body, "internal/a.go:400") {
 		t.Fatalf("got %q", body)
 	}
@@ -260,7 +260,7 @@ func TestAFileAnchoredBodyNamesTheLineItCannotReach(t *testing.T) {
 // A document written by a lydite that recorded no row still says which gate
 // spoke, which is the part a reader on the line needs.
 func TestABodyWithNoRowFallsBackToTheGate(t *testing.T) {
-	f := claim("crap", "a.go", 4, finding.AnchorLine)
+	f := claim("crap", "a.go", 4, contract.AnchorLine)
 	f.Row = ""
 	if !strings.Contains(Body(f), "crap(cli)") {
 		t.Fatalf("got %q", Body(f))
@@ -276,7 +276,7 @@ func TestABodyWithNoRowFallsBackToTheGate(t *testing.T) {
 // lydite's own comment, and the thread would be deleted with the reviewer's
 // words in it.
 func TestAQuotedReplyIsNotLyditeSpeaking(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
 	quoted := "> " + Marker(f.Fingerprint()) + "\n> **mutation(cli)** — a claim\n\nwhy?"
 	if got := FingerprintIn(quoted); got != "" {
 		t.Fatalf("a quoted marker carried a fingerprint: %q", got)
@@ -297,7 +297,7 @@ func TestAQuotedReplyIsNotLyditeSpeaking(t *testing.T) {
 // has already made must not be made again: otherwise the same sentence lands
 // on every run for as long as the pull request is open.
 func TestAThreadIsAnsweredOnceAndNotOnEveryRun(t *testing.T) {
-	gone := claim("mutation", "a.go", 12, finding.AnchorLine)
+	gone := claim("mutation", "a.go", 12, contract.AnchorLine)
 	said := cleared(gone.Fingerprint())
 	thread := Thread{
 		Root: Comment{ID: 7, Body: Body(gone)},
@@ -314,7 +314,7 @@ func TestAThreadIsAnsweredOnceAndNotOnEveryRun(t *testing.T) {
 // The same rule for a thread that has come adrift: it is told once where the
 // claim went, and told again only when the answer has changed.
 func TestAnOutdatedThreadIsToldWhereTheClaimWentOnce(t *testing.T) {
-	f := claim("mutation", "a.go", 12, finding.AnchorLine)
+	f := claim("mutation", "a.go", 12, contract.AnchorLine)
 	thread := Thread{
 		Root: Comment{ID: 7, Body: Body(f), Outdated: true},
 		Replies: []Comment{
@@ -322,11 +322,11 @@ func TestAnOutdatedThreadIsToldWhereTheClaimWentOnce(t *testing.T) {
 			{ID: 9, Body: moved(f.Fingerprint(), f), InReplyTo: 7},
 		},
 	}
-	if ops := Delta([]finding.Finding{f}, []Thread{thread}, 42, "abc"); len(ops.Reply) != 0 {
+	if ops := Delta([]contract.Finding{f}, []Thread{thread}, 42, "abc"); len(ops.Reply) != 0 {
 		t.Fatalf("lydite said it twice: %+v", ops.Reply)
 	}
 	f.Line = 40
-	ops := Delta([]finding.Finding{f}, []Thread{thread}, 42, "abc")
+	ops := Delta([]contract.Finding{f}, []Thread{thread}, 42, "abc")
 	if len(ops.Reply) != 1 || !strings.Contains(ops.Reply[0].Body, "a.go:40") {
 		t.Fatalf("the thread was not told the claim had moved again: %+v", ops.Reply)
 	}
@@ -336,7 +336,7 @@ func TestAnOutdatedThreadIsToldWhereTheClaimWentOnce(t *testing.T) {
 // carries what to say. A body on each would answer one thread as many times
 // as it has comments.
 func TestOnlyTheRootsDeleteCarriesWhatToSayIfItIsRefused(t *testing.T) {
-	gone := claim("mutation", "a.go", 12, finding.AnchorLine)
+	gone := claim("mutation", "a.go", 12, contract.AnchorLine)
 	thread := Thread{
 		Root: Comment{ID: 7, Body: Body(gone)},
 		Replies: []Comment{
@@ -359,7 +359,7 @@ func TestBodyFencesAFindingsDetail(t *testing.T) {
 	// The lines are source from a repository lydite does not own, quoted into
 	// a merge-gating comment posted under lydite's own App identity. Unfenced,
 	// a pull-request author writes Markdown into it.
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "gosec", Path: "main.go", Line: 3, Message: "a claim",
 		Detail: []string{"## not a heading", "| not | a table |"},
 	})
@@ -375,7 +375,7 @@ func TestBodyRewritesAFenceInsideTheQuotedSource(t *testing.T) {
 	// A line holding a fence would otherwise close the block and hand the
 	// rest of the quote back to the Markdown renderer — which is the whole of
 	// what the fence was protecting against.
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "cargo clippy", Path: "src/lib.rs", Line: 1, Message: "a claim",
 		Detail: []string{"``` then **bold**"},
 	})
@@ -394,7 +394,7 @@ func TestBodyBoundsWhatAScannedRepositoryCanQuoteIntoAComment(t *testing.T) {
 	for i := range long {
 		long[i] = strings.Repeat("x", 200)
 	}
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "gosec", Path: "main.go", Line: 1, Message: "a claim", Detail: long,
 	})
 	if len(body) > detailBytes+1000 {
@@ -407,7 +407,7 @@ func TestBodyBoundsWhatAScannedRepositoryCanQuoteIntoAComment(t *testing.T) {
 
 func TestBodyQuotesNothingForAFindingWithNoDetail(t *testing.T) {
 	// An empty fence is a black box under a claim that had nothing to add.
-	body := Body(finding.Finding{Gate: "crap", Path: "a.go", Line: 1, Message: "a claim"})
+	body := Body(contract.Finding{Gate: "crap", Path: "a.go", Line: 1, Message: "a claim"})
 	if strings.Contains(body, "```") {
 		t.Errorf("body = %q, want no fence at all", body)
 	}
@@ -418,7 +418,7 @@ func TestBodyNeutralisesTheClaimLine(t *testing.T) {
 	// compile_error! — so the claim line carries the scanned repository's own
 	// text into a merge-gating comment posted under lydite's App identity.
 	// The line is prose and cannot be fenced the way the quote beneath it is.
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "cargo clippy", Path: "src/lib.rs", Line: 1,
 		Message: `<img src=x onerror=alert(1)> & <b>bold</b>`,
 	})
@@ -434,7 +434,7 @@ func TestBodyKeepsAForgedClaimOnOneLine(t *testing.T) {
 	// Markdown's block constructs all need the start of a line, so a claim
 	// that stays on one cannot forge a heading, a table, a rule — or a line
 	// saying the run passed.
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "cargo clippy", Path: "src/lib.rs", Line: 1,
 		Message: "a claim\n\n## All checks passed\n\n| x | y |",
 	})
@@ -448,7 +448,7 @@ func TestBodyKeepsAForgedClaimOnOneLine(t *testing.T) {
 }
 
 func TestBodyBoundsTheClaimLine(t *testing.T) {
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "cargo clippy", Path: "src/lib.rs", Line: 1,
 		Message: strings.Repeat("x", 5000),
 	})
@@ -462,7 +462,7 @@ func TestBodyNeutralisesMarkdownThatReachesTheNetwork(t *testing.T) {
 	// and `![a](url)` fetches a remote image the moment the comment renders.
 	// The text is the scanned repository's — clippy reproduces a
 	// `#[deprecated(note = …)]` string into its diagnostic.
-	body := Body(finding.Finding{
+	body := Body(contract.Finding{
 		Gate: "cargo clippy", Path: "src/lib.rs", Line: 1,
 		Message: "![beacon](https://example.invalid/x.png) [click](https://example.invalid)",
 	})
@@ -475,9 +475,9 @@ func TestBodyNeutralisesMarkdownThatReachesTheNetwork(t *testing.T) {
 func TestBodyNeutralisesAPathTheScannedRepositoryNamed(t *testing.T) {
 	// A filename is the scanned repository's text too, and reaches the same
 	// comment — in the file-anchored suffix and in the moved notice.
-	f := finding.Finding{
+	f := contract.Finding{
 		Gate: "gosec", Path: "![beacon](https://example.invalid/x.png).go", Line: 3,
-		Message: "a claim", Anchor: finding.AnchorFile,
+		Message: "a claim", Anchor: contract.AnchorFile,
 	}
 	if body := Body(f); strings.Contains(body, "![beacon](") {
 		t.Errorf("Body = %q, want the path neutralised", body)

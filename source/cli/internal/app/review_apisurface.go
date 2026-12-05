@@ -8,7 +8,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/reviewdecision"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
@@ -91,7 +91,7 @@ func detailOf(note string) []string {
 // onto the scan root the way every other producer's findings are: what
 // internal/apisurface returns is relative to the tree it compared, which is
 // the component's own directory.
-func locate(findings []finding.Finding, dir string) []string {
+func locate(findings []contract.Finding, dir string) []string {
 	out := make([]string, 0, len(findings))
 	for _, f := range findings {
 		// A symbol the loader could not place carries no path, and joining

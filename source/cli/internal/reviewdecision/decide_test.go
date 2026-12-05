@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/referral"
 )
 
@@ -195,7 +195,7 @@ func TestDecideRefersOnlyASurfaceThatCouldNotBeCompared(t *testing.T) {
 	got, err := Decide(context.Background(), Input{Dir: dir, Base: base, Surfaces: []SurfaceComparison{
 		{Component: "web", Dir: "web", Uncomputable: "the base did not build", Skipped: []string{"@web/tools"}},
 		{Component: "sdk", Dir: "sdk"},
-		{Component: "api", Dir: "api", Findings: []finding.Finding{{Message: "Removed: Do"}}},
+		{Component: "api", Dir: "api", Findings: []contract.Finding{{Message: "Removed: Do"}}},
 	}})
 	if err != nil {
 		t.Fatalf("Decide: %v", err)

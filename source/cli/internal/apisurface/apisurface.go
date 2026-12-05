@@ -28,7 +28,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // ErrModulePathChanged is a module whose path is not the same in both trees.
@@ -65,7 +65,7 @@ const removalDetail = "removed in this change; located at its declaration in the
 // left at their zero values for the same reason: both are decisions made over
 // a report's whole set and against the lines the change touched, neither of
 // which this package is given.
-func Compare(baseDir, headDir, gate, component string, env []string) ([]finding.Finding, error) {
+func Compare(baseDir, headDir, gate, component string, env []string) ([]contract.Finding, error) {
 	base, err := loadTree(baseDir, env)
 	if err != nil {
 		return nil, fmt.Errorf("merge-base tree: %w", err)
@@ -78,7 +78,7 @@ func Compare(baseDir, headDir, gate, component string, env []string) ([]finding.
 		return nil, fmt.Errorf("%w from %s to %s", ErrModulePathChanged, base.module, head.module)
 	}
 
-	var findings []finding.Finding
+	var findings []contract.Finding
 	// Packages are walked in import-path order rather than through
 	// apidiff.ModuleChanges, which iterates a map: the order of a report's
 	// rows would otherwise vary run to run for no reason a reader could act
@@ -99,7 +99,7 @@ func Compare(baseDir, headDir, gate, component string, env []string) ([]finding.
 }
 
 // changes compares one package present in both trees.
-func changes(base, head *pkg, gate, component string) []finding.Finding {
+func changes(base, head *pkg, gate, component string) []contract.Finding {
 	report := apidiff.Changes(base.types, head.types)
 	messages := make([]string, 0, len(report.Changes))
 	for _, c := range report.Changes {
@@ -111,9 +111,9 @@ func changes(base, head *pkg, gate, component string) []finding.Finding {
 	// something the library promises.
 	sort.Strings(messages)
 
-	findings := make([]finding.Finding, 0, len(messages))
+	findings := make([]contract.Finding, 0, len(messages))
 	for _, message := range messages {
-		f := finding.Finding{
+		f := contract.Finding{
 			Gate:      gate,
 			Component: component,
 			// apidiff's own wording is the claim. Rewording it would put
@@ -138,8 +138,8 @@ func changes(base, head *pkg, gate, component string) []finding.Finding {
 // removedPackage is a package the head no longer declares. apidiff phrases it
 // this way itself, and the finding is located at the package clause of the
 // first file that declared it.
-func removedPackage(base *pkg, gate, component string) finding.Finding {
-	f := finding.Finding{
+func removedPackage(base *pkg, gate, component string) contract.Finding {
+	f := contract.Finding{
 		Gate:      gate,
 		Component: component,
 		Message:   fmt.Sprintf("package %s: removed", base.types.Path()),

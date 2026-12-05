@@ -25,8 +25,8 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/cargotool"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/licence"
 )
 
@@ -109,7 +109,7 @@ func named(name string, r executil.Result) executil.Result {
 // URL, cargo-deny's dependency path. Each of these tools runs once, in JSON
 // mode, so nothing rendered for a human reaches the terminal on its own and
 // this is the only place a reader is told what was found.
-func findingsDetail(findings []finding.Finding) string {
+func findingsDetail(findings []contract.Finding) string {
 	var b strings.Builder
 	for _, f := range findings {
 		fmt.Fprintf(&b, "%s:%d  %s  %s\n", f.Path, f.Line, f.Rule, f.Message)

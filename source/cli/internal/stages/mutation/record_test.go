@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/mutation"
-	"lydite/lydite/internal/ruleset"
 )
 
 func completed(name string, s mutation.Summary, elapsed time.Duration) ComponentOutcome {
@@ -82,7 +82,7 @@ func TestExactlyTheOutcomesThatRanAreRecorded(t *testing.T) {
 // bound to none writes a document naming none rather than one it made up.
 func TestTheBoundRulesetIsRecorded(t *testing.T) {
 	root := mutationRepoWithOrigin(t, map[string]string{"a.txt": "seed\n"})
-	for _, id := range []*ruleset.Identity{{Version: "v1.2.3", Hash: "sha256:abc"}, nil} {
+	for _, id := range []*contract.Identity{{Version: "v1.2.3", Hash: "sha256:abc"}, nil} {
 		reports := filepath.Join(t.TempDir(), ".lydite-reports")
 		_, err := RecordMutants(t.Context(), RecordMutantsIn{
 			Dir:        root,

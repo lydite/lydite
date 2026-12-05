@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/junit"
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 )
 
 func at(s string) time.Time {
@@ -21,27 +20,27 @@ func at(s string) time.Time {
 	return t.UTC()
 }
 
-func entry(commit, parent, branch, when string) Record {
-	return Record{
-		Kind: KindEntry, At: at(when), Commit: commit, Parent: parent, Branch: branch,
-		Components: map[string]Component{"cli": {Coverage: &Lines{Covered: 8, Total: 10}}},
+func entry(commit, parent, branch, when string) contract.Record {
+	return contract.Record{
+		Kind: contract.KindEntry, At: at(when), Commit: commit, Parent: parent, Branch: branch,
+		Components: map[string]contract.Component{"cli": {Coverage: &contract.Lines{Covered: 8, Total: 10}}},
 	}
 }
 
 // lines reads a partition back as the records it holds, so an assertion is
 // about the file on the branch rather than about what Append returned.
-func lines(t *testing.T, root, path string) []Record {
+func lines(t *testing.T, root, path string) []contract.Record {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
-	var recs []Record
+	var recs []contract.Record
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		if line == "" {
 			continue
 		}
-		var rec Record
+		var rec contract.Record
 		// Skipped rather than fatal, the way the package itself reads a
 		// partition: a test that plants an unreadable line is asserting the
 		// append beneath it, not the helper's own parser.
@@ -59,7 +58,7 @@ func lines(t *testing.T, root, path string) []Record {
 // in the wrong month and writes the record twice.
 func TestARecordLandsInTheMonthItsCommitBelongsTo(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	recs := lines(t, root, "history/v1/2026-03.ndjson")
@@ -75,7 +74,7 @@ func TestARecordAlreadyPresentIsNotAppendedAgain(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
 	for range 3 {
-		if _, _, err := Append(root, []Record{rec}); err != nil {
+		if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 	}
@@ -93,13 +92,13 @@ func TestARecordAlreadyPresentIsNotAppendedAgain(t *testing.T) {
 // writes always names the very commit whose entry sits beside it.
 func TestAGapAndAnEntryForOneCommitAreBothKept(t *testing.T) {
 	root := t.TempDir()
-	gap := Record{Kind: KindGap, At: at("2026-03-15T10:00:00Z"), Commit: "b", Branch: "main",
-		Gap: &Gap{From: "a", Missing: 2, Reason: "two were never recorded"}}
-	if _, _, err := Append(root, []Record{gap, entry("b", "x", "main", "2026-03-15T10:00:00Z")}); err != nil {
+	gap := contract.Record{Kind: contract.KindGap, At: at("2026-03-15T10:00:00Z"), Commit: "b", Branch: "main",
+		Gap: &contract.Gap{From: "a", Missing: 2, Reason: "two were never recorded"}}
+	if _, _, err := Append(root, []contract.Record{gap, entry("b", "x", "main", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	recs := lines(t, root, "history/v1/2026-03.ndjson")
-	if len(recs) != 2 || recs[0].Kind != KindGap || recs[1].Kind != KindEntry {
+	if len(recs) != 2 || recs[0].Kind != contract.KindGap || recs[1].Kind != contract.KindEntry {
 		t.Fatalf("the partition = %+v, want the gap then the entry", recs)
 	}
 	if recs[0].Gap == nil || recs[0].Gap.Missing != 2 {
@@ -121,7 +120,7 @@ func TestAFullMonthRollsToTheNextPart(t *testing.T) {
 	if err := os.WriteFile(path, []byte(filler), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	if recs := lines(t, root, "history/v1/2026-03.1.ndjson"); len(recs) != 1 || recs[0].Commit != "a" {
@@ -148,7 +147,7 @@ func TestARecordIsFoundInALaterPartOfTheSameMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, root, "history/v1/2026-03.1.ndjson", string(line)+"\n")
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	if got := lines(t, root, "history/v1/2026-03.1.ndjson"); len(got) != 1 {
@@ -164,10 +163,10 @@ func TestTheProjectionKeepsTheLastRecordOfEachDay(t *testing.T) {
 	morning := entry("a", "", "main", "2026-03-15T08:00:00Z")
 	morning.RootFindings = map[string]int{"semgrep": 5}
 	evening := entry("b", "a", "main", "2026-03-15T20:00:00Z")
-	evening.Components = map[string]Component{"cli": {Coverage: &Lines{Covered: 9, Total: 10}}}
+	evening.Components = map[string]contract.Component{"cli": {Coverage: &contract.Lines{Covered: 9, Total: 10}}}
 	evening.RootFindings = map[string]int{"semgrep": 2}
 	next := entry("c", "b", "main", "2026-03-16T09:00:00Z")
-	if _, _, err := Append(root, []Record{morning, evening, next}); err != nil {
+	if _, _, err := Append(root, []contract.Record{morning, evening, next}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	rows := readRollupOrFail(t, root, "history/v1/daily/main/2026.ndjson")
@@ -198,10 +197,10 @@ func TestALaterRecordIsNotOverwrittenByAnEarlierOne(t *testing.T) {
 	later.RootFindings = map[string]int{"semgrep": 2}
 	earlier := entry("a", "", "main", "2026-03-15T08:00:00Z")
 	earlier.RootFindings = map[string]int{"semgrep": 5}
-	if _, _, err := Append(root, []Record{later}); err != nil {
+	if _, _, err := Append(root, []contract.Record{later}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if _, _, err := Append(root, []Record{earlier}); err != nil {
+	if _, _, err := Append(root, []contract.Record{earlier}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	rows := readRollupOrFail(t, root, "history/v1/daily/main/2026.ndjson")
@@ -223,9 +222,9 @@ func TestALaterRecordIsNotOverwrittenByAnEarlierOne(t *testing.T) {
 // break happened inside the day it summarises.
 func TestTheProjectionCountsGapsApartFromEntries(t *testing.T) {
 	root := t.TempDir()
-	gap := Record{Kind: KindGap, At: at("2026-03-15T10:00:00Z"), Commit: "b", Branch: "main",
-		Gap: &Gap{From: "a", Reason: "unknown"}}
-	if _, _, err := Append(root, []Record{gap, entry("b", "x", "main", "2026-03-15T10:00:00Z")}); err != nil {
+	gap := contract.Record{Kind: contract.KindGap, At: at("2026-03-15T10:00:00Z"), Commit: "b", Branch: "main",
+		Gap: &contract.Gap{From: "a", Reason: "unknown"}}
+	if _, _, err := Append(root, []contract.Record{gap, entry("b", "x", "main", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	rows := readRollupOrFail(t, root, "history/v1/daily/main/2026.ndjson")
@@ -242,7 +241,7 @@ func TestTheProjectionCountsGapsApartFromEntries(t *testing.T) {
 // row carries a scalar per component.
 func TestTheProjectionKeepsABranchPerFile(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		entry("a", "", "main", "2026-03-15T08:00:00Z"),
 		entry("b", "", "release/1.x", "2026-03-15T09:00:00Z"),
 	}); err != nil {
@@ -261,7 +260,7 @@ func TestTheProjectionKeepsABranchPerFile(t *testing.T) {
 
 func TestLatestIsTheNewestEntryForOneBranch(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		entry("a", "", "main", "2026-03-15T08:00:00Z"),
 		entry("b", "a", "main", "2026-03-15T20:00:00Z"),
 		entry("z", "", "release", "2026-03-16T09:00:00Z"),
@@ -285,7 +284,7 @@ func TestLatestIsTheNewestEntryForOneBranch(t *testing.T) {
 // start of the line.
 func TestLatestLooksBackIntoEarlierMonths(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2026-01-04T08:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-01-04T08:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	got, ok := Latest(root, "main", at("2026-03-15T10:00:00Z"))
@@ -300,9 +299,9 @@ func TestLatestLooksBackIntoEarlierMonths(t *testing.T) {
 // a contiguous chain that is not there.
 func TestLatestIgnoresGapRecords(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		entry("a", "", "main", "2026-03-15T08:00:00Z"),
-		{Kind: KindGap, At: at("2026-03-15T20:00:00Z"), Commit: "c", Branch: "main", Gap: &Gap{Reason: "unknown"}},
+		{Kind: contract.KindGap, At: at("2026-03-15T20:00:00Z"), Commit: "c", Branch: "main", Gap: &contract.Gap{Reason: "unknown"}},
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
@@ -319,7 +318,7 @@ func TestLatestIgnoresGapRecords(t *testing.T) {
 func TestALineThatWillNotParseDoesNotStopTheMonth(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "history/v1/2026-03.ndjson", "{\"kind\":\"entry\",\"at\":\"nonsense\"}\nnot json at all\n")
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	recs := lines(t, root, "history/v1/2026-03.ndjson")
@@ -333,11 +332,11 @@ func TestALineThatWillNotParseDoesNotStopTheMonth(t *testing.T) {
 // than written where nothing can act on it.
 func TestARecordWithNoIdentityIsRefused(t *testing.T) {
 	root := t.TempDir()
-	for _, rec := range []Record{
-		{Kind: KindEntry, At: at("2026-03-15T10:00:00Z"), Branch: "main"},
-		{Kind: KindEntry, At: at("2026-03-15T10:00:00Z"), Commit: "a"},
+	for _, rec := range []contract.Record{
+		{Kind: contract.KindEntry, At: at("2026-03-15T10:00:00Z"), Branch: "main"},
+		{Kind: contract.KindEntry, At: at("2026-03-15T10:00:00Z"), Commit: "a"},
 	} {
-		if _, _, err := Append(root, []Record{rec}); err == nil {
+		if _, _, err := Append(root, []contract.Record{rec}); err == nil {
 			t.Errorf("Append accepted %+v", rec)
 		}
 	}
@@ -348,7 +347,7 @@ func TestARecordWithNoIdentityIsRefused(t *testing.T) {
 // the worktree happened to hold.
 func TestAppendNamesEveryFileItWrote(t *testing.T) {
 	root := t.TempDir()
-	written, _, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")})
+	written, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")})
 	if err != nil {
 		t.Fatalf("Append: %v", err)
 	}
@@ -371,11 +370,11 @@ func TestAppendNamesEveryFileItWrote(t *testing.T) {
 func TestAnAbsentScalarIsNotAZeroOne(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	rec.Components = map[string]Component{
-		"scored":   {CRAP: &CRAP{Above: 0, Worst: 12.5}},
-		"unscored": {Tests: &junit.Counts{Total: 4}},
+	rec.Components = map[string]contract.Component{
+		"scored":   {CRAP: &contract.CRAP{Above: 0, Worst: 12.5}},
+		"unscored": {Tests: &contract.Counts{Total: 4}},
 	}
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	got := lines(t, root, "history/v1/2026-03.ndjson")[0]
@@ -398,11 +397,11 @@ func TestAnAbsentScalarIsNotAZeroOne(t *testing.T) {
 func TestAnAbsentMutationIsNotAZeroedOne(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	rec.Components = map[string]Component{
-		"mutated":   {Mutation: &Mutation{Killed: 4, Survived: 0}},
-		"unmutated": {Tests: &junit.Counts{Total: 4}},
+	rec.Components = map[string]contract.Component{
+		"mutated":   {Mutation: &contract.Mutation{Killed: 4, Survived: 0}},
+		"unmutated": {Tests: &contract.Counts{Total: 4}},
 	}
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	got := lines(t, root, "history/v1/2026-03.ndjson")[0]
@@ -426,8 +425,8 @@ func TestAnAbsentMutationIsNotAZeroedOne(t *testing.T) {
 func TestAMutationRecordCarriesTheTimeItCost(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	rec.Components = map[string]Component{"svc": {Mutation: &Mutation{Killed: 4, ElapsedSeconds: 90.5}}}
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	rec.Components = map[string]contract.Component{"svc": {Mutation: &contract.Mutation{Killed: 4, ElapsedSeconds: 90.5}}}
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	got := lines(t, root, "history/v1/2026-03.ndjson")[0].Components["svc"].Mutation
@@ -445,7 +444,7 @@ func TestAMutationRecordCarriesTheTimeItCost(t *testing.T) {
 // a measurable time — so a reader plotting the series skips the point rather
 // than drawing a run that cost nothing.
 func TestAMutationRecordWithNoTimeReadsBackAsUnrecorded(t *testing.T) {
-	var rec Record
+	var rec contract.Record
 	line := `{"kind":"entry","commit":"a","branch":"main","timestamp":"2026-03-15T10:00:00Z",` +
 		`"components":{"svc":{"mutation":{"killed":4,"survived":0,"unviable":2,"acknowledged":1}}}}`
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
@@ -483,7 +482,7 @@ func write(t *testing.T, root, path, content string) {
 	}
 }
 
-func readRollupOrFail(t *testing.T, root, path string) []Rollup {
+func readRollupOrFail(t *testing.T, root, path string) []contract.Rollup {
 	t.Helper()
 	rows, err := readRollup(filepath.Join(root, filepath.FromSlash(path)))
 	if err != nil {
@@ -499,7 +498,7 @@ func readRollupOrFail(t *testing.T, root, path string) []Rollup {
 // drop it the same way.
 func TestOneCommitIsRecordedOnceForEachBranch(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		entry("a", "", "main", "2026-03-15T08:00:00Z"),
 		entry("a", "", "release/1.x", "2026-03-15T08:00:00Z"),
 	}); err != nil {
@@ -521,7 +520,7 @@ func TestTheLookbackReachesAFullYearFromAMonthEndCommit(t *testing.T) {
 	root := t.TempDir()
 	// Eleven months before a 31st is exactly the entry an un-normalised walk
 	// steps over.
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2025-04-10T08:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2025-04-10T08:00:00Z")}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	got, ok := Latest(root, "main", at("2026-03-31T10:00:00Z"))
@@ -536,13 +535,13 @@ func TestTheLookbackReachesAFullYearFromAMonthEndCommit(t *testing.T) {
 func TestABranchThatIsNotARefPathIsRefused(t *testing.T) {
 	root := t.TempDir()
 	for _, branch := range []string{"../escape", "a/../../b", "/absolute", "trailing/", "a//b", "."} {
-		if _, _, err := Append(root, []Record{entry("a", "", branch, "2026-03-15T10:00:00Z")}); err == nil {
+		if _, _, err := Append(root, []contract.Record{entry("a", "", branch, "2026-03-15T10:00:00Z")}); err == nil {
 			t.Errorf("Append accepted branch %q as a path segment", branch)
 		}
 	}
 	// A perfectly ordinary namespaced branch is still accepted; the rule
 	// rejects traversal, not slashes.
-	if _, _, err := Append(root, []Record{entry("a", "", "release/1.x", "2026-03-15T10:00:00Z")}); err != nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "release/1.x", "2026-03-15T10:00:00Z")}); err != nil {
 		t.Errorf("Append refused an ordinary namespaced branch: %v", err)
 	}
 }
@@ -553,14 +552,14 @@ func TestABranchThatIsNotARefPathIsRefused(t *testing.T) {
 func TestAPartitionLineLongerThanTheScannerDefaultIsStillRead(t *testing.T) {
 	root := t.TempDir()
 	big := entry("a", "", "main", "2026-03-15T08:00:00Z")
-	big.Components = map[string]Component{}
+	big.Components = map[string]contract.Component{}
 	for i := range 900 {
-		big.Components[fmt.Sprintf("component-with-a-long-name-%03d", i)] = Component{
-			Coverage: &Lines{Covered: i, Total: i * 2},
+		big.Components[fmt.Sprintf("component-with-a-long-name-%03d", i)] = contract.Component{
+			Coverage: &contract.Lines{Covered: i, Total: i * 2},
 			Producer: "go 1.26.6, a producer string long enough to matter to the line length",
 		}
 	}
-	if _, _, err := Append(root, []Record{big}); err != nil {
+	if _, _, err := Append(root, []contract.Record{big}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "history", "v1", "2026-03.ndjson"))
@@ -572,7 +571,7 @@ func TestAPartitionLineLongerThanTheScannerDefaultIsStillRead(t *testing.T) {
 	}
 	// Read back through the package's own reader: the deduplication is what
 	// depends on it, and a line it cannot read is a record it appends twice.
-	if _, _, err := Append(root, []Record{big}); err != nil {
+	if _, _, err := Append(root, []contract.Record{big}); err != nil {
 		t.Fatalf("Append over a long line: %v", err)
 	}
 	if got := lines(t, root, "history/v1/2026-03.ndjson"); len(got) != 1 {
@@ -587,7 +586,7 @@ func TestAPartitionLineLongerThanTheScannerDefaultIsStillRead(t *testing.T) {
 	second.Commit = "b"
 	second.Parent = "a"
 	second.At = at("2026-03-15T20:00:00Z")
-	if _, _, err := Append(root, []Record{second}); err != nil {
+	if _, _, err := Append(root, []contract.Record{second}); err != nil {
 		t.Fatalf("appending a second record on a day whose rollup row is long: %v", err)
 	}
 	rows := readRollupOrFail(t, root, "history/v1/daily/main/2026.ndjson")
@@ -605,7 +604,7 @@ func TestAPartitionLineLongerThanTheScannerDefaultIsStillRead(t *testing.T) {
 func TestTheProjectionIsWrittenInDayOrder(t *testing.T) {
 	root := t.TempDir()
 	for _, day := range []string{"2026-03-17", "2026-03-15", "2026-03-16"} {
-		if _, _, err := Append(root, []Record{entry("c"+day, "", "main", day+"T08:00:00Z")}); err != nil {
+		if _, _, err := Append(root, []contract.Record{entry("c"+day, "", "main", day+"T08:00:00Z")}); err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 	}
@@ -630,7 +629,7 @@ func TestTheProjectionIsWrittenInDayOrder(t *testing.T) {
 // the commit it builds, is the same for the same records.
 func TestAppendNamesItsFilesInWriteOrder(t *testing.T) {
 	root := t.TempDir()
-	written, _, err := Append(root, []Record{
+	written, _, err := Append(root, []contract.Record{
 		entry("a", "", "main", "2026-03-15T08:00:00Z"),
 		entry("b", "a", "release", "2026-03-16T08:00:00Z"),
 	})
@@ -663,10 +662,10 @@ func TestAppendNamesItsFilesInWriteOrder(t *testing.T) {
 // to another.
 func TestLatestReadsPastRecordsThatDoNotMatch(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		// Another branch's record, and a gap, both ahead of the one wanted.
 		entry("x", "", "release", "2026-03-15T08:00:00Z"),
-		{Kind: KindGap, At: at("2026-03-15T09:00:00Z"), Commit: "g", Branch: "main", Gap: &Gap{Reason: "unknown"}},
+		{Kind: contract.KindGap, At: at("2026-03-15T09:00:00Z"), Commit: "g", Branch: "main", Gap: &contract.Gap{Reason: "unknown"}},
 		entry("a", "", "main", "2026-03-15T10:00:00Z"),
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
@@ -690,7 +689,7 @@ func TestAPartitionIsRolledOnlyWhenTheRecordWouldTakeItOver(t *testing.T) {
 	// appendRecord weighs the line with its newline already on it.
 	filler := strings.Repeat("x", maxPartitionBytes-len(line)-2) + "\n"
 	write(t, root, "history/v1/2026-03.ndjson", filler)
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "history", "v1", "2026-03.1.ndjson")); err == nil {
@@ -715,7 +714,7 @@ func TestAppendReportsAWriteItCouldNotMake(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o750) })
 
-	written, landed, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")})
+	written, landed, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")})
 	if err == nil {
 		t.Fatalf("Append reported success on a read-only root, naming %v", written)
 	}
@@ -730,7 +729,7 @@ func TestAppendReportsAWriteItCouldNotMake(t *testing.T) {
 func TestAnUnreadablePartitionIsAnErrorRatherThanAMiss(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	part := filepath.Join(root, "history", "v1", "2026-03.ndjson")
@@ -739,7 +738,7 @@ func TestAnUnreadablePartitionIsAnErrorRatherThanAMiss(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(part, 0o600) })
 
-	if _, _, err := Append(root, []Record{rec}); err == nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err == nil {
 		t.Error("Append treated an unreadable partition as a miss and would have written the record twice")
 	}
 }
@@ -756,7 +755,7 @@ func TestAProjectionThatCannotBeWrittenFailsTheAppend(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "history", "v1", "daily", "main"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Append(root, []Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err == nil {
+	if _, _, err := Append(root, []contract.Record{entry("a", "", "main", "2026-03-15T10:00:00Z")}); err == nil {
 		t.Error("Append reported success though the projection could not be written")
 	}
 }
@@ -773,7 +772,7 @@ func TestAProjectionThatCannotBeWrittenFailsTheAppend(t *testing.T) {
 func TestAFailedReadHandsBackTheZeroValueBesideItsError(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	part := filepath.Join(root, "history", "v1", "2026-03.ndjson")
@@ -786,7 +785,7 @@ func TestAFailedReadHandsBackTheZeroValueBesideItsError(t *testing.T) {
 	}
 
 	// scan: the visitor never ran, so nothing was found.
-	found, err := scan(part, func(Record) bool { return true })
+	found, err := scan(part, func(contract.Record) bool { return true })
 	if err == nil {
 		t.Fatal("scan read a file with no permission bits")
 	}
@@ -822,15 +821,15 @@ func TestAFailedReadHandsBackTheZeroValueBesideItsError(t *testing.T) {
 	}
 }
 
-func appeared(fingerprint, gate, component string) FindingEvent {
-	return FindingEvent{Transition: FindingAppeared, Fingerprint: fingerprint, Gate: gate, Component: component, Path: "internal/foo.go", Rule: "G101"}
+func appeared(fingerprint, gate, component string) contract.FindingEvent {
+	return contract.FindingEvent{Transition: contract.FindingAppeared, Fingerprint: fingerprint, Gate: gate, Component: component, Path: "internal/foo.go", Rule: "G101"}
 }
 
-func resolved(fingerprint, gate, component string) FindingEvent {
-	return FindingEvent{Transition: FindingResolved, Fingerprint: fingerprint, Gate: gate, Component: component, Path: "internal/foo.go", Rule: "G101"}
+func resolved(fingerprint, gate, component string) contract.FindingEvent {
+	return contract.FindingEvent{Transition: contract.FindingResolved, Fingerprint: fingerprint, Gate: gate, Component: component, Path: "internal/foo.go", Rule: "G101"}
 }
 
-func withEvents(rec Record, events ...FindingEvent) Record {
+func withEvents(rec contract.Record, events ...contract.FindingEvent) contract.Record {
 	rec.FindingEvents = events
 	return rec
 }
@@ -840,7 +839,7 @@ func withEvents(rec Record, events ...FindingEvent) Record {
 // claims to have seen before.
 func TestBranchStateOnAnUnrecordedBranchIsEmpty(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		withEvents(entry("x", "", "release", "2026-03-15T08:00:00Z"), appeared("v1:aaaa", "gosec", "cli")),
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
@@ -858,7 +857,7 @@ func TestBranchStateOnAnUnrecordedBranchIsEmpty(t *testing.T) {
 // would report every finding the branch has ever had as open forever.
 func TestAResolvedFindingIsNoLongerOpen(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		withEvents(entry("a", "", "main", "2026-01-10T08:00:00Z"),
 			appeared("v1:aaaa", "gosec", "cli"), appeared("v1:bbbb", "gosec", "cli")),
 		withEvents(entry("b", "a", "main", "2026-03-15T08:00:00Z"), resolved("v1:aaaa", "gosec", "cli")),
@@ -882,7 +881,7 @@ func TestAResolvedFindingIsNoLongerOpen(t *testing.T) {
 // a finding resolved by a scan that never measured it.
 func TestAFindingIsOpenOnlyInItsOwnBucket(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		withEvents(entry("a", "", "main", "2026-03-10T08:00:00Z"),
 			appeared("v1:aaaa", "gosec", "cli"), appeared("v1:aaaa", "semgrep", "")),
 		withEvents(entry("b", "a", "main", "2026-03-15T08:00:00Z"), resolved("v1:aaaa", "gosec", "cli")),
@@ -908,10 +907,10 @@ func TestBranchStateReplaysInTimestampOrderNotFileOrder(t *testing.T) {
 	root := t.TempDir()
 	later := withEvents(entry("b", "a", "main", "2026-03-15T20:00:00Z"), resolved("v1:aaaa", "gosec", "cli"))
 	earlier := withEvents(entry("a", "", "main", "2026-03-15T08:00:00Z"), appeared("v1:aaaa", "gosec", "cli"))
-	if _, _, err := Append(root, []Record{later}); err != nil {
+	if _, _, err := Append(root, []contract.Record{later}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if _, _, err := Append(root, []Record{earlier}); err != nil {
+	if _, _, err := Append(root, []contract.Record{earlier}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	if recs := lines(t, root, "history/v1/2026-03.ndjson"); len(recs) != 2 || recs[0].Commit != "b" {
@@ -926,7 +925,7 @@ func TestBranchStateReplaysInTimestampOrderNotFileOrder(t *testing.T) {
 // is recording never reads that commit's own events back as history.
 func TestBranchStateExcludesARecordAtBefore(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Append(root, []Record{
+	if _, _, err := Append(root, []contract.Record{
 		withEvents(entry("a", "", "main", "2026-03-15T08:00:00Z"), appeared("v1:aaaa", "gosec", "cli")),
 		withEvents(entry("b", "a", "main", "2026-03-15T20:00:00Z"),
 			resolved("v1:aaaa", "gosec", "cli"), appeared("v1:bbbb", "gosec", "cli")),
@@ -949,7 +948,7 @@ func TestBranchStateExcludesARecordAtBefore(t *testing.T) {
 // A line written without a ruleset reads back as naming none, never as a zero
 // identity a reader could mistake for one the run named.
 func TestARecordWithNoRulesetReadsBackAsNone(t *testing.T) {
-	var rec Record
+	var rec contract.Record
 	line := `{"kind":"entry","at":"2026-03-15T10:00:00Z","commit":"a","branch":"main",` +
 		`"components":{"cli":{"coverage":{"covered":8,"total":10}}}}`
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
@@ -971,8 +970,8 @@ func TestARecordWithNoRulesetReadsBackAsNone(t *testing.T) {
 func TestARecordsRulesetRoundTripsThroughThePartition(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	rec.Ruleset = &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	if _, _, err := Append(root, []Record{rec}); err != nil {
+	rec.Ruleset = &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	if _, _, err := Append(root, []contract.Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	recs := lines(t, root, "history/v1/2026-03.ndjson")
@@ -985,9 +984,9 @@ func TestARecordsRulesetRoundTripsThroughThePartition(t *testing.T) {
 // what happened, never what to do about it.
 func TestTheHistoryCarriesNoFixKey(t *testing.T) {
 	rec := entry("c1", "", "main", "2026-01-02T03:04:05Z")
-	rec.FindingEvents = []FindingEvent{
-		{Transition: FindingAppeared, Fingerprint: "v1:a", Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-1"},
-		{Transition: FindingResolved, Fingerprint: "v1:b", Gate: "govulncheck", Component: "cli"},
+	rec.FindingEvents = []contract.FindingEvent{
+		{Transition: contract.FindingAppeared, Fingerprint: "v1:a", Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-1"},
+		{Transition: contract.FindingResolved, Fingerprint: "v1:b", Gate: "govulncheck", Component: "cli"},
 	}
 	data, err := json.Marshal(rec)
 	if err != nil {

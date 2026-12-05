@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 )
 
 // capturedRun is a fixture read as the run that produced it: the report the
@@ -60,7 +60,7 @@ func stderrRun(t *testing.T, name string) executil.Result {
 }
 
 // fingerprints is each claim's identity, in the order the claims were made.
-func fingerprints(findings []finding.Finding) []string {
+func fingerprints(findings []contract.Finding) []string {
 	out := make([]string, 0, len(findings))
 	for _, f := range findings {
 		out = append(out, f.Fingerprint())
@@ -73,7 +73,7 @@ func TestFindingsDetailIndentsEachClaimsOwnDetailBeneathIt(t *testing.T) {
 	// the tool's own account of it — a rendered diagnostic, an advisory URL, a
 	// dependency path — and the indent is what keeps the two readable as one
 	// entry when twenty are listed together.
-	got := findingsDetail([]finding.Finding{
+	got := findingsDetail([]contract.Finding{
 		{Path: "Cargo.lock", Line: 12, Rule: "RUSTSEC-2020-0071", Message: "a claim",
 			Detail: []string{"https://rustsec.org/advisories/RUSTSEC-2020-0071"}},
 		{Path: "src/lib.rs", Line: 1, Rule: "clippy::ptr_arg", Message: "another"},
@@ -111,7 +111,7 @@ func TestOneRunPerGateKeepsEveryCapturedClaimsFingerprint(t *testing.T) {
 	// assertion about the claims and not about the code that derives them.
 	cases := []struct {
 		fixture string
-		got     []finding.Finding
+		got     []contract.Finding
 		want    []string
 	}{
 		{

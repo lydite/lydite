@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/licence"
@@ -89,16 +90,16 @@ type denyKrate struct {
 // lydite does not recognise is reported for the reason reportableBiome keeps
 // an unknown category — a parser that silently drops what it does not
 // recognise is how a gate stops gating.
-func denyFindings(dir string, messages []denyMessage) []finding.Finding {
+func denyFindings(dir string, messages []denyMessage) []contract.Finding {
 	lock := readCargoLock(dir)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, m := range messages {
 		if m.Type != "diagnostic" {
 			continue
 		}
 		d := m.Fields
 		name, version := denySubject(d.Graphs)
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateDeny,
 			Path:     cargoLockFile,
 			Line:     lock.Line(name, version),
@@ -490,11 +491,11 @@ func LicenceSet(ctx context.Context, dir string, env executil.Env, policy licenc
 // already makes for a dependency advisory and for the same reason: a crate
 // offering two non-conforming licences is two claims against one stanza, and a
 // site read from the line would make them one and drop the second.
-func LicenceFindings(dir string, pairs []licence.Dependency) []finding.Finding {
+func LicenceFindings(dir string, pairs []licence.Dependency) []contract.Finding {
 	lock := readCargoLock(dir)
-	out := make([]finding.Finding, 0, len(pairs))
+	out := make([]contract.Finding, 0, len(pairs))
 	for _, d := range pairs {
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateLicence,
 			Path:     cargoLockFile,
 			Line:     lock.Line(d.Package, d.Version),
@@ -521,7 +522,7 @@ func licenceMessage(d licence.Dependency) string {
 // LicenceCheck is the gate's answer for one Rust component: the crates
 // cargo-deny rejects under the document that decided them, with the pairs the
 // verdict is about as located claims.
-func LicenceCheck(ctx context.Context, dir string, env executil.Env, policy licence.Policy, base licence.Base) (licence.Comparison, PolicySource, []finding.Finding, error) {
+func LicenceCheck(ctx context.Context, dir string, env executil.Env, policy licence.Policy, base licence.Base) (licence.Comparison, PolicySource, []contract.Finding, error) {
 	current, source, err := LicenceSet(ctx, dir, env, policy)
 	if err != nil {
 		return licence.Comparison{}, source, nil, err
@@ -550,7 +551,7 @@ func LicenceCheck(ctx context.Context, dir string, env executil.Env, policy lice
 // Findings accompany a failing verdict alone. Every other verdict gates nothing,
 // and a claim published under one would ask an author to answer for a crate the
 // gate has decided nothing about.
-func licenceVerdict(dir string, policy licence.Policy, source PolicySource, current licence.Set, base licence.Base) (licence.Comparison, []finding.Finding) {
+func licenceVerdict(dir string, policy licence.Policy, source PolicySource, current licence.Set, base licence.Base) (licence.Comparison, []contract.Finding) {
 	switch source {
 	case PolicyFromLydite:
 		comparison := licence.Compare(policy, current, base)

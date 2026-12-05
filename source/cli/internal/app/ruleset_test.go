@@ -13,6 +13,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ruleset"
 )
 
@@ -238,7 +239,7 @@ const (
 
 // freshIdentity resolves root through a cache of its own, so a test editing a
 // tree is not answered from what the process-wide memo already holds.
-func freshIdentity(t *testing.T, root string) *ruleset.Identity {
+func freshIdentity(t *testing.T, root string) *contract.Identity {
 	t.Helper()
 	var diag bytes.Buffer
 	id := newRulesetCache(computeRulesetIdentity).identity(root, &diag)
@@ -349,9 +350,9 @@ func TestRulesetCacheKeysARelativeRootByItsAbsolutePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	computed := 0
-	cache := newRulesetCache(func(string, io.Writer) *ruleset.Identity {
+	cache := newRulesetCache(func(string, io.Writer) *contract.Identity {
 		computed++
-		return &ruleset.Identity{Version: "v", Hash: "sha256:x"}
+		return &contract.Identity{Version: "v", Hash: "sha256:x"}
 	})
 	cache.identity(".", io.Discard)
 	cache.identity(abs, io.Discard)

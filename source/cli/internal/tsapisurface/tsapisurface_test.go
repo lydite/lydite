@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // A Result nobody filled in says the surface was not compared, and never that
@@ -27,7 +27,7 @@ func TestOutcomeIsBrokenExactlyWhenThereIsAFinding(t *testing.T) {
 	if got := outcomeFor(nil); got != Unbroken {
 		t.Errorf("outcomeFor(nil) = %v, want Unbroken", got)
 	}
-	if got := outcomeFor([]finding.Finding{{}}); got != Broken {
+	if got := outcomeFor([]contract.Finding{{}}); got != Broken {
 		t.Errorf("outcomeFor(one finding) = %v, want Broken", got)
 	}
 }

@@ -9,12 +9,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lydite/lydite/internal/contract"
 )
 
 func sampleOpen(n int) OpenFindings {
 	o := OpenFindings{Branch: "main", Commit: "abc", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	for i := 0; i < n; i++ {
-		o.Findings = append(o.Findings, OpenFinding{Gate: "sast", Component: "c", Path: "a.go", Line: i + 1, Fingerprint: "fp" + strconv.Itoa(i)})
+		o.Findings = append(o.Findings, contract.OpenFinding{Gate: "sast", Component: "c", Path: "a.go", Line: i + 1, Fingerprint: "fp" + strconv.Itoa(i)})
 	}
 	return o
 }
@@ -192,21 +194,21 @@ func TestReadOpenFindingsTornSetIsAbsent(t *testing.T) {
 }
 
 func TestEncodeOpenFindingsOrdersOnEveryKey(t *testing.T) {
-	base := OpenFinding{Gate: "g", Component: "c", Path: "p", Line: 5, Ordinal: 5, Fingerprint: "f"}
-	vary := map[string]func(f *OpenFinding, high bool){
-		"gate":        func(f *OpenFinding, h bool) { f.Gate = pick(h, "g1", "g2") },
-		"component":   func(f *OpenFinding, h bool) { f.Component = pick(h, "c1", "c2") },
-		"path":        func(f *OpenFinding, h bool) { f.Path = pick(h, "p1", "p2") },
-		"line":        func(f *OpenFinding, h bool) { f.Line = map[bool]int{false: 1, true: 2}[h] },
-		"ordinal":     func(f *OpenFinding, h bool) { f.Ordinal = map[bool]int{false: 1, true: 2}[h] },
-		"fingerprint": func(f *OpenFinding, h bool) { f.Fingerprint = pick(h, "f1", "f2") },
+	base := contract.OpenFinding{Gate: "g", Component: "c", Path: "p", Line: 5, Ordinal: 5, Fingerprint: "f"}
+	vary := map[string]func(f *contract.OpenFinding, high bool){
+		"gate":        func(f *contract.OpenFinding, h bool) { f.Gate = pick(h, "g1", "g2") },
+		"component":   func(f *contract.OpenFinding, h bool) { f.Component = pick(h, "c1", "c2") },
+		"path":        func(f *contract.OpenFinding, h bool) { f.Path = pick(h, "p1", "p2") },
+		"line":        func(f *contract.OpenFinding, h bool) { f.Line = map[bool]int{false: 1, true: 2}[h] },
+		"ordinal":     func(f *contract.OpenFinding, h bool) { f.Ordinal = map[bool]int{false: 1, true: 2}[h] },
+		"fingerprint": func(f *contract.OpenFinding, h bool) { f.Fingerprint = pick(h, "f1", "f2") },
 	}
 	for name, set := range vary {
 		t.Run(name, func(t *testing.T) {
 			lo, hi := base, base
 			set(&lo, false)
 			set(&hi, true)
-			o := OpenFindings{Branch: "main", Commit: "abc", Findings: []OpenFinding{hi, lo}}
+			o := OpenFindings{Branch: "main", Commit: "abc", Findings: []contract.OpenFinding{hi, lo}}
 			parts, err := EncodeOpenFindings(o)
 			if err != nil || len(parts) != 1 {
 				t.Fatalf("parts %d, %v", len(parts), err)
@@ -217,7 +219,7 @@ func TestEncodeOpenFindingsOrdersOnEveryKey(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatalf("read: %v %v", ok, err)
 			}
-			if !reflect.DeepEqual(got.Findings, []OpenFinding{lo, hi}) {
+			if !reflect.DeepEqual(got.Findings, []contract.OpenFinding{lo, hi}) {
 				t.Errorf("order = %+v, want %+v then %+v", got.Findings, lo, hi)
 			}
 		})
@@ -269,7 +271,7 @@ func TestEncodeOpenFindingsHeaderDigitsCountTowardsTheCap(t *testing.T) {
 func TestEncodeOpenFindingsFillsEverySingleDigitPartExactlyToTheCap(t *testing.T) {
 	o := OpenFindings{Branch: "main", Commit: "abc", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	for i := 0; i < 60; i++ {
-		o.Findings = append(o.Findings, OpenFinding{Gate: "sast", Component: "c", Path: "a.go", Line: 1000 + i, Fingerprint: "fp" + strconv.Itoa(100+i)})
+		o.Findings = append(o.Findings, contract.OpenFinding{Gate: "sast", Component: "c", Path: "a.go", Line: 1000 + i, Fingerprint: "fp" + strconv.Itoa(100+i)})
 	}
 	encoded, err := json.Marshal(o.Findings[0])
 	if err != nil {
@@ -295,7 +297,7 @@ func TestEncodeOpenFindingsFillsEverySingleDigitPartExactlyToTheCap(t *testing.T
 		if len(p.Data) != limit {
 			t.Errorf("part %d is %d bytes, want exactly %d", i, len(p.Data), limit)
 		}
-		var doc openDocument
+		var doc contract.OpenDocument
 		if err := json.Unmarshal(p.Data, &doc); err != nil {
 			t.Fatal(err)
 		}
@@ -338,7 +340,7 @@ func TestOpenFindingsPartPathIsTheEncodedPath(t *testing.T) {
 }
 
 func TestAnOpenFindingsFixRoundTripsAndAnAbsentOneIsOmitted(t *testing.T) {
-	o := OpenFindings{Branch: "main", Commit: "abc", At: at("2026-01-02T03:04:05Z"), Findings: []OpenFinding{
+	o := OpenFindings{Branch: "main", Commit: "abc", At: at("2026-01-02T03:04:05Z"), Findings: []contract.OpenFinding{
 		{Gate: "gosec", Component: "cli", Fingerprint: "v1:b"},
 		{Gate: "govulncheck", Component: "cli", Fix: "upgrade x to v1.2.3", Fingerprint: "v1:a"},
 	}}

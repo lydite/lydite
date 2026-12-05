@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -256,9 +257,9 @@ func biomeIncomplete(report biomeReport) bool {
 // code on that line is lydite's to look up. The rule alone would make every
 // occurrence of one rule in one file the same claim, and the text alone would
 // merge two rules firing on one line.
-func biomeFindings(dir string, report biomeReport) []finding.Finding {
+func biomeFindings(dir string, report biomeReport) []contract.Finding {
 	src := finding.NewSource(dir)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, d := range report.Diagnostics {
 		if !reportableBiome(d.Category) {
 			continue
@@ -272,7 +273,7 @@ func biomeFindings(dir string, report biomeReport) []finding.Finding {
 			// directory is not one anything can anchor or tell from the next.
 			continue
 		}
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateBiome,
 			Path:     path,
 			Line:     d.Location.Start.Line,

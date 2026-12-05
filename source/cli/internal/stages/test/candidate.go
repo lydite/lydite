@@ -6,8 +6,8 @@ import (
 	"io"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	testmeasure "lydite/lydite/internal/test/measure"
 )
 
@@ -57,7 +57,7 @@ type Candidate struct {
 	// Parts is each component's contribution to patch(repo).
 	Parts []testmeasure.PatchPart
 	// Tests is what became of each component's suite.
-	Tests map[string]junit.Counts
+	Tests map[string]contract.Counts
 	// Value is what the record row says once the candidate is saved.
 	Value string
 }

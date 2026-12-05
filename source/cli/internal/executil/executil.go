@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // Env is the two environments a language check runs with, which are
@@ -64,7 +64,7 @@ type Result struct {
 	// parses a structured report sets them and renders Detail from them, so
 	// the prose a human reads and the data a consumer anchors are one
 	// derivation. Empty for a tool whose output lydite does not parse.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashed reports whether Findings cannot be trusted as a complete answer:
 	// the tool could not start or install, its report could not be read or
 	// parsed, or its own report says it did not finish scanning everything it

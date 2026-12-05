@@ -14,7 +14,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/test/measure"
 	"lydite/lydite/internal/toolchain"
@@ -559,7 +559,7 @@ func TestWithTestCountsSaysWhyAReportIsMissing(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		report string
-		want   *junit.Counts
+		want   *contract.Counts
 		why    string
 	}{
 		// Silent, not a reason: nothing was expected, so nothing is missing,
@@ -570,7 +570,7 @@ func TestWithTestCountsSaysWhyAReportIsMissing(t *testing.T) {
 		// Nought tests is a runner that collected nothing, not a suite that
 		// passed everything.
 		{"a report holding no test", "empty.xml", nil, "the test report holds no test"},
-		{"a report with tests", "real.xml", &junit.Counts{Total: 2, Failed: 1}, ""},
+		{"a report with tests", "real.xml", &contract.Counts{Total: 2, Failed: 1}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := measure.Measurement{Name: "svc"}

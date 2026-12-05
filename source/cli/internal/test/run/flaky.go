@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"lydite/lydite/internal/component"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flaky"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
@@ -62,7 +62,7 @@ type FlakyGate struct {
 
 	mu    sync.Mutex
 	rows  map[string]ui.Row
-	found []finding.Finding
+	found []contract.Finding
 }
 
 // NewFlakyGate resolves what the gate needs before any component starts.
@@ -154,7 +154,7 @@ func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Compo
 // examine is one component's verdict: which of its tests the change
 // introduced, what a second run of them says, and the finding each
 // disagreement makes.
-func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (ui.Row, []finding.Finding) {
+func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (ui.Row, []contract.Finding) {
 	label := FlakyLabel(c.Name)
 	// What the component is comes before what the run could resolve: a Rust
 	// component is outside this slice whatever the checkout looks like, and a
@@ -305,7 +305,7 @@ func relPackage(dir, pkg string) (string, error) {
 //
 // A component whose suite never ran still takes a row. Its new tests were not
 // examined, and a gate that could not run never renders as one that passed.
-func (g *FlakyGate) Report(own []component.Component) ([]ui.Row, []finding.Finding) {
+func (g *FlakyGate) Report(own []component.Component) ([]ui.Row, []contract.Finding) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	rows := make([]ui.Row, 0, len(own))
@@ -324,7 +324,7 @@ func (g *FlakyGate) Report(own []component.Component) ([]ui.Row, []finding.Findi
 			rows = append(rows, unexaminedRow(FlakyLabel(c.Name), "the component's suite did not run, so there was nothing to rerun"))
 		}
 	}
-	return rows, append([]finding.Finding(nil), g.found...)
+	return rows, append([]contract.Finding(nil), g.found...)
 }
 
 // flakyRow is what one component's results establish, and the finding each
@@ -333,10 +333,10 @@ func (g *FlakyGate) Report(own []component.Component) ([]ui.Row, []finding.Findi
 // The strongest verdict owns the row and the weaker one is still said: a run
 // holding both a disagreement and a test nothing could examine fails, with the
 // unexamined count in the detail.
-func flakyRow(label string, c component.Component, results []flaky.Result) (ui.Row, []finding.Finding) {
+func flakyRow(label string, c component.Component, results []flaky.Result) (ui.Row, []contract.Finding) {
 	var disagreed, unexamined, skipped int
 	var detail []string
-	var found []finding.Finding
+	var found []contract.Finding
 	for _, r := range results {
 		switch r.Verdict {
 		case flaky.Disagreed:
@@ -399,8 +399,8 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 // triple is unique within a component: a name is unique in a Go package by the
 // compiler's own rule, and elsewhere the classname is what tells two
 // same-named tests apart.
-func flakyFinding(label string, c component.Component, r flaky.Result) finding.Finding {
-	return finding.Finding{
+func flakyFinding(label string, c component.Component, r flaky.Result) contract.Finding {
+	return contract.Finding{
 		Gate:      "flaky",
 		Component: c.Name,
 		Row:       label,

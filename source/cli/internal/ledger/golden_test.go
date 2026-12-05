@@ -13,9 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ledger"
-	"lydite/lydite/internal/ruleset"
 )
 
 // update rewrites testdata/golden from the writer's current output instead of
@@ -82,27 +81,27 @@ func sha(n int) string { return fmt.Sprintf("%040x", n*7919+1) }
 
 func fingerprint(n int) string { return fmt.Sprintf("%016x", uint64(n)*0x9e3779b97f4a7c15) }
 
-func scalars(covered int) map[string]ledger.Component {
-	return map[string]ledger.Component{
+func scalars(covered int) map[string]contract.Component {
+	return map[string]contract.Component{
 		"api": {
-			Coverage: &ledger.Lines{Covered: covered, Total: 1000},
-			CRAP:     &ledger.CRAP{Above: 2, Worst: 31.5},
-			Tests:    &junit.Counts{Total: 120, Failed: 0, Skipped: 3},
+			Coverage: &contract.Lines{Covered: covered, Total: 1000},
+			CRAP:     &contract.CRAP{Above: 2, Worst: 31.5},
+			Tests:    &contract.Counts{Total: 120, Failed: 0, Skipped: 3},
 			Findings: map[string]int{"gosec": 1, "govulncheck": 0},
 			Producer: "go-test",
 		},
 		"web": {
-			Coverage: &ledger.Lines{Covered: covered / 2, Total: 400},
-			Tests:    &junit.Counts{Total: 40},
+			Coverage: &contract.Lines{Covered: covered / 2, Total: 400},
+			Tests:    &contract.Counts{Total: 40},
 			Findings: map[string]int{"biome": 2},
 			Producer: "vitest",
 		},
 	}
 }
 
-func entry(at time.Time, commit, parent, branch string, covered int, events ...ledger.FindingEvent) ledger.Record {
-	return ledger.Record{
-		Kind:          ledger.KindEntry,
+func entry(at time.Time, commit, parent, branch string, covered int, events ...contract.FindingEvent) contract.Record {
+	return contract.Record{
+		Kind:          contract.KindEntry,
 		At:            at,
 		Commit:        commit,
 		Parent:        parent,
@@ -114,8 +113,8 @@ func entry(at time.Time, commit, parent, branch string, covered int, events ...l
 	}
 }
 
-func event(tr ledger.FindingTransition, n int) ledger.FindingEvent {
-	return ledger.FindingEvent{
+func event(tr contract.FindingTransition, n int) contract.FindingEvent {
+	return contract.FindingEvent{
 		Transition:  tr,
 		Fingerprint: fingerprint(n),
 		Gate:        "gosec",
@@ -125,10 +124,10 @@ func event(tr ledger.FindingTransition, n int) ledger.FindingEvent {
 	}
 }
 
-func appendAll(t *testing.T, root string, recs ...ledger.Record) {
+func appendAll(t *testing.T, root string, recs ...contract.Record) {
 	t.Helper()
 	for _, rec := range recs {
-		if _, _, err := ledger.Append(root, []ledger.Record{rec}); err != nil {
+		if _, _, err := ledger.Append(root, []contract.Record{rec}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,11 +164,11 @@ func buildRolledPartition(t *testing.T, root string) {
 		if len(b) >= fill {
 			break
 		}
-		big.FindingEvents = append(big.FindingEvents, event(ledger.FindingAppeared, n))
+		big.FindingEvents = append(big.FindingEvents, event(contract.FindingAppeared, n))
 	}
 	next := entry(day(time.September, 2, 9), sha(2), sha(1), "main", 710)
 	for n := 0; n < 300; n++ {
-		next.FindingEvents = append(next.FindingEvents, event(ledger.FindingResolved, n))
+		next.FindingEvents = append(next.FindingEvents, event(contract.FindingResolved, n))
 	}
 	appendAll(t, root, big, next,
 		entry(day(time.September, 3, 9), sha(3), sha(2), "main", 720))
@@ -197,8 +196,8 @@ func buildUnparseableLine(t *testing.T, root string) {
 // resolves, and an older commit after a newer one on the same day.
 func buildOutOfOrderResolve(t *testing.T, root string) {
 	appendAll(t, root,
-		entry(day(time.September, 5, 15), sha(3), sha(2), "main", 730, event(ledger.FindingResolved, 1)),
-		entry(day(time.September, 5, 9), sha(2), sha(1), "main", 720, event(ledger.FindingAppeared, 1), event(ledger.FindingAppeared, 2)),
+		entry(day(time.September, 5, 15), sha(3), sha(2), "main", 730, event(contract.FindingResolved, 1)),
+		entry(day(time.September, 5, 9), sha(2), sha(1), "main", 720, event(contract.FindingAppeared, 1), event(contract.FindingAppeared, 2)),
 		entry(day(time.September, 4, 9), sha(1), sha(0), "main", 710),
 	)
 }
@@ -206,13 +205,13 @@ func buildOutOfOrderResolve(t *testing.T, root string) {
 // buildGap records a gap beside its entry, and a gap on a day that holds no
 // entry at all.
 func buildGap(t *testing.T, root string) {
-	gap := func(at time.Time, commit string, from string, missing int, reason string) ledger.Record {
-		return ledger.Record{
-			Kind:   ledger.KindGap,
+	gap := func(at time.Time, commit string, from string, missing int, reason string) contract.Record {
+		return contract.Record{
+			Kind:   contract.KindGap,
 			At:     at,
 			Commit: commit,
 			Branch: "main",
-			Gap:    &ledger.Gap{From: from, Missing: missing, Reason: reason},
+			Gap:    &contract.Gap{From: from, Missing: missing, Reason: reason},
 		}
 	}
 	appendAll(t, root,
@@ -228,8 +227,8 @@ func buildGap(t *testing.T, root string) {
 // and snapshots the nested one.
 func buildReleaseBranch(t *testing.T, root string) {
 	appendAll(t, root,
-		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700, event(ledger.FindingAppeared, 1)),
-		entry(day(time.September, 1, 9), sha(1), sha(0), "release/1.x", 690, event(ledger.FindingAppeared, 1)),
+		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700, event(contract.FindingAppeared, 1)),
+		entry(day(time.September, 1, 9), sha(1), sha(0), "release/1.x", 690, event(contract.FindingAppeared, 1)),
 		entry(day(time.September, 2, 9), sha(2), sha(1), "main", 710),
 		entry(day(time.September, 2, 12), sha(3), sha(1), "release/1.x", 695),
 	)
@@ -237,15 +236,15 @@ func buildReleaseBranch(t *testing.T, root string) {
 		Branch: "release/1.x",
 		Commit: sha(3),
 		At:     day(time.September, 2, 12),
-		Findings: []ledger.OpenFinding{{
+		Findings: []contract.OpenFinding{{
 			Gate: "gosec", Component: "api", Path: "internal/handler/file1.go", Line: 12,
 			Rule: "G104", Severity: "medium", Message: "errors unhandled", Fingerprint: fingerprint(1),
 		}},
 	})
 }
 
-func fullFinding(n int) ledger.OpenFinding {
-	return ledger.OpenFinding{
+func fullFinding(n int) contract.OpenFinding {
+	return contract.OpenFinding{
 		Gate:        "gosec",
 		Component:   "api",
 		Path:        fmt.Sprintf("internal/handler/file%d.go", n),
@@ -261,12 +260,12 @@ func fullFinding(n int) ledger.OpenFinding {
 
 func buildSnapshotComplete(t *testing.T, root string) {
 	appendAll(t, root, entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700,
-		event(ledger.FindingAppeared, 1), event(ledger.FindingAppeared, 2), event(ledger.FindingAppeared, 3)))
+		event(contract.FindingAppeared, 1), event(contract.FindingAppeared, 2), event(contract.FindingAppeared, 3)))
 	n := writeSnapshot(t, root, ledger.OpenFindings{
 		Branch:   "main",
 		Commit:   sha(1),
 		At:       day(time.September, 1, 9),
-		Findings: []ledger.OpenFinding{fullFinding(3), fullFinding(1), fullFinding(2)},
+		Findings: []contract.OpenFinding{fullFinding(3), fullFinding(1), fullFinding(2)},
 	})
 	if n != 1 {
 		t.Fatalf("complete snapshot is %d parts, want 1", n)
@@ -298,14 +297,14 @@ func buildSnapshotMultipart(t *testing.T, root string) {
 // ledger entry.
 func buildSnapshotLagging(t *testing.T, root string) {
 	appendAll(t, root,
-		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700, event(ledger.FindingAppeared, 1)),
-		entry(day(time.September, 3, 9), sha(2), sha(1), "main", 710, event(ledger.FindingAppeared, 2)),
+		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700, event(contract.FindingAppeared, 1)),
+		entry(day(time.September, 3, 9), sha(2), sha(1), "main", 710, event(contract.FindingAppeared, 2)),
 	)
 	writeSnapshot(t, root, ledger.OpenFindings{
 		Branch:   "main",
 		Commit:   sha(1),
 		At:       day(time.September, 1, 9),
-		Findings: []ledger.OpenFinding{fullFinding(1)},
+		Findings: []contract.OpenFinding{fullFinding(1)},
 	})
 }
 
@@ -313,12 +312,12 @@ func buildSnapshotLagging(t *testing.T, root string) {
 // component and nothing else.
 func buildSnapshotIdentityOnly(t *testing.T, root string) {
 	appendAll(t, root, entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700,
-		event(ledger.FindingAppeared, 1), event(ledger.FindingAppeared, 2)))
+		event(contract.FindingAppeared, 1), event(contract.FindingAppeared, 2)))
 	writeSnapshot(t, root, ledger.OpenFindings{
 		Branch: "main",
 		Commit: sha(1),
 		At:     day(time.September, 1, 9),
-		Findings: []ledger.OpenFinding{
+		Findings: []contract.OpenFinding{
 			{Gate: "gosec", Component: "api", Fingerprint: fingerprint(1)},
 			{Gate: "biome", Component: "web", Fingerprint: fingerprint(2)},
 		},
@@ -329,16 +328,16 @@ func buildSnapshotIdentityOnly(t *testing.T, root string) {
 // under — one ruleset, then another after a pin moved — beside a gap, which
 // names none, and an entry whose documents agreed on none.
 func buildRulesetIdentity(t *testing.T, root string) {
-	measuredUnder := func(rec ledger.Record, version, hash string) ledger.Record {
-		rec.Ruleset = &ruleset.Identity{Version: version, Hash: hash}
+	measuredUnder := func(rec contract.Record, version, hash string) contract.Record {
+		rec.Ruleset = &contract.Identity{Version: version, Hash: hash}
 		return rec
 	}
 	appendAll(t, root,
 		measuredUnder(entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700),
 			"v1.4.0", "sha256:"+strings.Repeat("ab", 32)),
-		ledger.Record{
-			Kind: ledger.KindGap, At: day(time.September, 3, 9), Commit: sha(4), Parent: sha(3), Branch: "main",
-			Gap: &ledger.Gap{From: sha(1), Missing: 2, Reason: "2 commit(s) between the last recorded one and this one were never recorded"},
+		contract.Record{
+			Kind: contract.KindGap, At: day(time.September, 3, 9), Commit: sha(4), Parent: sha(3), Branch: "main",
+			Gap: &contract.Gap{From: sha(1), Missing: 2, Reason: "2 commit(s) between the last recorded one and this one were never recorded"},
 		},
 		measuredUnder(entry(day(time.September, 3, 9), sha(4), sha(3), "main", 710),
 			"v1.5.0", "sha256:"+strings.Repeat("cd", 32)),

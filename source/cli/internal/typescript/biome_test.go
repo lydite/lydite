@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // biomeCfg decodes the embedded config so assertions read against structure
@@ -261,7 +261,7 @@ func TestAScannersClaimIsUnanchorable(t *testing.T) {
 		diagnosticAt("bad.ts", 1, "lint/security/noGlobalEval", "error", "eval() is dangerous"),
 	}})
 
-	if len(got) != 1 || got[0].Anchor != finding.AnchorNowhere {
+	if len(got) != 1 || got[0].Anchor != contract.AnchorNowhere {
 		t.Errorf("a scanner's claim anchored %q, want nowhere", got[0].Anchor)
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
-	"lydite/lydite/internal/ruleset"
 )
 
 // The grammar in docs/design/tokens.md puts every value at the same column so
@@ -283,7 +283,7 @@ func TestRulesetDecidedFollowsSetRuleset(t *testing.T) {
 	if !rep.RulesetDecided() || rep.Ruleset() != nil {
 		t.Errorf("SetRuleset(nil): decided=%v ruleset=%v", rep.RulesetDecided(), rep.Ruleset())
 	}
-	id := &ruleset.Identity{Version: "v1", Hash: "sha256:x"}
+	id := &contract.Identity{Version: "v1", Hash: "sha256:x"}
 	rep.SetRuleset(id)
 	if rep.Ruleset() != id {
 		t.Errorf("Ruleset() = %v, want %v", rep.Ruleset(), id)
@@ -294,7 +294,7 @@ func TestJSONKeysArePartOfTheContract(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
 	rep.Add(Row{Status: StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"a finding"}, Log: ".lydite-reports/cli/test.log"})
-	rep.SetRuleset(&ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"})
+	rep.SetRuleset(&contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestJSONKeysArePartOfTheContract(t *testing.T) {
 // and a claim in it twice is a sentence said twice — so a report collects on
 // the fingerprint and a repeat is dropped wherever it arrives from.
 func TestAReportHoldsEachClaimOnce(t *testing.T) {
-	claim := finding.Finding{
+	claim := contract.Finding{
 		Gate: "crap", Component: "cli", Path: "a.go", Line: 10, Site: "first()",
 	}
 	moved := claim
@@ -343,7 +343,7 @@ func TestAReportHoldsEachClaimOnce(t *testing.T) {
 
 	rep := NewReport("test")
 	rep.AddFindings(claim)
-	rep.AddFindings(moved, finding.Finding{
+	rep.AddFindings(moved, contract.Finding{
 		Gate: "crap", Component: "cli", Path: "b.go", Line: 1, Site: "other()",
 	})
 
@@ -361,7 +361,7 @@ func TestAReportHoldsEachClaimOnce(t *testing.T) {
 // fingerprint ingredient. Collapse them and a gate silently stops reporting
 // the second of every pair it finds.
 func TestTwoClaimsOnOneSiteBothReachTheReport(t *testing.T) {
-	claims := []finding.Finding{
+	claims := []contract.Finding{
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 10, Site: "relational < >="},
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 40, Site: "relational < >="},
 	}
@@ -381,11 +381,11 @@ func TestTwoClaimsOnOneSiteBothReachTheReport(t *testing.T) {
 func TestFindingKeysArePartOfTheContract(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("mutation")
-	rep.AddFindings(finding.Finding{
+	rep.AddFindings(contract.Finding{
 		Gate: "mutation", Component: "cli", Path: "internal/runner/runner.go",
 		Line: 412, EndLine: 414, Rule: "G306", Severity: "high",
 		Message: "a survivor", Detail: []string{"< -> >="},
-		Site: "relational < >=", Ordinal: 1, Row: "mutation(cli)", Anchor: finding.AnchorLine,
+		Site: "relational < >=", Ordinal: 1, Row: "mutation(cli)", Anchor: contract.AnchorLine,
 	})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)

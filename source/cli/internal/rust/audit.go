@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -46,9 +47,9 @@ type auditVulnerability struct {
 // whether the claim exists. Dropping them would make lydite report fewer
 // advisories than the tool it just ran, and the row's verdict is unaffected
 // either way because it stays cargo-audit's own exit status.
-func auditFindings(dir string, report auditReport) []finding.Finding {
+func auditFindings(dir string, report auditReport) []contract.Finding {
 	lock := readCargoLock(dir)
-	out := make([]finding.Finding, 0, len(report.Vulnerabilities.List))
+	out := make([]contract.Finding, 0, len(report.Vulnerabilities.List))
 	for _, v := range report.Vulnerabilities.List {
 		out = append(out, auditFinding(lock, v, "vulnerability"))
 	}
@@ -64,7 +65,7 @@ func auditFindings(dir string, report auditReport) []finding.Finding {
 }
 
 // auditFinding is one advisory, located and worded.
-func auditFinding(lock *cargoLock, v auditVulnerability, severity string) finding.Finding {
+func auditFinding(lock *cargoLock, v auditVulnerability, severity string) contract.Finding {
 	name, version := v.Package.Name, v.Package.Version
 	message := v.Advisory.Title
 	if message == "" {
@@ -78,7 +79,7 @@ func auditFinding(lock *cargoLock, v auditVulnerability, severity string) findin
 	if v.Advisory.URL != "" {
 		detail = append(detail, v.Advisory.URL)
 	}
-	return finding.Finding{
+	return contract.Finding{
 		Gate:     GateAudit,
 		Path:     cargoLockFile,
 		Line:     lock.Line(name, version),

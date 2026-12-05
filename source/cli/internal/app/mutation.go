@@ -21,6 +21,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/flow"
 	mutationflow "lydite/lydite/internal/flows/mutation"
@@ -378,7 +379,7 @@ type componentMutation struct {
 	summary  mutation.Summary
 	elapsed  time.Duration
 	ran      bool
-	findings []finding.Finding
+	findings []contract.Finding
 	// incomplete is a component the deadline stopped before every one of its
 	// mutants had a verdict. Its outcome is recorded, and its partial counts
 	// are not part of the summary: a run's total over components whose
@@ -999,7 +1000,7 @@ func teardownFailureReplaces(kind mutationstages.OutcomeKind, status ui.Status) 
 // every mutant was unviable or acknowledged, so nothing was established about
 // the suite, and a green row from a gate that examined nothing is
 // indistinguishable from one that examined everything.
-func mutationRow(label, component, dir string, log *componentLog, s mutation.Summary, results []mutation.Result, changed map[string][]int, elapsed time.Duration) (ui.Row, []finding.Finding) {
+func mutationRow(label, component, dir string, log *componentLog, s mutation.Summary, results []mutation.Result, changed map[string][]int, elapsed time.Duration) (ui.Row, []contract.Finding) {
 	killed, total := s.Score()
 	if total == 0 {
 		row := unmeasuredRow(label, fmt.Sprintf(
@@ -1086,11 +1087,11 @@ func mutationRow(label, component, dir string, log *componentLog, s mutation.Sum
 // Paths are made relative to the scan root, because a mutant's own path is
 // relative to the component it came from and a claim that names one file from
 // two roots is two claims.
-func mutationFindings(label, component, dir string, survivors []mutation.Result, changed map[string][]int) []finding.Finding {
-	out := make([]finding.Finding, 0, len(survivors))
+func mutationFindings(label, component, dir string, survivors []mutation.Result, changed map[string][]int) []contract.Finding {
+	out := make([]contract.Finding, 0, len(survivors))
 	for _, r := range survivors {
 		m := r.Mutant
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:      "mutation",
 			Component: component,
 			Row:       label,

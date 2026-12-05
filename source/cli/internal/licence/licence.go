@@ -67,7 +67,7 @@ type Pair struct {
 }
 
 // Site identifies a licence claim independently of the line it lands on, for
-// finding.Finding.
+// contract.Finding.
 //
 // A claim is located at the manifest line naming the package, and the text of
 // that line is deliberately not what identifies it: a module offering two

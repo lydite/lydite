@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ruleset"
 )
 
@@ -68,7 +69,7 @@ type CountsDocument struct {
 	// Ruleset names the rules these mutants were generated and judged under,
 	// and is absent when the run could not resolve it. A fold carries it only
 	// where every shard names the same one.
-	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
+	Ruleset *contract.Identity `json:"ruleset,omitempty"`
 }
 
 // ComponentCounts is what became of one component's mutants, and how long that
@@ -246,7 +247,7 @@ func FoldCounts(docs []CountsDocument) (CountsDocument, error) {
 		return CountsDocument{}, fmt.Errorf("no mutant counts were found in any of the named report directories")
 	}
 	out := CountsDocument{Tree: docs[0].Tree, Components: map[string]ComponentCounts{}}
-	ids := make([]*ruleset.Identity, 0, len(docs))
+	ids := make([]*contract.Identity, 0, len(docs))
 	for _, doc := range docs {
 		ids = append(ids, doc.Ruleset)
 		if doc.Tree != out.Tree {

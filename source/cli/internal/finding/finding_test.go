@@ -3,12 +3,14 @@ package finding
 import (
 	"strings"
 	"testing"
+
+	"lydite/lydite/internal/contract"
 )
 
 // base is a finding with every identifying ingredient set, so a test that
 // varies one field is varying only that one.
-func base() Finding {
-	return Finding{
+func base() contract.Finding {
+	return contract.Finding{
 		Gate:      "mutation",
 		Component: "cli",
 		Path:      "internal/runner/runner.go",
@@ -56,13 +58,13 @@ func TestAdviceTakesNoPartInTheFingerprint(t *testing.T) {
 func TestAFingerprintChangesWithTheClaimItself(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		with func(*Finding)
+		with func(*contract.Finding)
 	}{
-		{"the gate", func(f *Finding) { f.Gate = "crap" }},
-		{"the component", func(f *Finding) { f.Component = "web" }},
-		{"the path", func(f *Finding) { f.Path = "internal/runner/other.go" }},
-		{"the site", func(f *Finding) { f.Site = "relational > <=" }},
-		{"the ordinal", func(f *Finding) { f.Ordinal = 1 }},
+		{"the gate", func(f *contract.Finding) { f.Gate = "crap" }},
+		{"the component", func(f *contract.Finding) { f.Component = "web" }},
+		{"the path", func(f *contract.Finding) { f.Path = "internal/runner/other.go" }},
+		{"the site", func(f *contract.Finding) { f.Site = "relational > <=" }},
+		{"the ordinal", func(f *contract.Finding) { f.Ordinal = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := base()
@@ -86,10 +88,10 @@ func TestIngredientsCannotRunTogether(t *testing.T) {
 
 func TestAFingerprintCarriesTheVersionItWasDerivedUnder(t *testing.T) {
 	got := base().Fingerprint()
-	if !strings.HasPrefix(got, Version+":") {
+	if !strings.HasPrefix(got, contract.Version+":") {
 		t.Errorf("fingerprint %q does not name the version it came from", got)
 	}
-	if rest := strings.TrimPrefix(got, Version+":"); len(rest) != 16 {
+	if rest := strings.TrimPrefix(got, contract.Version+":"); len(rest) != 16 {
 		t.Errorf("fingerprint body is %d characters, want 16: %q", len(rest), rest)
 	}
 }
@@ -97,7 +99,7 @@ func TestAFingerprintCarriesTheVersionItWasDerivedUnder(t *testing.T) {
 func TestIdenticalSitesInOneFileAreToldApart(t *testing.T) {
 	// Two mutants of two identical comparisons: everything a fingerprint
 	// reads is the same, and only source order separates them.
-	findings := []Finding{
+	findings := []contract.Finding{
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 10, Site: "relational < >="},
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 40, Site: "relational < >="},
 		{Gate: "mutation", Component: "cli", Path: "b.go", Line: 10, Site: "relational < >="},
@@ -126,7 +128,7 @@ func TestDedupKeepsTheFirstUnderEachFingerprint(t *testing.T) {
 	other := base()
 	other.Path = "internal/ui/report.go"
 
-	kept, dropped := Dedup([]Finding{first, moved, other})
+	kept, dropped := Dedup([]contract.Finding{first, moved, other})
 
 	if len(kept) != 2 || kept[0].Line != first.Line {
 		t.Fatalf("the first occurrence did not win: %+v", kept)
@@ -156,7 +158,7 @@ func TestASetCollapsesAcrossTheCallsItWasFilledBy(t *testing.T) {
 // collapse on fingerprint leaves both standing — which is what makes it safe
 // to collapse at all.
 func TestDedupKeepsTwoDistinctClaimsOnOneSite(t *testing.T) {
-	findings := []Finding{
+	findings := []contract.Finding{
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 10, Site: "relational < >="},
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 40, Site: "relational < >="},
 	}
@@ -169,8 +171,8 @@ func TestDedupKeepsTwoDistinctClaimsOnOneSite(t *testing.T) {
 }
 
 func TestNumberingIsStableAcrossRuns(t *testing.T) {
-	build := func() []Finding {
-		return []Finding{
+	build := func() []contract.Finding {
+		return []contract.Finding{
 			{Path: "a.go", Site: "x"},
 			{Path: "a.go", Site: "y"},
 			{Path: "a.go", Site: "x"},
@@ -192,14 +194,14 @@ func TestNumberingIsStableAcrossRuns(t *testing.T) {
 
 func TestAnchoredSaysHowPreciselyAClaimReachesTheChange(t *testing.T) {
 	changed := map[string][]int{"touched.go": {10, 11, 40}}
-	findings := []Finding{
+	findings := []contract.Finding{
 		{Path: "touched.go", Line: 10},
 		{Path: "touched.go", Line: 25},
 		{Path: "untouched.go", Line: 10},
 	}
 	Anchored(findings, changed)
 
-	want := []Anchor{AnchorLine, AnchorFile, AnchorNowhere}
+	want := []contract.Anchor{contract.AnchorLine, contract.AnchorFile, contract.AnchorNowhere}
 	for i, w := range want {
 		if findings[i].Anchor != w {
 			t.Errorf("finding %d anchored %q, want %q", i, findings[i].Anchor, w)
@@ -210,20 +212,20 @@ func TestAnchoredSaysHowPreciselyAClaimReachesTheChange(t *testing.T) {
 func TestAMultiLineClaimReachesTheChangeAnywhereInItsSpan(t *testing.T) {
 	// The change touched one line in the middle of an untested run. The run
 	// is the claim, so the whole of it is anchorable.
-	findings := []Finding{{Path: "a.go", Line: 20, EndLine: 30}}
+	findings := []contract.Finding{{Path: "a.go", Line: 20, EndLine: 30}}
 	Anchored(findings, map[string][]int{"a.go": {25}})
 
-	if findings[0].Anchor != AnchorLine {
-		t.Errorf("a span containing a changed line anchored %q, want %q", findings[0].Anchor, AnchorLine)
+	if findings[0].Anchor != contract.AnchorLine {
+		t.Errorf("a span containing a changed line anchored %q, want %q", findings[0].Anchor, contract.AnchorLine)
 	}
 }
 
 func TestASpanThatMissesEveryChangedLineAnchorsToItsFile(t *testing.T) {
-	findings := []Finding{{Path: "a.go", Line: 20, EndLine: 30}}
+	findings := []contract.Finding{{Path: "a.go", Line: 20, EndLine: 30}}
 	Anchored(findings, map[string][]int{"a.go": {5, 60}})
 
-	if findings[0].Anchor != AnchorFile {
-		t.Errorf("a span beside the change anchored %q, want %q", findings[0].Anchor, AnchorFile)
+	if findings[0].Anchor != contract.AnchorFile {
+		t.Errorf("a span beside the change anchored %q, want %q", findings[0].Anchor, contract.AnchorFile)
 	}
 }
 
@@ -245,19 +247,19 @@ func TestNormaliseKeepsTheTextAndNotItsLayout(t *testing.T) {
 // The failure it prevents is silent: a claim mislocated rather than one
 // visibly missing.
 func TestAnchoringRaisesAndNeverLowers(t *testing.T) {
-	findings := []Finding{{Path: "a.go", Line: 10}}
+	findings := []contract.Finding{{Path: "a.go", Line: 10}}
 	Anchored(findings, map[string][]int{"a.go": {10}})
-	if findings[0].Anchor != AnchorLine {
+	if findings[0].Anchor != contract.AnchorLine {
 		t.Fatalf("the first pass anchored %q, want line", findings[0].Anchor)
 	}
 
 	Anchored(findings, nil)
-	if findings[0].Anchor != AnchorLine {
+	if findings[0].Anchor != contract.AnchorLine {
 		t.Errorf("a second pass over a map covering nothing lowered the anchor to %q", findings[0].Anchor)
 	}
 
 	Anchored(findings, map[string][]int{"a.go": {900}})
-	if findings[0].Anchor != AnchorLine {
+	if findings[0].Anchor != contract.AnchorLine {
 		t.Errorf("a second pass reaching only the file lowered the anchor to %q", findings[0].Anchor)
 	}
 }
@@ -268,16 +270,16 @@ func TestAClaimWithNoLineStaysUnanchorableEvenInAChangedFile(t *testing.T) {
 	// that manifest would make it a review thread reading `go.mod:0` — the
 	// invented reference the refusal to guess exists to avoid — and ADR 0032
 	// says such a claim belongs in the standing comment.
-	unlocated := Finding{Gate: "govulncheck", Path: "go.mod", Line: 0, Site: "GO-2020-0036\x1fstdlib"}
-	located := Finding{Gate: "govulncheck", Path: "go.mod", Line: 7, Site: "GO-2021-0061\x1fyaml"}
-	found := []Finding{unlocated, located}
+	unlocated := contract.Finding{Gate: "govulncheck", Path: "go.mod", Line: 0, Site: "GO-2020-0036\x1fstdlib"}
+	located := contract.Finding{Gate: "govulncheck", Path: "go.mod", Line: 7, Site: "GO-2021-0061\x1fyaml"}
+	found := []contract.Finding{unlocated, located}
 
 	Anchored(found, map[string][]int{"go.mod": {3, 4}})
 
-	if found[0].Anchor != AnchorNowhere {
+	if found[0].Anchor != contract.AnchorNowhere {
 		t.Errorf("the unlocatable advisory anchored %q, want it unanchorable", found[0].Anchor)
 	}
-	if found[1].Anchor != AnchorFile {
+	if found[1].Anchor != contract.AnchorFile {
 		t.Errorf("the located advisory anchored %q, want the file — the change touched it, but not its line", found[1].Anchor)
 	}
 }

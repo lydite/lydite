@@ -50,8 +50,8 @@ import (
 	"sort"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/typescript"
 )
 
@@ -78,7 +78,7 @@ type Result struct {
 	Outcome Outcome
 	// Findings are the incompatible changes, and are non-empty exactly when
 	// Outcome is Broken.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Reason is why the surface could not be compared, in the words of whatever
 	// refused — the tool's own account, or the install that failed. Empty for
 	// every other outcome.
@@ -193,7 +193,7 @@ func Compare(ctx context.Context, req Request) Result {
 		}
 	}
 
-	var findings []finding.Finding
+	var findings []contract.Finding
 	for _, s := range compared {
 		for _, subpath := range s.subpaths {
 			var reports [2][]declaration
@@ -213,7 +213,7 @@ func Compare(ctx context.Context, req Request) Result {
 // outcomeFor is Unbroken for no findings and Broken for at least one — the
 // only two outcomes a comparison that ran can reach, Unmeasurable being the
 // zero value a comparison that never ran leaves behind.
-func outcomeFor(findings []finding.Finding) Outcome {
+func outcomeFor(findings []contract.Finding) Outcome {
 	if len(findings) > 0 {
 		return Broken
 	}

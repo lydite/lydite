@@ -10,36 +10,16 @@ import (
 	"slices"
 	"strconv"
 	"time"
-)
 
-// OpenFinding is one finding still open on a branch, as the open-findings
-// snapshot records it. It carries a location and the tool's one-line message,
-// never an excerpt of source or any tool text that can quote it (no site, no
-// detail): a secret a scanner flagged must not gain a second copy in the
-// branch's history. Fix is lydite's own source-free advice (the version that
-// clears a vulnerable dependency, say), so unlike site and detail it can be
-// kept. An entry with no known fields is identity only —
-// fingerprint, gate and component.
-type OpenFinding struct {
-	Gate        string `json:"gate"`
-	Component   string `json:"component"`
-	Path        string `json:"path,omitempty"`
-	Line        int    `json:"line,omitempty"`
-	EndLine     int    `json:"end_line,omitempty"`
-	Rule        string `json:"rule,omitempty"`
-	Severity    string `json:"severity,omitempty"`
-	Message     string `json:"message,omitempty"`
-	Ordinal     int    `json:"ordinal,omitempty"`
-	Fix         string `json:"fix,omitempty"`
-	Fingerprint string `json:"fingerprint"`
-}
+	"lydite/lydite/internal/contract"
+)
 
 // OpenFindings is the open set of one branch at one commit.
 type OpenFindings struct {
 	Branch   string
 	Commit   string
 	At       time.Time
-	Findings []OpenFinding
+	Findings []contract.OpenFinding
 }
 
 // OpenPart is one file of an encoded open-findings snapshot: a path relative
@@ -47,21 +27,6 @@ type OpenFindings struct {
 type OpenPart struct {
 	Path string
 	Data []byte
-}
-
-// openHeader is the header every part carries, so a reader can check that the
-// parts it fetched belong together.
-type openHeader struct {
-	Branch string    `json:"branch"`
-	Commit string    `json:"commit"`
-	At     time.Time `json:"at"`
-	Part   int       `json:"part"`
-	Parts  int       `json:"parts"`
-}
-
-type openDocument struct {
-	openHeader
-	Findings []OpenFinding `json:"findings"`
 }
 
 // OpenFindingsPath is where part n of a branch's open-findings snapshot lives,
@@ -108,8 +73,8 @@ func encodeOpenFindings(o OpenFindings, limit int) ([]OpenPart, error) {
 	if !validBranch(o.Branch) {
 		return nil, fmt.Errorf("branch %q cannot be used as a snapshot path", o.Branch)
 	}
-	sorted := append([]OpenFinding(nil), o.Findings...)
-	slices.SortStableFunc(sorted, func(a, b OpenFinding) int {
+	sorted := append([]contract.OpenFinding(nil), o.Findings...)
+	slices.SortStableFunc(sorted, func(a, b contract.OpenFinding) int {
 		return cmp.Or(
 			cmp.Compare(a.Gate, b.Gate),
 			cmp.Compare(a.Component, b.Component),
@@ -164,7 +129,7 @@ const (
 // openHeaderJSON is the header object of part n of parts. The time it carries
 // has already been checked to encode.
 func openHeaderJSON(o OpenFindings, part, parts int) []byte {
-	b, _ := json.Marshal(openHeader{Branch: o.Branch, Commit: o.Commit, At: o.At, Part: part, Parts: parts})
+	b, _ := json.Marshal(contract.OpenHeader{Branch: o.Branch, Commit: o.Commit, At: o.At, Part: part, Parts: parts})
 	return b
 }
 
@@ -226,7 +191,7 @@ func ReadOpenFindings(worktree, branch string) (OpenFindings, bool, error) {
 		if err != nil {
 			return OpenFindings{}, false, nil
 		}
-		var doc openDocument
+		var doc contract.OpenDocument
 		if json.Unmarshal(data, &doc) != nil || doc.Part != i || doc.Branch != branch || doc.Parts < 1 {
 			return OpenFindings{}, false, nil
 		}

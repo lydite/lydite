@@ -9,13 +9,13 @@ import (
 	"reflect"
 	"testing"
 
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
 // rulesetRoot is a scan root whose ruleset identity resolves, returned with
 // that identity.
-func rulesetRoot(t *testing.T) (string, *ruleset.Identity) {
+func rulesetRoot(t *testing.T) (string, *contract.Identity) {
 	t.Helper()
 	root := t.TempDir()
 	write(t, root, ".lydite/components.yml", "components:\n  - name: api\n    dir: api\n    runner: go-test\n")
@@ -50,11 +50,11 @@ func TestSaveDocumentStampsAnUndecidedReport(t *testing.T) {
 // where that answer comes from.
 func TestSaveDocumentKeepsADecidedRuleset(t *testing.T) {
 	root, own := rulesetRoot(t)
-	given := &ruleset.Identity{Version: "v9.9.9", Hash: "sha256:given"}
+	given := &contract.Identity{Version: "v9.9.9", Hash: "sha256:given"}
 	if *given == *own {
 		t.Fatal("the root computes the given identity, so the test cannot tell them apart")
 	}
-	for _, id := range []*ruleset.Identity{given, nil} {
+	for _, id := range []*contract.Identity{given, nil} {
 		rep := ui.NewReport("test")
 		rep.SetRuleset(id)
 		saveDocument(root, rep)

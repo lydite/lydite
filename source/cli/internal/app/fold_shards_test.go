@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	shardreport "lydite/lydite/internal/shard"
 	"lydite/lydite/internal/ui"
 )
@@ -40,12 +40,12 @@ func TestShardReadReadsTheDocumentSaveDocumentWrites(t *testing.T) {
 // with no document adds a failing row saying so, and never reaches the hook.
 func TestShardInputsAddsFindingsThenTheHookedRowPerShard(t *testing.T) {
 	t.Parallel()
-	claim := finding.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
+	claim := contract.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
 		Message: "survived", Site: "a < b"}
 	read := shardreport.Shard{Dir: "one", Read: true, Document: ui.Document{
 		Command: "mutation", Verdict: ui.VerdictFail,
 		Rows:     []ui.Row{{Status: ui.StatusFail, Label: "mutation(api)"}},
-		Findings: []finding.Finding{claim},
+		Findings: []contract.Finding{claim},
 	}}
 	missing := shardreport.Shard{Dir: "two", Err: os.ErrNotExist}
 

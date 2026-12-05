@@ -10,7 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -58,7 +58,7 @@ func candidateRow(stderr io.Writer, root string, doc measurementsDoc, value stri
 }
 
 // crapRow is testmeasure.CRAPRow.
-func crapRow(m measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row, []finding.Finding) {
+func crapRow(m measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row, []contract.Finding) {
 	return testmeasure.CRAPRow(m, baseline, gated)
 }
 
@@ -71,7 +71,7 @@ func crapSummaryRow(scorable int, scored, carried []gitstate.CRAPEntry) (ui.Row,
 }
 
 // patchFindings is testmeasure.PatchFindings.
-func patchFindings(row ui.Row, dir string, m measurement, scoped map[string][]int) []finding.Finding {
+func patchFindings(row ui.Row, dir string, m measurement, scoped map[string][]int) []contract.Finding {
 	return testmeasure.PatchFindings(row, dir, m, scoped)
 }
 

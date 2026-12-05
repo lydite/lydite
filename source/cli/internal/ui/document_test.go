@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 )
 
 // The document is written by one process and read by another, so a row that
@@ -90,10 +89,10 @@ func TestSomethingThatIsNotAReportIsRefused(t *testing.T) {
 func TestFindingsSurviveTheRoundTrip(t *testing.T) {
 	rep := NewReport("mutation")
 	rep.Add(Row{Status: StatusFail, Label: "mutation(cli)", Value: "1 of 8 mutant(s) survived"})
-	rep.AddFindings(finding.Finding{
+	rep.AddFindings(contract.Finding{
 		Gate: "mutation", Component: "cli", Path: "internal/runner/runner.go",
 		Line: 412, Message: "a survivor", Site: "relational < >=", Ordinal: 1,
-		Detail: []string{"< -> >="}, Anchor: finding.AnchorLine,
+		Detail: []string{"< -> >="}, Anchor: contract.AnchorLine,
 	})
 
 	var buf bytes.Buffer
@@ -112,8 +111,8 @@ func TestFindingsSurviveTheRoundTrip(t *testing.T) {
 	if got.Fingerprint() != rep.Findings()[0].Fingerprint() {
 		t.Errorf("the fingerprint did not survive: %s, want %s", got.Fingerprint(), rep.Findings()[0].Fingerprint())
 	}
-	if got.Anchor != finding.AnchorLine {
-		t.Errorf("the anchor read back as %q, want %q", got.Anchor, finding.AnchorLine)
+	if got.Anchor != contract.AnchorLine {
+		t.Errorf("the anchor read back as %q, want %q", got.Anchor, contract.AnchorLine)
 	}
 	if len(got.Detail) != 1 || got.Line != 412 {
 		t.Errorf("the located claim did not survive: %+v", got)
@@ -126,7 +125,7 @@ func TestAFindingsFixSurvivesTheRoundTrip(t *testing.T) {
 	for name, fix := range map[string]string{"with a fix": "Pin the version.", "without a fix": ""} {
 		rep := NewReport("scan")
 		rep.Add(Row{Status: StatusFail, Label: "gosec(cli)", Value: "1 finding"})
-		rep.AddFindings(finding.Finding{
+		rep.AddFindings(contract.Finding{
 			Gate: "gosec", Path: "a.go", Line: 3, Message: "m", Site: "s", Fix: fix,
 		})
 
@@ -193,7 +192,7 @@ func TestNoFindingsWritesNoKey(t *testing.T) {
 // exactly as it was added, and a run with none writes no key.
 func TestACrashSurvivesTheDocument(t *testing.T) {
 	rep := NewReport("scan")
-	rep.AddCrashed(finding.Crash{Gate: "gosec", Component: "cli"}, finding.Crash{Gate: "gitleaks"})
+	rep.AddCrashed(contract.Crash{Gate: "gosec", Component: "cli"}, contract.Crash{Gate: "gitleaks"})
 
 	var buf bytes.Buffer
 	if err := rep.WriteJSON(&buf); err != nil {
@@ -206,7 +205,7 @@ func TestACrashSurvivesTheDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []finding.Crash{{Gate: "gosec", Component: "cli"}, {Gate: "gitleaks"}}
+	want := []contract.Crash{{Gate: "gosec", Component: "cli"}, {Gate: "gitleaks"}}
 	if !slices.Equal(doc.Crashed, want) {
 		t.Errorf("crashed read back as %+v, want %+v", doc.Crashed, want)
 	}
@@ -223,7 +222,7 @@ func TestACrashSurvivesTheDocument(t *testing.T) {
 // The ruleset identity travels in the document, and a document without one
 // reads back as nil.
 func TestADocumentCarriesItsRulesetIdentity(t *testing.T) {
-	for _, want := range []*ruleset.Identity{nil, {Version: "v1.2.3", Hash: "sha256:abc"}} {
+	for _, want := range []*contract.Identity{nil, {Version: "v1.2.3", Hash: "sha256:abc"}} {
 		rep := NewReport("scan")
 		rep.SetRuleset(want)
 		var buf bytes.Buffer

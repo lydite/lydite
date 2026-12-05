@@ -48,6 +48,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/ledger"
@@ -744,14 +745,14 @@ type Records func(worktree string) (Recording, error)
 // a question about the branch as this attempt fetched it. A nil OpenFindings
 // writes no snapshot.
 type Recording struct {
-	Records      []ledger.Record
+	Records      []contract.Record
 	OpenFindings *ledger.OpenFindings
 }
 
 // Written is what one recording put on the state branch.
 type Written struct {
 	// Landed is the records that actually landed.
-	Landed []ledger.Record
+	Landed []contract.Record
 	// OpenFindingsParts is how many parts of the open-findings snapshot were
 	// written beside them, nought when none was.
 	OpenFindingsParts int

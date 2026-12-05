@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -742,13 +742,13 @@ func TestABaselineAndItsHistoryLandInOneCommit(t *testing.T) {
 	clone := originAndClone(t, ctx)
 
 	before := revCount(t, ctx, clone)
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 30, Total: 100}}},
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 30, Total: 100}}},
 	}
 	_, err := Write(ctx, clone, "tree1", Snapshot{Coverage: Baseline{"api": entry(30, 100)}},
-		func(string) (Recording, error) { return Recording{Records: []ledger.Record{rec}}, nil })
+		func(string) (Recording, error) { return Recording{Records: []contract.Record{rec}}, nil })
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -769,13 +769,13 @@ func TestABaselineAndItsHistoryLandInOneCommit(t *testing.T) {
 func TestHistoryLandsWithNoBaselineBesideIt(t *testing.T) {
 	ctx := context.Background()
 	clone := originAndClone(t, ctx)
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Tests: &junit.Counts{Total: 40, Failed: 3}}},
+		Components: map[string]contract.Component{"api": {Tests: &contract.Counts{Total: 40, Failed: 3}}},
 	}
 	_, err := Write(ctx, clone, "tree1", Snapshot{},
-		func(string) (Recording, error) { return Recording{Records: []ledger.Record{rec}}, nil })
+		func(string) (Recording, error) { return Recording{Records: []contract.Record{rec}}, nil })
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -816,9 +816,9 @@ func TestTheRecordsAreRecomputedForEveryAttempt(t *testing.T) {
 	raced := cloneOf(t, ctx, origin)
 	other := newContender(t, ctx, origin)
 	at := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
-	ours := ledger.Record{
-		Kind: ledger.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 30, Total: 100}}},
+	ours := contract.Record{
+		Kind: contract.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 30, Total: 100}}},
 	}
 	var seen []string
 	written, err := Write(ctx, raced, "tree1", Snapshot{},
@@ -830,9 +830,9 @@ func TestTheRecordsAreRecomputedForEveryAttempt(t *testing.T) {
 			seen = append(seen, fingerprintsOf(prior.Findings))
 			if len(seen) == 1 {
 				other.landOpenFindings(ledger.OpenFindings{Branch: "main", Commit: "contender", At: at,
-					Findings: []ledger.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: "v1:landed-between", Rule: "G101"}}})
+					Findings: []contract.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: "v1:landed-between", Rule: "G101"}}})
 			}
-			return Recording{Records: []ledger.Record{ours}, OpenFindings: &ledger.OpenFindings{
+			return Recording{Records: []contract.Record{ours}, OpenFindings: &ledger.OpenFindings{
 				Branch: "main", Commit: ours.Commit, At: ours.At, Findings: prior.Findings,
 			}}, nil
 		})
@@ -852,7 +852,7 @@ func TestTheRecordsAreRecomputedForEveryAttempt(t *testing.T) {
 }
 
 // fingerprintsOf is the fingerprints of fs, comma-separated in order.
-func fingerprintsOf(fs []ledger.OpenFinding) string {
+func fingerprintsOf(fs []contract.OpenFinding) string {
 	fps := make([]string, len(fs))
 	for i, f := range fs {
 		fps[i] = f.Fingerprint
@@ -890,17 +890,17 @@ func TestTheOpenFindingsSnapshotLandsInTheRecordsCommit(t *testing.T) {
 	ctx := context.Background()
 	clone := originAndClone(t, ctx)
 	before := revCount(t, ctx, clone)
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Findings: map[string]int{"gosec": 1}}},
+		Components: map[string]contract.Component{"api": {Findings: map[string]int{"gosec": 1}}},
 	}
 	open := ledger.OpenFindings{Branch: "main", Commit: rec.Commit, At: rec.At,
-		Findings: []ledger.OpenFinding{{Gate: "gosec", Component: "api", Path: "a.go", Line: 3, Fingerprint: "v1:open"}}}
+		Findings: []contract.OpenFinding{{Gate: "gosec", Component: "api", Path: "a.go", Line: 3, Fingerprint: "v1:open"}}}
 
 	written, err := Write(ctx, clone, "tree1", Snapshot{},
 		func(string) (Recording, error) {
-			return Recording{Records: []ledger.Record{rec}, OpenFindings: &open}, nil
+			return Recording{Records: []contract.Record{rec}, OpenFindings: &open}, nil
 		})
 	if err != nil {
 		t.Fatalf("Write: %v", err)
@@ -922,16 +922,16 @@ func TestTheOpenFindingsSnapshotLandsInTheRecordsCommit(t *testing.T) {
 func TestARecordAlreadyOnTheBranchWritesNoOpenFindings(t *testing.T) {
 	ctx := context.Background()
 	clone := originAndClone(t, ctx)
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Findings: map[string]int{"gosec": 1}}},
+		Components: map[string]contract.Component{"api": {Findings: map[string]int{"gosec": 1}}},
 	}
 	recording := func(fingerprint string) Records {
 		return func(string) (Recording, error) {
-			return Recording{Records: []ledger.Record{rec}, OpenFindings: &ledger.OpenFindings{
+			return Recording{Records: []contract.Record{rec}, OpenFindings: &ledger.OpenFindings{
 				Branch: "main", Commit: rec.Commit, At: rec.At,
-				Findings: []ledger.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: fingerprint}},
+				Findings: []contract.OpenFinding{{Gate: "gosec", Component: "api", Fingerprint: fingerprint}},
 			}}, nil
 		}
 	}
@@ -971,14 +971,14 @@ func TestASmallerOpenFindingsSnapshotRemovesThePartsPastItsLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	newContender(t, ctx, origin).landFile(staler, "{}\n")
-	rec := ledger.Record{
-		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+	rec := contract.Record{
+		Kind: contract.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Findings: map[string]int{"gosec": 0}}},
+		Components: map[string]contract.Component{"api": {Findings: map[string]int{"gosec": 0}}},
 	}
 
 	if _, err := Write(ctx, clone, "tree1", Snapshot{}, func(string) (Recording, error) {
-		return Recording{Records: []ledger.Record{rec}, OpenFindings: &ledger.OpenFindings{Branch: "main", Commit: rec.Commit, At: rec.At}}, nil
+		return Recording{Records: []contract.Record{rec}, OpenFindings: &ledger.OpenFindings{Branch: "main", Commit: rec.Commit, At: rec.At}}, nil
 	}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -1021,9 +1021,9 @@ func TestThreeOverlappingRunsAllRecord(t *testing.T) {
 	other := newContender(t, ctx, origin)
 	at := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
 
-	ours := ledger.Record{
-		Kind: ledger.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 30, Total: 100}}},
+	ours := contract.Record{
+		Kind: contract.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 30, Total: 100}}},
 	}
 	// Another run lands between this one's fetch and its push on every attempt
 	// but the last, which is the worst ordering three overlapping runs produce.
@@ -1034,7 +1034,7 @@ func TestThreeOverlappingRunsAllRecord(t *testing.T) {
 			if asked < 3 {
 				other.land(at, "main")
 			}
-			return Recording{Records: []ledger.Record{ours}}, nil
+			return Recording{Records: []contract.Record{ours}}, nil
 		})
 	if err != nil {
 		t.Fatalf("a run overtaken by two others never recorded: %v", err)
@@ -1065,16 +1065,16 @@ func TestARunThatLosesEveryRaceRecordsNothingAndSaysSo(t *testing.T) {
 	other := newContender(t, ctx, origin)
 	at := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
 
-	ours := ledger.Record{
-		Kind: ledger.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 30, Total: 100}}},
+	ours := contract.Record{
+		Kind: contract.KindEntry, At: at.Add(time.Hour), Commit: "ours", Branch: "main",
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 30, Total: 100}}},
 	}
 	asked := 0
 	written, err := Write(ctx, clone, "tree1", Snapshot{Coverage: Baseline{"api": entry(30, 100)}},
 		func(string) (Recording, error) {
 			asked++
 			other.land(at, "main")
-			return Recording{Records: []ledger.Record{ours}}, nil
+			return Recording{Records: []contract.Record{ours}}, nil
 		})
 	if err == nil {
 		t.Fatal("Write reported a recording even though every push was rejected")
@@ -1099,16 +1099,16 @@ func TestARunThatLosesEveryRaceRecordsNothingAndSaysSo(t *testing.T) {
 
 	// The next run reads the branch as it stands, finds a newest record that is
 	// not this commit's parent, and has everything a gap record needs.
-	next := ledger.Record{
-		Kind: ledger.KindEntry, At: at.Add(2 * time.Hour), Commit: "next", Parent: ours.Commit, Branch: "main",
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 31, Total: 100}}},
+	next := contract.Record{
+		Kind: contract.KindEntry, At: at.Add(2 * time.Hour), Commit: "next", Parent: ours.Commit, Branch: "main",
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 31, Total: 100}}},
 	}
-	var latest ledger.Record
+	var latest contract.Record
 	seen := false
 	if _, err := Write(ctx, clone, "tree2", Snapshot{Coverage: Baseline{"api": entry(31, 100)}},
 		func(worktree string) (Recording, error) {
 			latest, seen = ledger.Latest(worktree, next.Branch, next.At)
-			return Recording{Records: []ledger.Record{next}}, nil
+			return Recording{Records: []contract.Record{next}}, nil
 		}); err != nil {
 		t.Fatalf("the run after the lost one: %v", err)
 	}
@@ -1147,10 +1147,10 @@ func (c *contender) land(at time.Time, branch string) string {
 	commit := fmt.Sprintf("contender%d", c.n)
 	run(c.dir, "fetch", "origin", BranchName)
 	run(c.dir, "reset", "--hard", "origin/"+BranchName)
-	files, _, err := ledger.Append(c.dir, []ledger.Record{{
-		Kind: ledger.KindEntry, At: at.Add(time.Duration(c.n) * time.Minute),
+	files, _, err := ledger.Append(c.dir, []contract.Record{{
+		Kind: contract.KindEntry, At: at.Add(time.Duration(c.n) * time.Minute),
 		Commit: commit, Branch: branch,
-		Components: map[string]ledger.Component{"api": {Coverage: &ledger.Lines{Covered: 10 + c.n, Total: 100}}},
+		Components: map[string]contract.Component{"api": {Coverage: &contract.Lines{Covered: 10 + c.n, Total: 100}}},
 	}})
 	if err != nil {
 		c.t.Fatalf("the contending run could not append its record: %v", err)
@@ -1218,7 +1218,7 @@ func recordedCommits(t *testing.T, ctx context.Context, dir string, at time.Time
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		var rec ledger.Record
+		var rec contract.Record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			t.Fatalf("a line of %s is not a record: %v", path, err)
 		}
@@ -1386,7 +1386,7 @@ func TestARecordTheLedgerRefusesFailsTheWrite(t *testing.T) {
 	_, err := Write(ctx, clone, "tree1", Snapshot{Coverage: Baseline{"api": entry(30, 100)}},
 		func(string) (Recording, error) {
 			// No commit, which nothing could ever read back.
-			return Recording{Records: []ledger.Record{{Kind: ledger.KindEntry, Branch: "main",
+			return Recording{Records: []contract.Record{{Kind: contract.KindEntry, Branch: "main",
 				At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)}}}, nil
 		})
 	if err == nil {

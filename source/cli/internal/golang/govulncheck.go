@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -77,7 +78,7 @@ type govulncheckFrame struct {
 // A standard-library advisory arrives with a depth-one trace naming `stdlib`,
 // and is located at the `go` directive rather than at a require: the edit that
 // clears it is a toolchain bump.
-func govulncheckFindings(dir string, messages []govulncheckMessage) []finding.Finding {
+func govulncheckFindings(dir string, messages []govulncheckMessage) []contract.Finding {
 	mod := readGoMod(dir)
 	summaries := map[string]*govulncheckOSV{}
 	richest := map[[2]string]*govulncheckFinding{}
@@ -99,11 +100,11 @@ func govulncheckFindings(dir string, messages []govulncheckMessage) []finding.Fi
 		}
 	}
 
-	out := make([]finding.Finding, 0, len(order))
+	out := make([]contract.Finding, 0, len(order))
 	for _, key := range order {
 		id, module := key[0], key[1]
 		f := richest[key]
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateGovulncheck,
 			Path:     goModFile,
 			Line:     mod.Line(module),

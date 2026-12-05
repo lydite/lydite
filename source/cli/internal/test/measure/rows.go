@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/finding"
@@ -56,7 +57,7 @@ func UngatedComposedRow(label string, ms []Measurement, carried map[string]bool,
 // component having an entry in it: an ungated run renders context, and a gated
 // run with no entry renders new. Without the distinction a workflow that never
 // reads a baseline is indistinguishable from one whose every component is new.
-func CRAPRow(m Measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row, []finding.Finding) {
+func CRAPRow(m Measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row, []contract.Finding) {
 	label := "crap(" + m.Name + ")"
 	// A component whose language is unstated — a raw `command:`, which names
 	// no source to walk — is context and never amber: nothing about this
@@ -123,11 +124,11 @@ func CRAPRow(m Measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row,
 // debt would otherwise put every one of them into the document on every run
 // that regressed by one, which is a document that grows with the debt rather
 // than with the change.
-func crapFindings(label string, m Measurement) []finding.Finding {
+func crapFindings(label string, m Measurement) []contract.Finding {
 	over := m.CRAP.Over[:min(len(m.CRAP.Over), WorstOffenders)]
-	out := make([]finding.Finding, 0, len(over))
+	out := make([]contract.Finding, 0, len(over))
 	for _, f := range over {
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:      "crap",
 			Component: m.Name,
 			Row:       label,
@@ -182,7 +183,7 @@ const WorstOffenders = 5
 // — a function renamed or moved would read as one fixed and one introduced. So
 // the row says what is over the threshold now, and any one of them coming under
 // it clears the gate.
-func worstFunctions(findings []finding.Finding, over int) []string {
+func worstFunctions(findings []contract.Finding, over int) []string {
 	out := []string{"the count may not rise; testing or splitting any one of these clears it"}
 	for _, f := range findings {
 		out = append(out, fmt.Sprintf("%s:%d %s", f.Path, f.Line, f.Message))
@@ -477,14 +478,14 @@ func ComposedRow(label string, current []Measurement, carried map[string]bool, b
 // tells it from a neighbour, which the ordinal then supplies. The row has
 // already gated on it, and dropping the claim to protect its identity would
 // hide a failure lydite found.
-func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]int) []finding.Finding {
+func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]int) []contract.Finding {
 	if row.Status != ui.StatusFail {
 		return nil
 	}
-	var out []finding.Finding
+	var out []contract.Finding
 	src := finding.NewSource(dir)
 	for _, run := range coverage.Uncovered(scoped, m.Hits) {
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:      "patch",
 			Component: m.Name,
 			Row:       row.Label,

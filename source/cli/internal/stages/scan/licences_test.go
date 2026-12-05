@@ -15,8 +15,8 @@ import (
 	"lydite/lydite/internal/cargotool"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/fixture"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
@@ -277,7 +277,7 @@ func TestTheGoLicenceGateFailsAndAnchorsTheClaimsTheChangeIntroduced(t *testing.
 	if len(found) != 2 {
 		t.Fatalf("claims = %+v, want one per introduced pair", found)
 	}
-	var anchors []finding.Anchor
+	var anchors []contract.Anchor
 	for _, f := range found {
 		if f.Path != "api/go.mod" {
 			t.Errorf("claim located at %q, want the component's manifest from the scan root", f.Path)
@@ -287,10 +287,10 @@ func TestTheGoLicenceGateFailsAndAnchorsTheClaimsTheChangeIntroduced(t *testing.
 		}
 		anchors = append(anchors, f.Anchor)
 	}
-	if !slices.Contains(anchors, finding.AnchorLine) {
+	if !slices.Contains(anchors, contract.AnchorLine) {
 		t.Fatalf("anchors = %v, want the claim on the line the change touched anchored to it", anchors)
 	}
-	if slices.Contains(anchors, finding.AnchorNowhere) {
+	if slices.Contains(anchors, contract.AnchorNowhere) {
 		t.Fatalf("anchors = %v, want every claim in a file the change touched anchored to it at least", anchors)
 	}
 	if got := worktrees(t, root); got != 1 {
@@ -314,7 +314,7 @@ func TestTheGoLicenceVerdictIsUnreadWhereTheDependenciesCouldNotBeRead(t *testin
 	if len(v.Findings) != 0 {
 		t.Fatalf("claims = %+v, want none from a gate that decided nothing", v.Findings)
 	}
-	if want := []finding.Crash{{Gate: licence.Gate, Component: "api"}}; !slices.Equal(v.Crashes, want) {
+	if want := []contract.Crash{{Gate: licence.Gate, Component: "api"}}; !slices.Equal(v.Crashes, want) {
 		t.Errorf("crashes = %+v, want %+v", v.Crashes, want)
 	}
 }
@@ -388,8 +388,8 @@ func TestTheRustLicenceGateFailsAndAnchorsTheClaimsTheChangeIntroduced(t *testin
 	if found[0].Path != "svc/Cargo.lock" {
 		t.Errorf("claim located at %q, want the component's lockfile from the scan root", found[0].Path)
 	}
-	if found[0].Anchor != finding.AnchorLine {
-		t.Errorf("anchor = %q, want %q — the claim is on the line the change touched", found[0].Anchor, finding.AnchorLine)
+	if found[0].Anchor != contract.AnchorLine {
+		t.Errorf("anchor = %q, want %q — the claim is on the line the change touched", found[0].Anchor, contract.AnchorLine)
 	}
 }
 
@@ -434,7 +434,7 @@ func TestARustComponentsOwnPolicyCountsEveryCrateItRejected(t *testing.T) {
 // once, in the component's own directory, and never in a worktree of the base.
 func TestARustComponentsOwnPolicyIsNeverComparedAgainstTheMergeBase(t *testing.T) {
 	files := map[string]string{
-		"svc/Cargo.lock":            denyProbeLock(t),
+		"svc/Cargo.lock":             denyProbeLock(t),
 		"svc/" + rust.DenyConfigFile: "[licenses]\nallow = [\"MIT\"]\n",
 	}
 	root, baseSHA := licenceBaseRepo(t, files, files)
@@ -492,8 +492,8 @@ func TestTheTypeScriptLicenceGateFailsAndAnchorsTheClaimsTheChangeIntroduced(t *
 		}
 		if f.Line > 0 {
 			direct++
-			if f.Anchor != finding.AnchorLine {
-				t.Errorf("%q anchored %q, want %q — it is on the manifest line the change touched", f.Message, f.Anchor, finding.AnchorLine)
+			if f.Anchor != contract.AnchorLine {
+				t.Errorf("%q anchored %q, want %q — it is on the manifest line the change touched", f.Message, f.Anchor, contract.AnchorLine)
 			}
 			continue
 		}
@@ -502,8 +502,8 @@ func TestTheTypeScriptLicenceGateFailsAndAnchorsTheClaimsTheChangeIntroduced(t *
 		// however much of that manifest the change edited: an anchor here would
 		// put a transitive dependency's claim on a line whose edit does nothing
 		// about it.
-		if f.Anchor != finding.AnchorNowhere {
-			t.Errorf("%q anchored %q, want %q — it is reached only transitively", f.Message, f.Anchor, finding.AnchorNowhere)
+		if f.Anchor != contract.AnchorNowhere {
+			t.Errorf("%q anchored %q, want %q — it is reached only transitively", f.Message, f.Anchor, contract.AnchorNowhere)
 		}
 	}
 	if direct != 1 || transitive != 3 {
@@ -544,7 +544,7 @@ func TestTheTypeScriptLicenceVerdictIsUnreadWhereNoLicenceSourceExists(t *testin
 	if len(v.Findings) != 0 {
 		t.Fatalf("claims = %+v, want none from a gate that decided nothing", v.Findings)
 	}
-	if want := []finding.Crash{{Gate: licence.Gate, Component: "web"}}; !slices.Equal(v.Crashes, want) {
+	if want := []contract.Crash{{Gate: licence.Gate, Component: "web"}}; !slices.Equal(v.Crashes, want) {
 		t.Errorf("crashes = %+v, want %+v", v.Crashes, want)
 	}
 }
@@ -1063,7 +1063,7 @@ func TestLicenceCrashedOnlyWhereTheGateClaimedNothingItCouldStandBehind(t *testi
 		if (len(got) == 1) != tc.want {
 			t.Errorf("verdict %q, err %v: crashed %v, want %v", tc.c.Verdict, tc.err, len(got) == 1, tc.want)
 		}
-		if tc.want && got[0] != (finding.Crash{Gate: licence.Gate, Component: "api"}) {
+		if tc.want && got[0] != (contract.Crash{Gate: licence.Gate, Component: "api"}) {
 			t.Errorf("crash = %+v, want the licence gate naming the component", got[0])
 		}
 	}

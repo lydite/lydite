@@ -9,6 +9,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/golang"
 	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/runner"
@@ -48,7 +49,7 @@ var rulesetMemo = newRulesetCache(computeRulesetIdentity)
 // rulesetIdentity names the ruleset a run over root is measured under, or nil
 // when one of its inputs cannot be resolved; the line on diagnostics names
 // which.
-func rulesetIdentity(root string, diagnostics io.Writer) *ruleset.Identity {
+func rulesetIdentity(root string, diagnostics io.Writer) *contract.Identity {
 	return rulesetMemo.identity(root, diagnostics)
 }
 
@@ -57,15 +58,15 @@ func rulesetIdentity(root string, diagnostics io.Writer) *ruleset.Identity {
 // caller.
 type rulesetCache struct {
 	mu      sync.Mutex
-	byRoot  map[string]*ruleset.Identity
-	compute func(root string, diagnostics io.Writer) *ruleset.Identity
+	byRoot  map[string]*contract.Identity
+	compute func(root string, diagnostics io.Writer) *contract.Identity
 }
 
-func newRulesetCache(compute func(string, io.Writer) *ruleset.Identity) *rulesetCache {
-	return &rulesetCache{byRoot: map[string]*ruleset.Identity{}, compute: compute}
+func newRulesetCache(compute func(string, io.Writer) *contract.Identity) *rulesetCache {
+	return &rulesetCache{byRoot: map[string]*contract.Identity{}, compute: compute}
 }
 
-func (c *rulesetCache) identity(root string, diagnostics io.Writer) *ruleset.Identity {
+func (c *rulesetCache) identity(root string, diagnostics io.Writer) *contract.Identity {
 	key := root
 	if abs, err := filepath.Abs(root); err == nil {
 		key = abs
@@ -82,7 +83,7 @@ func (c *rulesetCache) identity(root string, diagnostics io.Writer) *ruleset.Ide
 
 // copyIdentity hands each caller its own value, so one caller editing what it
 // was given cannot change what the next is answered.
-func copyIdentity(id *ruleset.Identity) *ruleset.Identity {
+func copyIdentity(id *contract.Identity) *contract.Identity {
 	if id == nil {
 		return nil
 	}
@@ -100,8 +101,8 @@ func copyIdentity(id *ruleset.Identity) *ruleset.Identity {
 // A failure is named by its input alone. The loaders' own errors can quote
 // what the file holds — a component's env: values among it — so they never
 // reach diagnostics.
-func computeRulesetIdentity(root string, diagnostics io.Writer) *ruleset.Identity {
-	fail := func(input string) *ruleset.Identity {
+func computeRulesetIdentity(root string, diagnostics io.Writer) *contract.Identity {
+	fail := func(input string) *contract.Identity {
 		_, _ = fmt.Fprintf(diagnostics, "ruleset identity unavailable: %s could not be resolved\n", input)
 		return nil
 	}
@@ -121,5 +122,5 @@ func computeRulesetIdentity(root string, diagnostics io.Writer) *ruleset.Identit
 	if err != nil {
 		return fail("the ruleset digest")
 	}
-	return &ruleset.Identity{Version: build, Hash: hash}
+	return &contract.Identity{Version: build, Hash: hash}
 }

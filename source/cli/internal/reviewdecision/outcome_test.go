@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/depdelta"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/referral"
 )
 
@@ -24,7 +24,7 @@ func statuses(outs []Outcome) [][2]string {
 // the verdict is the worst of them: a failure outranks a referral, a referral
 // outranks a pass, and a concern that never votes moves nothing.
 func TestOutcomesAndTheirVerdict(t *testing.T) {
-	broke := []finding.Finding{{Message: "Removed: Do"}}
+	broke := []contract.Finding{{Message: "Removed: Do"}}
 	exempt := referral.Decision{Exemption: "readme-only"}
 	for _, tc := range []struct {
 		name     string
