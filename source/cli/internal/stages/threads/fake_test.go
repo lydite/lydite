@@ -17,8 +17,8 @@ type threadsFakeRepository struct {
 	t *testing.T
 
 	reviewComments       func(ctx context.Context, number int) ([]threads.Comment, error)
-	createReview         func(ctx context.Context, number int, head string, comments []threads.Create) error
-	createFileComment    func(ctx context.Context, number int, head string, create threads.Create) error
+	createReview         func(ctx context.Context, number int, head string, comments []contract.ThreadCreate) error
+	createFileComment    func(ctx context.Context, number int, head string, create contract.ThreadCreate) error
 	replyToReviewComment func(ctx context.Context, number int, id int64, body string) error
 	deleteReviewComment  func(ctx context.Context, id int64) error
 }
@@ -70,14 +70,14 @@ func (f *threadsFakeRepository) ReviewComments(ctx context.Context, number int) 
 	return f.reviewComments(ctx, number)
 }
 
-func (f *threadsFakeRepository) CreateReview(ctx context.Context, number int, head string, comments []threads.Create) error {
+func (f *threadsFakeRepository) CreateReview(ctx context.Context, number int, head string, comments []contract.ThreadCreate) error {
 	if f.createReview == nil {
 		f.t.Fatal("CreateReview: unexpected call")
 	}
 	return f.createReview(ctx, number, head, comments)
 }
 
-func (f *threadsFakeRepository) CreateFileComment(ctx context.Context, number int, head string, create threads.Create) error {
+func (f *threadsFakeRepository) CreateFileComment(ctx context.Context, number int, head string, create contract.ThreadCreate) error {
 	if f.createFileComment == nil {
 		f.t.Fatal("CreateFileComment: unexpected call")
 	}

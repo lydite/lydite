@@ -11,6 +11,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/runner"
@@ -186,9 +187,9 @@ func TestReconcileSurfacesTakesDirFromTheTreeNotTheDocument(t *testing.T) {
 	dir, base := repo(t, crateBase(crateOptIn),
 		map[string]string{"README.md": "hello again"})
 
-	doc := SurfaceDocument{
+	doc := contract.SurfaceDocument{
 		Base: base,
-		Results: []SurfaceComparison{
+		Results: []contract.SurfaceComparison{
 			{Component: "probe", Dir: "somewhere/else/entirely"},
 		},
 	}
@@ -430,7 +431,7 @@ func TestSurfacesReconcilesADocumentAgainstThisRun(t *testing.T) {
 	}
 
 	clean := filepath.Join(t.TempDir(), "clean.json")
-	if err := WriteSurfaces(clean, base, []SurfaceComparison{{Component: "probe"}}); err != nil {
+	if err := WriteSurfaces(clean, base, []contract.SurfaceComparison{{Component: "probe"}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err = Surfaces(ctx, dir, base, clean, false, noToolchains{}, io.Discard)

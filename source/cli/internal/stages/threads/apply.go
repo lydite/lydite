@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/forge"
-	"lydite/lydite/internal/threads"
 )
 
 // TakeDownIn is the plan whose deletes TakeDown performs.
@@ -14,7 +14,7 @@ type TakeDownIn struct {
 	// Ref is the pull request the deletes are on; only Ref.Number is used.
 	Ref forge.PullRequestRef
 	// Ops is the whole plan; TakeDown reads Ops.Delete.
-	Ops threads.Ops
+	Ops contract.ThreadOps
 }
 
 // TakeDownOut is what the deletes came to.
@@ -70,7 +70,7 @@ func TakeDown(ctx context.Context, in TakeDownIn) (TakeDownOut, error) {
 // answering path. A reply that is itself unfound settles which of the two a
 // 404 was: the comment is gone, the state the delete was asking for, and
 // there is nothing left to say to it.
-func takeDown(ctx context.Context, repository forge.SCMRepository, number int, del threads.Delete) (bool, error) {
+func takeDown(ctx context.Context, repository forge.SCMRepository, number int, del contract.ThreadDelete) (bool, error) {
 	err := repository.DeleteReviewComment(ctx, del.Comment)
 	switch {
 	case err == nil:
@@ -100,7 +100,7 @@ type AnswerIn struct {
 	// Ref is the pull request the replies are on; only Ref.Number is used.
 	Ref forge.PullRequestRef
 	// Ops is the whole plan; Answer reads Ops.Reply.
-	Ops threads.Ops
+	Ops contract.ThreadOps
 }
 
 // Answer replies to every thread the plan leaves standing with something to
@@ -121,7 +121,7 @@ type OpenIn struct {
 	// used, since the head they are anchored to is Ops.Head.
 	Ref forge.PullRequestRef
 	// Ops is the whole plan; Open reads Ops.Create and Ops.Head.
-	Ops threads.Ops
+	Ops contract.ThreadOps
 }
 
 // OpenOut is what Open posted.

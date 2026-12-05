@@ -133,13 +133,13 @@ func runThreadsCmd(t *testing.T, reports []string, opsPath string, apply bool) (
 	return out.String(), errOut.String(), err
 }
 
-func readOps(t *testing.T, path string) threads.Ops {
+func readOps(t *testing.T, path string) contract.ThreadOps {
 	t.Helper()
 	raw, err := os.ReadFile(path) // #nosec G304 -- the path is this test's own temporary directory
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ops threads.Ops
+	var ops contract.ThreadOps
 	if err := json.Unmarshal(raw, &ops); err != nil {
 		t.Fatal(err)
 	}

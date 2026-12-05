@@ -389,9 +389,9 @@ func TestARecordedEntryCarriesTheMutantCounts(t *testing.T) {
 	if _, errOut, err := runTestCmdStreams(t, root, "--gate-coverage", "--json"); err != nil {
 		t.Fatalf("measuring: %v\n%s", err, errOut)
 	}
-	if err := writeMutants(root, mutantsDoc{
+	if err := writeMutants(root, contract.Mutants{
 		Tree:       treeOf(t, root),
-		Components: map[string]mutantCounts{"svc": {Killed: 7, Survived: 0, Unviable: 2, Acknowledged: 1, ElapsedSeconds: 42.5}},
+		Components: map[string]contract.MutantCounts{"svc": {Killed: 7, Survived: 0, Unviable: 2, Acknowledged: 1, ElapsedSeconds: 42.5}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -425,9 +425,9 @@ func TestCountsNamingAnotherTreeAreDroppedRatherThanFailingTheRecording(t *testi
 	if _, errOut, err := runTestCmdStreams(t, root, "--gate-coverage", "--json"); err != nil {
 		t.Fatalf("measuring: %v\n%s", err, errOut)
 	}
-	if err := writeMutants(root, mutantsDoc{
+	if err := writeMutants(root, contract.Mutants{
 		Tree:       "0000000000000000000000000000000000000000",
-		Components: map[string]mutantCounts{"svc": {Killed: 7}},
+		Components: map[string]contract.MutantCounts{"svc": {Killed: 7}},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package reviewstages
 import (
 	"context"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/reviewdecision"
 )
@@ -15,7 +16,7 @@ type DecideIn struct {
 	// Base is the commit ResolveBase resolved.
 	Base string
 	// Surfaces is every opted-in component's comparison.
-	Surfaces []reviewdecision.SurfaceComparison
+	Surfaces []contract.SurfaceComparison
 	// EventPath is the pull request's event payload, already resolved by the
 	// caller, whose title can declare a breaking change. Empty is no pull
 	// request, which a local review has none of.

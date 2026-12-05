@@ -480,11 +480,11 @@ func historyRow(landed []contract.Record, why, failure string) ui.Row {
 // a second time.
 type recordReports struct {
 	measurements map[string]contract.Measurements
-	mutants      map[string]mutantsDoc
+	mutants      map[string]contract.Mutants
 }
 
 func newRecordReports() *recordReports {
-	return &recordReports{measurements: map[string]contract.Measurements{}, mutants: map[string]mutantsDoc{}}
+	return &recordReports{measurements: map[string]contract.Measurements{}, mutants: map[string]contract.Mutants{}}
 }
 
 func (r *recordReports) ReadMeasurements(dir string) (recordstages.Measurements, error) {
@@ -530,7 +530,7 @@ func (r *recordReports) FoldMeasurements(dirs []string) (recordstages.Measuremen
 }
 
 func (r *recordReports) FoldMutants(dirs []string) (recordstages.Mutants, error) {
-	docs := make([]mutantsDoc, 0, len(dirs))
+	docs := make([]contract.Mutants, 0, len(dirs))
 	for _, dir := range dirs {
 		doc, ok := r.mutants[dir]
 		if !ok {
@@ -563,7 +563,7 @@ func recordedMeasurements(doc contract.Measurements) recordstages.Measurements {
 }
 
 // recordedMutants is doc as a recording reads it.
-func recordedMutants(doc mutantsDoc) recordstages.Mutants {
+func recordedMutants(doc contract.Mutants) recordstages.Mutants {
 	components := make(map[string]recordstages.MutantCounts, len(doc.Components))
 	for name, c := range doc.Components {
 		components[name] = recordstages.MutantCounts{

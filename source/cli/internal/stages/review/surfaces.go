@@ -15,6 +15,7 @@ import (
 	"context"
 	"io"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/reviewdecision"
 )
 
@@ -72,7 +73,7 @@ type SurfacesIn struct {
 
 // SurfacesOut is every opted-in component's comparison.
 type SurfacesOut struct {
-	Surfaces []reviewdecision.SurfaceComparison
+	Surfaces []contract.SurfaceComparison
 }
 
 // Surfaces reads every opted-in component's comparison from SurfacesDocument,
@@ -108,7 +109,7 @@ type CompareSurfacesIn struct {
 
 // CompareSurfacesOut is every opted-in component's raw comparison.
 type CompareSurfacesOut struct {
-	Surfaces []reviewdecision.SurfaceComparison
+	Surfaces []contract.SurfaceComparison
 }
 
 // CompareSurfaces makes every opted-in component's comparison and nothing
@@ -131,7 +132,7 @@ type WriteSurfacesIn struct {
 	// Base is the commit the comparisons ran against, recorded with them so
 	// the reader reconciles against the base they actually ran against.
 	Base     string
-	Surfaces []reviewdecision.SurfaceComparison
+	Surfaces []contract.SurfaceComparison
 }
 
 // WriteSurfaces records the comparison as the document `review --surfaces`

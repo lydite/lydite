@@ -411,7 +411,7 @@ func TestFindingsCrossShardsInReportsOrderNotDeclarationOrder(t *testing.T) {
 // incompleteShard writes one shard's report directory the way a run the
 // deadline stopped leaves it: a report marked incomplete, its rows, and the
 // counts beside it — or none, when counts is nil.
-func incompleteShard(t *testing.T, counts *mutantsDoc, rows ...ui.Row) string {
+func incompleteShard(t *testing.T, counts *contract.Mutants, rows ...ui.Row) string {
 	t.Helper()
 	dir := t.TempDir()
 	rep := ui.NewReport("mutation")
@@ -443,17 +443,17 @@ func incompleteShard(t *testing.T, counts *mutantsDoc, rows ...ui.Row) string {
 
 // incompleteCountsOf is the counts document of a shard whose component a the
 // deadline stopped with measured of wanted mutants decided, s counting them.
-func incompleteCountsOf(s mutation.Summary, measured, wanted int) *mutantsDoc {
+func incompleteCountsOf(s mutation.Summary, measured, wanted int) *contract.Mutants {
 	counts := mutation.CountsOf(s, 7*time.Second)
-	counts.Incomplete = &mutation.IncompleteCounts{Measured: measured, Wanted: wanted}
-	return &mutantsDoc{Tree: "abc", IncompleteComponents: map[string]mutantCounts{"a": counts}}
+	counts.Incomplete = &contract.IncompleteCounts{Measured: measured, Wanted: wanted}
+	return &contract.Mutants{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"a": counts}}
 }
 
 // completeShardB is a shard that mutated b to the end and killed everything.
 func completeShardB(t *testing.T) string {
 	t.Helper()
 	return countsShard(t,
-		mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
+		contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
 		ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"})
 }
 
@@ -480,7 +480,7 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 		{
 			name: "every shard complete",
 			shard: func(t *testing.T) string {
-				return countsShard(t, mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 2, ElapsedSeconds: 7}}},
+				return countsShard(t, contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 2, ElapsedSeconds: 7}}},
 					ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "2 of 2 mutant(s) killed in 7s"})
 			},
 			wantExit: ui.ExitPass, wantStatus: ui.StatusPass,
@@ -509,7 +509,7 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 		{
 			name: "a shard the deadline stopped before its baseline",
 			shard: func(t *testing.T) string {
-				return incompleteShard(t, &mutantsDoc{Tree: "abc"}, unmeasuredRow(mutationLabel("a"),
+				return incompleteShard(t, &contract.Mutants{Tree: "abc"}, unmeasuredRow(mutationLabel("a"),
 					"the run reached its deadline before this component's baseline suite ran, rerun to resume"))
 			},
 			wantExit: ui.ExitIncomplete, wantStatus: ui.StatusUnmeasured,
@@ -597,7 +597,7 @@ func TestTheFoldNeverReadsAnIncompleteRowBackAsAScore(t *testing.T) {
 	// and says why.
 	row, _ := kindRow(mutationIncomplete("a", mutation.Summary{Killed: 2}, nil, 2, 5), false)
 	decl := component.File{Components: []component.Component{{Name: "a"}}}
-	folded := foldedMutationRow([]shardInput{{read: true, doc: ui.Document{Rows: []ui.Row{row}}}}, mutantsDoc{}, decl)
+	folded := foldedMutationRow([]shardInput{{read: true, doc: ui.Document{Rows: []ui.Row{row}}}}, contract.Mutants{}, decl)
 	if folded.Value != "no component was mutated" || !detailSaying(folded, "1 component(s) stopped") {
 		t.Errorf("summary = %+v, want no score and the unfinished component named", folded)
 	}
@@ -638,7 +638,7 @@ func TestEveryIncompleteRowIsRecognisedAsIncomplete(t *testing.T) {
 func rulesetShard(t *testing.T, name string, report, counts *contract.Identity) string {
 	t.Helper()
 	dir := countsShard(t,
-		mutantsDoc{Tree: "abc", Ruleset: counts, Components: map[string]mutantCounts{name: {Killed: 1, ElapsedSeconds: 1}}},
+		contract.Mutants{Tree: "abc", Ruleset: counts, Components: map[string]contract.MutantCounts{name: {Killed: 1, ElapsedSeconds: 1}}},
 		mutationRowOf(name))
 	stampReport(t, dir, "mutation", report)
 	return dir

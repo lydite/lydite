@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/reviewdecision"
 )
 
@@ -42,12 +43,12 @@ func TestResolveBasePropagatesARefusal(t *testing.T) {
 // review is refused and reported uncomputable; unset, it is attempted. Both
 // stages that can make a comparison take it from In, never decide it.
 func TestSurfaceStagesTakeTheGuardFromIn(t *testing.T) {
-	stages := map[string]func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]reviewdecision.SurfaceComparison, error){
-		"Surfaces": func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]reviewdecision.SurfaceComparison, error) {
+	stages := map[string]func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]contract.SurfaceComparison, error){
+		"Surfaces": func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]contract.SurfaceComparison, error) {
 			out, err := Surfaces(ctx, SurfacesIn{Dir: dir, Base: base, GuardCredential: guard, Toolchains: tc, Progress: io.Discard})
 			return out.Surfaces, err
 		},
-		"CompareSurfaces": func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]reviewdecision.SurfaceComparison, error) {
+		"CompareSurfaces": func(ctx context.Context, dir, base string, guard bool, tc reviewdecision.Toolchains) ([]contract.SurfaceComparison, error) {
 			out, err := CompareSurfaces(ctx, CompareSurfacesIn{Dir: dir, Base: base, GuardCredential: guard, Toolchains: tc, Progress: io.Discard})
 			return out.Surfaces, err
 		},
@@ -84,7 +85,7 @@ func TestSurfaceStagesTakeTheGuardFromIn(t *testing.T) {
 func TestSurfacesReadsADocumentInsteadOfComparing(t *testing.T) {
 	dir, shas := checkout(t, crateBase(), map[string]string{"probe/src/lib.rs": "pub fn other() {}\n"})
 	document := filepath.Join(t.TempDir(), "surfaces.json")
-	written := []reviewdecision.SurfaceComparison{{Component: "probe", Dir: "probe", Uncomputable: "from the document"}}
+	written := []contract.SurfaceComparison{{Component: "probe", Dir: "probe", Uncomputable: "from the document"}}
 	if err := reviewdecision.WriteSurfaces(document, shas[0], written); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func TestCompareSurfacesPropagatesAnError(t *testing.T) {
 // the base and every result.
 func TestWriteSurfacesRecordsTheDocumentReviewReads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "surfaces.json")
-	results := []reviewdecision.SurfaceComparison{{Component: "probe", Dir: "probe", Skipped: []string{"a"}}}
+	results := []contract.SurfaceComparison{{Component: "probe", Dir: "probe", Skipped: []string{"a"}}}
 	if _, err := WriteSurfaces(context.Background(), WriteSurfacesIn{Path: path, Base: "abc123", Surfaces: results}); err != nil {
 		t.Fatalf("WriteSurfaces: %v", err)
 	}

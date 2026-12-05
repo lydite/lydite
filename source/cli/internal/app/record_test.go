@@ -425,7 +425,7 @@ func TestEachReportDirectorySaysWhatItHeldAndWhatWouldNotParse(t *testing.T) {
 		// Every document there and readable.
 		whole := filepath.Join(t.TempDir(), "report-directory-holding-every-document")
 		recordCmdWriteMeasured(t, whole, recordCmdMeasured(t, root))
-		if err := writeMutants(whole, mutantsDoc{Tree: tree, Components: map[string]mutantCounts{"svc": {Killed: 3}}}); err != nil {
+		if err := writeMutants(whole, contract.Mutants{Tree: tree, Components: map[string]contract.MutantCounts{"svc": {Killed: 3}}}); err != nil {
 			t.Fatal(err)
 		}
 		scanDocument(t, reportsDir(whole), nil, gosecFinding("svc", "sha1.New()"))
@@ -552,7 +552,7 @@ func TestTheReportReaderFoldsWhatItReadRatherThanReadingAgain(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeMutants(root, mutantsDoc{Tree: "deadbeef", Components: map[string]mutantCounts{
+	if err := writeMutants(root, contract.Mutants{Tree: "deadbeef", Components: map[string]contract.MutantCounts{
 		"svc": {Killed: 1, TimedOut: 2, OutOfMemory: 3, Survived: 4, Unviable: 5, Acknowledged: 6, ElapsedSeconds: 7.5},
 	}}); err != nil {
 		t.Fatal(err)

@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/forge"
-	"lydite/lydite/internal/threads"
 )
 
 var (
@@ -36,10 +36,10 @@ func (r *recorder) repository(t *testing.T, errs map[string]error) *threadsFakeR
 		replyToReviewComment: func(_ context.Context, number int, id int64, body string) error {
 			return note(fmt.Sprintf("reply %d#%d %s", number, id, body))
 		},
-		createReview: func(_ context.Context, number int, head string, comments []threads.Create) error {
+		createReview: func(_ context.Context, number int, head string, comments []contract.ThreadCreate) error {
 			return note(fmt.Sprintf("review %d@%s %d", number, head, len(comments)))
 		},
-		createFileComment: func(_ context.Context, number int, head string, create threads.Create) error {
+		createFileComment: func(_ context.Context, number int, head string, create contract.ThreadCreate) error {
 			return note(fmt.Sprintf("file %d@%s %s", number, head, create.Path))
 		},
 	}
@@ -52,7 +52,7 @@ func TestADeleteRefusedWith403Or404IsAnsweredOncePerThread(t *testing.T) {
 		"delete 2": forbidden,
 		"delete 3": notFound,
 	})
-	ops := threads.Ops{Delete: []threads.Delete{
+	ops := contract.ThreadOps{Delete: []contract.ThreadDelete{
 		{Comment: 1, Refused: "cannot delete"},
 		// The same thread's second comment carries nothing to say.
 		{Comment: 2},
@@ -79,7 +79,7 @@ func TestAnAnswerToACommentAlreadyGoneIsNotAFailure(t *testing.T) {
 		"delete 1":                notFound,
 		"reply 7#1 cannot delete": notFound,
 	})
-	ops := threads.Ops{Delete: []threads.Delete{{Comment: 1, Refused: "cannot delete"}}}
+	ops := contract.ThreadOps{Delete: []contract.ThreadDelete{{Comment: 1, Refused: "cannot delete"}}}
 
 	out, err := TakeDown(context.Background(), TakeDownIn{Repository: repository, Ref: forge.PullRequestRef{Number: 7}, Ops: ops})
 	if err != nil {
@@ -96,7 +96,7 @@ func TestADeleteErrorThatIsNotARefusalCarriesTheEarlierAnswers(t *testing.T) {
 		"delete 1": forbidden,
 		"delete 2": serverErr,
 	})
-	ops := threads.Ops{Delete: []threads.Delete{
+	ops := contract.ThreadOps{Delete: []contract.ThreadDelete{
 		{Comment: 1, Refused: "cannot delete"},
 		{Comment: 2, Refused: "cannot delete"},
 		{Comment: 3},
@@ -127,7 +127,7 @@ func TestAnAnswerThatFailsOtherThanUnfoundIsATakeDownError(t *testing.T) {
 		"delete 1":                forbidden,
 		"reply 7#1 cannot delete": serverErr,
 	})
-	ops := threads.Ops{Delete: []threads.Delete{{Comment: 1, Refused: "cannot delete"}}}
+	ops := contract.ThreadOps{Delete: []contract.ThreadDelete{{Comment: 1, Refused: "cannot delete"}}}
 
 	_, err := TakeDown(context.Background(), TakeDownIn{Repository: repository, Ref: forge.PullRequestRef{Number: 7}, Ops: ops})
 	var failed *TakeDownError
@@ -142,7 +142,7 @@ func TestAnAnswerThatFailsOtherThanUnfoundIsATakeDownError(t *testing.T) {
 func TestAnswerRepliesInOrderAndStopsAtTheFirstFailure(t *testing.T) {
 	var r recorder
 	repository := r.repository(t, map[string]error{"reply 7#2 second": serverErr})
-	ops := threads.Ops{Reply: []threads.Reply{
+	ops := contract.ThreadOps{Reply: []contract.ThreadReply{
 		{Comment: 1, Body: "first"},
 		{Comment: 2, Body: "second"},
 		{Comment: 3, Body: "third"},
@@ -157,8 +157,8 @@ func TestAnswerRepliesInOrderAndStopsAtTheFirstFailure(t *testing.T) {
 	}
 }
 
-func creates() []threads.Create {
-	return []threads.Create{
+func creates() []contract.ThreadCreate {
+	return []contract.ThreadCreate{
 		{Fingerprint: "a", Path: "a.go", Line: 1, Subject: "line"},
 		{Fingerprint: "b", Path: "b.go", Subject: "file"},
 		{Fingerprint: "c", Path: "c.go", Line: 2, Subject: "line"},
@@ -169,7 +169,7 @@ func creates() []threads.Create {
 func TestOpenHandsTheReviewEveryCreateThenPostsEachFileComment(t *testing.T) {
 	var r recorder
 	repository := r.repository(t, nil)
-	ops := threads.Ops{Head: "abc123", Create: creates()}
+	ops := contract.ThreadOps{Head: "abc123", Create: creates()}
 
 	out, err := Open(context.Background(), OpenIn{Repository: repository, Ref: forge.PullRequestRef{Number: 7}, Ops: ops})
 	if err != nil {
@@ -188,7 +188,7 @@ func TestARefusedReviewLosesEveryClaim(t *testing.T) {
 	var r recorder
 	refused := &forge.APIError{Status: http.StatusUnprocessableEntity, Body: "Validation Failed"}
 	repository := r.repository(t, map[string]error{"review 7@abc123 4": refused})
-	ops := threads.Ops{Head: "abc123", Create: creates()}
+	ops := contract.ThreadOps{Head: "abc123", Create: creates()}
 
 	_, err := Open(context.Background(), OpenIn{Repository: repository, Ref: forge.PullRequestRef{Number: 7}, Ops: ops})
 	var failed *OpenError
@@ -212,7 +212,7 @@ func TestARefusedReviewLosesEveryClaim(t *testing.T) {
 func TestARefusedFileCommentLosesOnlyWhatDidNotLand(t *testing.T) {
 	var r recorder
 	repository := r.repository(t, map[string]error{"file 7@abc123 d.go": serverErr})
-	ops := threads.Ops{Head: "abc123", Create: creates()}
+	ops := contract.ThreadOps{Head: "abc123", Create: creates()}
 
 	_, err := Open(context.Background(), OpenIn{Repository: repository, Ref: forge.PullRequestRef{Number: 7}, Ops: ops})
 	var failed *OpenError
@@ -233,11 +233,11 @@ func TestARefusedFileCommentLosesOnlyWhatDidNotLand(t *testing.T) {
 func TestApplyingWritesDeletesThenRepliesThenTheReviewThenFileComments(t *testing.T) {
 	var r recorder
 	repository := r.repository(t, map[string]error{"delete 1": forbidden})
-	ops := threads.Ops{
+	ops := contract.ThreadOps{
 		Head:   "abc123",
-		Create: []threads.Create{{Path: "a.go", Line: 1, Subject: "line"}, {Path: "b.go", Subject: "file"}},
-		Reply:  []threads.Reply{{Comment: 5, Body: "fixed"}},
-		Delete: []threads.Delete{{Comment: 1, Refused: "cannot delete"}, {Comment: 2}},
+		Create: []contract.ThreadCreate{{Path: "a.go", Line: 1, Subject: "line"}, {Path: "b.go", Subject: "file"}},
+		Reply:  []contract.ThreadReply{{Comment: 5, Body: "fixed"}},
+		Delete: []contract.ThreadDelete{{Comment: 1, Refused: "cannot delete"}, {Comment: 2}},
 	}
 	ctx := context.Background()
 

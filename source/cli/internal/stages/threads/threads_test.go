@@ -103,12 +103,12 @@ func TestPlanIsTheDeltaBetweenTheClaimsAndTheThreads(t *testing.T) {
 	}
 }
 
-func sampleOps() threads.Ops {
-	return threads.Ops{
+func sampleOps() contract.ThreadOps {
+	return contract.ThreadOps{
 		Version: threads.Version, PullRequest: 7, Head: "abc123",
-		Create: []threads.Create{{Fingerprint: "fp", Path: "a.go", Line: 3, Subject: "line", Body: "b"}},
-		Reply:  []threads.Reply{{Comment: 2, Body: "r"}},
-		Delete: []threads.Delete{{Comment: 1, Refused: "x"}},
+		Create: []contract.ThreadCreate{{Fingerprint: "fp", Path: "a.go", Line: 3, Subject: "line", Body: "b"}},
+		Reply:  []contract.ThreadReply{{Comment: 2, Body: "r"}},
+		Delete: []contract.ThreadDelete{{Comment: 1, Refused: "x"}},
 	}
 }
 
