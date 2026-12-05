@@ -30,7 +30,7 @@ func over(name string, n int) measurement {
 		m.CRAP.Over = append(m.CRAP.Over, crap.Function{
 			Name: "F" + string(rune('A'+i)), File: name + "/lib.go", Line: 10 * (i + 1),
 			Complexity: 12, Value: float64(200 - i),
-			Lines: coverage.LineCount{Covered: 0, Total: 20},
+			Lines: contract.LineCount{Covered: 0, Total: 20},
 		})
 	}
 	return m
@@ -217,8 +217,8 @@ func TestEveryProducerNumbersItsClaims(t *testing.T) {
 	t.Parallel()
 	m := measured("api", runner.Go, 1, 4)
 	m.CRAP = crap.Report{Scored: 2, Worst: 90, Over: []crap.Function{
-		{Name: "F", File: "a.go", Line: 1, Complexity: 12, Lines: coverage.LineCount{Total: 20}},
-		{Name: "F", File: "a.go", Line: 90, Complexity: 12, Lines: coverage.LineCount{Total: 20}},
+		{Name: "F", File: "a.go", Line: 1, Complexity: 12, Lines: contract.LineCount{Total: 20}},
+		{Name: "F", File: "a.go", Line: 90, Complexity: 12, Lines: contract.LineCount{Total: 20}},
 	}}
 	_, findings := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0}}, true)
 

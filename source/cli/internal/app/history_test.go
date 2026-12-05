@@ -454,7 +454,7 @@ func TestCountsNamingAnotherTreeAreDroppedRatherThanFailingTheRecording(t *testi
 // about a document nothing was expected to write.
 func TestMeasurementsWithNoCountsBesideThemRecordAsTheyAlwaysDid(t *testing.T) {
 	root := t.TempDir()
-	if err := writeMeasurements(root, measurementsDoc{Tree: "deadbeef"}); err != nil {
+	if err := writeMeasurements(root, contract.Measurements{Tree: "deadbeef"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -553,8 +553,8 @@ func TestARecordingWithNoBranchSaysWhichFlagNamesIt(t *testing.T) {
 // make the history claim a measurement that was never taken.
 func TestHistoryIsNotAppendedForAFoldWithNoScalars(t *testing.T) {
 	inputs, err := recordstages.ComposeLedgerInputs(context.Background(), recordstages.ComposeLedgerInputsIn{
-		Folded: recordedMeasurements(measurementsDoc{Components: map[string]componentMeasurement{
-			"api": {Entry: gitstate.Entry{Producer: "go 1.26"}},
+		Folded: recordedMeasurements(contract.Measurements{Components: map[string]contract.ComponentMeasurement{
+			"api": {Entry: contract.Entry{Producer: "go 1.26"}},
 		}}),
 	})
 	if err != nil {
@@ -898,7 +898,7 @@ func TestARootScopedClaimIsRecordedWithItsGateSwitchedOff(t *testing.T) {
 // every recording — which is how a detail line stops being read.
 func TestAReportDirectoryWithNoScanDocumentSaysNothingAboutOne(t *testing.T) {
 	root := t.TempDir()
-	if err := writeMeasurements(root, measurementsDoc{Tree: "deadbeef"}); err != nil {
+	if err := writeMeasurements(root, contract.Measurements{Tree: "deadbeef"}); err != nil {
 		t.Fatal(err)
 	}
 	rows := recordReadRows(t, reportsDir(root))
@@ -922,7 +922,7 @@ func TestADocumentThatWillNotParseIsReportedRatherThanReadAsAbsent(t *testing.T)
 	// yields its components, so the row is context and the reason travels in
 	// its detail rather than being the whole of it.
 	root := t.TempDir()
-	if err := writeMeasurements(root, measurementsDoc{Tree: "deadbeef"}); err != nil {
+	if err := writeMeasurements(root, contract.Measurements{Tree: "deadbeef"}); err != nil {
 		t.Fatal(err)
 	}
 	dir := reportsDir(root)

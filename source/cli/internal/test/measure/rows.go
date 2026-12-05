@@ -207,7 +207,7 @@ func worstFunctions(findings []contract.Finding, over int) []string {
 // whose raw-command components cannot be scored is not reported as two thirds
 // ungated. It is the same rule `gateable` applies to a composed coverage
 // figure.
-func CRAPSummaryRow(scorable int, scored, carried []gitstate.CRAPEntry) (ui.Row, bool) {
+func CRAPSummaryRow(scorable int, scored, carried []contract.CRAPEntry) (ui.Row, bool) {
 	// Nothing lydite could score, so there is no figure and no gap. A row here
 	// would report a repository that declares no language as ungated, which is
 	// a property of the metric rather than of the run.
@@ -247,7 +247,7 @@ func CRAPSummaryRow(scorable int, scored, carried []gitstate.CRAPEntry) (ui.Row,
 // an ungated run has neither and carries nothing.
 func CRAPSummaryOf(ms []Measurement, carried map[string]bool, anchor gitstate.CRAPBaseline) (ui.Row, bool) {
 	scorable := 0
-	var scored, inherited []gitstate.CRAPEntry
+	var scored, inherited []contract.CRAPEntry
 	for _, m := range ms {
 		if !m.Scorable() {
 			continue
@@ -272,9 +272,9 @@ func CRAPSummaryOf(ms []Measurement, carried map[string]bool, anchor gitstate.CR
 // hands `lydite test merge` are counted from it — and two copies that agreed
 // today would come apart the day one learned something, leaving the same tree
 // reporting one figure sharded and another unsharded.
-func carriedScore(m Measurement, carried map[string]bool, anchor gitstate.CRAPBaseline) (gitstate.CRAPEntry, bool) {
+func carriedScore(m Measurement, carried map[string]bool, anchor gitstate.CRAPBaseline) (contract.CRAPEntry, bool) {
 	if m.Scored() || !carried[m.Name] {
-		return gitstate.CRAPEntry{}, false
+		return contract.CRAPEntry{}, false
 	}
 	e, ok := anchor[m.Name]
 	return e, ok
@@ -326,10 +326,10 @@ func ComponentRow(m Measurement, baseline gitstate.Baseline, tolerance float64) 
 // Anything else answers with the zero entry, which is not Measured — so every
 // caller's existing "no baseline" path renders it as new without a second rule
 // about what an incomparable baseline means.
-func ComparableBase(m Measurement, baseline gitstate.Baseline) (gitstate.Entry, bool) {
+func ComparableBase(m Measurement, baseline gitstate.Baseline) (contract.Entry, bool) {
 	b, ok := baseline[m.Name]
 	if !ok || !b.Measured() || b.Producer != m.Producer {
-		return gitstate.Entry{}, false
+		return contract.Entry{}, false
 	}
 	return b, true
 }
@@ -412,7 +412,7 @@ func ComposedRow(label string, current []Measurement, carried map[string]bool, b
 	if !lines.Measured() {
 		return UnmeasuredRow(label, "no component in it produced a Measurement")
 	}
-	var baseLines coverage.LineCount
+	var baseLines contract.LineCount
 	covered := 0
 	var missing, reinstrumented []string
 	for _, m := range current {
@@ -541,7 +541,7 @@ type PatchPart struct {
 	Lang  runner.Lang
 	Hit   int
 	Total int
-	Base  coverage.LineCount
+	Base  contract.LineCount
 }
 
 // ComposedPatchRow gates a language's, or the repository's, changed lines.
@@ -566,7 +566,7 @@ type PatchPart struct {
 // nothing to the comparison, which would read as movement nobody caused.
 func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row {
 	var hit, total int
-	var base coverage.LineCount
+	var base contract.LineCount
 	var missing []string
 	for _, p := range parts {
 		hit += p.Hit
@@ -596,7 +596,7 @@ func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row
 // own aggregate baseline: patch coverage has no baseline of its own, and its
 // tolerance is deliberately separate, so loosening the noisy aggregate knob
 // never weakens the untested-new-code check.
-func PatchRow(label string, hit, total int, base coverage.LineCount, tolerance float64) ui.Row {
+func PatchRow(label string, hit, total int, base contract.LineCount, tolerance float64) ui.Row {
 	pct := float64(hit) / float64(total) * 100
 	counts := fmt.Sprintf("%.1f%% (%d/%d new lines)", pct, hit, total)
 	switch {
@@ -764,8 +764,8 @@ func regressedBeyond(cur, base, tolerance float64) bool {
 // composed sums the counts of every measured component the predicate selects,
 // splitting the contributors into those this run measured and those whose
 // counts were carried forward from the baseline.
-func composed(ms []Measurement, carried map[string]bool, in func(Measurement) bool) (coverage.LineCount, int, int) {
-	var lines coverage.LineCount
+func composed(ms []Measurement, carried map[string]bool, in func(Measurement) bool) (contract.LineCount, int, int) {
+	var lines contract.LineCount
 	fresh, old := 0, 0
 	for _, m := range ms {
 		if !in(m) || !m.Lines.Measured() {
@@ -825,14 +825,14 @@ func RepoLabel(metric string) string { return metric + "(repo)" }
 // and the counts it came from. The counts are there because they are what the
 // baseline stores and what the composed figures are summed from — a reader
 // checking a composed number against its parts needs both.
-func LineValue(c coverage.LineCount) string {
+func LineValue(c contract.LineCount) string {
 	return fmt.Sprintf("%.1f%% (%d/%d lines)", c.Percent(), c.Covered, c.Total)
 }
 
 // composedValue renders a language or global figure, and says what it is made
 // of. A composed figure that does not say how much of it this run measured is
 // indistinguishable from one that measured everything.
-func composedValue(lines coverage.LineCount, measured, carried, total int) string {
+func composedValue(lines contract.LineCount, measured, carried, total int) string {
 	if carried == 0 {
 		return fmt.Sprintf("%s, %d of %d component(s)", LineValue(lines), measured, total)
 	}

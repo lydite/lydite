@@ -15,8 +15,6 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
-	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ui"
 )
 
@@ -36,7 +34,7 @@ func mergeRepo(t *testing.T) string {
 
 // shardDir writes one shard's report directory: the document it rendered, and
 // the measurements it took.
-func shardDir(t *testing.T, rows []ui.Row, doc *measurementsDoc) string {
+func shardDir(t *testing.T, rows []ui.Row, doc *contract.Measurements) string {
 	t.Helper()
 	dir := t.TempDir()
 	rep := ui.NewReport("test")
@@ -99,10 +97,10 @@ func shardOf(t *testing.T, name string, covered, total int) string {
 			ungatedFlaky(name),
 			{Status: ui.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
 		},
-		&measurementsDoc{Tree: "tree", Gated: true, Components: map[string]componentMeasurement{
+		&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 			name: {
-				Entry: gitstate.Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: "go"},
-				Base:  &gitstate.Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: "go"},
+				Entry: contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go"},
+				Base:  &contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go"},
 			},
 		}})
 }
@@ -324,10 +322,10 @@ func TestMergeHoldsTheFloorAgainstWhatTheShardsMeasured(t *testing.T) {
 			ungatedFlaky("b"),
 			{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
 		},
-		&measurementsDoc{Tree: "tree", Components: map[string]componentMeasurement{
+		&contract.Measurements{Tree: "tree", Components: map[string]contract.ComponentMeasurement{
 			// Well below the floor, and carried: the shard that owns b never
 			// ran it, so no floor(b) row exists anywhere.
-			"b": {Entry: gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 10}, Producer: "go"}, Carried: true},
+			"b": {Entry: contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 10}, Producer: "go"}, Carried: true},
 		}})
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 9, 10), carried)
 	if err != nil {
@@ -352,9 +350,9 @@ func TestMergeDoesNotGateWhatTheShardsDidNot(t *testing.T) {
 				ungatedFlaky(name),
 				{Status: ui.StatusContext, Label: "coverage(" + name + ")", Value: "measured"},
 			},
-			&measurementsDoc{Tree: "tree", Components: map[string]componentMeasurement{
-				name: {Entry: gitstate.Entry{
-					LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: "go"}},
+			&contract.Measurements{Tree: "tree", Components: map[string]contract.ComponentMeasurement{
+				name: {Entry: contract.Entry{
+					LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go"}},
 			}})
 	}
 	out, err := runMergeCmd(t, root, ungated("a", 1, 2), ungated("b", 3, 4))
@@ -481,7 +479,7 @@ func TestMergeReportsAFoldWithNothingToRecord(t *testing.T) {
 	barren := func(name string) string {
 		return shardDir(t,
 			[]ui.Row{{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"}, ungatedFlaky(name)},
-			&measurementsDoc{Tree: "tree", Gated: true, Reason: "no component produced a measurement"})
+			&contract.Measurements{Tree: "tree", Gated: true, Reason: "no component produced a measurement"})
 	}
 	out, err := runMergeCmd(t, root, barren("a"), barren("b"))
 	if err != nil {
@@ -506,7 +504,7 @@ func TestMergeDoesNotPromiseARecordingThatWillBeRefused(t *testing.T) {
 		ungatedFlaky("b"),
 		// b ran and its report was unreadable, so it contributes no entry.
 		{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the coverage report lists no coverable line"},
-	}, &measurementsDoc{Tree: "tree", Gated: true, Components: map[string]componentMeasurement{}})
+	}, &contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{}})
 
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 1, 2), partial)
 	if err != nil {
@@ -725,11 +723,11 @@ func TestMergeSumsTheScoresNoShardCanAnswerFor(t *testing.T) {
 				{Status: ui.StatusPass, Label: "crap(" + name + ")",
 					Value: fmt.Sprintf("%d function(s) above 30, worst %.1f, baseline %d", above, worst, above)},
 			},
-			&measurementsDoc{Tree: "tree", Gated: true, Components: map[string]componentMeasurement{
+			&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 				name: {
-					Entry: gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go"},
-					Base:  &gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go"},
-					CRAP:  &gitstate.CRAPEntry{Above: above, Worst: worst, Producer: "go"},
+					Entry: contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"},
+					Base:  &contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"},
+					CRAP:  &contract.CRAPEntry{Above: above, Worst: worst, Producer: "go"},
 				},
 			}})
 	}
@@ -747,11 +745,11 @@ func TestMergeSumsTheScoresNoShardCanAnswerFor(t *testing.T) {
 			{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
 			{Status: ui.StatusUnmeasured, Label: "crap(b)", Value: "not measured — the component was not selected for this run"},
 		},
-		&measurementsDoc{Tree: "tree", Gated: true, Components: map[string]componentMeasurement{
+		&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 			"b": {
-				Entry:   gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go"},
+				Entry:   contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"},
 				Carried: true,
-				CRAP:    &gitstate.CRAPEntry{Above: 2, Worst: 156.3, Producer: "go"},
+				CRAP:    &contract.CRAPEntry{Above: 2, Worst: 156.3, Producer: "go"},
 			},
 		}})
 	withCarried, err := runMergeCmd(t, root, shard("a", 3, 41.5), carried)
@@ -818,11 +816,11 @@ func TestMergeCountsARustComponentTowardTheDenominatorEvenUnmeasured(t *testing.
 		},
 		// web is declared but absent from every document's Components map — the
 		// case the fold's declaration-based count exists for.
-		&measurementsDoc{Tree: "tree", Gated: true, Components: map[string]componentMeasurement{
+		&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 			"svc": {
-				Entry: gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go"},
-				Base:  &gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go"},
-				CRAP:  &gitstate.CRAPEntry{Above: 3, Worst: 41.5, Producer: "go"},
+				Entry: contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"},
+				Base:  &contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"},
+				CRAP:  &contract.CRAPEntry{Above: 3, Worst: 41.5, Producer: "go"},
 			},
 		}})
 

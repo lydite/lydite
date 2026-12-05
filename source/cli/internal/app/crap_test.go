@@ -11,6 +11,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/executil"
@@ -67,7 +68,7 @@ func TestAFailingRowNamesTheFunctionsToActOn(t *testing.T) {
 	m := measured("api", runner.Go, 9, 10)
 	m.CRAP = crap.Report{Scored: 9, Worst: 156.3, Over: []crap.Function{
 		{Name: "Tangled", File: "api/lib.go", Line: 42, Complexity: 12, Value: 156.3,
-			Lines: coverage.LineCount{Covered: 0, Total: 20}},
+			Lines: contract.LineCount{Covered: 0, Total: 20}},
 	}}
 	row, _ := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0}}, true)
 	if row.Status != ui.StatusFail {
@@ -126,7 +127,7 @@ func TestAFailingRowNamesTheWorstFewAndCountsTheRest(t *testing.T) {
 			m.CRAP.Over = append(m.CRAP.Over, crap.Function{
 				Name: fmt.Sprintf("F%d", i), File: "api/lib.go", Line: i + 1,
 				Complexity: 12, Value: float64(200 - i),
-				Lines: coverage.LineCount{Covered: 0, Total: 20},
+				Lines: contract.LineCount{Covered: 0, Total: 20},
 			})
 		}
 		row, _ := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0}}, true)
@@ -326,7 +327,7 @@ func TestOnlyAnUnselectedComponentCarriesItsScoreForward(t *testing.T) {
 	unscorable := measured("unscorable", runner.Go, 9, 10)
 	unscorable.CRAPWhy = "parsing unscorable/lib.go to score its functions: expected ';'"
 	record["unscorable"] = entry(9, 10)
-	anchor["unscorable"] = gitstate.CRAPEntry{Above: 3, Worst: 70}
+	anchor["unscorable"] = contract.CRAPEntry{Above: 3, Worst: 70}
 
 	got := testmeasure.CRAPRecord([]measurement{scored("api", 1, 33), unselected, failed, uncovered, unscorable}, record, carried, anchor)
 	if _, ok := got["unscorable"]; ok {
@@ -401,8 +402,8 @@ func TestTheFigureOverTheRepositoryDoesNotDependOnSharding(t *testing.T) {
 	// The fold composes the same figure from the scalars the shards wrote,
 	// which is where the carried entry arrives with `carried` set.
 	folded, ok := crapSummaryRow(2,
-		[]gitstate.CRAPEntry{{Above: 3, Worst: 41.5}},
-		[]gitstate.CRAPEntry{{Above: 4, Worst: 90}})
+		[]contract.CRAPEntry{{Above: 3, Worst: 41.5}},
+		[]contract.CRAPEntry{{Above: 4, Worst: 90}})
 	if !ok || folded.Value != row.Value {
 		t.Errorf("the fold says %q and the run says %q — one tree, two figures", folded.Value, row.Value)
 	}

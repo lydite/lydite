@@ -49,7 +49,6 @@ import (
 	"golang.org/x/mod/semver"
 
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/ledger"
 )
@@ -537,74 +536,17 @@ func ResolveRevision(ctx context.Context, dir, revision string) (string, error) 
 	return strings.TrimSpace(r.Output), nil
 }
 
-// Entry is one component's measurement: its line counts, and what produced
-// them.
-//
-// The counts are embedded rather than held in a named field so that an entry
-// reads as the counts it mostly is: Covered, Total and Percent are promoted,
-// and the JSON is a flat object rather than a nested one.
-type Entry struct {
-	coverage.LineCount
-	// Producer names the instrument that wrote the report these counts came
-	// from — the Go toolchain, cargo-llvm-cov and the Rust toolchain, or a
-	// JavaScript workspace's own test runner and coverage provider.
-	//
-	// It is here because the gate's whole claim is "is this worse than it
-	// was", which means something only if both sides measured the same
-	// quantity. A runner or provider bump changes what a line is: vitest
-	// 3.2.7 to 4.1.11 took one workspace from 345 lines to 152 over an
-	// identical tree, 185 of the 193 dropped lines being covered ones, and
-	// the gate reported the fall as a regression by the author of the bump.
-	// Compared verbatim, so any difference reports the component new rather
-	// than regressed — see docs/adr/0025.
-	//
-	// Empty when lydite could not identify what measured a component, which
-	// is possible only for JavaScript: it is the one language whose measuring
-	// instrument lydite deliberately does not pin, since installing one into
-	// the tree it is about to gate would have lydite change what the
-	// repository resolves to. An empty producer matches only another empty
-	// one, so a component whose instrument lydite cannot name is still
-	// compared rather than permanently reported new.
-	Producer string `json:"producer,omitempty"`
-}
-
 // Baseline is one tree's measurement: each component's entry, keyed by the
 // name the component declaration gives it.
 //
 // The name and not the directory, because a repository may legitimately
 // declare two components over one directory tree and the name is the only one
 // of the two that is unique by construction.
-type Baseline map[string]Entry
-
-// CRAPEntry is one component's CRAP scalars: how many of its functions score
-// above the threshold, and the highest score any of them reached.
-//
-// Two numbers and not the functions themselves. The gate is the delta of the
-// count, and a list of names cannot be compared across trees — a function
-// renamed or moved would read as one fixed and one introduced. The names
-// belong in the row a run renders, where a reader can act on them.
-type CRAPEntry struct {
-	// Above is how many functions exceed the threshold, and is the only
-	// number the gate compares. A change may not raise it.
-	Above int `json:"above"`
-	// Worst is the highest CRAP value in the component. Recorded because a
-	// quality ledger cannot recompute it after the fact, and never gated: a
-	// change taking the worst function from 400 to 380 has improved nothing
-	// anybody can act on, and one adding a well-tested complex function
-	// raises it without adding a thing to fix.
-	Worst float64 `json:"worst"`
-	// Producer names the instrument that measured the coverage half of the
-	// score, for the reason Entry carries one: a toolchain that counts
-	// statements differently moves every function's coverage, and the count
-	// on the far side of that is a different quantity rather than a
-	// regression. Compared verbatim, so a difference reports the component
-	// new.
-	Producer string `json:"producer,omitempty"`
-}
+type Baseline map[string]contract.Entry
 
 // CRAPBaseline is one tree's CRAP measurement, keyed by component name exactly
 // as Baseline is.
-type CRAPBaseline map[string]CRAPEntry
+type CRAPBaseline map[string]contract.CRAPEntry
 
 // Snapshot is everything recorded for one tree: one document per metric, each
 // under its own key and each with its own miss.

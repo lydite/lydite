@@ -24,55 +24,17 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 )
-
-// LineCount is one component's tally of executable lines: how many the
-// coverage report knows about, and how many of those were hit. For Go it
-// counts statements rather than lines, because that is what a Go coverage
-// profile records; the ratio is the same quantity either way.
-//
-// Counts rather than a percentage, everywhere they travel. A percentage cannot
-// be re-weighted: composing a language or a global figure out of components
-// needs each component's size, and so does a run that measured only some of
-// them. Once a component is reduced to one number its size is gone, and the
-// only aggregation left is a mean in which a 230-line component moves the
-// headline as much as a 5,000-line one.
-type LineCount struct {
-	Covered int `json:"covered"`
-	Total   int `json:"total"`
-}
-
-// Percent is the covered-over-total ratio as a percentage. A count with
-// nothing to measure is never a 0% — Measured is the predicate that keeps it
-// out of an aggregate and out of a floor comparison.
-func (c LineCount) Percent() float64 {
-	if c.Total == 0 {
-		return 0
-	}
-	return float64(c.Covered) / float64(c.Total) * 100
-}
-
-// Measured reports whether this count came from a report with something in it.
-// A component whose report lists no coverable line at all is unmeasured, never
-// 0% covered: the two read identically in a percentage and mean opposite
-// things.
-func (c LineCount) Measured() bool { return c.Total > 0 }
-
-// Add sums two counts. The per-language and global figures are sums over the
-// same per-component entries, which is what stops the three altitudes lydite
-// reports from being able to disagree.
-func (c LineCount) Add(o LineCount) LineCount {
-	return LineCount{Covered: c.Covered + o.Covered, Total: c.Total + o.Total}
-}
 
 // Report is one component's measurement: the counts the aggregate and floor
 // gates read, and the per-line hits the patch gate reads, both out of one
 // artefact.
 type Report struct {
 	// Lines is the component's tally.
-	Lines LineCount
+	Lines contract.LineCount
 	// Hits maps a scan-root-relative, forward-slash path to line number to
 	// hit count, as the coverage gates see it. Scan-root-relative because that
 	// is what git's diff paths are mapped to, and the patch gate intersects

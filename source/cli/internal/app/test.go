@@ -20,6 +20,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/compose"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	testflow "lydite/lydite/internal/flows/test"
 	"lydite/lydite/internal/runner"
@@ -286,9 +287,9 @@ func addCoverage(stderr io.Writer, rep *ui.Report, root string, out teststages.C
 // candidateDoc is the document a candidate is saved as. One that establishes
 // nothing names only its tree, why, and the test counts, which a run whose
 // every suite failed still has and a history most wants.
-func candidateDoc(c teststages.Candidate) measurementsDoc {
+func candidateDoc(c teststages.Candidate) contract.Measurements {
 	if c.Reason != "" {
-		return measurementsDoc{Tree: c.Tree, Reason: c.Reason, Tests: c.Tests}
+		return contract.Measurements{Tree: c.Tree, Reason: c.Reason, Tests: c.Tests}
 	}
 	return measurementsFrom(c.Tree, c.Record, c.Measured, c.Carried, c.Scores, c.GatedAgainst, c.Gated, c.Parts, c.Tests)
 }

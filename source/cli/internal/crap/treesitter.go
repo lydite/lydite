@@ -9,7 +9,7 @@ import (
 	"github.com/odvcencio/gotreesitter"
 
 	"lydite/lydite/internal/annotation"
-	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/treesitter"
 )
@@ -111,7 +111,7 @@ func scoreTree(lang runner.Lang, root, file string, hits map[int]int) (fileScore
 		lines := scoredLines(hits, fn)
 		// A function the report knows no line of has no coverage to put in the
 		// formula, the same as in Go: a 0/0 read as 0% is what
-		// coverage.LineCount.Measured exists to keep out of a figure.
+		// contract.LineCount.Measured exists to keep out of a figure.
 		if !lines.Measured() {
 			continue
 		}
@@ -134,7 +134,7 @@ func scoreTree(lang runner.Lang, root, file string, hits map[int]int) (fileScore
 // so its lines are evidence about it — and no line is evidence about two
 // functions at once. A closure or a callback arrow is not a unit and never
 // appears in Nested, so its lines stay where its branches are counted.
-func scoredLines(hits map[int]int, f treesitter.Func) coverage.LineCount {
+func scoredLines(hits map[int]int, f treesitter.Func) contract.LineCount {
 	lines := span(hits, f.Span.First, f.Span.Last)
 	for _, nested := range f.Nested {
 		inner := span(hits, nested.Span.First, nested.Span.Last)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/fixture"
 	"lydite/lydite/internal/runner"
 )
@@ -85,7 +86,7 @@ func hasLines(m map[int]int, lines ...int) []int {
 // functions the author has said this suite does not measure.
 func TestARustDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 	honoured := measureProbe(t, "rustlcovprobe", "rust-lcov.info", runner.Rust, nil)
-	if honoured.Lines != (LineCount{Covered: 48, Total: 51}) {
+	if honoured.Lines != (contract.LineCount{Covered: 48, Total: 51}) {
 		t.Errorf("Lines = %+v, want {48 51}", honoured.Lines)
 	}
 	excluded := []int{12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 70, 71, 72}
@@ -101,7 +102,7 @@ func TestARustDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 	}
 
 	withheld := measureProbe(t, "rustlcovprobe", "rust-lcov.info", runner.Rust, withdrawn)
-	if withheld.Lines != (LineCount{Covered: 48, Total: 64}) {
+	if withheld.Lines != (contract.LineCount{Covered: 48, Total: 64}) {
 		t.Errorf("with the declarations withdrawn, Lines = %+v, want {48 64} — the tool's own LF and LH", withheld.Lines)
 	}
 	if got := hasLines(withheld.Hits["src/lib.rs"], excluded...); len(got) != len(excluded) {
@@ -132,7 +133,7 @@ func TestATypeScriptDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 	for _, report := range []string{"ts-lcov-v8.info", "ts-lcov-istanbul.info"} {
 		t.Run(report, func(t *testing.T) {
 			honoured := measureProbe(t, "tslcovprobe", report, runner.TypeScript, nil)
-			if honoured.Lines != (LineCount{Covered: 6, Total: 6}) {
+			if honoured.Lines != (contract.LineCount{Covered: 6, Total: 6}) {
 				t.Errorf("Lines = %+v, want {6 6}", honoured.Lines)
 			}
 			excluded := []int{10, 11, 12, 14, 16, 17, 40}
@@ -144,7 +145,7 @@ func TestATypeScriptDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 			}
 
 			withheld := measureProbe(t, "tslcovprobe", report, runner.TypeScript, withdrawn)
-			if withheld.Lines != (LineCount{Covered: 6, Total: 13}) {
+			if withheld.Lines != (contract.LineCount{Covered: 6, Total: 13}) {
 				t.Errorf("with the declarations withdrawn, Lines = %+v, want {6 13} — the tool's own LF and LH", withheld.Lines)
 			}
 			if got := hasLines(withheld.Hits["src/scope.ts"], excluded...); len(got) != len(excluded) {
@@ -174,7 +175,7 @@ func TestTheDeductionIsPerRecordAndNotPerLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Lines != (LineCount{}) {
+	if got.Lines != (contract.LineCount{}) {
 		t.Errorf("Lines = %+v, want {0 0} — every record inside the declared span withdrawn", got.Lines)
 	}
 }
@@ -214,7 +215,7 @@ func TestAnUnmatchedDeclarationReachesTheLCOVReport(t *testing.T) {
 			}
 			// It excluded nothing, which is what makes it worth naming: the
 			// tool's own counts stand.
-			if got.Lines != (LineCount{Covered: 2, Total: 2}) {
+			if got.Lines != (contract.LineCount{Covered: 2, Total: 2}) {
 				t.Errorf("Lines = %+v, want {2 2} — nothing was deducted", got.Lines)
 			}
 		})
@@ -274,7 +275,7 @@ func TestASourceThatWillNotParseIsNoExclusion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Lines != (LineCount{Covered: 0, Total: 1}) {
+	if got.Lines != (contract.LineCount{Covered: 0, Total: 1}) {
 		t.Errorf("Lines = %+v, want {0 1} — the tool's own counts, unreduced", got.Lines)
 	}
 }

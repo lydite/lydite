@@ -8,7 +8,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -18,7 +18,7 @@ import (
 
 // measured is a component that produced a measurement.
 func measured(name string, covered, total int) testmeasure.Measurement {
-	return testmeasure.Measurement{Name: name, Dir: name, Lang: runner.Go, Lines: coverage.LineCount{Covered: covered, Total: total}}
+	return testmeasure.Measurement{Name: name, Dir: name, Lang: runner.Go, Lines: contract.LineCount{Covered: covered, Total: total}}
 }
 
 // suitesAndOneWithout is two Go suites and a component declaring none.
@@ -161,7 +161,7 @@ func TestCoverageOnItsOwnMergeBaseProposesThisTree(t *testing.T) {
 	if c == nil || c.Reason != "" || c.Tree != tree || c.Gated || c.GatedAgainst != nil {
 		t.Fatalf("candidate = %+v, want this tree's, ungated", c)
 	}
-	if e, ok := c.Record["api"]; !ok || e.LineCount != (coverage.LineCount{Covered: 9, Total: 10}) {
+	if e, ok := c.Record["api"]; !ok || e.LineCount != (contract.LineCount{Covered: 9, Total: 10}) {
 		t.Errorf("record = %+v, want api's measurement", c.Record)
 	}
 	if want := "1 of 1 component(s) ready for " + shortSHA(tree) + " — `lydite test record` lands it"; c.Value != want {
