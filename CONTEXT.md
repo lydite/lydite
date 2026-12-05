@@ -233,6 +233,11 @@ _Avoid_: "the dashboard" without saying which; "lydite" for the Console.
 **Data source**:
 What the **Report**'s and the **Console**'s widgets read through. The two products differ only in theirs: the Report's reads data `lydite report` inlined into the file; the Console's reads repositories through GitHub. A data source can answer that there is no history, no access, or that it is rate limited, and says how old its answer is.
 
+**Contract**:
+The published, versioned description of every JSON document lydite serialises — the **Ledger**'s records, its **Projection**, the **Finding snapshot**, each run's report documents and the hand-offs between lydite's own CI jobs. It is generated from the Go types that write those documents and held in one schema, so a reader built from it and the writer cannot drift: a change to either fails CI until the schema is regenerated. Changing it is a compatibility decision rather than an internal edit.
+_Note_: the schema's version is the name of the directory that holds it, never a field inside a document; a document carries no version of its own.
+_Avoid_: "format" for the published description — a format is what is on disk, a contract is what readers may rely on; "API".
+
 ## Flagged ambiguities
 **"Threshold"** for referral — there is none, deliberately (the **CRAP index**'s 30 is a **Gate**'s threshold and says nothing about referral). Because **Exemption**s are an allowlist and the default is to refer, lydite computes no riskiness score and has nothing to tune. `coverage.tolerance` and `coverage.patch.tolerance` are **Gate** knobs and say nothing about whether a change is referred.
 
