@@ -111,6 +111,7 @@ func govulncheckFindings(dir string, messages []govulncheckMessage) []finding.Fi
 			Severity: "vulnerability",
 			Message:  govulncheckMessageText(id, module, f, summaries[id]),
 			Detail:   govulncheckTrace(f),
+			Fix:      govulncheckFix(module, f.FixedVersion),
 			// The advisory with the module it is against, and not the text of
 			// the manifest line: a manifest line names a module and cannot
 			// tell two advisories against one module apart. See ADR 0032.
@@ -149,6 +150,20 @@ func govulncheckMessageText(id, module string, f *govulncheckFinding, osv *govul
 		msg += " (fixed in " + f.FixedVersion + ")"
 	}
 	return msg
+}
+
+// govulncheckFix is the sentence that clears the advisory, and empty when the
+// report names no fixed version. The standard library is cleared by a toolchain
+// update and any other module, direct or transitive, by an upgrade.
+func govulncheckFix(module, fixed string) string {
+	version := strings.TrimPrefix(fixed, "v")
+	if version == "" {
+		return ""
+	}
+	if module == "stdlib" {
+		return "Update the Go toolchain to " + version + " or later."
+	}
+	return "Upgrade " + module + " to " + version + " or later."
 }
 
 // govulncheckTrace is the call path as the lines a reader sees, from the

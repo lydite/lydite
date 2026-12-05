@@ -451,3 +451,29 @@ func TestGovulncheckResultCrashesWhereItsClaimsAreIncomplete(t *testing.T) {
 		}
 	}
 }
+
+func TestGovulncheckWritesTheFixFromTheReportedVersion(t *testing.T) {
+	trace := func(module string) []govulncheckFrame { return []govulncheckFrame{{Module: module}} }
+	cases := []struct {
+		name string
+		f    govulncheckFinding
+		want string
+	}{
+		{"fixed version", govulncheckFinding{OSV: "GO-1", FixedVersion: "v0.7.0", Trace: trace("golang.org/x/net")}, "Upgrade golang.org/x/net to 0.7.0 or later."},
+		{"absent", govulncheckFinding{OSV: "GO-1", Trace: trace("golang.org/x/net")}, ""},
+		{"stdlib", govulncheckFinding{OSV: "GO-1", FixedVersion: "v1.26.6", Trace: trace("stdlib")}, "Update the Go toolchain to 1.26.6 or later."},
+		{"module not in go.mod", govulncheckFinding{OSV: "GO-1", FixedVersion: "v2.1.0", Trace: trace("example.com/transitive")}, "Upgrade example.com/transitive to 2.1.0 or later."},
+	}
+	for _, c := range cases {
+		got := govulncheckFindings(t.TempDir(), []govulncheckMessage{{Finding: &c.f}})
+		if len(got) != 1 {
+			t.Fatalf("%s: got %d claims, want 1", c.name, len(got))
+		}
+		if c.name == "module not in go.mod" && got[0].Line != 0 {
+			t.Errorf("%s: line = %d, want 0", c.name, got[0].Line)
+		}
+		if got[0].Fix != c.want {
+			t.Errorf("%s: fix = %q, want %q", c.name, got[0].Fix, c.want)
+		}
+	}
+}

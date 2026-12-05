@@ -312,3 +312,29 @@ func TestAuditCrashesOnlyWithoutAReport(t *testing.T) {
 		t.Error("a run with no report read as a whole answer")
 	}
 }
+
+func TestAuditWritesTheFixFromThePatchedVersions(t *testing.T) {
+	patched := advisory("RUSTSEC-2099-0003", "time", "0.1.44")
+	patched.Versions.Patched = []string{">=0.6.14, <1.0.0", ">=1.6.1"}
+	unpatched := advisory("RUSTSEC-2099-0004", "time", "0.1.44")
+	warned := advisory("RUSTSEC-2099-0005", "smallvec", "1.6.0")
+	warned.Versions.Patched = []string{">=1.6.1"}
+
+	rep := auditReport{Warnings: map[string][]auditVulnerability{"unsound": {warned}}}
+	rep.Vulnerabilities.List = []auditVulnerability{patched, unpatched}
+	got := auditFindings(crateDir(t), rep)
+
+	want := []string{
+		"Upgrade time to a patched version: >=0.6.14, <1.0.0 or >=1.6.1.",
+		"",
+		"Upgrade smallvec to a patched version: >=1.6.1.",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d claims, want %d", len(got), len(want))
+	}
+	for i, f := range got {
+		if f.Fix != want[i] {
+			t.Errorf("claim %d fix = %q, want %q", i, f.Fix, want[i])
+		}
+	}
+}
