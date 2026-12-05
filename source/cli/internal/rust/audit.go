@@ -86,11 +86,22 @@ func auditFinding(lock *cargoLock, v auditVulnerability, severity string) findin
 		Severity: severity,
 		Message:  message,
 		Detail:   detail,
+		Fix:      auditFix(name, v.Versions.Patched),
 		// The advisory with the crate it is against, and not the text of the
 		// lockfile line: that line reads `name = "time"` and cannot tell two
 		// advisories against one crate apart. See ADR 0032.
 		Site: v.Advisory.ID + "\x1f" + name + " " + version,
 	}
+}
+
+// auditFix is the sentence that clears the advisory, and empty when the report
+// lists no patched version. An entry is a version requirement and may itself
+// contain commas, so the entries are joined with " or ".
+func auditFix(name string, patched []string) string {
+	if len(patched) == 0 {
+		return ""
+	}
+	return "Upgrade " + name + " to a patched version: " + strings.Join(patched, " or ") + "."
 }
 
 // sortedKeys is a map's keys in a stable order.

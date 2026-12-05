@@ -2991,3 +2991,23 @@ func TestARecordingNeverReceivesAnIncompleteCount(t *testing.T) {
 		t.Errorf("the recording received %+v, want the complete b", recorded.Components)
 	}
 }
+
+// A survivor's fix names the operator and nothing of the source it mutated.
+func TestASurvivorsFixNamesTheOperatorAndNoSource(t *testing.T) {
+	survivor := mutation.Result{
+		Mutant: mutation.Mutant{Path: "a.go", Line: 3, Column: 4, Operator: mutation.NegateConditional,
+			Original: "secretOriginal", Mutated: "secretMutated"},
+		Outcome: mutation.Survived,
+	}
+	findings := mutationFindings(mutationLabel("app"), "app", "app", []mutation.Result{survivor}, nil)
+	if len(findings) != 1 {
+		t.Fatalf("mutationFindings = %v, want exactly one", findings)
+	}
+	want := "Add a test that fails under the " + string(mutation.NegateConditional) + " mutation."
+	if findings[0].Fix != want {
+		t.Errorf("Fix = %q, want %q", findings[0].Fix, want)
+	}
+	if strings.Contains(findings[0].Fix, "secretOriginal") || strings.Contains(findings[0].Fix, "secretMutated") {
+		t.Errorf("Fix carries source text: %q", findings[0].Fix)
+	}
+}

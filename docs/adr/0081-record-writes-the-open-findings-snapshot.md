@@ -105,3 +105,19 @@ open instead of to churn, which is what ADR 0058 avoided.
 - A branch with a very large open set grows more parts, each independently fetchable.
 - Source text never reaches the snapshot, so scrubbing a leaked secret from the source removes it
   from everything lydite publishes going forward.
+
+## Amendment: a finding carries the fix that clears it
+
+The field list under "Each finding carries a location and a message, never source" gains `fix`:
+`gate`, `component`, `path`, `line`, `end_line`, `rule`, `severity`, `message`, `fix`, `ordinal` and
+`fingerprint`, with a field that has no value still omitted. The fix is the one sentence lydite
+writes for its own gates saying what clears the claim (see
+[`findings.md`](../../agentic/references/findings.md)); it is outside the fingerprint and never
+enters a ledger event.
+
+The invariant that keeps `site` and `detail` out applies to it, and holds on every writer of a
+fix: it is source-free. A fix names an operator, a module or a version, never the text a mutant
+replaced or a line a tool quoted, and holds no line number. The decision to drop `site` and
+`detail` is unchanged, and so are membership, the carry-forward and the single commit. A bucket
+this run measured takes its fix from this run's finding; a bucket it did not measure keeps the
+previous snapshot's.

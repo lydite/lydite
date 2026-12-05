@@ -16,7 +16,9 @@ import (
 // snapshot records it. It carries a location and the tool's one-line message,
 // never an excerpt of source or any tool text that can quote it (no site, no
 // detail): a secret a scanner flagged must not gain a second copy in the
-// branch's history. An entry with no known fields is identity only —
+// branch's history. Fix is lydite's own source-free advice (the version that
+// clears a vulnerable dependency, say), so unlike site and detail it can be
+// kept. An entry with no known fields is identity only —
 // fingerprint, gate and component.
 type OpenFinding struct {
 	Gate        string `json:"gate"`
@@ -28,6 +30,7 @@ type OpenFinding struct {
 	Severity    string `json:"severity,omitempty"`
 	Message     string `json:"message,omitempty"`
 	Ordinal     int    `json:"ordinal,omitempty"`
+	Fix         string `json:"fix,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 }
 

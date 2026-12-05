@@ -139,6 +139,7 @@ func crapFindings(label string, m Measurement) []finding.Finding {
 				"Above the CRAP threshold of %d. Testing it or taking it apart clears the gate.",
 				crap.Threshold)},
 			Site: f.Name,
+			Fix:  "Add tests that cover this function, or split it into smaller functions.",
 		})
 	}
 	finding.Number(out)
@@ -495,6 +496,7 @@ func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]in
 				"Patch coverage gates this component against its own aggregate baseline, so a test reaching these lines clears it.",
 			},
 			Site: src.Line(run.File, run.First) + "\x1f" + src.Line(run.File, run.Last),
+			Fix:  "Add a test that executes these lines.",
 		})
 	}
 	finding.Number(out)

@@ -96,6 +96,11 @@ type Finding struct {
 	Severity string `json:"severity,omitempty"`
 	// Message is the one-line claim.
 	Message string `json:"message"`
+	// Fix is a sentence lydite wrote advising how to clear the claim. It holds
+	// no source text, so it is safe wherever a Message is published, and it
+	// takes no part in the fingerprint: rewording advice is not finding
+	// something new.
+	Fix string `json:"fix,omitempty"`
 	// Detail is the tool's extended text — a call stack, a code excerpt, the
 	// lines a rule matched. It is what a reader needs and what no summary
 	// line has room for.

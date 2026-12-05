@@ -39,6 +39,20 @@ func TestRewordingADiagnosticDoesNotReidentifyIt(t *testing.T) {
 	}
 }
 
+func TestAdviceTakesNoPartInTheFingerprint(t *testing.T) {
+	advised := base()
+	advised.Fix = "Remove the unused branch."
+	if got, want := advised.Fingerprint(), base().Fingerprint(); got != want {
+		t.Errorf("setting the fix re-identified the claim: %s, want %s", got, want)
+	}
+
+	reworded := advised
+	reworded.Fix = "Delete the branch nothing reaches."
+	if got, want := reworded.Fingerprint(), advised.Fingerprint(); got != want {
+		t.Errorf("rewording the fix re-identified the claim: %s, want %s", got, want)
+	}
+}
+
 func TestAFingerprintChangesWithTheClaimItself(t *testing.T) {
 	for _, tc := range []struct {
 		name string
