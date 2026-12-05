@@ -1103,6 +1103,7 @@ func mutationFindings(label, component, dir string, survivors []mutation.Result,
 					annotationMarker + " trailing the mutated line — one marker there covers every innermost mutant on it.",
 			},
 			Site: string(m.Operator) + "\x1f" + finding.Normalise(m.Original) + "\x1f" + finding.Normalise(m.Mutated),
+			Fix:  "Add a test that fails under the " + string(m.Operator) + " mutation.",
 		})
 	}
 	finding.Number(out)

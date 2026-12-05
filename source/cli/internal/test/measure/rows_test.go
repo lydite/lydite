@@ -7,6 +7,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
@@ -246,5 +247,30 @@ func TestAComponentWithARawCommandHasNoProducer(t *testing.T) {
 	c := component.Component{Name: "docs", Dir: "docs", Command: []string{"make", "docs"}}
 	if got := producerOf(t.TempDir(), c, config.Default(), nil); got != "" {
 		t.Errorf("producer = %q, want nothing for a component lydite does not invoke", got)
+	}
+}
+
+func TestACrapFindingCarriesItsFix(t *testing.T) {
+	m := Measurement{Name: "app", CRAP: crap.Report{Over: []crap.Function{{Name: "F", File: "a.go", Line: 3}}}}
+	findings := crapFindings("crap", m)
+	if len(findings) != 1 {
+		t.Fatalf("crapFindings = %v, want one", findings)
+	}
+	const want = "Add tests that cover this function, or split it into smaller functions."
+	if findings[0].Fix != want {
+		t.Errorf("Fix = %q, want %q", findings[0].Fix, want)
+	}
+}
+
+func TestAPatchFindingCarriesItsFix(t *testing.T) {
+	m := Measurement{Name: "app", Hits: coverage.LineHits{"a.go": {1: 0, 2: 0}}}
+	findings := PatchFindings(ui.Row{Status: ui.StatusFail, Label: "patch"}, t.TempDir(), m,
+		map[string][]int{"a.go": {1, 2}})
+	if len(findings) != 1 {
+		t.Fatalf("PatchFindings = %v, want one", findings)
+	}
+	const want = "Add a test that executes these lines."
+	if findings[0].Fix != want {
+		t.Errorf("Fix = %q, want %q", findings[0].Fix, want)
 	}
 }
