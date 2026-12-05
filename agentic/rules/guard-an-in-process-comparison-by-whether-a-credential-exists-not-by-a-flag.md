@@ -18,7 +18,7 @@ build code beside a token it does hold, because the premise the condition tests 
 
 ## Applies to
 
-Any new `cmd/lydite` command or flag that runs an untrusted API-surface or build-code comparison
+Any new `internal/app` command or flag that runs an untrusted API-surface or build-code comparison
 in-process, and any change to the guard condition in `clearedDecision`
 (`internal/stages/clearance/fingerprint.go`) or `reviewdecision.Surfaces`.
 

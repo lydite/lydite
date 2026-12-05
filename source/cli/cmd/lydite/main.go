@@ -1,29 +1,20 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"os"
 
-	"lydite/lydite/internal/ui"
+	"lydite/lydite/internal/app"
 )
 
-// version is overridden at release via -ldflags "-X main.version=<tag>".
-var version = "dev"
+// version, commit and date are set at release via -ldflags
+// "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>". An empty
+// commit or date is read from the build's own VCS stamp instead.
+var (
+	version = "dev"
+	commit  string
+	date    string
+)
 
 func main() {
-	root := newRootCmd()
-	if err := root.Execute(); err != nil {
-		// A command that reached a verdict has already printed it, and its
-		// last line said what happened. Restating that as "lydite: exit
-		// status 2" would report a referral — which asserts nothing is
-		// wrong — as a malfunction of the tool.
-		var exit ui.ExitError
-		if errors.As(err, &exit) {
-			os.Exit(exit.Code)
-		}
-		fmt.Fprintln(os.Stderr, "lydite:", err)
-		os.Exit(1)
-	}
-	maybeNudgeUpdate()
+	os.Exit(app.Run(version, commit, date))
 }

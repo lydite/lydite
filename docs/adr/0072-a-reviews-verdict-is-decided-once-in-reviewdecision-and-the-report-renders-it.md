@@ -40,3 +40,6 @@ stays inside `Decide`. What the closures do moved below the CLI with it: reading
 payload path, and interpreting the scan documents' licence and advisory gates, are
 `reviewdecision`'s; only the reading of a report document is injected, behind an interface
 `reviewdecision` declares and answers in its own terms.
+
+The commands that render these rows now live in `internal/app` and a referral exits 4; see
+[ADR 0084](0084-the-commands-run-on-vipengele-cli-core-and-a-referral-exits-4.md).

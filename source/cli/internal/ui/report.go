@@ -19,7 +19,7 @@ const (
 	VerdictPass Verdict = "pass"
 	// VerdictFail is exit 1: a gate the author clears by doing more work.
 	VerdictFail Verdict = "fail"
-	// VerdictRefer is exit 2: not "no", but "not yet, and not by you".
+	// VerdictRefer is exit 4: not "no", but "not yet, and not by you".
 	// Distinct from VerdictFail because no edit to the branch satisfies it —
 	// it is resolved by a human, outside the repository.
 	VerdictRefer Verdict = "refer"
@@ -38,7 +38,7 @@ const (
 const (
 	ExitPass       = 0
 	ExitFail       = 1
-	ExitRefer      = 2
+	ExitRefer      = 4
 	ExitIncomplete = 3
 )
 

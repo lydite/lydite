@@ -1202,7 +1202,7 @@ jobs:
           # status, so a main.go that stopped turning a ui.ExitError into a
           # non-zero exit would leave every row red, the document saying 1,
           # and the gate passing for every consumer. Exactly 1: 0 is a pass
-          # and 2 is a referral, and a survivor is neither.
+          # and 4 is a referral, and a survivor is neither.
           if [ "$status" -ne 1 ]; then
             echo "lydite mutation exited $status; a survivor must fail the run with 1" >&2
             exit 1

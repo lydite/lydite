@@ -6,7 +6,7 @@
 // of, in the ledger's own vocabulary. Named apart from recordflow
 // (internal/flows/record), which wires these stages and shares their
 // directory name, so the flow definition imports both without renaming either
-// — and apart from the `lydite test record` command in cmd/lydite, which
+// — and apart from the `lydite test record` command in internal/app, which
 // renders every row these stages' outcomes become, and from ledgerstages
 // (internal/stages/ledger), which composes and lands the history itself.
 //

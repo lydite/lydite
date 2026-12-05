@@ -163,16 +163,13 @@ their own slot and the rows are added after the wait, so two runs of the same
 declaration produce the same document; completion order would put this run's
 timing into it.
 
-**An interrupt cancels the context rather than killing the process.**
-`newTestCmd`'s `RunE` installs `signal.NotifyContext` — **in the command, not in
-`main.go`**, because `test` is the only command that reports a cut-short run
-honestly. `scan` and `coverage` would render every killed tool as a finding and
-publish a document saying every scanner failed, so they keep dying on the signal.
-It is scoped here so a component already running reaches its deferred teardown: a
-signal that skipped those defers leaves one stack per started component holding
-the ports the next run has to bind, and the leak surfaces as an unrelated failure
-one run later. The handler unregisters as soon as the first signal lands, so a
-second interrupt gets the default disposition and kills a teardown that has
+**An interrupt cancels the context rather than killing the process.** The App's own context is
+what `cli/core` cancels on the first SIGINT or SIGTERM; a second exits 130 at once. `test` is the
+only command that reports a cut-short run honestly, so it is the one that returns `unmeasured` rows
+for a cancelled context; no other command installs a handler of its own. A
+component already running reaches its deferred teardown, because a signal that skipped those defers
+leaves one stack per started component holding the ports the next run has to bind, and the leak
+surfaces as an unrelated failure one run later. The second signal still kills a teardown that has
 itself hung.
 
 **Nothing about a cancelled run is reported as a result.** The scheduler starts

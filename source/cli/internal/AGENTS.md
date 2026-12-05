@@ -6,6 +6,7 @@ says why it is that way and what breaks if it changes.
 
 | Package | Read |
 |---|---|
+| `app`, `selfupdate` | [`architecture.md`](../../../agentic/references/architecture.md) for how the commands sit above the flows, [`output-grammar.md`](../../../agentic/references/output-grammar.md) for the exit codes, and [ADR 0084](../../../docs/adr/0084-the-commands-run-on-vipengele-cli-core-and-a-referral-exits-4.md); [`AGENTS.md`](app/AGENTS.md) there names the reference for each command |
 | `flow`, `stages/*`, `flows/*`, `trust`, `test/measure`, `test/run` | [`architecture.md`](../../../agentic/references/architecture.md) |
 | `stages/publish`, `flows/publish` | [`architecture.md`](../../../agentic/references/architecture.md) for the flow, [`surface.md`](../../../agentic/references/surface.md) for the standing comment it renders |
 | `stages/mutation`, `stages/shards`, `flows/mutation`, `shard` | [`architecture.md`](../../../agentic/references/architecture.md) for the flow and stage shape, and [`mutation.md`](../../../agentic/references/mutation.md) for what `lydite mutation` and `lydite mutation merge` decide |

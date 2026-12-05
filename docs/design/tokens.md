@@ -134,7 +134,7 @@ The canonical surface. This is a specification.
 **The Exit column describes the verdict, not the row.** A run has exactly one
 verdict — it is the last line — and that verdict owns the exit code; a row's
 glyph only says how much attention the row wants. The two come apart because
-several states want amber while voting differently: a referral exits 2, but an
+several states want amber while voting differently: a referral exits 4, but an
 unmeasured or dropped measurement is amber and votes for nothing. An unmeasured
 gate has to be visibly distinct from one that passed, and it has never failed a
 build. `internal/ui` is the single implementation of both halves.

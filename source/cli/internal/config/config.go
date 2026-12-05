@@ -83,7 +83,7 @@ type TypeScriptLanguage struct {
 	// root that auto-detection otherwise skips. Consulted wherever a
 	// TypeScript component's dependencies must be in place before its
 	// checks run — coverage (internal/coverage) and the test path
-	// (cmd/lydite/test.go) alike — never by scan. Unset means: use
+	// (internal/app/test.go) alike — never by scan. Unset means: use
 	// auto-detection, falling back to no install step if no single
 	// recognized lockfile is found.
 	Install string `yaml:"install,omitempty"`

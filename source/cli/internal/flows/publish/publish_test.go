@@ -25,7 +25,7 @@ func TestTheFlowBuilds(t *testing.T) {
 
 // oneDocument is a fake ReadDocuments that answers a single scan document for
 // any directory it is asked about — the flows package cannot reach
-// cmd/lydite's own reader, so a run here fakes both readers it needs.
+// internal/app's own reader, so a run here fakes both readers it needs.
 func oneDocument(string) ([]ui.Document, error) {
 	return []ui.Document{{
 		Command: "scan",

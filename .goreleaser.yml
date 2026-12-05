@@ -29,7 +29,7 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X main.version={{ .Version }}
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}
     # The grammar tables lydite parses Rust, TypeScript, TSX and Python with —
     # mutation reads the first three; CRAP and coverage exclusions read all
     # four, Python included. gotreesitter embeds all 206 of its grammars by

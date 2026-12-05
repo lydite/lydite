@@ -143,7 +143,7 @@ type Request struct {
 // It is a function rather than a field on Request because answering it needs
 // the exemptions file and a list of what the pull request touched, while this
 // package is a pure function of a payload and the statuses standing on a
-// commit — cmd/lydite is where the two meet. Decide calls it from the one
+// commit — internal/app is where the two meet. Decide calls it from the one
 // branch that needs the answer and nowhere else, so a command refused for
 // permission, a stale revision, a missing verdict or a moved head never pays
 // for the read and the API call behind it.
