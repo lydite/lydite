@@ -120,6 +120,45 @@ func TestFindingsSurviveTheRoundTrip(t *testing.T) {
 	}
 }
 
+// A fix is optional on a finding: it survives the document when set, writes no
+// key when empty, and a document without the key reads back with it empty.
+func TestAFindingsFixSurvivesTheRoundTrip(t *testing.T) {
+	for name, fix := range map[string]string{"with a fix": "Pin the version.", "without a fix": ""} {
+		rep := NewReport("scan")
+		rep.Add(Row{Status: StatusFail, Label: "gosec(cli)", Value: "1 finding"})
+		rep.AddFindings(finding.Finding{
+			Gate: "gosec", Path: "a.go", Line: 3, Message: "m", Site: "s", Fix: fix,
+		})
+
+		var buf bytes.Buffer
+		if err := rep.WriteJSON(&buf); err != nil {
+			t.Fatal(err)
+		}
+		if has := strings.Contains(buf.String(), `"fix"`); has != (fix != "") {
+			t.Errorf("%s: the fix key's presence was %v", name, has)
+		}
+		doc, err := ReadDocument(&buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(doc.Findings) != 1 || doc.Findings[0].Fix != fix {
+			t.Errorf("%s: the fix read back as %+v, want %q", name, doc.Findings, fix)
+		}
+	}
+}
+
+func TestADocumentWithoutAFixKeyReadsBackWithNone(t *testing.T) {
+	doc, err := ReadDocument(strings.NewReader(
+		`{"command":"scan","verdict":"fail","exit":1,"rows":[],` +
+			`"findings":[{"gate":"gosec","path":"a.go","line":3,"message":"m","site":"s","ordinal":0}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Findings) != 1 || doc.Findings[0].Fix != "" {
+		t.Errorf("a finding with no fix key read back as %+v", doc.Findings)
+	}
+}
+
 // Every document written before anything emitted a finding carries no such
 // key, and a reader that refused one would fail the comment for every run that
 // found nothing.
