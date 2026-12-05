@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"lydite/lydite/internal/component"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/ui"
 )
@@ -50,7 +50,7 @@ type FlakyGateOut struct {
 	// order.
 	Rows []ui.Row
 	// Findings is one claim per new test whose two outcomes disagreed.
-	Findings []finding.Finding
+	Findings []contract.Finding
 }
 
 // errNoGate is a flaky gate that was never handed over: every run builds one,

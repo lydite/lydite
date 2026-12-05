@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/clearance"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/threads"
 )
@@ -101,11 +101,11 @@ func (f *threadsFakeRepository) DeleteReviewComment(ctx context.Context, id int6
 // fakeReader is a FindingsReader answering from its maps: a directory in err
 // fails with that error, and any other answers with what found holds for it.
 type fakeReader struct {
-	found map[string][]finding.Finding
+	found map[string][]contract.Finding
 	err   map[string]error
 }
 
-func (r fakeReader) Findings(dir string) ([]finding.Finding, error) {
+func (r fakeReader) Findings(dir string) ([]contract.Finding, error) {
 	if err, ok := r.err[dir]; ok {
 		return nil, err
 	}

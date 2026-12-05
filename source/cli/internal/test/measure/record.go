@@ -6,9 +6,9 @@ import (
 	"math"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
 )
 
@@ -181,8 +181,8 @@ func atPercentOf(pct float64, total int) coverage.LineCount {
 // Every component in ms, whether or not it produced a measurement: a suite
 // that failed has counts and no measurement, which is exactly the pair this
 // map exists to carry past a document keyed on what would be recorded.
-func TestCounts(w io.Writer, ms []Measurement) map[string]junit.Counts {
-	var out map[string]junit.Counts
+func TestCounts(w io.Writer, ms []Measurement) map[string]contract.Counts {
+	var out map[string]contract.Counts
 	for _, m := range ms {
 		if m.Tests == nil {
 			// A report that was asked for and did not arrive is named, never
@@ -198,7 +198,7 @@ func TestCounts(w io.Writer, ms []Measurement) map[string]junit.Counts {
 			continue
 		}
 		if out == nil {
-			out = map[string]junit.Counts{}
+			out = map[string]contract.Counts{}
 		}
 		out[m.Name] = *m.Tests
 	}

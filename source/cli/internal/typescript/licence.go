@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/nodedeps"
@@ -508,11 +509,11 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 // The site is the pair rather than the text of that line: a package offering
 // two non-conforming licences is two claims against one line, and a site read
 // from the line would make them one and drop the second.
-func LicenceFindings(dir string, pairs []licence.Dependency) []finding.Finding {
+func LicenceFindings(dir string, pairs []licence.Dependency) []contract.Finding {
 	manifest := readPackageJSON(dir)
-	out := make([]finding.Finding, 0, len(pairs))
+	out := make([]contract.Finding, 0, len(pairs))
 	for _, d := range pairs {
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateLicence,
 			Path:     packageJSONFile,
 			Line:     manifest.Line(d.Package),

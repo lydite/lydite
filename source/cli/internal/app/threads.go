@@ -9,7 +9,7 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	threadsflow "lydite/lydite/internal/flows/threads"
 	"lydite/lydite/internal/runner"
@@ -220,12 +220,12 @@ func threadsError(err error) error {
 // reading a report does, and hands the flow the findings its documents carry.
 type commandFindingsReader struct{}
 
-func (commandFindingsReader) Findings(dir string) ([]finding.Finding, error) {
+func (commandFindingsReader) Findings(dir string) ([]contract.Finding, error) {
 	docs, err := readDocuments(dir)
 	if err != nil {
 		return nil, err
 	}
-	var found []finding.Finding
+	var found []contract.Finding
 	for _, doc := range docs {
 		found = append(found, doc.Findings...)
 	}

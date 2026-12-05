@@ -12,6 +12,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	mutationflow "lydite/lydite/internal/flows/mutation"
 	"lydite/lydite/internal/mutation"
@@ -175,8 +176,8 @@ func addMergedMutationRows(rep *ui.Report, decl component.File, read mutationMer
 // measured them all. The report is always given the answer, nil included: a
 // fold names what its shards agree on, never what the checkout it runs in
 // would compute.
-func mutationShardsRuleset(inputs []shardInput, counts mutationstages.ReadShardCountsOut) *ruleset.Identity {
-	var ids []*ruleset.Identity
+func mutationShardsRuleset(inputs []shardInput, counts mutationstages.ReadShardCountsOut) *contract.Identity {
+	var ids []*contract.Identity
 	for _, in := range inputs {
 		if in.read {
 			ids = append(ids, in.doc.Ruleset)

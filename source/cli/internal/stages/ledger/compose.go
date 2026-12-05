@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"slices"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
-	"lydite/lydite/internal/ruleset"
 )
 
 // ComposeRecordsIn is every scalar a recording carries, the findings it
@@ -30,11 +29,11 @@ type ComposeRecordsIn struct {
 	// it keeps what the branch holds open.
 	Scope map[ledger.FindingBucket]bool
 	// Found is every located claim the recording's scan made.
-	Found []finding.Finding
+	Found []contract.Finding
 	// Ruleset is the ruleset the documents the recording read agree on, nil
 	// when they agree on none. It is carried from them and never computed
 	// here: the recording measured nothing itself.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 }
 
 // ComposeRecordsOut is the quality history the recording appends, and why
@@ -141,16 +140,16 @@ func ComposeRecords(ctx context.Context, in ComposeRecordsIn) (ComposeRecordsOut
 // fingerprint; the appearance that opened it carries both.
 //
 // Sorted, so the same scan over the same history writes the same line.
-func findingEvents(scope map[ledger.FindingBucket]bool, found []finding.Finding,
+func findingEvents(scope map[ledger.FindingBucket]bool, found []contract.Finding,
 	open map[ledger.FindingBucket]map[string]bool) []ledger.FindingEvent {
-	current := map[ledger.FindingBucket]map[string]finding.Finding{}
+	current := map[ledger.FindingBucket]map[string]contract.Finding{}
 	for _, f := range found {
 		bucket := ledger.FindingBucket{Gate: f.Gate, Component: f.Component}
 		if !scope[bucket] {
 			continue
 		}
 		if current[bucket] == nil {
-			current[bucket] = map[string]finding.Finding{}
+			current[bucket] = map[string]contract.Finding{}
 		}
 		fp := f.Fingerprint()
 		if _, seen := current[bucket][fp]; !seen {
@@ -229,13 +228,13 @@ func applyEvents(open map[ledger.FindingBucket]map[string]bool, events []ledger.
 // A finding's Site is never copied. It is an excerpt of source, and a secret a
 // scanner flagged would gain a second copy in the branch's history, which
 // nobody scrubs when the source is.
-func openFindings(scope map[ledger.FindingBucket]bool, found []finding.Finding,
+func openFindings(scope map[ledger.FindingBucket]bool, found []contract.Finding,
 	open map[ledger.FindingBucket]map[string]bool, prior []ledger.OpenFinding) []ledger.OpenFinding {
 	type key struct {
 		bucket      ledger.FindingBucket
 		fingerprint string
 	}
-	current := map[key]finding.Finding{}
+	current := map[key]contract.Finding{}
 	for _, f := range found {
 		bucket := ledger.FindingBucket{Gate: f.Gate, Component: f.Component}
 		if !scope[bucket] {

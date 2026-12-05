@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/secrets"
 	"lydite/lydite/internal/semgrep"
 )
@@ -76,7 +76,7 @@ func TestSemgrepStageAnchorsFindingsAndReportsCrashes(t *testing.T) {
 		return executil.Result{
 			Name:    semgrep.Gate,
 			Crashed: true,
-			Findings: []finding.Finding{
+			Findings: []contract.Finding{
 				{Gate: semgrep.Gate, Path: "cli/main.go", Line: 5},
 				{Gate: semgrep.Gate, Path: "cli/other.go", Line: 99},
 			},
@@ -101,13 +101,13 @@ func TestSemgrepStageAnchorsFindingsAndReportsCrashes(t *testing.T) {
 			t.Errorf("finding %+v names row %q, want the gate that made it", f, f.Row)
 		}
 	}
-	if out.Findings[0].Anchor != finding.AnchorLine {
-		t.Errorf("Findings[0].Anchor = %q, want %q — its line is one the change touched", out.Findings[0].Anchor, finding.AnchorLine)
+	if out.Findings[0].Anchor != contract.AnchorLine {
+		t.Errorf("Findings[0].Anchor = %q, want %q — its line is one the change touched", out.Findings[0].Anchor, contract.AnchorLine)
 	}
-	if out.Findings[1].Anchor != finding.AnchorNowhere {
-		t.Errorf("Findings[1].Anchor = %q, want %q — its path is not in Changed", out.Findings[1].Anchor, finding.AnchorNowhere)
+	if out.Findings[1].Anchor != contract.AnchorNowhere {
+		t.Errorf("Findings[1].Anchor = %q, want %q — its path is not in Changed", out.Findings[1].Anchor, contract.AnchorNowhere)
 	}
-	if len(out.Crashes) != 1 || out.Crashes[0] != (finding.Crash{Gate: semgrep.Gate}) {
+	if len(out.Crashes) != 1 || out.Crashes[0] != (contract.Crash{Gate: semgrep.Gate}) {
 		t.Errorf("Crashes = %+v, want one crash naming the gate and no component", out.Crashes)
 	}
 }
@@ -158,7 +158,7 @@ func TestSecretsIsRootScopedAndCountsNoComponent(t *testing.T) {
 	if out.Result.Ok() {
 		t.Fatalf("Result = %+v, want a failing row over a tree holding a credential", out.Result)
 	}
-	if len(out.Crashes) != 1 || out.Crashes[0] != (finding.Crash{Gate: secrets.Gate}) {
+	if len(out.Crashes) != 1 || out.Crashes[0] != (contract.Crash{Gate: secrets.Gate}) {
 		t.Errorf("Crashes = %+v, want one crash naming the gate and no component — dir is not a git repository, so the claims are not scoped", out.Crashes)
 	}
 	var claims int

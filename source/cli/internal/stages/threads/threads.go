@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/threads"
@@ -35,7 +36,7 @@ import (
 type FindingsReader interface {
 	// Findings returns every finding the report documents in dir carry, in
 	// document order.
-	Findings(dir string) ([]finding.Finding, error)
+	Findings(dir string) ([]contract.Finding, error)
 }
 
 // ReadFindingsIn names the report directories ReadFindings reads.
@@ -50,7 +51,7 @@ type ReadFindingsIn struct {
 type ReadFindingsOut struct {
 	// Located is every finding that reaches the change at a line or at a
 	// file, one per fingerprint, first copy kept.
-	Located []finding.Finding
+	Located []contract.Finding
 	// Total is how many findings the directories held, located or not,
 	// before any duplicate was dropped.
 	Total int
@@ -72,7 +73,7 @@ type ReadFindingsOut struct {
 // copy and names the rest in Dropped.
 func ReadFindings(_ context.Context, in ReadFindingsIn) (ReadFindingsOut, error) {
 	var (
-		found   []finding.Finding
+		found   []contract.Finding
 		missing []string
 	)
 	for _, dir := range in.Reports {
@@ -125,7 +126,7 @@ func ListThreads(ctx context.Context, in ListThreadsIn) (ListThreadsOut, error) 
 // PlanIn is what Plan reconciles.
 type PlanIn struct {
 	// Located is ReadFindingsOut.Located.
-	Located []finding.Finding
+	Located []contract.Finding
 	// Threads is ListThreadsOut.Threads.
 	Threads []threads.Thread
 	// Ref is the pull request the operations are for; Ref.SHA is the

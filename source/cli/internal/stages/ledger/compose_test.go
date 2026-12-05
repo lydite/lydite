@@ -7,11 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
-	"lydite/lydite/internal/ruleset"
 )
 
 // A branch with no finding history has nothing open, so every claim this scan
@@ -19,12 +17,12 @@ import (
 // renders without a second lookup.
 func TestEveryFindingOfAFirstRecordingAppears(t *testing.T) {
 	a := ledgerGosecClaim("a.go", "first")
-	leak := finding.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key", Site: "token"}
+	leak := contract.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key", Site: "token"}
 
 	got := ledgerFindingEvents(t,
 		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, map[string]int{"gitleaks": 1},
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true, {Gate: "gitleaks"}: true},
-		[]finding.Finding{a, leak})
+		[]contract.Finding{a, leak})
 
 	want := []ledger.FindingEvent{
 		{Transition: ledger.FindingAppeared, Fingerprint: leak.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
@@ -48,7 +46,7 @@ func TestAFindingThatIsGoneResolvesAndOneThatStaysWritesNothing(t *testing.T) {
 	got := ledgerFindingEvents(t,
 		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
-		[]finding.Finding{stays}, prior)
+		[]contract.Finding{stays}, prior)
 
 	want := []ledger.FindingEvent{
 		{Transition: ledger.FindingResolved, Fingerprint: goes.Fingerprint(), Gate: "gosec", Component: "cli"},
@@ -69,7 +67,7 @@ func TestAnUnchangedScanWritesNoFindingEvents(t *testing.T) {
 	got := ledgerFindingEvents(t,
 		map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}}, nil,
 		map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
-		[]finding.Finding{a}, prior)
+		[]contract.Finding{a}, prior)
 
 	if len(got) != 0 {
 		t.Errorf("events = %+v, want none: nothing appeared and nothing resolved", got)
@@ -106,7 +104,7 @@ func TestARecordingWithNoScanWritesNoFindingEvents(t *testing.T) {
 	}
 
 	got := ledgerFindingEvents(t,
-		map[string]ledger.Component{"cli": {Tests: &junit.Counts{Total: 3}}}, nil,
+		map[string]ledger.Component{"cli": {Tests: &contract.Counts{Total: 3}}}, nil,
 		map[ledger.FindingBucket]bool{}, nil, prior)
 
 	if got != nil {
@@ -229,7 +227,7 @@ func TestTheRecordDescribesTheCommitItIsFiledAgainst(t *testing.T) {
 	want := []ledger.Record{{
 		Kind: ledger.KindEntry, At: head.At, Commit: head.SHA, Parent: head.Parent, Tree: head.Tree,
 		Branch:       "main",
-		Components:   map[string]ledger.Component{"svc": {Tests: &junit.Counts{Total: 3}}},
+		Components:   map[string]ledger.Component{"svc": {Tests: &contract.Counts{Total: 3}}},
 		RootFindings: root,
 	}}
 	if !reflect.DeepEqual(recs, want) {
@@ -251,7 +249,7 @@ func TestEachAttemptDiffsAgainstTheBranchItIsHanded(t *testing.T) {
 		Dir: dir, BranchOverride: "main",
 		Components: map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 1}}},
 		Scope:      map[ledger.FindingBucket]bool{{Gate: "gosec", Component: "cli"}: true},
-		Found:      []finding.Finding{a},
+		Found:      []contract.Finding{a},
 	})
 	if err != nil {
 		t.Fatalf("ComposeRecords: %v", err)
@@ -342,7 +340,7 @@ func TestTheEntryCarriesTheRulesetAndItsGapNone(t *testing.T) {
 	first := ledgerCommit(t, dir, "recorded")
 	ledgerCommit(t, dir, "never recorded")
 	head := ledgerCommit(t, dir, "the commit being recorded")
-	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
 
 	out, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: dir, BranchOverride: "main", Components: ledgerScalar(), Ruleset: id,
@@ -380,12 +378,12 @@ func TestAnEntryWhoseDocumentsAgreedOnNoRulesetNamesNone(t *testing.T) {
 // same scan over the same history writes the same line; and one claim made
 // twice appears once, as the first of it.
 func TestFindingEventsAreSortedAndEachFingerprintAppearsOnce(t *testing.T) {
-	first := finding.Finding{Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101", Site: "s"}
+	first := contract.Finding{Gate: "gosec", Component: "cli", Path: "a.go", Rule: "G101", Site: "s"}
 	again := first
 	again.Rule = "G102"
-	web := finding.Finding{Gate: "gosec", Component: "web", Path: "w.go", Rule: "G101", Site: "s"}
-	root := finding.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key", Site: "s"}
-	outside := finding.Finding{Gate: "biome", Component: "web", Path: "x.ts", Site: "s"}
+	web := contract.Finding{Gate: "gosec", Component: "web", Path: "w.go", Rule: "G101", Site: "s"}
+	root := contract.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key", Site: "s"}
+	outside := contract.Finding{Gate: "biome", Component: "web", Path: "x.ts", Site: "s"}
 	scope := map[ledger.FindingBucket]bool{
 		{Gate: "gosec", Component: "cli"}: true,
 		{Gate: "gosec", Component: "web"}: true,
@@ -396,7 +394,7 @@ func TestFindingEventsAreSortedAndEachFingerprintAppearsOnce(t *testing.T) {
 		{Gate: "biome", Component: "web"}: {"v1:1111": true},
 	}
 
-	got := findingEvents(scope, []finding.Finding{web, first, again, root, outside}, open)
+	got := findingEvents(scope, []contract.Finding{web, first, again, root, outside}, open)
 
 	want := []ledger.FindingEvent{
 		{Transition: ledger.FindingAppeared, Fingerprint: root.Fingerprint(), Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"},
@@ -423,10 +421,10 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stays := finding.Finding{Gate: "gosec", Component: "cli", Path: "a.go", Line: 7, EndLine: 9, Rule: "G101",
+	stays := contract.Finding{Gate: "gosec", Component: "cli", Path: "a.go", Line: 7, EndLine: 9, Rule: "G101",
 		Severity: "HIGH", Message: "hardcoded credential", Detail: []string{"first line", "second line"},
 		Site: "password := \"hunter2\"", Ordinal: 1, Fix: "upgrade golang.org/x/net to v0.40.0"}
-	appears := finding.Finding{Gate: "gosec", Component: "cli", Path: "b.go", Line: 2, Rule: "G104", Message: "unchecked error", Site: "f()"}
+	appears := contract.Finding{Gate: "gosec", Component: "cli", Path: "b.go", Line: 2, Rule: "G104", Message: "unchecked error", Site: "f()"}
 	goes := ledgerGosecClaim("a.go", "goes")
 	ran := ledger.FindingBucket{Gate: "gosec", Component: "cli"}
 	crashed := ledger.FindingBucket{Gate: "biome", Component: "web"}
@@ -468,7 +466,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 		Dir: repo, BranchOverride: "main",
 		Components: map[string]ledger.Component{"cli": {Findings: map[string]int{"gosec": 2}}},
 		Scope:      map[ledger.FindingBucket]bool{ran: true},
-		Found:      []finding.Finding{stays, appears},
+		Found:      []contract.Finding{stays, appears},
 	})
 	if err != nil {
 		t.Fatalf("ComposeRecords: %v", err)

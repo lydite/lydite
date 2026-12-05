@@ -6,8 +6,8 @@ import (
 	"io"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
-	"lydite/lydite/internal/ruleset"
 )
 
 // Verdict is a whole run's answer, and the only thing that decides the exit
@@ -55,14 +55,14 @@ type Report struct {
 	command  string
 	rows     []Row
 	findings finding.Set
-	crashed  []finding.Crash
+	crashed  []contract.Crash
 	started  time.Time
 	// incomplete is whether the command left a measurement it was asked for
 	// unfinished; see MarkIncomplete.
 	incomplete bool
 	// ruleset names the rules the run was measured under; rulesetDecided is
 	// whether SetRuleset has been called, nil included.
-	ruleset        *ruleset.Identity
+	ruleset        *contract.Identity
 	rulesetDecided bool
 }
 
@@ -97,10 +97,10 @@ func (r *Report) Rows() []Row { return r.rows }
 // consumer reads. The drop is silent: a duplicate is not a gate result, and a
 // row announcing one would be a row about lydite's plumbing among rows about
 // the code. The document holding each claim once is the observable.
-func (r *Report) AddFindings(f ...finding.Finding) { r.findings.Add(f...) }
+func (r *Report) AddFindings(f ...contract.Finding) { r.findings.Add(f...) }
 
 // Findings returns every located claim added so far.
-func (r *Report) Findings() []finding.Finding { return r.findings.Findings() }
+func (r *Report) Findings() []contract.Finding { return r.findings.Findings() }
 
 // AddCrashed collects the gates that did not finish a trustworthy scan.
 //
@@ -112,10 +112,10 @@ func (r *Report) Findings() []finding.Finding { return r.findings.Findings() }
 //
 // Crashes never vote either. The gate's row already failed, or says why it did
 // not.
-func (r *Report) AddCrashed(c ...finding.Crash) { r.crashed = append(r.crashed, c...) }
+func (r *Report) AddCrashed(c ...contract.Crash) { r.crashed = append(r.crashed, c...) }
 
 // Crashed returns every crash added so far.
-func (r *Report) Crashed() []finding.Crash { return r.crashed }
+func (r *Report) Crashed() []contract.Crash { return r.crashed }
 
 // MarkIncomplete says the run stopped before a measurement it was asked for
 // finished. The command decides this, not a row: the rows about it are
@@ -126,14 +126,14 @@ func (r *Report) MarkIncomplete() { r.incomplete = true }
 // SetRuleset records the identity of the ruleset the run was measured under.
 // A nil identity is a decision too — the run has no single ruleset to name —
 // and RulesetDecided reports it, so a later stamp does not overwrite it.
-func (r *Report) SetRuleset(id *ruleset.Identity) {
+func (r *Report) SetRuleset(id *contract.Identity) {
 	r.ruleset = id
 	r.rulesetDecided = true
 }
 
 // Ruleset returns the identity recorded by SetRuleset, or nil when none was
 // recorded or the decision was that there is none.
-func (r *Report) Ruleset() *ruleset.Identity { return r.ruleset }
+func (r *Report) Ruleset() *contract.Identity { return r.ruleset }
 
 // RulesetDecided is whether SetRuleset has been called, with a nil identity
 // included.
@@ -255,14 +255,14 @@ type jsonReport struct {
 	// Findings are the located claims this run made, keyed to nothing in
 	// Rows. A consumer anchoring one to a line reads these; a human reads the
 	// rows, which say the same thing in prose.
-	Findings []finding.Finding `json:"findings,omitempty"`
+	Findings []contract.Finding `json:"findings,omitempty"`
 	// Crashed are the gates whose findings are not a complete answer, so a
 	// consumer comparing Findings against an earlier run's leaves each one's
 	// bucket alone.
-	Crashed []finding.Crash `json:"crashed,omitempty"`
+	Crashed []contract.Crash `json:"crashed,omitempty"`
 	// Ruleset names the rules the run was measured under, and is absent when
 	// the run recorded none.
-	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
+	Ruleset *contract.Identity `json:"ruleset,omitempty"`
 }
 
 // Document is a report read back — the published shape of WriteJSON, and the
@@ -279,9 +279,9 @@ type Document struct {
 	Exit       int
 	DurationMS int64
 	Rows       []Row
-	Findings   []finding.Finding
-	Crashed    []finding.Crash
-	Ruleset    *ruleset.Identity
+	Findings   []contract.Finding
+	Crashed    []contract.Crash
+	Ruleset    *contract.Identity
 }
 
 // ReadDocument decodes one report document.

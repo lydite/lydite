@@ -9,9 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/ruleset"
 )
 
 // recordRead is one document's answer from recordReader: its value, or the
@@ -87,9 +86,9 @@ func (r *recordReader) FoldMutants(dirs []string) (Mutants, error) {
 // were named and in one fixed order within each, and what each answered is
 // kept beside the directory it came from.
 func TestReadReportsKeepsWhatEachDocumentAnsweredPerDirectory(t *testing.T) {
-	gosec := finding.Finding{Gate: "gosec", Component: "svc", Path: "svc/a.go", Rule: "G401"}
-	leak := finding.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"}
-	crash := finding.Crash{Gate: "govulncheck", Component: "svc"}
+	gosec := contract.Finding{Gate: "gosec", Component: "svc", Path: "svc/a.go", Rule: "G401"}
+	leak := contract.Finding{Gate: "gitleaks", Path: "b.env", Rule: "generic-api-key"}
+	crash := contract.Crash{Gate: "govulncheck", Component: "svc"}
 	shard := Measurements{Tree: "deadbeef", Components: map[string]Measurement{"svc": {}}}
 	counts := Mutants{Tree: "deadbeef", Components: map[string]MutantCounts{"svc": {Killed: 3}}}
 	unparseable := errors.New("scan/scan.json: invalid character 'n'")
@@ -97,7 +96,7 @@ func TestReadReportsKeepsWhatEachDocumentAnsweredPerDirectory(t *testing.T) {
 		t:            t,
 		measurements: map[string]recordRead[Measurements]{"shard": {value: shard}},
 		scans: map[string]recordRead[Scan]{
-			"scan":  {value: Scan{Findings: []finding.Finding{gosec, leak}, Crashed: []finding.Crash{crash}}},
+			"scan":  {value: Scan{Findings: []contract.Finding{gosec, leak}, Crashed: []contract.Crash{crash}}},
 			"shard": {err: unparseable},
 		},
 		mutants: map[string]recordRead[Mutants]{"mutation": {value: counts}},
@@ -150,10 +149,10 @@ func TestReadReportsKeepsWhatEachDocumentAnsweredPerDirectory(t *testing.T) {
 	if !slices.Equal(out.Mutated, []string{"mutation"}) {
 		t.Errorf("Mutated = %v, want only the directory whose counts read", out.Mutated)
 	}
-	if !reflect.DeepEqual(out.Found, []finding.Finding{gosec, leak}) {
+	if !reflect.DeepEqual(out.Found, []contract.Finding{gosec, leak}) {
 		t.Errorf("Found = %+v, want the readable scan's claims", out.Found)
 	}
-	if !reflect.DeepEqual(out.Crashed, []finding.Crash{crash}) {
+	if !reflect.DeepEqual(out.Crashed, []contract.Crash{crash}) {
 		t.Errorf("Crashed = %+v, want the readable scan's crashes", out.Crashed)
 	}
 	if !out.Scanned {
@@ -186,7 +185,7 @@ func TestReadReportsPassesAnAbsentDocumentsErrorThroughUnchanged(t *testing.T) {
 // readable one separates a clean gate from one that never looked.
 func TestReadReportsCountsNoUnreadableScanAsScanned(t *testing.T) {
 	reader := &recordReader{t: t, scans: map[string]recordRead[Scan]{
-		"dir": {value: Scan{Findings: []finding.Finding{{Gate: "gosec"}}}, err: errors.New("dir/scan.json: unexpected EOF")},
+		"dir": {value: Scan{Findings: []contract.Finding{{Gate: "gosec"}}}, err: errors.New("dir/scan.json: unexpected EOF")},
 	}}
 
 	out, err := ReadReports(context.Background(), ReadReportsIn{Reader: reader, Reports: []string{"dir"}})
@@ -287,7 +286,7 @@ func TestMeasurementsWithNoCountsBesideThemRecordAsTheyAlwaysDid(t *testing.T) {
 // absence.
 func TestADirectoryHoldingOnlyAScanIsNotReportedAsUnmeasured(t *testing.T) {
 	reader := &recordReader{t: t, scans: map[string]recordRead[Scan]{
-		"dir": {value: Scan{Findings: []finding.Finding{recordGosecClaim("svc/lib.go", "sha1.New()")}}},
+		"dir": {value: Scan{Findings: []contract.Finding{recordGosecClaim("svc/lib.go", "sha1.New()")}}},
 	}}
 
 	read, err := ReadReports(context.Background(), ReadReportsIn{Reader: reader, Reports: []string{"dir"}})
@@ -399,14 +398,14 @@ func TestADocumentThatWillNotParseIsReportedRatherThanReadAsAbsent(t *testing.T)
 // document that did — never a version or a digest. A document that could not
 // be read is not one the recording carries, so it has no say.
 func TestReadReportsAgreesTheRulesetOverEveryDocumentRead(t *testing.T) {
-	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	same := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	other := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:def"}
-	measured := func(id *ruleset.Identity) recordRead[Measurements] {
+	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	same := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &contract.Identity{Version: "v1.2.3", Hash: "sha256:def"}
+	measured := func(id *contract.Identity) recordRead[Measurements] {
 		return recordRead[Measurements]{value: Measurements{Tree: "deadbeef", Ruleset: id}}
 	}
-	scanned := func(id *ruleset.Identity) recordRead[Scan] { return recordRead[Scan]{value: Scan{Ruleset: id}} }
-	mutated := func(id *ruleset.Identity) recordRead[Mutants] {
+	scanned := func(id *contract.Identity) recordRead[Scan] { return recordRead[Scan]{value: Scan{Ruleset: id}} }
+	mutated := func(id *contract.Identity) recordRead[Mutants] {
 		return recordRead[Mutants]{value: Mutants{Tree: "deadbeef", Ruleset: id}}
 	}
 	for _, c := range []struct {
@@ -414,7 +413,7 @@ func TestReadReportsAgreesTheRulesetOverEveryDocumentRead(t *testing.T) {
 		measurements map[string]recordRead[Measurements]
 		scans        map[string]recordRead[Scan]
 		mutants      map[string]recordRead[Mutants]
-		want         *ruleset.Identity
+		want         *contract.Identity
 		reason       string
 	}{
 		{

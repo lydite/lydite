@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
@@ -42,7 +42,7 @@ func shardFile(t *testing.T, file, content string) string {
 func TestReadReadsAShardsDocument(t *testing.T) {
 	rep := ui.NewReport("mutation")
 	rep.Add(ui.Row{Status: ui.StatusFail, Label: "mutation(api)", Value: "1 of 2 mutant(s) survived"})
-	claim := finding.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
+	claim := contract.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
 		Message: "survived", Site: "a < b"}
 	rep.AddFindings(claim)
 	dir := shardDocument(t, "mutation.json", rep)

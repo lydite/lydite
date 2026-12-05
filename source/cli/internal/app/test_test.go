@@ -19,8 +19,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/fixture"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
@@ -1395,10 +1395,10 @@ func copyTree(t *testing.T, src, root, dir string) {
 
 // jsonFindings is the located claims the document carries, which is the
 // channel a review thread is opened from.
-func jsonFindings(t *testing.T, out string) []finding.Finding {
+func jsonFindings(t *testing.T, out string) []contract.Finding {
 	t.Helper()
 	var doc struct {
-		Findings []finding.Finding `json:"findings"`
+		Findings []contract.Finding `json:"findings"`
 	}
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("stdout is not a JSON document: %v\n%s", err, out)

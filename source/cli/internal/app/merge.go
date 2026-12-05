@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	testflow "lydite/lydite/internal/flows/test"
 	"lydite/lydite/internal/gitstate"
@@ -265,8 +266,8 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 // that one ruleset measured them all. The report is always given the answer,
 // nil included: a fold names what its shards agree on, never what the
 // checkout it runs in would compute.
-func testShardsRuleset(inputs []shardInput) *ruleset.Identity {
-	var ids []*ruleset.Identity
+func testShardsRuleset(inputs []shardInput) *contract.Identity {
+	var ids []*contract.Identity
 	for _, in := range inputs {
 		if !in.read {
 			continue

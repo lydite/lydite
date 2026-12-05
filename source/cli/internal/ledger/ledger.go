@@ -59,8 +59,7 @@ import (
 	"strings"
 	"time"
 
-	"lydite/lydite/internal/junit"
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 )
 
 // Dir is the directory, inside the state branch, that the history lives in.
@@ -167,7 +166,7 @@ type Record struct {
 	// disagreed: two scalars are comparable only under one ruleset, and a
 	// record claiming one its documents did not agree on would say they are.
 	// A record written without it reads back as nil.
-	Ruleset *ruleset.Identity `json:"ruleset,omitempty"`
+	Ruleset *contract.Identity `json:"ruleset,omitempty"`
 	// Components is each component's scalars, absent on a gap.
 	//
 	// Per component and not per repository, because the component is the unit
@@ -235,7 +234,7 @@ const (
 // that correctly says nothing changed.
 type FindingEvent struct {
 	Transition FindingTransition `json:"transition"`
-	// Fingerprint is exactly what finding.Finding.Fingerprint returns.
+	// Fingerprint is exactly what contract.Finding.Fingerprint returns.
 	Fingerprint string `json:"fingerprint"`
 	Gate        string `json:"gate"`
 	// Component is empty for a root-scoped gate, as RootFindings treats one.
@@ -270,7 +269,7 @@ type Component struct {
 	// worst of them.
 	CRAP *CRAP `json:"crap,omitempty"`
 	// Tests is what became of its suite's tests.
-	Tests *junit.Counts `json:"tests,omitempty"`
+	Tests *contract.Counts `json:"tests,omitempty"`
 	// Findings is how many located claims each scanner gate made about this
 	// component, by gate name.
 	//

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -81,13 +82,13 @@ func gosecSpan(s string) (start, end int) {
 //
 // The excerpt is what becomes the finding's Detail, which is the reader's half
 // of the same question.
-func gosecFindings(dir string, report gosecReport) []finding.Finding {
+func gosecFindings(dir string, report gosecReport) []contract.Finding {
 	src := finding.NewSource(dir)
 	// Resolved once, beside the Source that is already hoisted out of the
 	// loop: the directory does not vary across a report, and re-resolving it
 	// per issue means a stat for every finding gosec made.
 	root := resolvedRoot(dir)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, issue := range report.Issues {
 		path := root.rel(issue.File)
 		start, end := gosecSpan(issue.Line)
@@ -97,7 +98,7 @@ func gosecFindings(dir string, report gosecReport) []finding.Finding {
 			// fails on gosec's exit status, which is what reports it.
 			continue
 		}
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateGosec,
 			Path:     path,
 			Line:     start,

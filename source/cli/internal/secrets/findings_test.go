@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/fixture"
 	"lydite/lydite/internal/gitdiff"
 )
@@ -195,7 +195,7 @@ func TestOrdinalSeparatesTwoClaimsSharingASite(t *testing.T) {
 	// ordinal they are one claim and the second is dropped as a duplicate.
 	dir, rep := captured(t, "gitleaks")
 	got, _ := findings(dir, rep, unscoped)
-	var sharing []finding.Finding
+	var sharing []contract.Finding
 	for _, f := range got {
 		if f.Path == "app.py" && f.Site == site("generic-api-key", "") {
 			sharing = append(sharing, f)

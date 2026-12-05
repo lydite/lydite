@@ -6,9 +6,9 @@ import (
 	"io"
 	"os"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/mutation"
-	"lydite/lydite/internal/ruleset"
 )
 
 // RecordMutantsIn is what a run made of its mutants, and where it is written.
@@ -28,7 +28,7 @@ type RecordMutantsIn struct {
 	Components []ComponentOutcome
 	// Ruleset names the rules the run measured under, and is written into the
 	// document as it is given: nil leaves the document naming none.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 	// Warnings is where a failure to record is said. Nil discards.
 	Warnings io.Writer
 }
@@ -69,7 +69,7 @@ func RecordMutants(ctx context.Context, in RecordMutantsIn) (RecordMutantsOut, e
 // countsOf is the document one run hands on: the tree it mutated, the ruleset
 // it measured under, the counts for exactly the components that ran, and those
 // of the components the deadline stopped, kept apart from them.
-func countsOf(tree string, id *ruleset.Identity, outcomes []ComponentOutcome) mutation.CountsDocument {
+func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) mutation.CountsDocument {
 	doc := mutation.CountsDocument{Tree: tree, Ruleset: id}
 	for _, o := range outcomes {
 		counts := mutation.CountsOf(o.Summary, o.Elapsed)

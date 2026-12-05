@@ -11,7 +11,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	recordflow "lydite/lydite/internal/flows/record"
 	"lydite/lydite/internal/gitstate"
@@ -596,7 +596,7 @@ func unmeasurableByDeclaration(c component.Component) bool {
 
 // findingCounts is recordstages.FindingCounts under `lydite scan`'s own
 // answers to which languages are checked and which gates each reports under.
-func findingCounts(dir string, decl component.File, cfg config.Config, found []finding.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
+func findingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
 	return recordstages.FindingCounts(dir, decl, cfg, found, scanned, langEnabled, scannerGates)
 }
 

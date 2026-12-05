@@ -9,21 +9,21 @@ import (
 	"reflect"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/threads"
 )
 
-func located(path string, anchor finding.Anchor, site string) finding.Finding {
-	return finding.Finding{Gate: "gosec", Path: path, Line: 3, Message: "m", Site: site, Anchor: anchor}
+func located(path string, anchor contract.Anchor, site string) contract.Finding {
+	return contract.Finding{Gate: "gosec", Path: path, Line: 3, Message: "m", Site: site, Anchor: anchor}
 }
 
 func TestReadFindingsKeepsOneLocatedCopyPerFingerprintAndNamesTheRest(t *testing.T) {
-	onLine := located("a.go", finding.AnchorLine, "one")
-	onFile := located("b.go", finding.AnchorFile, "two")
-	nowhere := located("c.go", finding.AnchorNowhere, "three")
+	onLine := located("a.go", contract.AnchorLine, "one")
+	onFile := located("b.go", contract.AnchorFile, "two")
+	nowhere := located("c.go", contract.AnchorNowhere, "three")
 	reader := fakeReader{
-		found: map[string][]finding.Finding{
+		found: map[string][]contract.Finding{
 			"first":  {onLine, nowhere, onFile},
 			"second": {onLine},
 		},
@@ -37,7 +37,7 @@ func TestReadFindingsKeepsOneLocatedCopyPerFingerprintAndNamesTheRest(t *testing
 	if err != nil {
 		t.Fatalf("an unreadable directory is named, not an error: %v", err)
 	}
-	if want := []finding.Finding{onLine, onFile}; !reflect.DeepEqual(out.Located, want) {
+	if want := []contract.Finding{onLine, onFile}; !reflect.DeepEqual(out.Located, want) {
 		t.Errorf("Located = %+v, want the line and file claims once each, in order: %+v", out.Located, want)
 	}
 	if out.Total != 4 {
@@ -88,7 +88,7 @@ func TestListThreadsReturnsTheListingsError(t *testing.T) {
 }
 
 func TestPlanIsTheDeltaBetweenTheClaimsAndTheThreads(t *testing.T) {
-	claims := []finding.Finding{located("a.go", finding.AnchorLine, "one")}
+	claims := []contract.Finding{located("a.go", contract.AnchorLine, "one")}
 	standing := threads.Threads([]threads.Comment{{ID: 5, Body: threads.Marker("gone"), Path: "z.go", Line: 1}})
 
 	out, err := Plan(context.Background(), PlanIn{Located: claims, Threads: standing, Ref: forge.PullRequestRef{Number: 7, SHA: "abc123"}})

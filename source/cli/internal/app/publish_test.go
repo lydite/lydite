@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/ui"
 )
 
@@ -454,7 +454,7 @@ func TestTheCommentCarriesMutationAfterTheOtherThreeConcerns(t *testing.T) {
 
 // reportDirWithFindings writes a report directory whose document carries both
 // rows and the located claims the run made.
-func reportDirWithFindings(t *testing.T, command string, rows []ui.Row, found []finding.Finding) string {
+func reportDirWithFindings(t *testing.T, command string, rows []ui.Row, found []contract.Finding) string {
 	t.Helper()
 	root := t.TempDir()
 	rep := ui.NewReport(command)
@@ -473,9 +473,9 @@ func reportDirWithFindings(t *testing.T, command string, rows []ui.Row, found []
 func TestTheCommentLeavesLocatedFindingsToTheReview(t *testing.T) {
 	row := ui.Row{Status: ui.StatusFail, Label: "mutation(cli)", Value: "2 of 8 mutant(s) survived",
 		Detail: []string{"a survivor", "another survivor", "3 did not compile"}}
-	dir := reportDirWithFindings(t, "mutation", []ui.Row{row}, []finding.Finding{
+	dir := reportDirWithFindings(t, "mutation", []ui.Row{row}, []contract.Finding{
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 12, Message: "a survivor",
-			Site: "one", Row: "mutation(cli)", Anchor: finding.AnchorLine},
+			Site: "one", Row: "mutation(cli)", Anchor: contract.AnchorLine},
 		{Gate: "mutation", Component: "cli", Path: "b.go", Line: 40, Message: "an unreachable survivor",
 			Site: "two", Row: "mutation(cli)"},
 	})
@@ -497,9 +497,9 @@ func TestTheCommentLeavesLocatedFindingsToTheReview(t *testing.T) {
 // parity ADR 0023 exists for.
 func TestARowWhoseClaimsAreAllLocatedStillSaysSo(t *testing.T) {
 	row := ui.Row{Status: ui.StatusFail, Label: "biome(cli)", Value: "failed", Detail: []string{"a finding"}}
-	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []finding.Finding{
+	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []contract.Finding{
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Message: "a finding",
-			Site: "one", Row: "biome(cli)", Anchor: finding.AnchorLine},
+			Site: "one", Row: "biome(cli)", Anchor: contract.AnchorLine},
 	})
 	body := buildComment([]string{dir}, "").Render()
 	if !strings.Contains(body, "1 finding(s) reach a line of this change") {
@@ -512,7 +512,7 @@ func TestARowWhoseClaimsAreAllLocatedStillSaysSo(t *testing.T) {
 // to read and discard.
 func TestARowWithNoLocatedFindingsCountsNothing(t *testing.T) {
 	row := ui.Row{Status: ui.StatusFail, Label: "crap(cli)", Value: "1 more"}
-	dir := reportDirWithFindings(t, "test", []ui.Row{row}, []finding.Finding{
+	dir := reportDirWithFindings(t, "test", []ui.Row{row}, []contract.Finding{
 		{Gate: "crap", Component: "cli", Path: "a.go", Line: 40, Message: "a complex function",
 			Site: "one", Row: "crap(cli)"},
 	})
@@ -529,7 +529,7 @@ func TestARowWithNoLocatedFindingsCountsNothing(t *testing.T) {
 // change nowhere — so the comment is the only surface that ever carries them.
 func TestAScannersClaimNamesTheRuleThatFired(t *testing.T) {
 	row := ui.Row{Status: ui.StatusFail, Label: "biome(cli)", Value: "failed"}
-	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []finding.Finding{
+	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []contract.Finding{
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Rule: "lint/suspicious/noExplicitAny",
 			Message: "avoid any", Site: "one", Row: "biome(cli)"},
 	})

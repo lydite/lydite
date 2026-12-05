@@ -12,9 +12,8 @@ import (
 	"time"
 
 	"lydite/lydite/internal/component"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/mutation"
-	"lydite/lydite/internal/ruleset"
 	shardreport "lydite/lydite/internal/shard"
 	mutationstages "lydite/lydite/internal/stages/mutation"
 	"lydite/lydite/internal/ui"
@@ -78,7 +77,7 @@ func mutationRowOf(name string) ui.Row {
 // mutationShardWithFindings writes one shard's report directory carrying both
 // its rows and the findings its own survivors made, the way a real run leaves
 // them beside each other in one document.
-func mutationShardWithFindings(t *testing.T, findings []finding.Finding, rows ...ui.Row) string {
+func mutationShardWithFindings(t *testing.T, findings []contract.Finding, rows ...ui.Row) string {
 	t.Helper()
 	dir := t.TempDir()
 	rep := ui.NewReport("mutation")
@@ -382,17 +381,17 @@ func TestTheMutationFoldReportsANoSuiteComponentFromItsDeclaration(t *testing.T)
 // would report "a" first instead.
 func TestFindingsCrossShardsInReportsOrderNotDeclarationOrder(t *testing.T) {
 	root := mergeRepo(t)
-	bSurvivor := finding.Finding{Gate: "mutation", Component: "b", Row: mutationLabel("b"),
+	bSurvivor := contract.Finding{Gate: "mutation", Component: "b", Row: mutationLabel("b"),
 		Path: "modb/b.go", Line: 3, Message: "b survived",
 		Site: string(mutation.NegateConditional) + "\x1f<\x1f>="}
-	aSurvivor := finding.Finding{Gate: "mutation", Component: "a", Row: mutationLabel("a"),
+	aSurvivor := contract.Finding{Gate: "mutation", Component: "a", Row: mutationLabel("a"),
 		Path: "moda/a.go", Line: 5, Message: "a survived",
 		Site: string(mutation.NegateConditional) + "\x1f<\x1f>="}
 
-	shardB := mutationShardWithFindings(t, []finding.Finding{bSurvivor},
+	shardB := mutationShardWithFindings(t, []contract.Finding{bSurvivor},
 		ui.Row{Status: ui.StatusFail, Label: mutationLabel("b"), Value: "1 of 2 mutant(s) survived in 3s",
 			Detail: []string{bSurvivor.Message}})
-	shardA := mutationShardWithFindings(t, []finding.Finding{aSurvivor},
+	shardA := mutationShardWithFindings(t, []contract.Finding{aSurvivor},
 		ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 2 mutant(s) survived in 3s",
 			Detail: []string{aSurvivor.Message}})
 
@@ -636,7 +635,7 @@ func TestEveryIncompleteRowIsRecognisedAsIncomplete(t *testing.T) {
 
 // rulesetShard is a shard that mutated name to the end, whose report names
 // report and whose counts name counts.
-func rulesetShard(t *testing.T, name string, report, counts *ruleset.Identity) string {
+func rulesetShard(t *testing.T, name string, report, counts *contract.Identity) string {
 	t.Helper()
 	dir := countsShard(t,
 		mutantsDoc{Tree: "abc", Ruleset: counts, Components: map[string]mutantCounts{name: {Killed: 1, ElapsedSeconds: 1}}},
@@ -649,11 +648,11 @@ func rulesetShard(t *testing.T, name string, report, counts *ruleset.Identity) s
 // where any of them names another or none. Either way it folds, and it never
 // names what its own root would compute.
 func TestTheMutationFoldNamesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
-	other := &ruleset.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
+	other := &contract.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
 	for _, c := range []struct {
 		name           string
-		report, counts *ruleset.Identity
-		want           *ruleset.Identity
+		report, counts *contract.Identity
+		want           *contract.Identity
 	}{
 		{"agreeing", shardsRuleset, shardsRuleset, shardsRuleset},
 		{"a report naming another", other, shardsRuleset, nil},

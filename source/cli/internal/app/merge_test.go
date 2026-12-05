@@ -14,9 +14,9 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/ui"
 )
 
@@ -968,7 +968,7 @@ func TestTheFlowErrorUnwrapHelpersPassThroughAnythingThatIsNotAStageError(t *tes
 }
 
 // stampReport rewrites the report a shard wrote for command to name id.
-func stampReport(t *testing.T, dir, command string, id *ruleset.Identity) {
+func stampReport(t *testing.T, dir, command string, id *contract.Identity) {
 	t.Helper()
 	doc, err := readDocument(documentPath(dir, command))
 	if err != nil {
@@ -985,7 +985,7 @@ func stampReport(t *testing.T, dir, command string, id *ruleset.Identity) {
 }
 
 // stampMeasurements rewrites the measurements a shard wrote to name id.
-func stampMeasurements(t *testing.T, dir string, id *ruleset.Identity) {
+func stampMeasurements(t *testing.T, dir string, id *contract.Identity) {
 	t.Helper()
 	doc, err := readMeasurements(dir)
 	if err != nil {
@@ -1003,11 +1003,11 @@ func stampMeasurements(t *testing.T, dir string, id *ruleset.Identity) {
 
 // shardsRuleset is an identity no checkout computes, so a fold that names it
 // names what its shards said rather than what its own root would answer.
-var shardsRuleset = &ruleset.Identity{Version: "v9.9.9", Hash: "sha256:shards"}
+var shardsRuleset = &contract.Identity{Version: "v9.9.9", Hash: "sha256:shards"}
 
 // mergedRuleset runs the fold and returns the ruleset its --json document and
 // its saved document name, failing when the two differ.
-func mergedRuleset(t *testing.T, root string, reports ...string) *ruleset.Identity {
+func mergedRuleset(t *testing.T, root string, reports ...string) *contract.Identity {
 	t.Helper()
 	out, err := runMergeCmd(t, root, reports...)
 	if err != nil {
@@ -1045,10 +1045,10 @@ func TestMergeCarriesTheRulesetItsShardsAgreeOn(t *testing.T) {
 // ruleset measured the fold. The fold itself still composes: the numbers are
 // each what their shard measured.
 func TestMergeNamesNoRulesetWhereItsShardsDoNotAgree(t *testing.T) {
-	other := &ruleset.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
+	other := &contract.Identity{Version: shardsRuleset.Version, Hash: "sha256:other"}
 	for _, c := range []struct {
 		name                string
-		report, measurement *ruleset.Identity
+		report, measurement *contract.Identity
 	}{
 		{"a report naming another", other, shardsRuleset},
 		{"measurements naming another", shardsRuleset, other},

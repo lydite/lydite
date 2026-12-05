@@ -14,10 +14,10 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
-	"lydite/lydite/internal/ruleset"
 	ledgerstages "lydite/lydite/internal/stages/ledger"
 	recordstages "lydite/lydite/internal/stages/record"
 	"lydite/lydite/internal/ui"
@@ -81,7 +81,7 @@ func recordCmdMeasured(t *testing.T, root string) measurementsDoc {
 
 // recordCmdRuleset is the ruleset every fixture's measurements document names,
 // fixed so an expected output can spell out what a recording carries from it.
-var recordCmdRuleset = &ruleset.Identity{Version: "v0.0.0-fixture", Hash: "sha256:" + strings.Repeat("0f", 32)}
+var recordCmdRuleset = &contract.Identity{Version: "v0.0.0-fixture", Hash: "sha256:" + strings.Repeat("0f", 32)}
 
 // recordCmdRulesetJSON is recordCmdRuleset as a saved document closes on it.
 const recordCmdRulesetJSON = `  ],

@@ -8,8 +8,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/golang"
 	"lydite/lydite/internal/licence"
@@ -59,10 +59,10 @@ type LicenceVerdict struct {
 	// Findings is each pair a failing verdict is about as a located claim,
 	// labelled for the component and anchored against the lines the change
 	// touched. Empty under every verdict that gates nothing.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashes is the licence gate, for the component, where the gate made no
 	// claim it could stand behind — see licenceCrashed.
-	Crashes []finding.Crash
+	Crashes []contract.Crash
 }
 
 // GateLicencesOut is one entry per entry of the plan it was given, at the
@@ -238,7 +238,7 @@ func typescriptLicence(ctx context.Context, tree *licenceBaseTree, p Planned, po
 // their row and anchored exactly where every other scanner's are: through
 // labelled and anchoredFindings, so a claim's component, its path from the
 // scan root and its row label cannot be derived two ways.
-func licenceFindings(found []finding.Finding, c component.Component, changed map[string][]int) []finding.Finding {
+func licenceFindings(found []contract.Finding, c component.Component, changed map[string][]int) []contract.Finding {
 	return anchoredFindings(labelled([]executil.Result{{Name: licence.Gate, Findings: found}}, c.Name, c.Dir), changed)
 }
 
@@ -250,9 +250,9 @@ func licenceFindings(found []finding.Finding, c component.Component, changed map
 // run with no base to compare against all report no pair at all, and that
 // absence says nothing about which dependencies conform — so the bucket is
 // named as crashed rather than read as clean.
-func licenceCrashed(component string, c licence.Comparison, err error) []finding.Crash {
+func licenceCrashed(component string, c licence.Comparison, err error) []contract.Crash {
 	if err != nil || c.Verdict == licence.VerdictUnmeasured || c.Verdict == licence.VerdictContext {
-		return []finding.Crash{{Gate: licence.Gate, Component: component}}
+		return []contract.Crash{{Gate: licence.Gate, Component: component}}
 	}
 	return nil
 }

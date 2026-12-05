@@ -42,8 +42,8 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/cargotool"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/rust"
 )
 
@@ -70,7 +70,7 @@ type Result struct {
 	Outcome Outcome
 	// Findings are the incompatible changes, and are non-empty exactly when
 	// Outcome is Broken.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Reason is why the surface could not be compared, in the words of whatever
 	// refused — the tool's own account on stderr, or the install that failed.
 	// Empty for every other outcome.
@@ -294,8 +294,8 @@ const (
 // The description is not carried. It says the same thing for every occurrence
 // of the lint and the lint id already names it, while a finding's detail is
 // read by review as saying the line is the merge-base's.
-func report(stdout string, req Request) []finding.Finding {
-	var out []finding.Finding
+func report(stdout string, req Request) []contract.Finding {
+	var out []contract.Finding
 	var lint, title string
 	witnesses := false
 	for _, line := range strings.Split(stdout, "\n") {
@@ -334,8 +334,8 @@ func lintAndTitle(line string) (string, string) {
 }
 
 // claim is one witness as a finding.
-func claim(w witness, lint, title string, req Request) finding.Finding {
-	f := finding.Finding{
+func claim(w witness, lint, title string, req Request) contract.Finding {
+	f := contract.Finding{
 		Gate:      req.Gate,
 		Component: req.Component,
 		Rule:      lint,

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -61,10 +62,10 @@ func wiki(code int) string { return "https://www.shellcheck.net/wiki/" + rule(co
 // quoting warning after an assignment — and a cut at each comment's own column
 // puts the text of every earlier match into the later one's site, published in
 // scan.json for text no rule there flagged as its own.
-func findings(dir string, rep report) []finding.Finding {
+func findings(dir string, rep report) []contract.Finding {
 	src := newTree(dir)
 	cols := earliestColumnPerLine(rep)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, c := range inSourceOrder(rep) {
 		p := place(c.File)
 		if p == "" || c.Line < 1 {
@@ -74,7 +75,7 @@ func findings(dir string, rep report) []finding.Finding {
 		if c.EndLine > c.Line {
 			end = c.EndLine
 		}
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     Gate,
 			Path:     p,
 			Line:     c.Line,
@@ -148,7 +149,7 @@ func earliestColumnPerLine(rep report) map[lineKey]int {
 // ShellCheck runs once, in JSON mode, so nothing rendered for a human reaches
 // the terminal on its own and this is the only place a reader is told what was
 // found.
-func findingsDetail(findings []finding.Finding) string {
+func findingsDetail(findings []contract.Finding) string {
 	var b strings.Builder
 	for _, f := range findings {
 		fmt.Fprintf(&b, "%s:%d  %s  %s  %s\n", f.Path, f.Line, f.Rule, f.Severity, f.Message)

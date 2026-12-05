@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"strings"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 )
 
 // Version is the ops document's own. It is lydite's private wire between the
@@ -214,10 +214,10 @@ type Ops struct {
 // two renderers, because it is a partition on the anchor and the anchor is
 // already in the document. Everything else is AnchorNowhere, and the comment
 // takes exactly that.
-func Located(findings []finding.Finding) []finding.Finding {
-	var out []finding.Finding
+func Located(findings []contract.Finding) []contract.Finding {
+	var out []contract.Finding
 	for _, f := range findings {
-		if f.Anchor == finding.AnchorLine || f.Anchor == finding.AnchorFile {
+		if f.Anchor == contract.AnchorLine || f.Anchor == contract.AnchorFile {
 			out = append(out, f)
 		}
 	}
@@ -244,9 +244,9 @@ func Located(findings []finding.Finding) []finding.Finding {
 //
 // A thread lydite did not write — no marker — is not lydite's to touch, and is
 // left out of every list.
-func Delta(findings []finding.Finding, threads []Thread, pull int, head string) Ops {
+func Delta(findings []contract.Finding, threads []Thread, pull int, head string) Ops {
 	ops := Ops{Version: Version, PullRequest: pull, Head: head}
-	claims := map[string]finding.Finding{}
+	claims := map[string]contract.Finding{}
 	order := make([]string, 0, len(findings))
 	for _, f := range findings {
 		fp := f.Fingerprint()
@@ -289,7 +289,7 @@ func Delta(findings []finding.Finding, threads []Thread, pull int, head string) 
 		}
 		f := claims[fp]
 		create := Create{Fingerprint: fp, Path: f.Path, Subject: "file", Body: Body(f)}
-		if f.Anchor == finding.AnchorLine {
+		if f.Anchor == contract.AnchorLine {
 			create.Subject, create.Line = "line", f.Line
 		}
 		ops.Create = append(ops.Create, create)
@@ -454,7 +454,7 @@ func writeDetail(b *strings.Builder, detail []string) {
 // The marker first, so the line a transport checks is the first one, and the
 // row's label after it: a reader arriving at a line wants to know which gate
 // is talking before they read what it says.
-func Body(f finding.Finding) string {
+func Body(f contract.Finding) string {
 	var b strings.Builder
 	b.WriteString(Marker(f.Fingerprint()))
 	b.WriteString("\n**")
@@ -462,7 +462,7 @@ func Body(f finding.Finding) string {
 	b.WriteString("** — ")
 	b.WriteString(claimText(f.Message))
 	writeDetail(&b, f.Detail)
-	if f.Anchor == finding.AnchorFile {
+	if f.Anchor == contract.AnchorFile {
 		fmt.Fprintf(&b, "\n\n_%s:%d — this change does not touch that line, so the thread sits on the file._",
 			claimText(f.Path), f.Line)
 	}
@@ -484,7 +484,7 @@ func cleared(fingerprint string) string {
 // It is what a thread gets instead of being reopened when somebody else is in
 // it: their words are worth more than the anchor, and deleting the thread to
 // move it would take them with it.
-func moved(fingerprint string, f finding.Finding) string {
+func moved(fingerprint string, f contract.Finding) string {
 	// The path through claimText, not a code span: a filename is the scanned
 	// repository's own text, and a backtick in one closes the span and hands
 	// the rest of the sentence back to the renderer.
@@ -498,7 +498,7 @@ func moved(fingerprint string, f finding.Finding) string {
 // A document written by a lydite that did not record the row still has the
 // gate, which is the part a reader needs; the label is the fuller answer and
 // not the only one.
-func label(f finding.Finding) string {
+func label(f contract.Finding) string {
 	if f.Row != "" {
 		return f.Row
 	}

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
@@ -259,7 +259,7 @@ func TestTheFoldCarriesEveryShardsClaims(t *testing.T) {
 		dirs[i] = reportsDir(root)
 		shard := ui.NewReport("test")
 		shard.Add(ui.Row{Status: ui.StatusFail, Label: "patch(" + name + ")", Value: "failed"})
-		shard.AddFindings(finding.Finding{
+		shard.AddFindings(contract.Finding{
 			Gate: "patch", Component: name, Path: name + "/a.go", Line: 3,
 			Message: "untested", Site: "first()",
 		})
@@ -287,7 +287,7 @@ func TestTheFoldCarriesEveryShardsClaims(t *testing.T) {
 // and, once claims become threads, two threads on one line.
 func TestTheFoldHoldsARepeatedClaimOnce(t *testing.T) {
 	t.Parallel()
-	claim := finding.Finding{
+	claim := contract.Finding{
 		Gate: "patch", Component: "api", Path: "api/a.go", Line: 3,
 		Message: "untested", Site: "first()",
 	}
@@ -318,21 +318,21 @@ func TestAClaimIsAnchoredOnlyAgainstLinesTheChangeTouched(t *testing.T) {
 
 	_, unknown := mutationRow(mutationLabel("api"), "api", "api", testLog(t),
 		mutation.Summary{Killed: 0, Survived: 1}, survivors, nil, time.Second)
-	if unknown[0].Anchor != finding.AnchorNowhere {
+	if unknown[0].Anchor != contract.AnchorNowhere {
 		t.Errorf("a run that knew of no change anchored %q, want nowhere", unknown[0].Anchor)
 	}
 
 	_, known := mutationRow(mutationLabel("api"), "api", "api", testLog(t),
 		mutation.Summary{Killed: 0, Survived: 1}, survivors,
 		map[string][]int{"api/a.go": {10}}, time.Second)
-	if known[0].Anchor != finding.AnchorLine {
+	if known[0].Anchor != contract.AnchorLine {
 		t.Errorf("a survivor on a changed line anchored %q, want line", known[0].Anchor)
 	}
 
 	_, elsewhere := mutationRow(mutationLabel("api"), "api", "api", testLog(t),
 		mutation.Summary{Killed: 0, Survived: 1}, survivors,
 		map[string][]int{"api/a.go": {900}}, time.Second)
-	if elsewhere[0].Anchor != finding.AnchorFile {
+	if elsewhere[0].Anchor != contract.AnchorFile {
 		t.Errorf("a survivor in a changed file anchored %q, want file", elsewhere[0].Anchor)
 	}
 }
@@ -345,7 +345,7 @@ func TestAPatchClaimIsAnchoredToItsLines(t *testing.T) {
 	m.Hits = coverage.LineHits{"a.go": {3: 0, 4: 0}}
 
 	got := patchFindings(failedPatch, t.TempDir(), m, map[string][]int{"a.go": {3, 4}})
-	if len(got) != 1 || got[0].Anchor != finding.AnchorLine {
+	if len(got) != 1 || got[0].Anchor != contract.AnchorLine {
 		t.Errorf("a stretch of changed lines anchored %q, want line", got[0].Anchor)
 	}
 }
@@ -359,7 +359,7 @@ func TestAnInterruptedComponentWithdrawsItsClaims(t *testing.T) {
 	rows := []ui.Row{{Status: ui.StatusFail, Label: mutationLabel("api"), Value: "1 survived"}}
 	results := []componentMutation{{
 		ran:      true,
-		findings: []finding.Finding{{Gate: "mutation", Component: "api", Path: "a.go", Line: 10, Site: "x"}},
+		findings: []contract.Finding{{Gate: "mutation", Component: "api", Path: "a.go", Line: 10, Site: "x"}},
 	}}
 
 	withdrawInterrupted(rows, results, []int{0})

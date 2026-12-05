@@ -20,10 +20,10 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -112,7 +112,7 @@ type Measurement struct {
 	// red build is. Coverage from that same run is refused, because a report
 	// written by a suite that stopped early describes an unfinished run; the
 	// test counts describe exactly what happened.
-	Tests *junit.Counts
+	Tests *contract.Counts
 	// TestsWhy says why a report that was expected did not arrive, and is
 	// empty both when the counts are here and when this runner writes no
 	// report at all.

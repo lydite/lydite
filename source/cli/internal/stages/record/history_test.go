@@ -7,14 +7,13 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
 )
 
-func recordGosecClaim(path, site string) finding.Finding {
-	return finding.Finding{Gate: "gosec", Component: "cli", Path: path, Rule: "G101", Site: site}
+func recordGosecClaim(path, site string) contract.Finding {
+	return contract.Finding{Gate: "gosec", Component: "cli", Path: path, Rule: "G101", Site: site}
 }
 
 // A bucket the scan names as crashed is not measured, however FindingCounts
@@ -25,15 +24,15 @@ func recordGosecClaim(path, site string) finding.Finding {
 // partial claim it did make does not appear — while a bucket beside it that
 // finished stays in scope and is diffed as ever.
 func TestACrashedBucketIsLeftOutOfScope(t *testing.T) {
-	partial := finding.Finding{Gate: "gitleaks", Path: "c.env", Rule: "generic-api-key", Site: "partial"}
+	partial := contract.Finding{Gate: "gitleaks", Path: "c.env", Rule: "generic-api-key", Site: "partial"}
 
 	// Through ReadReports, so the crash reaches the recording the way a scan
 	// job's does: read beside the findings, out of the directory's scan
 	// document.
 	reader := &recordReader{t: t, scans: map[string]recordRead[Scan]{
 		"scan": {value: Scan{
-			Findings: []finding.Finding{partial},
-			Crashed:  []finding.Crash{{Gate: "gosec", Component: "cli"}, {Gate: "gitleaks"}},
+			Findings: []contract.Finding{partial},
+			Crashed:  []contract.Crash{{Gate: "gosec", Component: "cli"}, {Gate: "gitleaks"}},
 		}},
 	}}
 	read, err := ReadReports(context.Background(), ReadReportsIn{Reader: reader, Reports: []string{"scan"}})
@@ -84,7 +83,7 @@ func TestOnlyAComponentWithNoScalarAtAllIsDropped(t *testing.T) {
 				CRAP: &gitstate.CRAPEntry{Above: 0, Worst: 12.5}},
 			"empty": {Entry: gitstate.Entry{Producer: "go 1.26"}},
 		},
-		Tests: map[string]junit.Counts{"red": {Total: 9, Failed: 2}},
+		Tests: map[string]contract.Counts{"red": {Total: 9, Failed: 2}},
 	}
 	got := historyComponents(folded, nil, nil)
 
@@ -146,7 +145,7 @@ func TestTheMutantCountsReachTheComponentTheyWereTakenFor(t *testing.T) {
 func TestARecordingThatReadNoCountsRecordsNoMutation(t *testing.T) {
 	folded := Measurements{
 		Components: map[string]Measurement{"measured": {Entry: recordEntry(3, 4)}},
-		Tests:      map[string]junit.Counts{"red": {Total: 9, Failed: 2}},
+		Tests:      map[string]contract.Counts{"red": {Total: 9, Failed: 2}},
 	}
 	for name, c := range historyComponents(folded, nil, nil) {
 		if c.Mutation != nil {
@@ -183,7 +182,7 @@ func TestHistoryComponentsCarriesEveryScalarToItsComponent(t *testing.T) {
 		Components: map[string]Measurement{
 			"svc": {Entry: recordEntry(1, 2), CRAP: &gitstate.CRAPEntry{Above: 2, Worst: 40}},
 		},
-		Tests: map[string]junit.Counts{"svc": {Total: 4, Failed: 1}},
+		Tests: map[string]contract.Counts{"svc": {Total: 4, Failed: 1}},
 	}
 	perComponent := map[string]map[string]int{"svc": {"gosec": 2}, "web": {"biome": 0}}
 
@@ -194,7 +193,7 @@ func TestHistoryComponentsCarriesEveryScalarToItsComponent(t *testing.T) {
 			Producer: "go 1.26",
 			Coverage: &ledger.Lines{Covered: 1, Total: 2},
 			CRAP:     &ledger.CRAP{Above: 2, Worst: 40},
-			Tests:    &junit.Counts{Total: 4, Failed: 1},
+			Tests:    &contract.Counts{Total: 4, Failed: 1},
 			Findings: map[string]int{"gosec": 2},
 		},
 		"web": {Findings: map[string]int{"biome": 0}},
@@ -210,7 +209,7 @@ func TestFindingScopeIsEveryCountedBucketLessTheCrashedOnes(t *testing.T) {
 	got := findingScope(
 		map[string]map[string]int{"cli": {"gosec": 0, "govulncheck": 2}, "web": {"biome": 1}},
 		map[string]int{"semgrep": 0, "gitleaks": 3},
-		[]finding.Crash{{Gate: "govulncheck", Component: "cli"}, {Gate: "gitleaks"}, {Gate: "biome"}},
+		[]contract.Crash{{Gate: "govulncheck", Component: "cli"}, {Gate: "gitleaks"}, {Gate: "biome"}},
 	)
 	want := map[ledger.FindingBucket]bool{
 		{Gate: "gosec", Component: "cli"}: true,

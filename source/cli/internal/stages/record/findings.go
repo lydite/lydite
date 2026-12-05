@@ -6,7 +6,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
@@ -32,7 +32,7 @@ type CountFindingsIn struct {
 	Declaration component.File
 	Config      config.Config
 	// Found is ReadReportsOut.Found.
-	Found []finding.Finding
+	Found []contract.Finding
 	// Scanned is ReadReportsOut.Scanned.
 	Scanned      bool
 	LangEnabled  LangEnabled
@@ -90,7 +90,7 @@ func CountFindings(_ context.Context, in CountFindingsIn) (CountFindingsOut, err
 // the gate set from the scan's own rows would answer both and cost the thing
 // this channel exists for: the rows are prose, and `gosec(cli)` parsed back
 // into a gate and a component is the text-scraping findings-as-data removed.
-func FindingCounts(dir string, decl component.File, cfg config.Config, found []finding.Finding, scanned bool,
+func FindingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool,
 	langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
 	if !scanned {
 		return nil, nil

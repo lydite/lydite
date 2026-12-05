@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
@@ -160,7 +160,7 @@ type section struct {
 // no comment-rendering code of its own.
 func (s section) render(title string, readLog ReadLog, tailLines int) ui.CommentSection {
 	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
-	byRow := map[string][]finding.Finding{}
+	byRow := map[string][]contract.Finding{}
 	for _, f := range s.doc.Findings {
 		byRow[f.Row] = append(byRow[f.Row], f)
 	}
@@ -226,14 +226,14 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 // The cost is that a row's asides — "3 did not compile" — leave the comment
 // with the rest of the Detail, because a row renders one or the other. They
 // are still on the terminal and in the log the row names.
-func detailFor(dir string, row ui.Row, found []finding.Finding, readLog ReadLog, tailLines int) []string {
+func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog, tailLines int) []string {
 	if len(found) == 0 {
 		return failureLines(dir, row, readLog)
 	}
 	var lines []string
 	var located, over int
 	for _, f := range found {
-		if f.Anchor != finding.AnchorNowhere {
+		if f.Anchor != contract.AnchorNowhere {
 			located++
 			continue
 		}
@@ -269,7 +269,7 @@ func detailFor(dir string, row ui.Row, found []finding.Finding, readLog ReadLog,
 // refuses to guess rather than pointing at code the author cannot act on — and
 // `go.mod:0` would put back exactly the invented reference that refusal
 // avoids.
-func claimLine(f finding.Finding) string {
+func claimLine(f contract.Finding) string {
 	at := f.Path
 	if f.Line > 0 {
 		at = fmt.Sprintf("%s:%d", f.Path, f.Line)

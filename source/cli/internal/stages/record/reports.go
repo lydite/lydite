@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ruleset"
 )
 
@@ -59,10 +59,10 @@ type ReadReportsOut struct {
 	// order.
 	Mutated []string
 	// Found is every located claim the scan documents made.
-	Found []finding.Finding
+	Found []contract.Finding
 	// Crashed is every gate the scan documents name as not having finished a
 	// trustworthy scan.
-	Crashed []finding.Crash
+	Crashed []contract.Crash
 	// Scanned says that some directory held a readable scan document, which
 	// is what separates a gate that found nothing from a scan that never ran:
 	// both are the same empty list of findings, and only this tells them
@@ -71,7 +71,7 @@ type ReadReportsOut struct {
 	// Ruleset is the one ruleset every document read names: each
 	// measurements document, each scan document and each mutant-counts
 	// document. Nil when any of them names none or two disagree.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 	// RulesetReason says why Ruleset is nil, naming the kind of document
 	// that withdrew it, and is empty exactly when Ruleset is set. It names
 	// no version and no digest: which documents disagreed is what a reader
@@ -95,7 +95,7 @@ type ReadReportsOut struct {
 // document does.
 func ReadReports(_ context.Context, in ReadReportsIn) (ReadReportsOut, error) {
 	var out ReadReportsOut
-	var measured, scanned, mutated []*ruleset.Identity
+	var measured, scanned, mutated []*contract.Identity
 	for _, dir := range in.Reports {
 		d := Directory{Dir: dir}
 
@@ -133,14 +133,14 @@ func ReadReports(_ context.Context, in ReadReportsIn) (ReadReportsOut, error) {
 // where it named none.
 type rulesetDocuments struct {
 	kind string
-	ids  []*ruleset.Identity
+	ids  []*contract.Identity
 }
 
 // agreeRuleset is the one identity every document names, or nil and the
 // reason there is none: no document at all, a document naming none, or two
 // naming different ones. The reason names the first kind of document, in the
 // order given, that withdrew the identity.
-func agreeRuleset(kinds []rulesetDocuments) (*ruleset.Identity, string) {
+func agreeRuleset(kinds []rulesetDocuments) (*contract.Identity, string) {
 	const none = "no ruleset identity: "
 	for _, k := range kinds {
 		if slices.Contains(k.ids, nil) {
@@ -148,7 +148,7 @@ func agreeRuleset(kinds []rulesetDocuments) (*ruleset.Identity, string) {
 		}
 	}
 	var first *rulesetDocuments
-	var agreed *ruleset.Identity
+	var agreed *contract.Identity
 	for i := range kinds {
 		k := &kinds[i]
 		if len(k.ids) == 0 {

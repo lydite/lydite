@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/fixture"
 	"lydite/lydite/internal/flaky"
 	"lydite/lydite/internal/junit"
@@ -361,7 +361,7 @@ func examineComponent(t *testing.T, root, base string, c component.Component) ui
 // examineWithInvocation is examineComponent with the invocation exposed, for
 // the cases that turn on what the suite's own run reported rather than on
 // what the component or the merge-base is.
-func examineWithInvocation(t *testing.T, root, base string, c component.Component, inv runner.Invocation) (ui.Row, []finding.Finding) {
+func examineWithInvocation(t *testing.T, root, base string, c component.Component, inv runner.Invocation) (ui.Row, []contract.Finding) {
 	t.Helper()
 	g := NewFlakyGate(t.Context(), root, base, true)
 	return g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, inv, nil, openFile(t, root, c.Name))

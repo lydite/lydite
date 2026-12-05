@@ -3,7 +3,7 @@ package recordstages
 import (
 	"context"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -16,7 +16,7 @@ type ComposeLedgerInputsIn struct {
 	PerComponent map[string]map[string]int
 	Root         map[string]int
 	// Crashed is ReadReportsOut.Crashed.
-	Crashed []finding.Crash
+	Crashed []contract.Crash
 	// Mutants is BindMutantsOut.Components.
 	Mutants map[string]MutantCounts
 }
@@ -66,7 +66,7 @@ func ComposeLedgerInputs(_ context.Context, in ComposeLedgerInputsIn) (ComposeLe
 // ledger nothing is ever removed from. The scan document names each crash as
 // data, and a crashed bucket is left out so the open set it holds carries over
 // untouched.
-func findingScope(perComponent map[string]map[string]int, root map[string]int, crashed []finding.Crash) map[ledger.FindingBucket]bool {
+func findingScope(perComponent map[string]map[string]int, root map[string]int, crashed []contract.Crash) map[ledger.FindingBucket]bool {
 	scope := map[ledger.FindingBucket]bool{}
 	for name, gates := range perComponent {
 		for gate := range gates {

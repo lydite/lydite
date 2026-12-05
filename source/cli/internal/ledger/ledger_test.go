@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/junit"
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 )
 
 func at(s string) time.Time {
@@ -373,7 +372,7 @@ func TestAnAbsentScalarIsNotAZeroOne(t *testing.T) {
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
 	rec.Components = map[string]Component{
 		"scored":   {CRAP: &CRAP{Above: 0, Worst: 12.5}},
-		"unscored": {Tests: &junit.Counts{Total: 4}},
+		"unscored": {Tests: &contract.Counts{Total: 4}},
 	}
 	if _, _, err := Append(root, []Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
@@ -400,7 +399,7 @@ func TestAnAbsentMutationIsNotAZeroedOne(t *testing.T) {
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
 	rec.Components = map[string]Component{
 		"mutated":   {Mutation: &Mutation{Killed: 4, Survived: 0}},
-		"unmutated": {Tests: &junit.Counts{Total: 4}},
+		"unmutated": {Tests: &contract.Counts{Total: 4}},
 	}
 	if _, _, err := Append(root, []Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
@@ -971,7 +970,7 @@ func TestARecordWithNoRulesetReadsBackAsNone(t *testing.T) {
 func TestARecordsRulesetRoundTripsThroughThePartition(t *testing.T) {
 	root := t.TempDir()
 	rec := entry("a", "", "main", "2026-03-15T10:00:00Z")
-	rec.Ruleset = &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	rec.Ruleset = &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
 	if _, _, err := Append(root, []Record{rec}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}

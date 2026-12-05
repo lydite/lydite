@@ -13,12 +13,11 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
-	"lydite/lydite/internal/ruleset"
 	"lydite/lydite/internal/runner"
 	teststages "lydite/lydite/internal/stages/test"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -611,7 +610,7 @@ func stateCommits(t *testing.T, dir string) int {
 func TestAMissingTestReportIsNamedOnStderr(t *testing.T) {
 	var errOut bytes.Buffer
 	ms := []measurement{
-		{Name: "api", Tests: &junit.Counts{Total: 12}},
+		{Name: "api", Tests: &contract.Counts{Total: 12}},
 		{Name: "web", TestsWhy: "the test report was not written: no such file"},
 		// A runner that writes no report at all says nothing: nothing was
 		// expected, so nothing is missing, and a line per such component on
@@ -636,10 +635,10 @@ func TestAMissingTestReportIsNamedOnStderr(t *testing.T) {
 // The fold keeps the first and does not pretend to arbitrate, the rule a
 // measured entry beating a carried one already follows.
 func TestFoldingKeepsOneShardsTestCountsPerComponent(t *testing.T) {
-	first := measurementsDoc{Tree: "t1", Tests: map[string]junit.Counts{
+	first := measurementsDoc{Tree: "t1", Tests: map[string]contract.Counts{
 		"api": {Total: 12, Failed: 1},
 	}}
-	second := measurementsDoc{Tree: "t1", Tests: map[string]junit.Counts{
+	second := measurementsDoc{Tree: "t1", Tests: map[string]contract.Counts{
 		"api": {Total: 99, Failed: 0},
 		"web": {Total: 7},
 	}}
@@ -647,12 +646,12 @@ func TestFoldingKeepsOneShardsTestCountsPerComponent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("foldMeasurements: %v", err)
 	}
-	if got.Tests["api"] != (junit.Counts{Total: 12, Failed: 1}) {
+	if got.Tests["api"] != (contract.Counts{Total: 12, Failed: 1}) {
 		t.Errorf("api = %+v, want the first shard's counts", got.Tests["api"])
 	}
 	// A component only one shard ran still contributes: the counts are a union
 	// across shards, not an intersection.
-	if got.Tests["web"] != (junit.Counts{Total: 7}) {
+	if got.Tests["web"] != (contract.Counts{Total: 7}) {
 		t.Errorf("web = %+v, want the one shard that ran it to contribute", got.Tests["web"])
 	}
 }
@@ -755,10 +754,10 @@ func measurementsGoldenRun() measurementsDoc {
 	ms := []measurement{
 		{Name: "api", Dir: "api", Lang: runner.Go, Lines: coverage.LineCount{Covered: 90, Total: 100},
 			Producer: "go 1.26.6", CRAP: crap.Report{Scored: 4, Over: []crap.Function{{Name: "Parse"}}, Worst: 41.5},
-			Tests: &junit.Counts{Total: 12, Skipped: 1}},
+			Tests: &contract.Counts{Total: 12, Skipped: 1}},
 		{Name: "web", Dir: "web", Lang: runner.TypeScript, Lines: coverage.LineCount{Covered: 45, Total: 60},
 			Producer: "vitest 4.1.11, @vitest/coverage-v8 4.1.11", CRAPWhy: "the coverage report describes no function to score",
-			Tests: &junit.Counts{Total: 7, Failed: 2}},
+			Tests: &contract.Counts{Total: 7, Failed: 2}},
 		{Name: "sdk", Dir: "sdk", Lang: runner.Go, Why: "the component was not selected for this run",
 			CRAPWhy: "the component was not selected for this run", Carryable: true, Unselected: true},
 	}
@@ -815,7 +814,7 @@ func TestWrittenMeasurementsNameTheRulesetOfTheirRoot(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ".lydite/components.yml", "components:\n  - name: api\n    dir: api\n    runner: go-test\n")
 	write(t, root, "api/.keep", "")
-	doc := measurementsDoc{Tree: "deadbeef", Ruleset: &ruleset.Identity{Version: "v0", Hash: "sha256:stale"}}
+	doc := measurementsDoc{Tree: "deadbeef", Ruleset: &contract.Identity{Version: "v0", Hash: "sha256:stale"}}
 	if err := writeMeasurements(root, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -836,16 +835,16 @@ func TestWrittenMeasurementsNameTheRulesetOfTheirRoot(t *testing.T) {
 // that disagree, or one that names none, still fold — each number is still
 // what its shard measured — and the fold names no ruleset at all.
 func TestTheMeasurementsFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
-	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	other := &ruleset.Identity{Version: "v1.2.4", Hash: "sha256:abc"}
+	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &contract.Identity{Version: "v1.2.4", Hash: "sha256:abc"}
 	for _, c := range []struct {
 		name string
-		ids  []*ruleset.Identity
-		want *ruleset.Identity
+		ids  []*contract.Identity
+		want *contract.Identity
 	}{
-		{"agreeing", []*ruleset.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
-		{"disagreeing", []*ruleset.Identity{id, other}, nil},
-		{"one absent", []*ruleset.Identity{nil, id}, nil},
+		{"agreeing", []*contract.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
+		{"disagreeing", []*contract.Identity{id, other}, nil},
+		{"one absent", []*contract.Identity{nil, id}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := foldMeasurements([]measurementsDoc{

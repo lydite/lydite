@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/secrets"
 	"lydite/lydite/internal/semgrep"
 )
@@ -43,10 +43,10 @@ type SemgrepOut struct {
 	// Findings is Result's located claims, anchored against the lines the
 	// change touched. Semgrep names no component — it is root-scoped and
 	// component-independent — so neither does a claim here.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashes is Result as a crashed bucket, where Semgrep's own report says
 	// its claims are not a complete answer.
-	Crashes []finding.Crash
+	Crashes []contract.Crash
 }
 
 // Semgrep runs Semgrep once over the scan root. It runs under the flow's own
@@ -99,10 +99,10 @@ type SecretsOut struct {
 	// Findings is Result's located claims, anchored against the lines the
 	// change touched. gitleaks names no component — it is root-scoped and
 	// component-independent — so neither does a claim here.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashes is Result as a crashed bucket, where gitleaks's own report
 	// says its claims are not the whole of what the tree holds.
-	Crashes []finding.Crash
+	Crashes []contract.Crash
 }
 
 // Secrets runs gitleaks once over the scan root's working tree — the part of

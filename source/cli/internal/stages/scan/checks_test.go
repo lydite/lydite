@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -33,7 +33,7 @@ func TestLabelledNamesTheComponent(t *testing.T) {
 func TestAComponentSFindingsAreRebasedOntoTheScanRoot(t *testing.T) {
 	got := labelled([]executil.Result{{
 		Name:     "biome",
-		Findings: []finding.Finding{{Gate: "biome", Path: "src/a.ts", Line: 3}},
+		Findings: []contract.Finding{{Gate: "biome", Path: "src/a.ts", Line: 3}},
 	}}, "web", "source/web")
 	if got[0].Findings[0].Path != "source/web/src/a.ts" {
 		t.Errorf("the path was not rebased: %q", got[0].Findings[0].Path)
@@ -50,7 +50,7 @@ func TestAScannersClaimIsRebasedOntoTheScanRoot(t *testing.T) {
 	t.Parallel()
 	got := labelled([]executil.Result{{
 		Name: "biome",
-		Findings: []finding.Finding{
+		Findings: []contract.Finding{
 			{Gate: "biome", Path: "src/app.ts", Line: 12, Site: "lint/security/noGlobalEval\x1feval(x)"},
 		},
 	}}, "web", "apps/web")
@@ -73,7 +73,7 @@ func TestLabellingDoesNotAlterTheResultItWasGiven(t *testing.T) {
 	t.Parallel()
 	original := []executil.Result{{
 		Name:     "biome",
-		Findings: []finding.Finding{{Gate: "biome", Path: "src/app.ts", Line: 12}},
+		Findings: []contract.Finding{{Gate: "biome", Path: "src/app.ts", Line: 12}},
 	}}
 	_ = labelled(original, "web", "apps/web")
 
@@ -91,8 +91,8 @@ func TestLabellingDoesNotAlterTheResultItWasGiven(t *testing.T) {
 func TestACheckSFindingsNameTheirRow(t *testing.T) {
 	found := findingsOf([]executil.Result{{
 		Name: "biome(cli)", Err: errors.New("failed"),
-		Findings: []finding.Finding{{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3,
-			Message: "a finding", Site: "one", Anchor: finding.AnchorLine}},
+		Findings: []contract.Finding{{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3,
+			Message: "a finding", Site: "one", Anchor: contract.AnchorLine}},
 	}})
 	if len(found) != 1 {
 		t.Fatalf("the check's claim went missing: %+v", found)
@@ -109,21 +109,21 @@ func TestAScanSClaimOnAChangedLineIsAnchoredToIt(t *testing.T) {
 	changed := map[string][]int{"source/cli/a.go": {3, 4}}
 	found := anchoredFindings(labelled([]executil.Result{{
 		Name: "gosec", Err: errors.New("failed"),
-		Findings: []finding.Finding{
+		Findings: []contract.Finding{
 			{Gate: "gosec", Path: "a.go", Line: 3, Message: "on a changed line", Site: "one"},
 			{Gate: "gosec", Path: "a.go", Line: 40, Message: "elsewhere in a changed file", Site: "two"},
 			{Gate: "gosec", Path: "b.go", Line: 1, Message: "in a file the change never touched", Site: "three"},
 		},
 	}}, "cli", "source/cli"), changed)
 
-	got := map[string]finding.Anchor{}
+	got := map[string]contract.Anchor{}
 	for _, f := range found {
 		got[f.Message] = f.Anchor
 	}
-	want := map[string]finding.Anchor{
-		"on a changed line":                  finding.AnchorLine,
-		"elsewhere in a changed file":        finding.AnchorFile,
-		"in a file the change never touched": finding.AnchorNowhere,
+	want := map[string]contract.Anchor{
+		"on a changed line":                  contract.AnchorLine,
+		"elsewhere in a changed file":        contract.AnchorFile,
+		"in a file the change never touched": contract.AnchorNowhere,
 	}
 	for message, wantAnchor := range want {
 		if got[message] != wantAnchor {
@@ -138,13 +138,13 @@ func TestAScanSClaimOnAChangedLineIsAnchoredToIt(t *testing.T) {
 func TestAScanOverAWholeRepositoryAnchorsNothing(t *testing.T) {
 	found := anchoredFindings([]executil.Result{{
 		Name: "gosec(cli)", Err: errors.New("failed"),
-		Findings: []finding.Finding{{Gate: "gosec", Path: "a.go", Line: 3, Message: "a claim", Site: "one"}},
+		Findings: []contract.Finding{{Gate: "gosec", Path: "a.go", Line: 3, Message: "a claim", Site: "one"}},
 	}}, nil)
 	if len(found) != 1 {
 		t.Fatalf("the check's claim went missing: %+v", found)
 	}
 	for _, f := range found {
-		if f.Anchor != finding.AnchorNowhere {
+		if f.Anchor != contract.AnchorNowhere {
 			t.Errorf("anchor = %q, want the claim unanchorable", f.Anchor)
 		}
 	}
@@ -160,11 +160,11 @@ func TestCrashesOfNamesTheBareGateAndTheComponent(t *testing.T) {
 		{Name: "govulncheck", Err: errors.New("exit status 3")},
 	}
 	got := crashesOf(results, "api")
-	want := []finding.Crash{{Gate: "gosec", Component: "api"}}
+	want := []contract.Crash{{Gate: "gosec", Component: "api"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("crashes = %+v, want %+v", got, want)
 	}
-	if root := crashesOf([]executil.Result{{Name: "gitleaks", Crashed: true}}, ""); !slices.Equal(root, []finding.Crash{{Gate: "gitleaks"}}) {
+	if root := crashesOf([]executil.Result{{Name: "gitleaks", Crashed: true}}, ""); !slices.Equal(root, []contract.Crash{{Gate: "gitleaks"}}) {
 		t.Errorf("root crashes = %+v, want gitleaks naming no component", root)
 	}
 }

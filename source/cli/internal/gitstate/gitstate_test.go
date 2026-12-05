@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -772,7 +772,7 @@ func TestHistoryLandsWithNoBaselineBesideIt(t *testing.T) {
 	rec := ledger.Record{
 		Kind: ledger.KindEntry, At: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
 		Commit: "cafe", Branch: "main",
-		Components: map[string]ledger.Component{"api": {Tests: &junit.Counts{Total: 40, Failed: 3}}},
+		Components: map[string]ledger.Component{"api": {Tests: &contract.Counts{Total: 40, Failed: 3}}},
 	}
 	_, err := Write(ctx, clone, "tree1", Snapshot{},
 		func(string) (Recording, error) { return Recording{Records: []ledger.Record{rec}}, nil })

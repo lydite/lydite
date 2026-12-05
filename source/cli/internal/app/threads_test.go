@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/threads"
 	"lydite/lydite/internal/trust"
 	"lydite/lydite/internal/ui"
@@ -92,7 +92,7 @@ func (f *fakeReviews) start(t *testing.T) {
 
 // reportsWith writes one report directory holding a document with these
 // findings, which is what a run leaves behind for this command to read.
-func reportsWith(t *testing.T, found ...finding.Finding) string {
+func reportsWith(t *testing.T, found ...contract.Finding) string {
 	t.Helper()
 	dir := t.TempDir()
 	rep := ui.NewReport("scan")
@@ -146,10 +146,10 @@ func readOps(t *testing.T, path string) threads.Ops {
 	return ops
 }
 
-func located(path string, line int) finding.Finding {
-	return finding.Finding{
+func located(path string, line int) contract.Finding {
+	return contract.Finding{
 		Gate: "biome", Component: "cli", Path: path, Line: line,
-		Message: "a claim", Site: path, Row: "biome(cli)", Anchor: finding.AnchorLine,
+		Message: "a claim", Site: path, Row: "biome(cli)", Anchor: contract.AnchorLine,
 	}
 }
 
@@ -181,7 +181,7 @@ func TestAnUnanchoredFindingBecomesNoThread(t *testing.T) {
 	forge := &fakeReviews{}
 	forge.start(t)
 	nowhere := located("a.ts", 3)
-	nowhere.Anchor = finding.AnchorNowhere
+	nowhere.Anchor = contract.AnchorNowhere
 	opsPath := filepath.Join(t.TempDir(), "threads.json")
 
 	if _, _, err := runThreadsCmd(t, []string{reportsWith(t, nowhere)}, opsPath, false); err != nil {
@@ -315,7 +315,7 @@ func TestAnUnreadableReportDirectoryIsNamedAndNotFatal(t *testing.T) {
 // file-level thread down and repost it on every push.
 func TestAFileLevelThreadIsNotMistakenForAnOutdatedOne(t *testing.T) {
 	f := located("a.ts", 400)
-	f.Anchor = finding.AnchorFile
+	f.Anchor = contract.AnchorFile
 	forge := &fakeReviews{existing: []map[string]any{
 		{"id": 101, "body": threads.Body(f), "path": "a.ts", "subject_type": "file"},
 	}}
@@ -337,7 +337,7 @@ func TestAFileLevelThreadIsNotMistakenForAnOutdatedOne(t *testing.T) {
 func TestAFileAnchoredClaimIsPostedOutsideTheReview(t *testing.T) {
 	onLine := located("a.ts", 3)
 	onFile := located("b.ts", 400)
-	onFile.Anchor = finding.AnchorFile
+	onFile.Anchor = contract.AnchorFile
 	forge := &fakeReviews{}
 	forge.start(t)
 	opsPath := filepath.Join(t.TempDir(), "threads.json")
@@ -367,7 +367,7 @@ func TestAFileAnchoredClaimIsPostedOutsideTheReview(t *testing.T) {
 // the run must say so rather than pass with it lost.
 func TestAFileThreadThePlatformRefusesFailsTheRun(t *testing.T) {
 	onFile := located("b.ts", 400)
-	onFile.Anchor = finding.AnchorFile
+	onFile.Anchor = contract.AnchorFile
 	forge := &fakeReviews{fileCommentStatus: http.StatusUnprocessableEntity}
 	forge.start(t)
 	opsPath := filepath.Join(t.TempDir(), "threads.json")
@@ -386,7 +386,7 @@ func TestAFileThreadThePlatformRefusesFailsTheRun(t *testing.T) {
 // threads that are on the pull request.
 func TestOnlyTheClaimsThatDidNotLandAreCountedAsLost(t *testing.T) {
 	onFile := located("b.ts", 400)
-	onFile.Anchor = finding.AnchorFile
+	onFile.Anchor = contract.AnchorFile
 	forge := &fakeReviews{fileCommentStatus: http.StatusUnprocessableEntity}
 	forge.start(t)
 	opsPath := filepath.Join(t.TempDir(), "threads.json")
@@ -518,7 +518,7 @@ func TestTheRunReportsWhatItFoundAndPlanned(t *testing.T) {
 	opsPath := filepath.Join(t.TempDir(), "threads.json")
 
 	nowhere := located("b.ts", 9)
-	nowhere.Anchor = finding.AnchorNowhere
+	nowhere.Anchor = contract.AnchorNowhere
 	out, _, err := runThreadsCmd(t, []string{reportsWith(t, located("a.ts", 3), nowhere)}, opsPath, false)
 	if err != nil {
 		t.Fatalf("runThreads: %v", err)
@@ -555,9 +555,9 @@ func TestTheAppliedRowCountsARefusalOnce(t *testing.T) {
 // two of three names one rather than three.
 func TestEveryFileThreadThatLandedIsOneFewerClaimLost(t *testing.T) {
 	first := located("b.ts", 400)
-	first.Anchor = finding.AnchorFile
+	first.Anchor = contract.AnchorFile
 	second := located("c.ts", 500)
-	second.Anchor = finding.AnchorFile
+	second.Anchor = contract.AnchorFile
 	forge := &fakeReviews{
 		fileCommentStatus:         http.StatusUnprocessableEntity,
 		fileCommentsBeforeFailure: 1,

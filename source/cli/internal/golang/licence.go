@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/licensecheck"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/licence"
@@ -231,11 +232,11 @@ func firstLine(s string) string {
 // 0032 already makes for a dependency advisory and for the same reason: a
 // module offering two non-conforming licences is two claims against one line,
 // and a site read from the line would make them one and drop the second.
-func LicenceFindings(dir string, pairs []licence.Dependency) []finding.Finding {
+func LicenceFindings(dir string, pairs []licence.Dependency) []contract.Finding {
 	mod := readGoMod(dir)
-	out := make([]finding.Finding, 0, len(pairs))
+	out := make([]contract.Finding, 0, len(pairs))
 	for _, d := range pairs {
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     GateLicence,
 			Path:     goModFile,
 			Line:     mod.Line(d.Package),
@@ -271,7 +272,7 @@ func licenceMessage(d licence.Dependency) string {
 // The current set is read even where the base could not be built, because
 // Compare reports it as the context a reader needs to see what the gate would
 // have compared.
-func LicenceCheck(ctx context.Context, dir string, env []string, policy licence.Policy, base licence.Base) (licence.Comparison, []finding.Finding, error) {
+func LicenceCheck(ctx context.Context, dir string, env []string, policy licence.Policy, base licence.Base) (licence.Comparison, []contract.Finding, error) {
 	if !policy.Configured() {
 		// Nothing is enumerated for a repository that stated no policy:
 		// `go list -deps` downloads every module the build compiles, and

@@ -9,8 +9,8 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -69,7 +69,7 @@ type CoverageOut struct {
 	// Findings is what the gated comparison found: each component's uncovered
 	// changed lines, and each function over the CRAP threshold. Nil for a run
 	// that compared nothing.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Candidate is what this run would record, nil when it compared nothing
 	// or could not gate. Saving it is the command's, and what came of saving
 	// it is the record row.
@@ -378,7 +378,7 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 // is reported as unmeasured, never skipped in silence. A silent skip reads as
 // "patch coverage passed" in the pull request comment, which is what
 // wardnet/wardnet#957 shipped while Codecov failed the same diff.
-func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeasure.Measurement, baseline gitstate.Baseline, cfg config.Config) (map[string]ui.Row, []testmeasure.PatchPart, []finding.Finding, error) {
+func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeasure.Measurement, baseline gitstate.Baseline, cfg config.Config) (map[string]ui.Row, []testmeasure.PatchPart, []contract.Finding, error) {
 	byComponent := map[string]ui.Row{}
 	wanted := map[runner.Lang]bool{
 		runner.Go:         cfg.Coverage.Patch.Go.Enabled,
@@ -403,7 +403,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 	}
 
 	var parts []testmeasure.PatchPart
-	var findings []finding.Finding
+	var findings []contract.Finding
 	for _, m := range ms {
 		if !wanted[m.Lang] {
 			continue

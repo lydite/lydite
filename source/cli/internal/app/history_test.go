@@ -11,8 +11,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/golang"
 	"lydite/lydite/internal/ledger"
@@ -620,7 +620,7 @@ func TestAPredecessorThatIsNotAnAncestorIsAGapOfUnknownWidth(t *testing.T) {
 // Written through ui.Report rather than as literal JSON, so a test plants the
 // shape scan actually writes rather than a hand-built one that agrees with it
 // until one of the two changes.
-func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...finding.Finding) {
+func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...contract.Finding) {
 	t.Helper()
 	rep := ui.NewReport("scan")
 	for _, row := range rows {
@@ -641,8 +641,8 @@ func scanDocument(t *testing.T, dir string, rows []ui.Row, findings ...finding.F
 }
 
 // gosecFinding is one claim attributed to a component, as a scanner reports it.
-func gosecFinding(component, site string) finding.Finding {
-	return finding.Finding{
+func gosecFinding(component, site string) contract.Finding {
+	return contract.Finding{
 		Gate: golang.GateGosec, Component: component, Path: component + "/lib.go", Line: 5,
 		Rule: "G401", Severity: "HIGH", Message: "weak cryptographic primitive",
 		Site: "G401\x1f" + site, Row: golang.GateGosec + "(" + component + ")",
@@ -664,7 +664,7 @@ func TestAScannerGateThatFoundNothingRecordsZeroAndOneThatDoesNotApplyRecordsNoK
 	// made about the repository rather than about any component.
 	scanDocument(t, filepath.Join(root, runner.ReportDir), nil,
 		gosecFinding("svc", "sha1.New()"),
-		finding.Finding{
+		contract.Finding{
 			Gate: semgrep.Gate, Path: "svc/lib.go", Line: 2,
 			Rule: "go.lang.security.audit", Message: "tainted input",
 			Site: "go.lang.security.audit\x1fn + 1", Row: semgrep.Gate,
@@ -882,7 +882,7 @@ func TestALicenceCountIsSeededOnlyWhereAPolicyGates(t *testing.T) {
 func TestARootScopedClaimIsRecordedWithItsGateSwitchedOff(t *testing.T) {
 	cfg := config.Default()
 	cfg.Semgrep.Enabled = false
-	_, root := findingCounts(t.TempDir(), component.File{}, cfg, []finding.Finding{{
+	_, root := findingCounts(t.TempDir(), component.File{}, cfg, []contract.Finding{{
 		Gate: semgrep.Gate, Path: "svc/lib.go", Line: 2, Message: "tainted input",
 		Site: "rule\x1fn + 1",
 	}}, true)

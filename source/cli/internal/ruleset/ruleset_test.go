@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"lydite/lydite/internal/contract"
 )
 
 type input struct {
@@ -155,18 +157,18 @@ func TestDigestErrorCarriesNoContent(t *testing.T) {
 }
 
 func TestAgree(t *testing.T) {
-	a := &Identity{Version: "v1.2.0", Hash: "sha256:aa"}
+	a := &contract.Identity{Version: "v1.2.0", Hash: "sha256:aa"}
 	cases := map[string]struct {
-		ids  []*Identity
-		want *Identity
+		ids  []*contract.Identity
+		want *contract.Identity
 	}{
 		"none":            {ids: nil, want: nil},
-		"one":             {ids: []*Identity{a}, want: a},
-		"all equal":       {ids: []*Identity{a, {Version: "v1.2.0", Hash: "sha256:aa"}, a}, want: a},
-		"one nil":         {ids: []*Identity{a, nil, a}, want: nil},
-		"only nil":        {ids: []*Identity{nil}, want: nil},
-		"version differs": {ids: []*Identity{a, {Version: "v1.2.1", Hash: "sha256:aa"}}, want: nil},
-		"hash differs":    {ids: []*Identity{a, {Version: "v1.2.0", Hash: "sha256:bb"}}, want: nil},
+		"one":             {ids: []*contract.Identity{a}, want: a},
+		"all equal":       {ids: []*contract.Identity{a, {Version: "v1.2.0", Hash: "sha256:aa"}, a}, want: a},
+		"one nil":         {ids: []*contract.Identity{a, nil, a}, want: nil},
+		"only nil":        {ids: []*contract.Identity{nil}, want: nil},
+		"version differs": {ids: []*contract.Identity{a, {Version: "v1.2.1", Hash: "sha256:aa"}}, want: nil},
+		"hash differs":    {ids: []*contract.Identity{a, {Version: "v1.2.0", Hash: "sha256:bb"}}, want: nil},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

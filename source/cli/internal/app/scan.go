@@ -12,8 +12,8 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/flow"
 	scanflow "lydite/lydite/internal/flows/scan"
 	"lydite/lydite/internal/golang"
@@ -263,8 +263,8 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 // gitleaks's, each only where it ran.
 type rootScans struct {
 	results  []executil.Result
-	findings []finding.Finding
-	crashes  []finding.Crash
+	findings []contract.Finding
+	crashes  []contract.Crash
 }
 
 // rootScanned is what the root-scoped gates answered. A gate its configuration
@@ -505,7 +505,7 @@ func resultRows(root string, results []executil.Result) []ui.Row {
 // a comment saying a check failed and a review with nothing on the line it
 // failed at. The claims arrive already labelled and anchored by the stage that
 // ran the checks, so they are added exactly as given.
-func record(rep *ui.Report, root string, results []executil.Result, found []finding.Finding) {
+func record(rep *ui.Report, root string, results []executil.Result, found []contract.Finding) {
 	for _, row := range resultRows(root, results) {
 		rep.Add(row)
 	}
@@ -526,7 +526,7 @@ func record(rep *ui.Report, root string, results []executil.Result, found []find
 // reprinting, and Detail carries the claim instead. Printing only a status
 // line left the developer to re-run the pinned toolchain by hand to find out
 // what was wrong, and put nothing in the PR comment either.
-func report(out io.Writer, rep *ui.Report, root string, results []executil.Result, found []finding.Finding, asJSON, color bool) error {
+func report(out io.Writer, rep *ui.Report, root string, results []executil.Result, found []contract.Finding, asJSON, color bool) error {
 	record(rep, root, results, found)
 	saveDocument(root, rep)
 	if err := rep.Write(out, asJSON, color); err != nil {

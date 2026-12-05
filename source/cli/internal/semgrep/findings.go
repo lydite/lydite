@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 )
@@ -49,9 +50,9 @@ type reportError struct {
 // finding.Source. Semgrep's own `extra.lines` is not usable for it: on a
 // logged-out run the field reads "requires login" rather than the source, so a
 // site built from it would identify every claim in the repository alike.
-func findings(dir string, rep report) []finding.Finding {
+func findings(dir string, rep report) []contract.Finding {
 	src := finding.NewSource(dir)
-	var out []finding.Finding
+	var out []contract.Finding
 	for _, r := range rep.Results {
 		path := filepath.ToSlash(strings.TrimPrefix(r.Path, "./"))
 		if path == "" || r.Start.Line < 1 {
@@ -61,7 +62,7 @@ func findings(dir string, rep report) []finding.Finding {
 		if r.End.Line > r.Start.Line {
 			end = r.End.Line
 		}
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate:     Gate,
 			Path:     path,
 			Line:     r.Start.Line,

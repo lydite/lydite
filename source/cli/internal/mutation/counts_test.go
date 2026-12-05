@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/ruleset"
+	"lydite/lydite/internal/contract"
 )
 
 // A document naming no tree cannot be bound to a checkout, so nothing can be
@@ -357,16 +357,16 @@ func TestAnIncompleteEntryWinsTheFold(t *testing.T) {
 // that disagree, or one that names none, still fold — the counts are each what
 // their shard measured — and the fold names no ruleset at all.
 func TestTheFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
-	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	other := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:def"}
+	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	other := &contract.Identity{Version: "v1.2.3", Hash: "sha256:def"}
 	for _, c := range []struct {
 		name string
-		ids  []*ruleset.Identity
-		want *ruleset.Identity
+		ids  []*contract.Identity
+		want *contract.Identity
 	}{
-		{"agreeing", []*ruleset.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
-		{"disagreeing", []*ruleset.Identity{id, other}, nil},
-		{"one absent", []*ruleset.Identity{id, nil}, nil},
+		{"agreeing", []*contract.Identity{id, {Version: id.Version, Hash: id.Hash}}, id},
+		{"disagreeing", []*contract.Identity{id, other}, nil},
+		{"one absent", []*contract.Identity{id, nil}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			folded, err := FoldCounts([]CountsDocument{
@@ -390,7 +390,7 @@ func TestTheFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
 // none writes no key for it.
 func TestTheRulesetRoundTripsThroughTheDocument(t *testing.T) {
 	dir := t.TempDir()
-	id := &ruleset.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
+	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
 	if err := WriteCounts(dir, CountsDocument{Tree: "abc", Ruleset: id}); err != nil {
 		t.Fatal(err)
 	}

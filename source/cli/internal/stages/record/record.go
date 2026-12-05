@@ -23,11 +23,9 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
-	"lydite/lydite/internal/ruleset"
 )
 
 // Measurements is what a `lydite test` run measured, as far as a recording
@@ -41,7 +39,7 @@ type Measurements struct {
 	// Tests is what became of each component's suite, for the components the
 	// run ran. A component whose suite failed has counts here and no entry in
 	// Components.
-	Tests map[string]junit.Counts
+	Tests map[string]contract.Counts
 	// Reason says why there is nothing to record, and is empty exactly when
 	// Components holds something.
 	Reason string
@@ -51,7 +49,7 @@ type Measurements struct {
 	Snapshot gitstate.Snapshot
 	// Ruleset names the rules the measuring run read, nil when the document
 	// names none.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 }
 
 // Measurement is one component's entry in Measurements.
@@ -78,7 +76,7 @@ type Mutants struct {
 	Components map[string]MutantCounts
 	// Ruleset names the rules the mutants were generated and judged under,
 	// nil when the document names none.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 }
 
 // MutantCounts is what became of one component's mutants, and how long that
@@ -98,13 +96,13 @@ type MutantCounts struct {
 // Scan is what a `lydite scan` run's document says about its findings.
 type Scan struct {
 	// Findings is every located claim the scan made.
-	Findings []finding.Finding
+	Findings []contract.Finding
 	// Crashed is every gate that did not finish a trustworthy scan, whose
 	// findings are therefore not a complete answer.
-	Crashed []finding.Crash
+	Crashed []contract.Crash
 	// Ruleset names the rules the scan ran under, nil when the document names
 	// none.
-	Ruleset *ruleset.Identity
+	Ruleset *contract.Identity
 }
 
 // ReportReader reads and folds the documents a recording's report directories

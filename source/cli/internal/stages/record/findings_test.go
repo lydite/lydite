@@ -9,7 +9,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/secrets"
@@ -50,7 +50,7 @@ func recordScannerGates(l runner.Lang) []string {
 }
 
 // recordFindingCounts is FindingCounts over the stand-in gate sets.
-func recordFindingCounts(dir string, decl component.File, cfg config.Config, found []finding.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
+func recordFindingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
 	return FindingCounts(dir, decl, cfg, found, scanned, recordLangEnabled, recordScannerGates)
 }
 
@@ -158,7 +158,7 @@ func TestARootScopedClaimIsRecordedWithItsGateSwitchedOff(t *testing.T) {
 	cfg := config.Default()
 	cfg.Semgrep.Enabled = false
 	cfg.Secrets.Enabled = false
-	_, root := recordFindingCounts(t.TempDir(), component.File{}, cfg, []finding.Finding{{
+	_, root := recordFindingCounts(t.TempDir(), component.File{}, cfg, []contract.Finding{{
 		Gate: semgrep.Gate, Path: "svc/lib.go", Line: 2, Message: "tainted input",
 		Site: "rule\x1fn + 1",
 	}}, true)
@@ -171,7 +171,7 @@ func TestARootScopedClaimIsRecordedWithItsGateSwitchedOff(t *testing.T) {
 // gates seeded, never in place of them: a gitleaks claim leaves semgrep's clean
 // run recorded as 0 rather than as a gate that never ran.
 func TestARootScopedClaimKeepsTheOtherGatesSeededNought(t *testing.T) {
-	_, root := recordFindingCounts(t.TempDir(), component.File{}, config.Default(), []finding.Finding{{
+	_, root := recordFindingCounts(t.TempDir(), component.File{}, config.Default(), []contract.Finding{{
 		Gate: secrets.Gate, Path: "cli/config.yml", Line: 3,
 		Message: "Detected a Generic API Key. Rotate this credential",
 		Site:    "generic-api-key\x1faws_key: ",
@@ -250,7 +250,7 @@ func TestASecretClaimIsCountedOverTheRepositoryAndNotInAComponent(t *testing.T) 
 		{Name: "cli", Dir: "cli", Runner: "go-test"},
 	}}
 
-	perComponent, root := recordFindingCounts(t.TempDir(), decl, config.Default(), []finding.Finding{{
+	perComponent, root := recordFindingCounts(t.TempDir(), decl, config.Default(), []contract.Finding{{
 		Gate: secrets.Gate, Path: "cli/config.yml", Line: 3,
 		Message: "Detected a Generic API Key. Rotate this credential",
 		Site:    "generic-api-key\x1faws_key: ",
@@ -308,7 +308,7 @@ func TestAClaimIsCountedUnderTheDeclaredComponentItNames(t *testing.T) {
 	cfg.Semgrep.Enabled = false
 	cfg.Secrets.Enabled = false
 
-	perComponent, root := recordFindingCounts(t.TempDir(), decl, cfg, []finding.Finding{
+	perComponent, root := recordFindingCounts(t.TempDir(), decl, cfg, []contract.Finding{
 		{Gate: "gosec", Component: "cli", Path: "cli/a.go", Rule: "G101"},
 		{Gate: "gosec", Component: "cli", Path: "cli/b.go", Rule: "G101"},
 		{Gate: "staticcheck", Component: "cli", Path: "cli/a.go", Rule: "SA1000"},
@@ -356,7 +356,7 @@ func TestCountFindingsIsFindingCountsOverItsIn(t *testing.T) {
 	decl := component.File{Components: []component.Component{
 		{Name: "cli", Dir: "cli", Runner: "go-test"},
 	}}
-	found := []finding.Finding{
+	found := []contract.Finding{
 		{Gate: "gosec", Component: "cli", Path: "cli/a.go", Rule: "G101"},
 		{Gate: secrets.Gate, Path: "b.env", Rule: "generic-api-key"},
 	}

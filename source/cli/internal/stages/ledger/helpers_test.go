@@ -8,11 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitstate"
-	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -89,7 +88,7 @@ func ledgerStore(t *testing.T, now time.Time, commits ...string) string {
 			At:         now.Add(-time.Duration(len(commits)-i) * time.Hour),
 			Commit:     commit,
 			Branch:     "main",
-			Components: map[string]ledger.Component{"svc": {Tests: &junit.Counts{Total: 1}}},
+			Components: map[string]ledger.Component{"svc": {Tests: &contract.Counts{Total: 1}}},
 		}
 		if _, _, err := ledger.Append(store, []ledger.Record{rec}); err != nil {
 			t.Fatal(err)
@@ -101,11 +100,11 @@ func ledgerStore(t *testing.T, now time.Time, commits ...string) string {
 // ledgerScalar is components carrying one scalar, which is enough for a
 // recording to have history to append.
 func ledgerScalar() map[string]ledger.Component {
-	return map[string]ledger.Component{"svc": {Tests: &junit.Counts{Total: 3}}}
+	return map[string]ledger.Component{"svc": {Tests: &contract.Counts{Total: 3}}}
 }
 
-func ledgerGosecClaim(path, site string) finding.Finding {
-	return finding.Finding{Gate: "gosec", Component: "cli", Path: path, Rule: "G101", Site: site}
+func ledgerGosecClaim(path, site string) contract.Finding {
+	return contract.Finding{Gate: "gosec", Component: "cli", Path: path, Rule: "G101", Site: site}
 }
 
 // ledgerFindingEvents is the finding events the record this commit appends
@@ -117,7 +116,7 @@ func ledgerGosecClaim(path, site string) finding.Finding {
 // Every prior record is filed an hour before this commit, which is what makes
 // it history rather than this commit's own events read back.
 func ledgerFindingEvents(t *testing.T, components map[string]ledger.Component, root map[string]int,
-	scope map[ledger.FindingBucket]bool, found []finding.Finding, prior ...[]ledger.FindingEvent) []ledger.FindingEvent {
+	scope map[ledger.FindingBucket]bool, found []contract.Finding, prior ...[]ledger.FindingEvent) []ledger.FindingEvent {
 	t.Helper()
 	repo, _ := ledgerRepo(t, map[string]string{"README.md": "a repository\n"})
 	head, err := gitstate.DescribeCommit(context.Background(), repo, "HEAD")

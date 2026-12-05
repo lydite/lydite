@@ -13,9 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ledger"
-	"lydite/lydite/internal/ruleset"
 )
 
 // update rewrites testdata/golden from the writer's current output instead of
@@ -87,13 +86,13 @@ func scalars(covered int) map[string]ledger.Component {
 		"api": {
 			Coverage: &ledger.Lines{Covered: covered, Total: 1000},
 			CRAP:     &ledger.CRAP{Above: 2, Worst: 31.5},
-			Tests:    &junit.Counts{Total: 120, Failed: 0, Skipped: 3},
+			Tests:    &contract.Counts{Total: 120, Failed: 0, Skipped: 3},
 			Findings: map[string]int{"gosec": 1, "govulncheck": 0},
 			Producer: "go-test",
 		},
 		"web": {
 			Coverage: &ledger.Lines{Covered: covered / 2, Total: 400},
-			Tests:    &junit.Counts{Total: 40},
+			Tests:    &contract.Counts{Total: 40},
 			Findings: map[string]int{"biome": 2},
 			Producer: "vitest",
 		},
@@ -330,7 +329,7 @@ func buildSnapshotIdentityOnly(t *testing.T, root string) {
 // names none, and an entry whose documents agreed on none.
 func buildRulesetIdentity(t *testing.T, root string) {
 	measuredUnder := func(rec ledger.Record, version, hash string) ledger.Record {
-		rec.Ruleset = &ruleset.Identity{Version: version, Hash: hash}
+		rec.Ruleset = &contract.Identity{Version: version, Hash: hash}
 		return rec
 	}
 	appendAll(t, root,

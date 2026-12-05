@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitdiff"
@@ -275,7 +276,7 @@ const (
 // discarded thing is a credential somebody committed. A leak in a path keep
 // excludes is a different thing and is dropped in silence — it is located
 // perfectly well and is simply not a file this gate has a claim over.
-func findings(dir string, rep report, keep carried) (out []finding.Finding, unplaced []string) {
+func findings(dir string, rep report, keep carried) (out []contract.Finding, unplaced []string) {
 	root := newScanRoot(dir)
 	src := newTree(dir)
 	cols := earliestColumnPerLine(root, rep)
@@ -300,7 +301,7 @@ func findings(dir string, rep report, keep carried) (out []finding.Finding, unpl
 		// would otherwise put the first one's secret into the second one's
 		// site, published in scan.json for text no rule flagged as its own.
 		col := cols[lineKey{p, l.StartLine}]
-		out = append(out, finding.Finding{
+		out = append(out, contract.Finding{
 			Gate: Gate,
 			// No Component. This gate is root-scoped, and an empty component is
 			// what that already means; attributing a claim to whichever

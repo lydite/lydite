@@ -13,8 +13,8 @@ import (
 	"lydite/lydite/internal/apisurface"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
-	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rustapisurface"
@@ -31,10 +31,10 @@ const GateAPISurface = "api surface"
 // from any decision so it can cross a job boundary: see CompareSurfaces and
 // Decide.
 type SurfaceComparison struct {
-	Component    string            `json:"component"`
-	Dir          string            `json:"dir"`
-	Findings     []finding.Finding `json:"findings,omitempty"`
-	Uncomputable string            `json:"uncomputable,omitempty"`
+	Component    string             `json:"component"`
+	Dir          string             `json:"dir"`
+	Findings     []contract.Finding `json:"findings,omitempty"`
+	Uncomputable string             `json:"uncomputable,omitempty"`
 	// Skipped names every part of the component the comparison left out
 	// because it declares no surface at all — a TypeScript package naming no
 	// entry point. It is rendered rather than dropped: a package nothing
@@ -307,7 +307,7 @@ func reconcileSurfaces(dir, base string, doc SurfaceDocument) ([]SurfaceComparis
 // The three languages differ only in which tool makes the comparison. What a
 // break means, and what a surface that could not be compared means, is one rule
 // for all of them: see referSurfaces.
-func compareSurface(ctx context.Context, c component.Component, root, dir string, envs toolchain.Envs, tcs Toolchains, progress io.Writer) ([]finding.Finding, []string, string) {
+func compareSurface(ctx context.Context, c component.Component, root, dir string, envs toolchain.Envs, tcs Toolchains, progress io.Writer) ([]contract.Finding, []string, string) {
 	base := filepath.Join(root, filepath.FromSlash(c.Dir))
 	head := filepath.Join(dir, filepath.FromSlash(c.Dir))
 	tc := envs.For(c.Name)
