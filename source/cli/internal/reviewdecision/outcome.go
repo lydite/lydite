@@ -1,6 +1,9 @@
 package reviewdecision
 
-import "lydite/lydite/internal/referral"
+import (
+	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/referral"
+)
 
 // Status is one outcome's own answer, and the only thing a verdict is folded
 // from. It is this package's type rather than a row status because deciding
@@ -67,7 +70,7 @@ type Outcome struct {
 	// Base is the commit the concern was measured against.
 	Base string
 	// Surface is the comparison an api-surface outcome reports.
-	Surface SurfaceComparison
+	Surface contract.SurfaceComparison
 	// Manifest is the manifest a dependencies outcome reports.
 	Manifest ManifestDelta
 	// Bundled is every path changed beside the exemptions file.
@@ -94,7 +97,7 @@ type Outcome struct {
 // The referral refers whenever any disqualification is present, whatever
 // Referred says, so a caller that shows only some of the disqualifications
 // still shows a referral carrying the severity of the ones it left out.
-func outcomes(base, declared string, surfaces []SurfaceComparison, deltas []ManifestDelta, d referral.Decision, exemptions int) []Outcome {
+func outcomes(base, declared string, surfaces []contract.SurfaceComparison, deltas []ManifestDelta, d referral.Decision, exemptions int) []Outcome {
 	var out []Outcome
 	for _, res := range surfaces {
 		if res.Uncomputable != "" {

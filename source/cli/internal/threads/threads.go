@@ -157,56 +157,6 @@ func Threads(comments []Comment) []Thread {
 	return out
 }
 
-// Create opens a thread on a line, or on a file.
-type Create struct {
-	Fingerprint string `json:"fingerprint"`
-	Path        string `json:"path"`
-	// Line is the line to anchor to, and is zero when Subject is "file".
-	Line int `json:"line,omitempty"`
-	// Subject is "line" or "file", which is how far the claim reaches into
-	// the change. A hosting platform that anchors to a diff cannot put a
-	// comment on a line the change did not touch, and pointing at a nearby
-	// one it did would be the surface lying about where the problem is.
-	Subject string `json:"subject"`
-	Body    string `json:"body"`
-}
-
-// Reply adds to a thread that is being left standing.
-type Reply struct {
-	Comment int64  `json:"comment"`
-	Body    string `json:"body"`
-}
-
-// Delete removes one comment lydite wrote.
-//
-// Refused is what to say instead when the platform will not delete it. An
-// identity may only delete comments it authored, so a repository that
-// installed the app after lydite had already written threads under its own
-// `github-actions[bot]` has threads neither identity can clear — the handover
-// corner case ADR 0031 states rather than engineers around. The body travels
-// with the operation rather than being composed by whatever applies it,
-// because a transport that writes its own prose is a second place lydite's
-// words live.
-type Delete struct {
-	Comment int64  `json:"comment"`
-	Refused string `json:"refused"`
-}
-
-// Ops is everything one run changes about a pull request's threads.
-//
-// It is lydite's own shape and a private wire: it is written to the path
-// --ops names rather than into .lydite-reports/, because nothing about it is
-// promised to a consumer and a command that reaches no verdict writes no
-// report document — `lydite test plan` is the precedent.
-type Ops struct {
-	Version     int      `json:"version"`
-	PullRequest int      `json:"pull_request"`
-	Head        string   `json:"head"`
-	Create      []Create `json:"create,omitempty"`
-	Reply       []Reply  `json:"reply,omitempty"`
-	Delete      []Delete `json:"delete,omitempty"`
-}
-
 // Located is the findings a review can carry: the ones that reach the change
 // at a line or at a file.
 //
@@ -244,8 +194,8 @@ func Located(findings []contract.Finding) []contract.Finding {
 //
 // A thread lydite did not write — no marker — is not lydite's to touch, and is
 // left out of every list.
-func Delta(findings []contract.Finding, threads []Thread, pull int, head string) Ops {
-	ops := Ops{Version: Version, PullRequest: pull, Head: head}
+func Delta(findings []contract.Finding, threads []Thread, pull int, head string) contract.ThreadOps {
+	ops := contract.ThreadOps{Version: Version, PullRequest: pull, Head: head}
 	claims := map[string]contract.Finding{}
 	order := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -265,7 +215,7 @@ func Delta(findings []contract.Finding, threads []Thread, pull int, head string)
 		f, current := claims[fp]
 		switch {
 		case !current:
-			ops.close(t, cleared(fp))
+			closeThread(&ops, t, cleared(fp))
 		case !t.Root.Outdated:
 			standing[fp] = true
 		case t.Sole():
@@ -274,12 +224,12 @@ func Delta(findings []contract.Finding, threads []Thread, pull int, head string)
 			// rather than that it cleared: a delete the platform will not
 			// do leaves this thread standing beside the new one, and the
 			// claim is still true.
-			ops.close(t, moved(fp, f))
+			closeThread(&ops, t, moved(fp, f))
 		default:
 			// Somebody is in this thread, so it stays where it is with
 			// their words in it, outdated and all.
 			standing[fp] = true
-			ops.answer(t, moved(fp, f))
+			answer(&ops, t, moved(fp, f))
 		}
 	}
 
@@ -288,7 +238,7 @@ func Delta(findings []contract.Finding, threads []Thread, pull int, head string)
 			continue
 		}
 		f := claims[fp]
-		create := Create{Fingerprint: fp, Path: f.Path, Subject: "file", Body: Body(f)}
+		create := contract.ThreadCreate{Fingerprint: fp, Path: f.Path, Subject: "file", Body: Body(f)}
 		if f.Anchor == contract.AnchorLine {
 			create.Subject, create.Line = "line", f.Line
 		}
@@ -297,7 +247,7 @@ func Delta(findings []contract.Finding, threads []Thread, pull int, head string)
 	return ops
 }
 
-// close ends a thread: deleted where lydite is alone in it, and answered where
+// closeThread ends a thread: deleted where lydite is alone in it, and answered where
 // it is not.
 //
 // Every reply is deleted before the root, so a refusal partway through leaves
@@ -309,15 +259,15 @@ func Delta(findings []contract.Finding, threads []Thread, pull int, head string)
 // refusal is refused for the whole thread at once — one identity cannot delete
 // another's comments — so a body on every operation would answer one thread
 // as many times as it has comments, on every run for as long as it stands.
-func (o *Ops) close(t Thread, body string) {
+func closeThread(o *contract.ThreadOps, t Thread, body string) {
 	if !t.Sole() {
-		o.answer(t, body)
+		answer(o, t, body)
 		return
 	}
 	for _, reply := range t.Replies {
-		o.Delete = append(o.Delete, Delete{Comment: reply.ID})
+		o.Delete = append(o.Delete, contract.ThreadDelete{Comment: reply.ID})
 	}
-	o.Delete = append(o.Delete, Delete{Comment: t.Root.ID, Refused: body})
+	o.Delete = append(o.Delete, contract.ThreadDelete{Comment: t.Root.ID, Refused: body})
 }
 
 // answer says something in a thread that is being left standing, once.
@@ -327,13 +277,13 @@ func (o *Ops) close(t Thread, body string) {
 // one — so without this the same sentence would be posted on every run for as
 // long as the pull request is open, which is the notification churn the
 // fingerprint exists to prevent.
-func (o *Ops) answer(t Thread, body string) {
+func answer(o *contract.ThreadOps, t Thread, body string) {
 	for _, reply := range t.Replies {
 		if reply.Body == body {
 			return
 		}
 	}
-	o.Reply = append(o.Reply, Reply{Comment: t.Root.ID, Body: body})
+	o.Reply = append(o.Reply, contract.ThreadReply{Comment: t.Root.ID, Body: body})
 }
 
 // messageRunes bounds the claim line, for the reason detailBytes bounds the

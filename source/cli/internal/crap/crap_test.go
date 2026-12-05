@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 )
 
@@ -44,13 +45,13 @@ func TestTheIndexIsComplexitySquaredOverUncoveredCubed(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		complexity int
-		lines      coverage.LineCount
+		lines      contract.LineCount
 		want       float64
 	}{
-		{"fully covered scores its own complexity", 12, coverage.LineCount{Covered: 10, Total: 10}, 12},
-		{"half covered sits exactly on the threshold", 12, coverage.LineCount{Covered: 5, Total: 10}, 30},
-		{"untested costs the square", 12, coverage.LineCount{Covered: 0, Total: 10}, 156},
-		{"a straight-line function is cheap untested", 1, coverage.LineCount{Covered: 0, Total: 4}, 2},
+		{"fully covered scores its own complexity", 12, contract.LineCount{Covered: 10, Total: 10}, 12},
+		{"half covered sits exactly on the threshold", 12, contract.LineCount{Covered: 5, Total: 10}, 30},
+		{"untested costs the square", 12, contract.LineCount{Covered: 0, Total: 10}, 156},
+		{"a straight-line function is cheap untested", 1, contract.LineCount{Covered: 0, Total: 4}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -61,7 +62,7 @@ func TestTheIndexIsComplexitySquaredOverUncoveredCubed(t *testing.T) {
 	}
 	// The threshold is the complexity at which no amount of testing helps,
 	// which is what makes "decompose it" the other way to clear the gate.
-	if Index(Threshold+1, coverage.LineCount{Covered: 10, Total: 10}) <= Threshold {
+	if Index(Threshold+1, contract.LineCount{Covered: 10, Total: 10}) <= Threshold {
 		t.Errorf("a fully covered function above the threshold complexity did not exceed it")
 	}
 }
@@ -249,7 +250,7 @@ func (t T) Value() int { return 2 }
 
 // A function no line of which the report knows about is not scored, and is
 // certainly not scored as 0% covered. A 0/0 that reads as 0% is what
-// coverage.LineCount.Measured exists to keep out of every other figure, and an
+// contract.LineCount.Measured exists to keep out of every other figure, and an
 // empty function scored at 0% would be counted as tested by nobody.
 func TestAFunctionTheReportKnowsNoLineOfIsNotScored(t *testing.T) {
 	t.Parallel()
@@ -342,7 +343,7 @@ func functions(t *testing.T, root, file string) []Function {
 // reachable rather than theoretical.
 func TestAFunctionExactlyOnTheThresholdIsNotAboveIt(t *testing.T) {
 	t.Parallel()
-	if got := Index(12, coverage.LineCount{Covered: 5, Total: 10}); got != Threshold {
+	if got := Index(12, contract.LineCount{Covered: 5, Total: 10}); got != Threshold {
 		t.Fatalf("the fixture scores %v, not the threshold — the boundary is not being tested", got)
 	}
 	root := t.TempDir()

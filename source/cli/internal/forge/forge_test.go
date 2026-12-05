@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/clearance"
-	"lydite/lydite/internal/threads"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
@@ -448,7 +448,7 @@ func TestCreateReviewCarriesOnlyTheLineAnchoredClaims(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.WriteHeader(http.StatusCreated)
 	})
-	err := client.CreateReview(context.Background(), repo, 7, "abc123", []threads.Create{
+	err := client.CreateReview(context.Background(), repo, 7, "abc123", []contract.ThreadCreate{
 		{Path: "a.go", Line: 12, Subject: "line", Body: "one"},
 		{Path: "b.go", Subject: "file", Body: "two"},
 	})
@@ -475,7 +475,7 @@ func TestCreateReviewPostsNothingWithNoLineAnchoredClaims(t *testing.T) {
 		called = true
 		w.WriteHeader(http.StatusCreated)
 	})
-	for _, comments := range [][]threads.Create{nil, {{Path: "b.go", Subject: "file", Body: "two"}}} {
+	for _, comments := range [][]contract.ThreadCreate{nil, {{Path: "b.go", Subject: "file", Body: "two"}}} {
 		if err := client.CreateReview(context.Background(), repo, 7, "abc", comments); err != nil {
 			t.Fatalf("CreateReview: %v", err)
 		}
@@ -493,7 +493,7 @@ func TestCreateFileCommentNamesTheRevisionItHasOne(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.WriteHeader(http.StatusCreated)
 	})
-	create := threads.Create{Path: "b.go", Subject: "file", Body: "two"}
+	create := contract.ThreadCreate{Path: "b.go", Subject: "file", Body: "two"}
 	if err := client.CreateFileComment(context.Background(), repo, 7, "abc123", create); err != nil {
 		t.Fatalf("CreateFileComment: %v", err)
 	}
@@ -522,7 +522,7 @@ func TestCreateReviewOmitsAnAbsentRevision(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	})
 	err := client.CreateReview(context.Background(), repo, 7, "",
-		[]threads.Create{{Path: "a.go", Line: 12, Subject: "line", Body: "one"}})
+		[]contract.ThreadCreate{{Path: "a.go", Line: 12, Subject: "line", Body: "one"}})
 	if err != nil {
 		t.Fatalf("CreateReview: %v", err)
 	}

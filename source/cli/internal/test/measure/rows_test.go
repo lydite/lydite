@@ -6,6 +6,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/gitstate"
@@ -15,19 +16,19 @@ import (
 
 // lines is a measured count, for a test that cares about the ratio rather than
 // about which report produced it.
-func lines(covered, total int) coverage.LineCount {
-	return coverage.LineCount{Covered: covered, Total: total}
+func lines(covered, total int) contract.LineCount {
+	return contract.LineCount{Covered: covered, Total: total}
 }
 
 // entry is a baseline entry with no producer, for a test whose subject is the
 // arithmetic rather than the instrument. A test about the producer names one.
-func entry(covered, total int) gitstate.Entry {
-	return gitstate.Entry{LineCount: lines(covered, total)}
+func entry(covered, total int) contract.Entry {
+	return contract.Entry{LineCount: lines(covered, total)}
 }
 
 // producing builds a measured entry attributed to one instrument.
-func producing(covered, total int, producer string) gitstate.Entry {
-	return gitstate.Entry{LineCount: lines(covered, total), Producer: producer}
+func producing(covered, total int, producer string) contract.Entry {
+	return contract.Entry{LineCount: lines(covered, total), Producer: producer}
 }
 
 // measured is a component that produced a measurement.
@@ -154,7 +155,7 @@ func TestComposedPatchGatesNewCodeAcrossComponents(t *testing.T) {
 	// Each component's own patch clears its own baseline on tolerance, and the
 	// change as a whole does not: this is the case the per-component rows and
 	// the aggregate both let through.
-	base := coverage.LineCount{Covered: 825, Total: 1000} // 82.5%
+	base := contract.LineCount{Covered: 825, Total: 1000} // 82.5%
 	parts := []PatchPart{
 		{Name: "a", Lang: runner.Go, Hit: 40, Total: 50, Base: base},
 		{Name: "b", Lang: runner.Go, Hit: 40, Total: 50, Base: base},
@@ -174,7 +175,7 @@ func TestComposedPatchGatesNewCodeAcrossComponents(t *testing.T) {
 // two-line component outvote a two-hundred-line one, which is the error
 // ADR 0007 records for the aggregate.
 func TestComposedPatchIsWeightedByChangedLines(t *testing.T) {
-	base := coverage.LineCount{Covered: 50, Total: 100} // 50%
+	base := contract.LineCount{Covered: 50, Total: 100} // 50%
 	parts := []PatchPart{
 		{Name: "big", Lang: runner.Go, Hit: 190, Total: 200, Base: base},
 		{Name: "tiny", Lang: runner.Go, Hit: 0, Total: 2, Base: base},
@@ -193,7 +194,7 @@ func TestComposedPatchIsWeightedByChangedLines(t *testing.T) {
 // the rule ComposedRow already follows for the aggregate.
 func TestComposedPatchWillNotCompareAgainstAPartialBaseline(t *testing.T) {
 	parts := []PatchPart{
-		{Name: "a", Lang: runner.Go, Hit: 40, Total: 50, Base: coverage.LineCount{Covered: 80, Total: 100}},
+		{Name: "a", Lang: runner.Go, Hit: 40, Total: 50, Base: contract.LineCount{Covered: 80, Total: 100}},
 		{Name: "fresh", Lang: runner.Go, Hit: 50, Total: 50},
 	}
 	got := ComposedPatchRow("go patch", parts, 0.1)

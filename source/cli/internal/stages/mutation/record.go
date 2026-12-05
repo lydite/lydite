@@ -69,8 +69,8 @@ func RecordMutants(ctx context.Context, in RecordMutantsIn) (RecordMutantsOut, e
 // countsOf is the document one run hands on: the tree it mutated, the ruleset
 // it measured under, the counts for exactly the components that ran, and those
 // of the components the deadline stopped, kept apart from them.
-func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) mutation.CountsDocument {
-	doc := mutation.CountsDocument{Tree: tree, Ruleset: id}
+func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) contract.Mutants {
+	doc := contract.Mutants{Tree: tree, Ruleset: id}
 	for _, o := range outcomes {
 		counts := mutation.CountsOf(o.Summary, o.Elapsed)
 		counts.Reused = o.Reused
@@ -78,7 +78,7 @@ func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) m
 		case o.Ran():
 			doc.Components = putCounts(doc.Components, o.Component.Name, counts)
 		case o.Kind == KindIncomplete:
-			counts.Incomplete = &mutation.IncompleteCounts{Measured: o.Measured, Wanted: o.Wanted}
+			counts.Incomplete = &contract.IncompleteCounts{Measured: o.Measured, Wanted: o.Wanted}
 			doc.IncompleteComponents = putCounts(doc.IncompleteComponents, o.Component.Name, counts)
 		}
 	}
@@ -87,9 +87,9 @@ func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) m
 
 // putCounts adds one component's counts to m, making m where it is nil, so a
 // document with no such component leaves the key out.
-func putCounts(m map[string]mutation.ComponentCounts, name string, counts mutation.ComponentCounts) map[string]mutation.ComponentCounts {
+func putCounts(m map[string]contract.MutantCounts, name string, counts contract.MutantCounts) map[string]contract.MutantCounts {
 	if m == nil {
-		m = map[string]mutation.ComponentCounts{}
+		m = map[string]contract.MutantCounts{}
 	}
 	m[name] = counts
 	return m
@@ -97,7 +97,7 @@ func putCounts(m map[string]mutation.ComponentCounts, name string, counts mutati
 
 // writeCounts creates the reports directory, keeps it out of git, and writes
 // the document into it, in that order.
-func writeCounts(dir string, ignore func(string) error, doc mutation.CountsDocument) error {
+func writeCounts(dir string, ignore func(string) error, doc contract.Mutants) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}

@@ -225,7 +225,7 @@ func TestFoldMeasurementsRefusesWhenNothingWasMeasured(t *testing.T) {
 func TestFoldMeasurementsFoldsTheMeasuredDirectoriesInOrder(t *testing.T) {
 	folded := Measurements{
 		Tree:       "deadbeef",
-		Components: map[string]Measurement{"svc": {Entry: gitstate.Entry{Producer: "go"}}},
+		Components: map[string]Measurement{"svc": {Entry: contract.Entry{Producer: "go"}}},
 		Snapshot:   gitstate.Snapshot{Coverage: gitstate.Baseline{"svc": {Producer: "go"}}},
 	}
 	var asked []string

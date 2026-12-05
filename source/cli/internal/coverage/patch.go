@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/cover"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 )
 
@@ -146,7 +147,7 @@ func parseUnifiedDiff(diff string) map[string][]int {
 // `[lydite:exclude_from_coverage]` declaration is honoured here, because
 // honouring one means parsing the source the report names. measureLCOV is
 // what does that.
-func ParseLCOV(data []byte, baseDir string) (LineCount, LineHits) {
+func ParseLCOV(data []byte, baseDir string) (contract.LineCount, LineHits) {
 	// No exclusions to resolve, so nothing here can fail: the only error
 	// lcovReport returns is one the callback raised.
 	rep, _ := lcovReport(data, baseDir, nil)
@@ -168,7 +169,7 @@ func ParseLCOV(data []byte, baseDir string) (LineCount, LineHits) {
 // report itself wants.
 func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusions, error)) (Report, error) {
 	out := Report{Hits: LineHits{}, Executed: LineHits{}}
-	var deduct LineCount
+	var deduct contract.LineCount
 	var file string
 	var excluded exclusions
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
@@ -379,7 +380,7 @@ func ParseGoProfile(src GoModuleProfile, root string) (LineHits, error) {
 // goProfileLines is one module's covered and total statements: the two numbers
 // behind the ratio `go tool cover -func` prints on its `total:` line, minus
 // generated files and minus what a declaration excludes.
-func goProfileLines(src GoModuleProfile, root string) (LineCount, error) {
+func goProfileLines(src GoModuleProfile, root string) (contract.LineCount, error) {
 	rep, err := goProfile(src, root)
 	return rep.Lines, err
 }

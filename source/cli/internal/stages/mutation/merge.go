@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/shard"
 )
@@ -63,7 +64,7 @@ type ReadShardCountsOut struct {
 type ShardCounts struct {
 	Dir string
 	// Counts is the shard's document, the zero document when Read is false.
-	Counts mutation.CountsDocument
+	Counts contract.Mutants
 	// Read reports whether Counts was read.
 	Read bool
 	// Err is why a document that is there was not read: it would not parse,
@@ -109,7 +110,7 @@ type FoldShardCountsIn struct {
 type FoldShardCountsOut struct {
 	// Counts is the fold, the zero document when no shard's counts were read
 	// or when they could not be folded.
-	Counts mutation.CountsDocument
+	Counts contract.Mutants
 	// Err is why the counts that were read do not fold into one: the shards
 	// disagree about the tree. Nil when they fold, and when there was nothing
 	// to fold.
@@ -124,7 +125,7 @@ type FoldShardCountsOut struct {
 // not fold. No counts at all is not a disagreement — every shard's lydite
 // predates the document — and answers with neither counts nor Err.
 func FoldShardCounts(_ context.Context, in FoldShardCountsIn) (FoldShardCountsOut, error) {
-	var docs []mutation.CountsDocument
+	var docs []contract.Mutants
 	for _, shard := range in.Shards {
 		if shard.Read {
 			docs = append(docs, shard.Counts)

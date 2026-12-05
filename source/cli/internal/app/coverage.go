@@ -48,7 +48,7 @@ func ungatedComposedRow(label string, ms []measurement, carried map[string]bool,
 // The row is `record` rather than `candidate`, because what a reader wants to
 // know is whether the next change has a baseline to gate against, and the
 // answer travels through this file whether or not the write lands here.
-func candidateRow(stderr io.Writer, root string, doc measurementsDoc, value string) ui.Row {
+func candidateRow(stderr io.Writer, root string, doc contract.Measurements, value string) ui.Row {
 	if err := writeMeasurements(root, doc); err != nil {
 		_, _ = fmt.Fprintf(stderr, "warning: could not write the candidate baseline: %v\n", err)
 		return ui.Row{Status: ui.StatusContext, Label: "record",
@@ -66,7 +66,7 @@ func crapRow(m measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row,
 const worstOffenders = testmeasure.WorstOffenders
 
 // crapSummaryRow is testmeasure.CRAPSummaryRow.
-func crapSummaryRow(scorable int, scored, carried []gitstate.CRAPEntry) (ui.Row, bool) {
+func crapSummaryRow(scorable int, scored, carried []contract.CRAPEntry) (ui.Row, bool) {
 	return testmeasure.CRAPSummaryRow(scorable, scored, carried)
 }
 

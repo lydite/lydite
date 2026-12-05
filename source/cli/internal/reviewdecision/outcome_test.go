@@ -29,7 +29,7 @@ func TestOutcomesAndTheirVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		declared string
-		surfaces []SurfaceComparison
+		surfaces []contract.SurfaceComparison
 		deltas   []ManifestDelta
 		decision referral.Decision
 		want     [][2]string
@@ -37,7 +37,7 @@ func TestOutcomesAndTheirVerdict(t *testing.T) {
 	}{
 		{
 			name:     "a surface that held passes",
-			surfaces: []SurfaceComparison{{Component: "sdk"}},
+			surfaces: []contract.SurfaceComparison{{Component: "sdk"}},
 			decision: exempt,
 			want:     [][2]string{{"api-surface", "pass"}, {"referral", "pass"}},
 			verdict:  VerdictPass,
@@ -45,21 +45,21 @@ func TestOutcomesAndTheirVerdict(t *testing.T) {
 		{
 			name:     "a declared break refers",
 			declared: "the pull request title",
-			surfaces: []SurfaceComparison{{Component: "sdk", Findings: broke}},
+			surfaces: []contract.SurfaceComparison{{Component: "sdk", Findings: broke}},
 			decision: referral.Decision{Referred: true, Disqualifications: []referral.Disqualification{{Kind: referral.DisqualificationAPIBreakDeclared}}},
 			want:     [][2]string{{"api-surface", "refer"}, {"disqualification", "refer"}, {"referral", "refer"}},
 			verdict:  VerdictRefer,
 		},
 		{
 			name:     "an undeclared break fails",
-			surfaces: []SurfaceComparison{{Component: "sdk", Findings: broke}},
+			surfaces: []contract.SurfaceComparison{{Component: "sdk", Findings: broke}},
 			decision: exempt,
 			want:     [][2]string{{"api-surface", "fail"}, {"referral", "pass"}},
 			verdict:  VerdictFail,
 		},
 		{
 			name:     "a surface nothing could compare is its disqualification alone",
-			surfaces: []SurfaceComparison{{Component: "sdk", Uncomputable: "no go.mod"}},
+			surfaces: []contract.SurfaceComparison{{Component: "sdk", Uncomputable: "no go.mod"}},
 			decision: referral.Decision{Referred: true, Disqualifications: []referral.Disqualification{{Kind: referral.DisqualificationAPISurfaceUncomputable}}},
 			want:     [][2]string{{"disqualification", "refer"}, {"referral", "refer"}},
 			verdict:  VerdictRefer,
@@ -173,12 +173,12 @@ func TestADisqualificationMakesTheReferralRefer(t *testing.T) {
 // bundling check, each disqualification, then the referral — and every
 // outcome carries the values its row is rendered from.
 func TestOutcomesAreInTheOrderAReaderMeetsThem(t *testing.T) {
-	surface := SurfaceComparison{Component: "sdk", Dir: "sdk"}
+	surface := contract.SurfaceComparison{Component: "sdk", Dir: "sdk"}
 	manifest := ManifestDelta{Path: "go.sum"}
 	dqs := []referral.Disqualification{{Kind: "tests removed", Evidence: "a"}, {Kind: "suppression added", Evidence: "b"}}
 	d := referral.Decision{Referred: true, Bundled: []string{"src/app.go"}, Disqualifications: dqs}
 
-	got := outcomes("abc123", "", []SurfaceComparison{surface}, []ManifestDelta{manifest}, d, 3)
+	got := outcomes("abc123", "", []contract.SurfaceComparison{surface}, []ManifestDelta{manifest}, d, 3)
 
 	want := []Outcome{
 		{Kind: KindAPISurface, Status: StatusPass, Base: "abc123", Surface: surface},

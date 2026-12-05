@@ -38,6 +38,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 )
 
@@ -68,7 +69,7 @@ type Function struct {
 	Complexity int
 	// Lines is how many of its statements the report covers, out of how many
 	// the report knows about.
-	Lines coverage.LineCount
+	Lines contract.LineCount
 	// Value is the CRAP index.
 	Value float64
 }
@@ -203,7 +204,7 @@ func Measure(root string, hits coverage.LineHits) (Report, error) {
 //
 // A fully covered function scores its own complexity, so the threshold is also
 // the complexity at which no amount of testing makes a function acceptable.
-func Index(complexity int, lines coverage.LineCount) float64 {
+func Index(complexity int, lines contract.LineCount) float64 {
 	c := float64(complexity)
 	uncovered := 1 - lines.Percent()/100
 	return c*c*uncovered*uncovered*uncovered + c
@@ -218,8 +219,8 @@ func Index(complexity int, lines coverage.LineCount) float64 {
 // that sweeps up, and asking the map is what keeps this reading the same
 // statements the component's own coverage figure is made of. The two cannot
 // disagree about what a line is.
-func span(hits map[int]int, start, end int) coverage.LineCount {
-	var lines coverage.LineCount
+func span(hits map[int]int, start, end int) contract.LineCount {
+	var lines contract.LineCount
 	for line := start; line <= end; line++ {
 		count, ok := hits[line]
 		if !ok {
@@ -376,7 +377,7 @@ func scoreFile(fset *token.FileSet, root, file string, hits map[int]int) (fileSc
 		// the formula. An empty body is the common one; scoring it as 0%
 		// covered would put a complexity-1 function at 2 and count nothing,
 		// but a 0/0 that reads as 0% is exactly what
-		// coverage.LineCount.Measured exists to keep out of a figure.
+		// contract.LineCount.Measured exists to keep out of a figure.
 		if !lines.Measured() {
 			continue
 		}

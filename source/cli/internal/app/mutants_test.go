@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
 )
 
 // readCountsFrom loads the counts document a run left under root.
-func readCountsFrom(t *testing.T, root string) mutantsDoc {
+func readCountsFrom(t *testing.T, root string) contract.Mutants {
 	t.Helper()
 	doc, err := readMutants(filepath.Join(root, runner.ReportDir))
 	if err != nil {
@@ -137,7 +138,7 @@ func TestTheRenderedReportCarriesNothingOfTheCounts(t *testing.T) {
 // document) would otherwise reach git with nothing keeping it out.
 func TestWriteMutantsIgnoresTheDirectoryItCreates(t *testing.T) {
 	root := t.TempDir()
-	doc := mutantsDoc{Tree: strings.Repeat("a", 12), Components: map[string]mutantCounts{"app": {Killed: 1}}}
+	doc := contract.Mutants{Tree: strings.Repeat("a", 12), Components: map[string]contract.MutantCounts{"app": {Killed: 1}}}
 	if err := writeMutants(root, doc); err != nil {
 		t.Fatalf("writeMutants failed: %v", err)
 	}

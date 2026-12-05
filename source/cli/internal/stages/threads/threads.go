@@ -136,7 +136,7 @@ type PlanIn struct {
 
 // PlanOut is the operations that reconcile the two.
 type PlanOut struct {
-	Ops threads.Ops
+	Ops contract.ThreadOps
 }
 
 // Plan computes the operations that reconcile the threads standing on the
@@ -149,7 +149,7 @@ func Plan(_ context.Context, in PlanIn) (PlanOut, error) {
 // WriteOpsIn is the operations document WriteOps writes, and where.
 type WriteOpsIn struct {
 	Path string
-	Ops  threads.Ops
+	Ops  contract.ThreadOps
 }
 
 // WriteOps puts the operations where the caller asked for them.

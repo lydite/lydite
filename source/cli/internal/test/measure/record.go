@@ -7,7 +7,6 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 )
@@ -154,7 +153,7 @@ func WithToleratedDipsRestored(record, baseline gitstate.Baseline, tolerance flo
 			continue
 		}
 		if lines.Percent() < b.Percent() && !regressedBeyond(lines.Percent(), b.Percent(), tolerance) {
-			out[name] = gitstate.Entry{LineCount: atPercentOf(b.Percent(), lines.Total), Producer: lines.Producer}
+			out[name] = contract.Entry{LineCount: atPercentOf(b.Percent(), lines.Total), Producer: lines.Producer}
 		}
 	}
 	return out
@@ -171,8 +170,8 @@ func WithToleratedDipsRestored(record, baseline gitstate.Baseline, tolerance flo
 // no longer matches — and the distortion compounds over successive
 // within-tolerance merges. The anchor is the percentage; the size is this
 // tree's.
-func atPercentOf(pct float64, total int) coverage.LineCount {
-	return coverage.LineCount{Covered: int(math.Round(pct / 100 * float64(total))), Total: total}
+func atPercentOf(pct float64, total int) contract.LineCount {
+	return contract.LineCount{Covered: int(math.Round(pct / 100 * float64(total))), Total: total}
 }
 
 // TestCounts is what each component's suite reported, for the components a run

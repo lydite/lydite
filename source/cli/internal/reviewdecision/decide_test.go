@@ -192,7 +192,7 @@ func TestDecideRefersOnlyASurfaceThatCouldNotBeCompared(t *testing.T) {
 		map[string]string{"README.md": "hello", referral.FileName: readmeExemption},
 		map[string]string{"README.md": "hello again"})
 
-	got, err := Decide(context.Background(), Input{Dir: dir, Base: base, Surfaces: []SurfaceComparison{
+	got, err := Decide(context.Background(), Input{Dir: dir, Base: base, Surfaces: []contract.SurfaceComparison{
 		{Component: "web", Dir: "web", Uncomputable: "the base did not build", Skipped: []string{"@web/tools"}},
 		{Component: "sdk", Dir: "sdk"},
 		{Component: "api", Dir: "api", Findings: []contract.Finding{{Message: "Removed: Do"}}},

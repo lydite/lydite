@@ -26,6 +26,7 @@ import (
 	"path"
 	"strings"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/declaration"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
@@ -42,7 +43,7 @@ type Input struct {
 	Base string
 	// Surfaces is each opted-in component's public-API comparison, as
 	// Surfaces or CompareSurfaces returned it.
-	Surfaces []SurfaceComparison
+	Surfaces []contract.SurfaceComparison
 	// Title resolves the pull request's title, and is nil where there is no
 	// pull request. It is called once, after the exemptions and the diff have
 	// been read, so a caller whose resolution costs a request to the platform
@@ -180,7 +181,7 @@ func read(ctx context.Context, dir, base string) (referral.File, referral.Change
 // the one-way ratchet the marker is only safe under — the claim can add a
 // referral and can never remove one, so spelling `feat!:` rather than `feat:`
 // never makes anything greener.
-func referSurfaces(d *referral.Decision, where string, results []SurfaceComparison) {
+func referSurfaces(d *referral.Decision, where string, results []contract.SurfaceComparison) {
 	if where != "" {
 		refer(d, referral.Disqualification{
 			Kind:     referral.DisqualificationAPIBreakDeclared,

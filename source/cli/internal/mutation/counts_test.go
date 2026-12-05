@@ -33,9 +33,9 @@ func TestCountsNamingNoTreeAreRefused(t *testing.T) {
 // them would report a score no tree ever had — each number right and the total
 // wrong.
 func TestCountsOfDifferentTreesDoNotFold(t *testing.T) {
-	_, err := FoldCounts([]CountsDocument{
-		{Tree: "aaaaaaaaaaaa", Components: map[string]ComponentCounts{"a": {Killed: 1}}},
-		{Tree: "bbbbbbbbbbbb", Components: map[string]ComponentCounts{"b": {Killed: 1}}},
+	_, err := FoldCounts([]contract.Mutants{
+		{Tree: "aaaaaaaaaaaa", Components: map[string]contract.MutantCounts{"a": {Killed: 1}}},
+		{Tree: "bbbbbbbbbbbb", Components: map[string]contract.MutantCounts{"b": {Killed: 1}}},
 	})
 	if err == nil {
 		t.Fatal("two trees folded into one run")
@@ -53,10 +53,10 @@ func TestCountsOfDifferentTreesDoNotFold(t *testing.T) {
 // The fold is the union across the shards, and a shard that ran nothing
 // contributes nothing rather than zeros that would win it.
 func TestTheFoldUnionsTheShardsCounts(t *testing.T) {
-	folded, err := FoldCounts([]CountsDocument{
-		{Tree: "abc", Components: map[string]ComponentCounts{"a": {Killed: 4, Survived: 1}}},
+	folded, err := FoldCounts([]contract.Mutants{
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 4, Survived: 1}}},
 		{Tree: "abc"},
-		{Tree: "abc", Components: map[string]ComponentCounts{"b": {Killed: 2}}},
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 2}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,15 +64,15 @@ func TestTheFoldUnionsTheShardsCounts(t *testing.T) {
 	if len(folded.Components) != 2 {
 		t.Fatalf("the fold holds %+v, want one entry per component that ran", folded.Components)
 	}
-	if folded.Components["a"] != (ComponentCounts{Killed: 4, Survived: 1}) {
+	if folded.Components["a"] != (contract.MutantCounts{Killed: 4, Survived: 1}) {
 		t.Errorf("a folded to %+v", folded.Components["a"])
 	}
 	// Every declared component belongs to exactly one shard, so a second
 	// answer means two jobs ran the same work: the first is kept and the fold
 	// does not pretend to arbitrate.
-	twice, err := FoldCounts([]CountsDocument{
-		{Tree: "abc", Components: map[string]ComponentCounts{"a": {Killed: 4}}},
-		{Tree: "abc", Components: map[string]ComponentCounts{"a": {Killed: 9}}},
+	twice, err := FoldCounts([]contract.Mutants{
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 4}}},
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 9}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestTheFoldUnionsTheShardsCounts(t *testing.T) {
 // a mutant nothing counted.
 func TestTheStoredCountsRoundTripThroughTheSummary(t *testing.T) {
 	s := Summary{Killed: 1, TimedOut: 2, OutOfMemory: 3, Survived: 4, Unviable: 5, Acknowledged: 6}
-	if got := CountsOf(s, 90*time.Second).Summary(); got != s {
+	if got := SummaryOf(CountsOf(s, 90*time.Second)); got != s {
 		t.Errorf("round-tripped to %+v, want %+v", got, s)
 	}
 	data, err := json.Marshal(CountsOf(s, 90*time.Second))
@@ -105,20 +105,20 @@ func TestTheStoredCountsRoundTripThroughTheSummary(t *testing.T) {
 // no key for it, a document without one reads as nought, and a shard's count
 // survives the fold.
 func TestTheReusedCountIsOptionalAndSurvivesTheFold(t *testing.T) {
-	data, err := json.Marshal(ComponentCounts{Killed: 1})
+	data, err := json.Marshal(contract.MutantCounts{Killed: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(data), "reused") {
 		t.Errorf("a component that reused nothing wrote a reused key: %s", data)
 	}
-	var older ComponentCounts
+	var older contract.MutantCounts
 	if err := json.Unmarshal([]byte(`{"killed":2}`), &older); err != nil || older.Reused != 0 {
 		t.Errorf("a document with no reused key read as %+v, %v", older, err)
 	}
-	folded, err := FoldCounts([]CountsDocument{
-		{Tree: "abc", Components: map[string]ComponentCounts{"a": {Killed: 4, Reused: 3}}},
-		{Tree: "abc", Components: map[string]ComponentCounts{"b": {Killed: 2}}},
+	folded, err := FoldCounts([]contract.Mutants{
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 4, Reused: 3}}},
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 2}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestTheReusedCountIsOptionalAndSurvivesTheFold(t *testing.T) {
 	if folded.Components["a"].Reused != 3 || folded.Components["b"].Reused != 0 {
 		t.Errorf("the fold holds %+v, want each shard's reused count kept", folded.Components)
 	}
-	out, err := json.Marshal(ComponentCounts{Killed: 1, Reused: 2})
+	out, err := json.Marshal(contract.MutantCounts{Killed: 1, Reused: 2})
 	if err != nil || !strings.Contains(string(out), `"reused":2`) {
 		t.Errorf("the stored shape has no reused key: %s, %v", out, err)
 	}
@@ -138,7 +138,7 @@ func TestTheReusedCountIsOptionalAndSurvivesTheFold(t *testing.T) {
 // a budget is argued from is the one that was measured rather than the one the
 // row rounded for a reader.
 func TestTheElapsedTimeRoundTripsThroughTheStoredCounts(t *testing.T) {
-	var decoded ComponentCounts
+	var decoded contract.MutantCounts
 	data, err := json.Marshal(CountsOf(Summary{Killed: 2}, 1500*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
@@ -180,9 +180,9 @@ func TestCountsWithNoElapsedTimeReadAsUnrecorded(t *testing.T) {
 
 // incompleteApp is a component the deadline stopped with two of five mutants
 // decided, one of them a survivor.
-func incompleteApp() ComponentCounts {
-	return ComponentCounts{Killed: 1, Survived: 1, ElapsedSeconds: 7, Reused: 1,
-		Incomplete: &IncompleteCounts{Measured: 2, Wanted: 5}}
+func incompleteApp() contract.MutantCounts {
+	return contract.MutantCounts{Killed: 1, Survived: 1, ElapsedSeconds: 7, Reused: 1,
+		Incomplete: &contract.IncompleteCounts{Measured: 2, Wanted: 5}}
 }
 
 // An incomplete component round-trips with its progress, under a key of its
@@ -190,9 +190,9 @@ func incompleteApp() ComponentCounts {
 // among the complete ones.
 func TestAnIncompleteComponentRoundTripsApartFromTheComplete(t *testing.T) {
 	dir := t.TempDir()
-	written := CountsDocument{Tree: "abc",
-		Components:           map[string]ComponentCounts{"lib": {Killed: 3}},
-		IncompleteComponents: map[string]ComponentCounts{"app": incompleteApp()}}
+	written := contract.Mutants{Tree: "abc",
+		Components:           map[string]contract.MutantCounts{"lib": {Killed: 3}},
+		IncompleteComponents: map[string]contract.MutantCounts{"app": incompleteApp()}}
 	if err := WriteCounts(dir, written); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestAnOlderDocumentReadsComplete(t *testing.T) {
 	if doc.IncompleteComponents != nil || doc.Components["app"].Incomplete != nil {
 		t.Errorf("an older document read as %+v, want every component complete", doc)
 	}
-	data, err := json.Marshal(ComponentCounts{Killed: 1})
+	data, err := json.Marshal(contract.MutantCounts{Killed: 1})
 	if err != nil || strings.Contains(string(data), "incomplete") {
 		t.Errorf("a complete component wrote %s, %v; want no incomplete key", data, err)
 	}
@@ -275,67 +275,67 @@ func TestAMisplacedIncompleteEntryIsRefused(t *testing.T) {
 // incomplete entry is kept whole rather than summed with a second — two
 // entries for one component are the same mutants measured twice.
 func TestAnIncompleteEntryWinsTheFold(t *testing.T) {
-	complete := ComponentCounts{Killed: 5}
+	complete := contract.MutantCounts{Killed: 5}
 	app := incompleteApp()
-	later := ComponentCounts{Killed: 3, Incomplete: &IncompleteCounts{Measured: 3, Wanted: 5}}
+	later := contract.MutantCounts{Killed: 3, Incomplete: &contract.IncompleteCounts{Measured: 3, Wanted: 5}}
 	for _, c := range []struct {
 		name           string
-		docs           []CountsDocument
-		wantComplete   map[string]ComponentCounts
-		wantIncomplete map[string]ComponentCounts
+		docs           []contract.Mutants
+		wantComplete   map[string]contract.MutantCounts
+		wantIncomplete map[string]contract.MutantCounts
 	}{
 		{
 			name: "every shard complete",
-			docs: []CountsDocument{
-				{Tree: "abc", Components: map[string]ComponentCounts{"app": complete}},
-				{Tree: "abc", Components: map[string]ComponentCounts{"lib": complete}},
+			docs: []contract.Mutants{
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"app": complete}},
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"lib": complete}},
 			},
-			wantComplete: map[string]ComponentCounts{"app": complete, "lib": complete},
+			wantComplete: map[string]contract.MutantCounts{"app": complete, "lib": complete},
 		},
 		{
 			name: "one shard incomplete",
-			docs: []CountsDocument{
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": app}},
-				{Tree: "abc", Components: map[string]ComponentCounts{"lib": complete}},
+			docs: []contract.Mutants{
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": app}},
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"lib": complete}},
 			},
-			wantComplete:   map[string]ComponentCounts{"lib": complete},
-			wantIncomplete: map[string]ComponentCounts{"app": app},
+			wantComplete:   map[string]contract.MutantCounts{"lib": complete},
+			wantIncomplete: map[string]contract.MutantCounts{"app": app},
 		},
 		{
 			name: "complete in one shard and incomplete in a later one",
-			docs: []CountsDocument{
-				{Tree: "abc", Components: map[string]ComponentCounts{"app": complete}},
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": app}},
+			docs: []contract.Mutants{
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"app": complete}},
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": app}},
 			},
-			wantComplete:   map[string]ComponentCounts{},
-			wantIncomplete: map[string]ComponentCounts{"app": app},
+			wantComplete:   map[string]contract.MutantCounts{},
+			wantIncomplete: map[string]contract.MutantCounts{"app": app},
 		},
 		{
 			name: "incomplete in one shard and complete in a later one",
-			docs: []CountsDocument{
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": app}},
-				{Tree: "abc", Components: map[string]ComponentCounts{"app": complete}},
+			docs: []contract.Mutants{
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": app}},
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"app": complete}},
 			},
-			wantComplete:   map[string]ComponentCounts{},
-			wantIncomplete: map[string]ComponentCounts{"app": app},
+			wantComplete:   map[string]contract.MutantCounts{},
+			wantIncomplete: map[string]contract.MutantCounts{"app": app},
 		},
 		{
 			name: "incomplete in two shards",
-			docs: []CountsDocument{
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": app}},
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": later}},
+			docs: []contract.Mutants{
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": app}},
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": later}},
 			},
-			wantComplete:   map[string]ComponentCounts{},
-			wantIncomplete: map[string]ComponentCounts{"app": app},
+			wantComplete:   map[string]contract.MutantCounts{},
+			wantIncomplete: map[string]contract.MutantCounts{"app": app},
 		},
 		{
 			name: "an older shard beside an incomplete one",
-			docs: []CountsDocument{
-				{Tree: "abc", Components: map[string]ComponentCounts{"lib": {Killed: 2}}},
-				{Tree: "abc", IncompleteComponents: map[string]ComponentCounts{"app": app}},
+			docs: []contract.Mutants{
+				{Tree: "abc", Components: map[string]contract.MutantCounts{"lib": {Killed: 2}}},
+				{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"app": app}},
 			},
-			wantComplete:   map[string]ComponentCounts{"lib": {Killed: 2}},
-			wantIncomplete: map[string]ComponentCounts{"app": app},
+			wantComplete:   map[string]contract.MutantCounts{"lib": {Killed: 2}},
+			wantIncomplete: map[string]contract.MutantCounts{"app": app},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -369,9 +369,9 @@ func TestTheFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
 		{"one absent", []*contract.Identity{id, nil}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			folded, err := FoldCounts([]CountsDocument{
-				{Tree: "abc", Ruleset: c.ids[0], Components: map[string]ComponentCounts{"a": {Killed: 1}}},
-				{Tree: "abc", Ruleset: c.ids[1], Components: map[string]ComponentCounts{"b": {Killed: 2}}},
+			folded, err := FoldCounts([]contract.Mutants{
+				{Tree: "abc", Ruleset: c.ids[0], Components: map[string]contract.MutantCounts{"a": {Killed: 1}}},
+				{Tree: "abc", Ruleset: c.ids[1], Components: map[string]contract.MutantCounts{"b": {Killed: 2}}},
 			})
 			if err != nil {
 				t.Fatalf("the fold refused: %v", err)
@@ -391,7 +391,7 @@ func TestTheFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
 func TestTheRulesetRoundTripsThroughTheDocument(t *testing.T) {
 	dir := t.TempDir()
 	id := &contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"}
-	if err := WriteCounts(dir, CountsDocument{Tree: "abc", Ruleset: id}); err != nil {
+	if err := WriteCounts(dir, contract.Mutants{Tree: "abc", Ruleset: id}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ReadCounts(dir)
@@ -401,7 +401,7 @@ func TestTheRulesetRoundTripsThroughTheDocument(t *testing.T) {
 	if !reflect.DeepEqual(got.Ruleset, id) {
 		t.Errorf("ruleset = %+v, want %+v", got.Ruleset, id)
 	}
-	data, err := json.Marshal(CountsDocument{Tree: "abc"})
+	data, err := json.Marshal(contract.Mutants{Tree: "abc"})
 	if err != nil || strings.Contains(string(data), "ruleset") {
 		t.Errorf("a document naming no ruleset wrote a key for it: %s, %v", data, err)
 	}

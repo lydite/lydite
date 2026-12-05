@@ -14,7 +14,6 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
@@ -24,8 +23,8 @@ import (
 )
 
 // producing builds a measured entry attributed to one instrument.
-func producing(covered, total int, producer string) gitstate.Entry {
-	return gitstate.Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: producer}
+func producing(covered, total int, producer string) contract.Entry {
+	return contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: producer}
 }
 
 // selfBasedRepo is a repository holding files whose one commit is its origin's
@@ -44,7 +43,7 @@ func selfBasedRepo(t *testing.T, files map[string]string) string {
 
 // proposed is what a gated run over root proposes from ms: the document the
 // candidate is saved as, and what the record row says of it.
-func proposed(t *testing.T, stderr io.Writer, root string, decl component.File, ms []measurement) (measurementsDoc, string) {
+func proposed(t *testing.T, stderr io.Writer, root string, decl component.File, ms []measurement) (contract.Measurements, string) {
 	t.Helper()
 	out, err := teststages.Coverage(context.Background(), teststages.CoverageIn{
 		Dir: root, Decl: decl, Own: decl.Components,
@@ -131,16 +130,16 @@ func TestACarriedEntryKeepsItsOwnProducer(t *testing.T) {
 // only one copy came from a suite that executed — taking the last would record
 // the base tree's number for a component this change rewrote.
 func TestFoldingPrefersAMeasuredEntryOverACarriedOne(t *testing.T) {
-	carriedWeb := measurementsDoc{Tree: "t1", Components: map[string]componentMeasurement{
+	carriedWeb := contract.Measurements{Tree: "t1", Components: map[string]contract.ComponentMeasurement{
 		"api": {Entry: producing(50, 100, "go 1.26.6")},
 		"web": {Entry: producing(10, 100, "vitest 4.1.11"), Carried: true},
 	}}
-	measuredWeb := measurementsDoc{Tree: "t1", Components: map[string]componentMeasurement{
+	measuredWeb := contract.Measurements{Tree: "t1", Components: map[string]contract.ComponentMeasurement{
 		"api": {Entry: producing(50, 100, "go 1.26.6"), Carried: true},
 		"web": {Entry: producing(90, 100, "vitest 4.1.11")},
 	}}
 
-	for _, order := range [][]measurementsDoc{{carriedWeb, measuredWeb}, {measuredWeb, carriedWeb}} {
+	for _, order := range [][]contract.Measurements{{carriedWeb, measuredWeb}, {measuredWeb, carriedWeb}} {
 		got, err := foldMeasurements(order)
 		if err != nil {
 			t.Fatalf("foldMeasurements: %v", err)
@@ -157,7 +156,7 @@ func TestFoldingPrefersAMeasuredEntryOverACarriedOne(t *testing.T) {
 // Shards of different trees are not shards of one run. Folding them would
 // record a baseline no tree ever had: each number right, the entry wrong.
 func TestFoldingRefusesCandidatesOfDifferentTrees(t *testing.T) {
-	_, err := foldMeasurements([]measurementsDoc{{Tree: "aaaaaaaaaaaa"}, {Tree: "bbbbbbbbbbbb"}})
+	_, err := foldMeasurements([]contract.Measurements{{Tree: "aaaaaaaaaaaa"}, {Tree: "bbbbbbbbbbbb"}})
 	if err == nil {
 		t.Fatal("foldMeasurements accepted documents describing different trees")
 	}
@@ -219,11 +218,11 @@ func TestRecordRefusesAFoldMissingADeclaredComponent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full := measurementsDoc{Components: map[string]componentMeasurement{"svc": {Entry: producing(2, 4, "go 1.26")}}}
+	full := contract.Measurements{Components: map[string]contract.ComponentMeasurement{"svc": {Entry: producing(2, 4, "go 1.26")}}}
 	if gap, blocked := missingFromRecord(decl, full); blocked {
 		t.Errorf("a complete fold was blocked by %q", gap)
 	}
-	empty := measurementsDoc{Components: map[string]componentMeasurement{}}
+	empty := contract.Measurements{Components: map[string]contract.ComponentMeasurement{}}
 	gap, blocked := missingFromRecord(decl, empty)
 	if !blocked || gap != "svc" {
 		t.Errorf("missingFromRecord = (%q, %v), want svc named as the gap", gap, blocked)
@@ -238,7 +237,7 @@ func TestRecordIsNotBlockedByAComponentNothingCanMeasure(t *testing.T) {
 	decl := component.File{Components: []component.Component{
 		{Name: "docs", Dir: "docs", Command: []string{"make", "docs"}},
 	}}
-	if gap, blocked := missingFromRecord(decl, measurementsDoc{}); blocked {
+	if gap, blocked := missingFromRecord(decl, contract.Measurements{}); blocked {
 		t.Errorf("a component declaring a raw command blocked recording as %q", gap)
 	}
 }
@@ -323,7 +322,7 @@ func TestFoldingNothingIsAnError(t *testing.T) {
 // A fold in which no shard established anything carries a shard's own reason
 // forward, so the row says why rather than reporting an absence.
 func TestFoldingKeepsAShardsReason(t *testing.T) {
-	got, err := foldMeasurements([]measurementsDoc{
+	got, err := foldMeasurements([]contract.Measurements{
 		{Tree: "aaaaaaaaaaaa", Reason: "the suite failed"},
 		{Tree: "aaaaaaaaaaaa"},
 	})
@@ -425,8 +424,8 @@ func TestRecordingATreeAgainDoesNotLowerItsAnchoredEntry(t *testing.T) {
 	// An earlier recording of this same tree that measured higher. Written
 	// directly, because reproducing it needs a second suite the fixture does
 	// not have — what is under test is what happens to it, not how it arose.
-	higher := gitstate.Entry{
-		LineCount: coverage.LineCount{Covered: measured.Total, Total: measured.Total},
+	higher := contract.Entry{
+		LineCount: contract.LineCount{Covered: measured.Total, Total: measured.Total},
 		Producer:  measured.Producer,
 	}
 	tree := candidate.Tree
@@ -449,12 +448,12 @@ func TestRecordingATreeAgainDoesNotLowerItsAnchoredEntry(t *testing.T) {
 // change of instrument — the comparison the shard's own patch row refused.
 func TestMeasurementsStoreOnlyAComparableBaseline(t *testing.T) {
 	record := gitstate.Baseline{
-		"same":  {LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go 1.26.5"},
-		"moved": {LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "vitest 4.1.11"},
+		"same":  {LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go 1.26.5"},
+		"moved": {LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "vitest 4.1.11"},
 	}
 	baseline := gitstate.Baseline{
-		"same":  {LineCount: coverage.LineCount{Covered: 2, Total: 2}, Producer: "go 1.26.5"},
-		"moved": {LineCount: coverage.LineCount{Covered: 2, Total: 2}, Producer: "vitest 3.2.7"},
+		"same":  {LineCount: contract.LineCount{Covered: 2, Total: 2}, Producer: "go 1.26.5"},
+		"moved": {LineCount: contract.LineCount{Covered: 2, Total: 2}, Producer: "vitest 3.2.7"},
 	}
 	doc := measurementsFrom("tree", record, record, nil, nil, baseline, true, nil, nil)
 	if doc.Components["same"].Base == nil {
@@ -499,13 +498,13 @@ func TestMeasurementsKeepWhatWasMeasuredBesideWhatIsRecorded(t *testing.T) {
 	doc := measurementsFrom("tree", record, measured, nil, nil, nil, true, nil, nil)
 
 	e := doc.Components["api"]
-	if e.LineCount != (coverage.LineCount{Covered: 90, Total: 100}) {
+	if e.LineCount != (contract.LineCount{Covered: 90, Total: 100}) {
 		t.Errorf("the recorded entry is %+v, want the anchored counts", e.LineCount)
 	}
-	if e.Unanchored == nil || *e.Unanchored != (coverage.LineCount{Covered: 89, Total: 100}) {
+	if e.Unanchored == nil || *e.Unanchored != (contract.LineCount{Covered: 89, Total: 100}) {
 		t.Fatalf("unanchored = %+v, want the counts the run measured", e.Unanchored)
 	}
-	if got := e.asMeasurement(component.Component{Name: "api", Dir: "api", Runner: "go-test"}); got.Lines != *e.Unanchored {
+	if got := asMeasurement(e, component.Component{Name: "api", Dir: "api", Runner: "go-test"}); got.Lines != *e.Unanchored {
 		t.Errorf("the composition reads %+v, want the measured counts", got.Lines)
 	}
 	// An entry that never dipped carries nothing extra: the two agree, and a
@@ -635,14 +634,14 @@ func TestAMissingTestReportIsNamedOnStderr(t *testing.T) {
 // The fold keeps the first and does not pretend to arbitrate, the rule a
 // measured entry beating a carried one already follows.
 func TestFoldingKeepsOneShardsTestCountsPerComponent(t *testing.T) {
-	first := measurementsDoc{Tree: "t1", Tests: map[string]contract.Counts{
+	first := contract.Measurements{Tree: "t1", Tests: map[string]contract.Counts{
 		"api": {Total: 12, Failed: 1},
 	}}
-	second := measurementsDoc{Tree: "t1", Tests: map[string]contract.Counts{
+	second := contract.Measurements{Tree: "t1", Tests: map[string]contract.Counts{
 		"api": {Total: 99, Failed: 0},
 		"web": {Total: 7},
 	}}
-	got, err := foldMeasurements([]measurementsDoc{first, second})
+	got, err := foldMeasurements([]contract.Measurements{first, second})
 	if err != nil {
 		t.Fatalf("foldMeasurements: %v", err)
 	}
@@ -660,8 +659,8 @@ func TestFoldingKeepsOneShardsTestCountsPerComponent(t *testing.T) {
 // map that would render as a run in which every component reported nought
 // tests.
 func TestFoldingCarriesNoTestCountsWhenNoShardReported(t *testing.T) {
-	got, err := foldMeasurements([]measurementsDoc{
-		{Tree: "t1", Components: map[string]componentMeasurement{"api": {Entry: producing(5, 10, "go 1.26")}}},
+	got, err := foldMeasurements([]contract.Measurements{
+		{Tree: "t1", Components: map[string]contract.ComponentMeasurement{"api": {Entry: producing(5, 10, "go 1.26")}}},
 	})
 	if err != nil {
 		t.Fatalf("foldMeasurements: %v", err)
@@ -750,12 +749,12 @@ const measurementsGolden = `{
 // back to a tolerated dip, a measured entry whose baseline another instrument
 // took, a carried entry and its carried score, a patch count, and the test
 // counts of a suite that failed.
-func measurementsGoldenRun() measurementsDoc {
+func measurementsGoldenRun() contract.Measurements {
 	ms := []measurement{
-		{Name: "api", Dir: "api", Lang: runner.Go, Lines: coverage.LineCount{Covered: 90, Total: 100},
+		{Name: "api", Dir: "api", Lang: runner.Go, Lines: contract.LineCount{Covered: 90, Total: 100},
 			Producer: "go 1.26.6", CRAP: crap.Report{Scored: 4, Over: []crap.Function{{Name: "Parse"}}, Worst: 41.5},
 			Tests: &contract.Counts{Total: 12, Skipped: 1}},
-		{Name: "web", Dir: "web", Lang: runner.TypeScript, Lines: coverage.LineCount{Covered: 45, Total: 60},
+		{Name: "web", Dir: "web", Lang: runner.TypeScript, Lines: contract.LineCount{Covered: 45, Total: 60},
 			Producer: "vitest 4.1.11, @vitest/coverage-v8 4.1.11", CRAPWhy: "the coverage report describes no function to score",
 			Tests: &contract.Counts{Total: 7, Failed: 2}},
 		{Name: "sdk", Dir: "sdk", Lang: runner.Go, Why: "the component was not selected for this run",
@@ -814,7 +813,7 @@ func TestWrittenMeasurementsNameTheRulesetOfTheirRoot(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ".lydite/components.yml", "components:\n  - name: api\n    dir: api\n    runner: go-test\n")
 	write(t, root, "api/.keep", "")
-	doc := measurementsDoc{Tree: "deadbeef", Ruleset: &contract.Identity{Version: "v0", Hash: "sha256:stale"}}
+	doc := contract.Measurements{Tree: "deadbeef", Ruleset: &contract.Identity{Version: "v0", Hash: "sha256:stale"}}
 	if err := writeMeasurements(root, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -847,9 +846,9 @@ func TestTheMeasurementsFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testin
 		{"one absent", []*contract.Identity{nil, id}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := foldMeasurements([]measurementsDoc{
-				{Tree: "t1", Ruleset: c.ids[0], Components: map[string]componentMeasurement{"api": {Entry: producing(5, 10, "go 1.26")}}},
-				{Tree: "t1", Ruleset: c.ids[1], Components: map[string]componentMeasurement{"web": {Entry: producing(1, 2, "go 1.26")}}},
+			got, err := foldMeasurements([]contract.Measurements{
+				{Tree: "t1", Ruleset: c.ids[0], Components: map[string]contract.ComponentMeasurement{"api": {Entry: producing(5, 10, "go 1.26")}}},
+				{Tree: "t1", Ruleset: c.ids[1], Components: map[string]contract.ComponentMeasurement{"web": {Entry: producing(1, 2, "go 1.26")}}},
 			})
 			if err != nil {
 				t.Fatalf("the fold refused: %v", err)

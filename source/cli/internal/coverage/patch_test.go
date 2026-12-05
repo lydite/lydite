@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"lydite/lydite/internal/contract"
 )
 
 func TestParseUnifiedDiffSingleHunk(t *testing.T) {
@@ -447,7 +449,7 @@ func TestParseLCOVTakesTheGreaterCountForADuplicatedLine(t *testing.T) {
 		if got := hits["src/lib.rs"][10]; got == 0 {
 			t.Errorf("line 10 scored uncovered, but LH counts it hit: %q", order)
 		}
-		if count != (LineCount{Covered: 1, Total: 1}) {
+		if count != (contract.LineCount{Covered: 1, Total: 1}) {
 			t.Errorf("counts = %+v, want {1 1}", count)
 		}
 	}
