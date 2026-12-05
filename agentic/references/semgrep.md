@@ -40,7 +40,7 @@ moves with no rule change. In this repository a single-line `.semgrepignore` too
 count from 82 to 124 and surfaced two pre-existing findings in a test file the change never touched.
 
 `internal/semgrep.Check` takes a writer and, before Semgrep runs, writes one warning line naming the
-file and every default pattern that consequently no longer applies. `cmd/lydite/scan.go` passes
+file and every default pattern that consequently no longer applies. `internal/app/scan.go` passes
 `cmd.ErrOrStderr()`, the same stream `internal/stages/scan/toolchains.go`'s `WarnUnscanned` uses:
 stdout carries the report, and under `--json` a sentence there would make the document unparseable.
 

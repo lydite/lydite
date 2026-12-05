@@ -1,10 +1,6 @@
 package ui
 
-import (
-	"fmt"
-	"io"
-	"os"
-)
+import "fmt"
 
 // palette resolves a Status to an ANSI colour, or to nothing at all.
 //
@@ -36,30 +32,4 @@ func (p palette) paint(s Status, text string) string {
 		return text
 	}
 	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm%s\x1b[0m", rgb[0], rgb[1], rgb[2], text)
-}
-
-// ColorEnabled decides whether to emit colour for w, honouring the three
-// signals that mean "don't" in ascending order of specificity: the writer is
-// not a terminal, NO_COLOR is set (https://no-color.org), or --no-color was
-// passed.
-//
-// The writer check is what keeps CI logs clean without anyone configuring
-// anything: a captured pipe is not a character device, so a workflow log
-// never fills with escape sequences that its viewer may or may not render.
-func ColorEnabled(w io.Writer, noColorFlag bool) bool {
-	if noColorFlag {
-		return false
-	}
-	if _, ok := os.LookupEnv("NO_COLOR"); ok {
-		return false
-	}
-	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
 }

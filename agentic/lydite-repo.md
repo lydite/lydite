@@ -54,7 +54,7 @@ this table. A cross-reference reading "see Coverage" means `coverage.md`.
 
 Seven directories carry an `AGENTS.md` of their own, each naming the references that govern
 its subtree: [`source/cli`](source/cli/AGENTS.md),
-[`source/cli/cmd/lydite`](source/cli/cmd/lydite/AGENTS.md),
+[`source/cli/internal/app`](source/cli/internal/app/AGENTS.md),
 [`source/cli/internal`](source/cli/internal/AGENTS.md),
 [`source/cloud-services`](source/cloud-services/AGENTS.md),
 [`source/web`](source/web/AGENTS.md), [`.github`](.github/AGENTS.md)
@@ -77,7 +77,7 @@ go test -race ./...            # run tests
 go build -tags 'grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python' ./...
 golangci-lint run ./...        # lint — must be clean before a PR
 go run ./cmd/lydite            # run the CLI locally
-go run ./cmd/lydite review     # referral verdict for the current branch (exit 2 = refer)
+go run ./cmd/lydite review     # referral verdict for the current branch (exit 4 = refer)
 go run ./cmd/lydite test --dir ../..  # run each declared component's suite and measure its coverage
 go run ./cmd/lydite test --dir ../.. --no-coverage  # the fast path: no instrumentation, no coverage rows
 
@@ -109,7 +109,7 @@ See [`layout.md`](agentic/references/layout.md) for the full annotated tree — 
 
 ## Status
 
-Every subcommand `cmd/lydite/root.go` registers — `scan`, `test`, `mutation`, `review`,
+Every subcommand `internal/app/app.go` registers — `scan`, `test`, `mutation`, `review`,
 `publish`, `threads`, `clearance`, `release`, `version`, `update` — is fully implemented, and so
 is each nested one: `test plan`, `test merge`, `test record`, `mutation merge`, `review compare`,
 `clearance queue` and `release check`. Every check is a real tool invocation, not a stub. `lydite coverage` is
@@ -121,8 +121,9 @@ slice: `source/web/` is the scaffolded dashboard shell, with no ledger reader ye
 
 ## Conventions
 
-- **Version injection:** `cmd/lydite` exposes `var version = "dev"`, overridden at release via
-  `-ldflags "-X main.version=<tag>"`. Keep that variable name and package stable.
+- **Version injection:** `cmd/lydite/main.go` exposes `var version = "dev"`, `commit` and `date`,
+  overridden at release via `-ldflags "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>"`.
+  Keep those variable names and `package main` stable.
 - **goreleaser & golangci-lint both use the v2 config schema.** In golangci-lint v2, `gosimple` is
   part of `staticcheck` — don't add it as a separate linter (it will error).
 - Lint must pass with zero issues; `errcheck` is on, so check returned errors.

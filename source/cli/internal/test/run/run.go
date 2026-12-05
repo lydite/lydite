@@ -610,7 +610,7 @@ func ClearReport(dir, report string) error {
 // the diff, matches no component, and widens affected selection to everything
 // on every change.
 //
-// The same file cmd/lydite's own ignoreReports writes, byte for byte, and a
+// The same file internal/app's own ignoreReports writes, byte for byte, and a
 // test there holds the two to it: a report directory whose `.gitignore` depends
 // on which command created it first is one whose contents git treats
 // differently from run to run.

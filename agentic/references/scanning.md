@@ -61,7 +61,7 @@ every diagnostic it reports — style included — so `shell.enabled` (see
 [Configuration](configuration.md)) defaults to `false` rather than joining Go, Rust and
 TypeScript's default-on: a repository is entitled to declare `lang: shell` purely so the orphan
 gate stops treating its scripts as unclaimed, without that declaration alone failing its build.
-`offByDefaultRows` (`cmd/lydite/scan.go`) is what tells the two apart from an ordinary opt-out: a
+`offByDefaultRows` (`internal/app/scan.go`) is what tells the two apart from an ordinary opt-out: a
 disabled Go/Rust/TypeScript component produces no rows at all, but an unopted-in `lang: shell`
 component still renders `scan`, `licence` and `findings` as `unmeasured`, each naming
 `shell.enabled` as the key that would run it — silence there would read exactly like a script

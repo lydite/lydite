@@ -1,0 +1,161 @@
+exit codes
+  pass=0
+  fail=1
+  usage=2
+  refer=4
+  incomplete=3
+  interrupted=130
+
+command lydite
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+command lydite clearance
+  flag --base shorthand="" type=string default="auto" hidden=false
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --event shorthand="" type=string default="" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --status-out shorthand="" type=string default="" hidden=false
+  flag --surfaces shorthand="" type=string default="" hidden=false
+command lydite clearance queue
+  flag --base shorthand="" type=string default="auto" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --event shorthand="" type=string default="" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --relay shorthand="" type=string default="" hidden=false
+command lydite coverage
+  flag --go-report shorthand="" type=string default="" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --rust-lcov-report shorthand="" type=string default="" hidden=false
+  flag --rust-report shorthand="" type=string default="" hidden=false
+  flag --source shorthand="" type=string default="" hidden=false
+  flag --tests shorthand="" type=string default="" hidden=false
+command lydite mutation
+  flag --affected shorthand="" type=bool default="false" hidden=false
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --base-sha shorthand="" type=string default="" hidden=false
+  flag --component shorthand="" type=stringSlice default="[]" hidden=false
+  flag --concurrency shorthand="" type=string default="4" hidden=false
+  flag --deadline shorthand="" type=duration default="0s" hidden=false
+  flag --declined shorthand="" type=bool default="false" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --fresh shorthand="" type=bool default="false" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --memory shorthand="" type=string default="" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --no-gate shorthand="" type=bool default="false" hidden=false
+  flag --state-dir shorthand="" type=string default="" hidden=false
+  flag --stream shorthand="" type=bool default="false" hidden=false
+  flag --timeout shorthand="" type=duration default="0s" hidden=false
+command lydite mutation merge
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+command lydite publish
+  flag --base shorthand="" type=string default="" hidden=false
+  flag --expect shorthand="" type=stringSlice default="[]" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --out shorthand="" type=string default="-" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+command lydite release
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+command lydite release check
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --tag shorthand="" type=string default="" hidden=false
+command lydite review
+  flag --base shorthand="" type=string default="auto" hidden=false
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --event shorthand="" type=string default="" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --publish shorthand="" type=bool default="false" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+  flag --status-out shorthand="" type=string default="" hidden=false
+  flag --surfaces shorthand="" type=string default="" hidden=false
+command lydite review compare
+  flag --base shorthand="" type=string default="auto" hidden=false
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --write-surfaces shorthand="" type=string default="" hidden=false
+command lydite scan
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --diff-base shorthand="" type=string default="" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+command lydite test
+  flag --affected shorthand="" type=bool default="false" hidden=false
+  flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --component shorthand="" type=stringSlice default="[]" hidden=false
+  flag --concurrency shorthand="" type=string default="4" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --gate-coverage shorthand="" type=bool default="false" hidden=false
+  flag --gate-flaky shorthand="" type=bool default="false" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --no-coverage shorthand="" type=bool default="false" hidden=false
+  flag --stream shorthand="" type=bool default="false" hidden=false
+command lydite test merge
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+command lydite test plan
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --out shorthand="" type=string default="" hidden=false
+command lydite test record
+  flag --branch shorthand="" type=string default="" hidden=false
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+command lydite threads
+  flag --apply shorthand="" type=bool default="false" hidden=false
+  flag --event shorthand="" type=string default="" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --ops shorthand="" type=string default="" hidden=false
+  flag --reports shorthand="" type=stringSlice default="[]" hidden=false
+command lydite update
+  flag --allow-downgrade shorthand="" type=bool default="false" hidden=false
+  flag --channel shorthand="" type=string default="" hidden=false
+  flag --check shorthand="" type=bool default="false" hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --to shorthand="" type=string default="" hidden=false
+  flag --yes shorthand="y" type=bool default="false" hidden=false
+command lydite version
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false

@@ -1,15 +1,15 @@
 ---
-description: "A stage reads another command's report document through a stage-owned interface and boundary types, never a package main import."
+description: "A stage reads another command's report document through a stage-owned interface and boundary types, never an import of `internal/app`."
 ---
 
-# Bridge another command's document through a stage-owned interface and boundary types, never a `package main` import
+# Bridge another command's document through a stage-owned interface and boundary types, never an `internal/app` import
 
 A stage that folds a report document another command owns — `lydite test`'s measurements,
 `lydite mutation`'s mutant counts, `lydite scan`'s reporting — cannot import that document's type
-directly: it is declared inside `cmd/lydite`, `package main`, which no `internal/stages/*` package
-can import at all, and even where it could, a document's owning type changes on its owner's own
-schedule, for its owner's own reasons — a stage typed on it directly would change every time the
-owner does, whether or not the fields the stage reads moved. Declare an interface in the
+directly: it is declared inside `internal/app`, which imports every stage, so a stage importing it
+back is an import cycle and does not compile. Even where it could, a document's owning type changes
+on its owner's own schedule, for its owner's own reasons — a stage typed on it directly would
+change every time the owner does, whether or not the fields the stage reads moved. Declare an interface in the
 consuming stage's own package (`recordstages.ReportReader` is the model: `ReadMeasurements`,
 `ReadScan`, `ReadMutants`, `FoldMeasurements`, `FoldMutants`), typed entirely in boundary structs
 the stage package itself declares and that hold only the fields a stage actually reads. The CLI
@@ -20,7 +20,7 @@ byte.
 ## Applies to
 
 Any stage under `internal/stages/*` that needs to read a report document owned by a different
-`cmd/lydite` command's flow.
+`internal/app` command's flow.
 
 ## Example
 
@@ -28,10 +28,10 @@ Any stage under `internal/stages/*` that needs to read a report document owned b
 // wrong: a stage imports the owning command's own document type
 package recordstages
 
-import "lydite/lydite/cmd/lydite" // package main — cannot be imported at all
+import "lydite/lydite/internal/app" // app imports this package — an import cycle
 
 func ReadReports(ctx context.Context, in ReadReportsIn) (ReadReportsOut, error) {
-    var doc main.measurementsDoc // does not compile
+    var doc app.measurementsDoc // does not compile
     ...
 }
 

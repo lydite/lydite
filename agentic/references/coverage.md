@@ -436,6 +436,6 @@ actually fixes a stacked pull request is a caller passing the branch it targets,
 So are `coverage.source`, `coverage.{go,rust}.report`, `coverage.rust.lcov`, `--source`,
 `--tests`, `--go-report`, `--rust-report` and `--rust-lcov-report`. Each is rejected by name
 rather than ignored — including the command itself, which answers with what replaced it
-rather than cobra's unknown-command message. See
+rather than an unknown-command message. See
 [ADR 0019](../../docs/adr/0019-coverage-per-component-gated-by-lydite-test.md).
 

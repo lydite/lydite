@@ -1,6 +1,6 @@
 # A row a shared helper already decided crosses into a stage as an opaque error
 
-`cmd/lydite`'s `prepare`, `runCommands` and `startServices` already return `(ui.Row, bool)` —
+`internal/app`'s `prepare`, `runCommands` and `startServices` already return `(ui.Row, bool)` —
 or, for `startServices`, `(func(), ui.Row, bool)` — because `lydite test` decides its own rows
 from them directly. A `mutationstages.Lifecycle`
 implementation calling one of these cannot hand the decided `ui.Row` across the stage boundary:
@@ -23,7 +23,7 @@ run outside a worker at all.
 
 ## Applies to
 
-`cmd/lydite/mutation.go`'s `mutationLifecycle` (`Prepare`, `StartServices`, `RunCommands`,
+`internal/app/mutation.go`'s `mutationLifecycle` (`Prepare`, `StartServices`, `RunCommands`,
 `Plan`'s `NotReady`) and `lifecycleRowError`/`lifecycleRow`, and any future
 `internal/stages/<concern>.Lifecycle`-shaped interface a CLI adapter fills from a helper another
 session's command already decided a row through.
