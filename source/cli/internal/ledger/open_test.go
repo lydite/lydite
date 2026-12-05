@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -333,5 +334,28 @@ func TestOpenFindingsPartPathIsTheEncodedPath(t *testing.T) {
 		if got := o.PartPath(i); got != p.Path {
 			t.Errorf("PartPath(%d) = %q, want %q", i, got, p.Path)
 		}
+	}
+}
+
+func TestAnOpenFindingsFixRoundTripsAndAnAbsentOneIsOmitted(t *testing.T) {
+	o := OpenFindings{Branch: "main", Commit: "abc", At: at("2026-01-02T03:04:05Z"), Findings: []OpenFinding{
+		{Gate: "gosec", Component: "cli", Fingerprint: "v1:b"},
+		{Gate: "govulncheck", Component: "cli", Fix: "upgrade x to v1.2.3", Fingerprint: "v1:a"},
+	}}
+	parts, err := encodeOpenFindings(o, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeParts(t, dir, parts)
+	got, ok, err := ReadOpenFindings(dir, "main")
+	if err != nil || !ok {
+		t.Fatalf("read: %v %v", ok, err)
+	}
+	if !reflect.DeepEqual(got.Findings, o.Findings) {
+		t.Errorf("findings = %+v, want %+v", got.Findings, o.Findings)
+	}
+	if n := strings.Count(string(parts[0].Data), `"fix"`); n != 1 {
+		t.Errorf(`"fix" appears %d times, want 1 (only the finding that has one)`, n)
 	}
 }

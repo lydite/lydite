@@ -980,3 +980,20 @@ func TestARecordsRulesetRoundTripsThroughThePartition(t *testing.T) {
 		t.Fatalf("the partition read back as %+v, want the entry naming %+v", recs, rec.Ruleset)
 	}
 }
+
+// A fix is advice for the snapshot's reader; the append-only history records
+// what happened, never what to do about it.
+func TestTheHistoryCarriesNoFixKey(t *testing.T) {
+	rec := entry("c1", "", "main", "2026-01-02T03:04:05Z")
+	rec.FindingEvents = []FindingEvent{
+		{Transition: FindingAppeared, Fingerprint: "v1:a", Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-1"},
+		{Transition: FindingResolved, Fingerprint: "v1:b", Gate: "govulncheck", Component: "cli"},
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"fix"`) {
+		t.Errorf("record carries a fix key: %s", data)
+	}
+}

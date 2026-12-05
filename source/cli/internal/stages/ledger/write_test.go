@@ -121,10 +121,12 @@ func TestTheOpenFindingsSnapshotLandsWithoutSourceAndOnlyOnce(t *testing.T) {
 		Message: "generic API key", Site: "API_TOKEN: " + declared}
 	gosec := finding.Finding{Gate: "gosec", Component: "cli", Path: "creds.go", Line: 4, Rule: "G101",
 		Message: "hardcoded credential", Detail: []string{"4: " + quoted, "5: next line"}, Site: quoted}
+	vuln := finding.Finding{Gate: "govulncheck", Component: "cli", Path: "go.mod", Rule: "GO-2025-0001",
+		Message: "vulnerable module", Fix: "upgrade golang.org/x/net to v0.40.0"}
 	history, err := ComposeRecords(context.Background(), ComposeRecordsIn{
 		Dir: dir, Components: ledgerScalar(), RootFindings: map[string]int{"gitleaks": 2},
-		Scope: map[ledger.FindingBucket]bool{{Gate: "gitleaks"}: true, {Gate: "gosec", Component: "cli"}: true},
-		Found: []finding.Finding{leak, env, gosec},
+		Scope: map[ledger.FindingBucket]bool{{Gate: "gitleaks"}: true, {Gate: "gosec", Component: "cli"}: true, {Gate: "govulncheck", Component: "cli"}: true},
+		Found: []finding.Finding{leak, env, gosec, vuln},
 	})
 	if err != nil {
 		t.Fatalf("ComposeRecords: %v", err)
@@ -143,7 +145,7 @@ func TestTheOpenFindingsSnapshotLandsWithoutSourceAndOnlyOnce(t *testing.T) {
 	}
 	ledgerGit(t, dir, "fetch", "--quiet", "origin", gitstate.BranchName)
 	written := ledgerGit(t, dir, "show", "origin/"+gitstate.BranchName+":"+path)
-	for _, want := range []string{leak.Fingerprint(), env.Fingerprint(), "config/app.env", "generic API key", "creds.go"} {
+	for _, want := range []string{leak.Fingerprint(), env.Fingerprint(), "config/app.env", "generic API key", "creds.go", vuln.Fix} {
 		if !strings.Contains(written, want) {
 			t.Errorf("%s does not carry %q:\n%s", path, want, written)
 		}

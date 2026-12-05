@@ -425,7 +425,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	}
 	stays := finding.Finding{Gate: "gosec", Component: "cli", Path: "a.go", Line: 7, EndLine: 9, Rule: "G101",
 		Severity: "HIGH", Message: "hardcoded credential", Detail: []string{"first line", "second line"},
-		Site: "password := \"hunter2\"", Ordinal: 1}
+		Site: "password := \"hunter2\"", Ordinal: 1, Fix: "upgrade golang.org/x/net to v0.40.0"}
 	appears := finding.Finding{Gate: "gosec", Component: "cli", Path: "b.go", Line: 2, Rule: "G104", Message: "unchecked error", Site: "f()"}
 	goes := ledgerGosecClaim("a.go", "goes")
 	ran := ledger.FindingBucket{Gate: "gosec", Component: "cli"}
@@ -452,11 +452,12 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	}
 	// Lagging the ledger: it still holds the fingerprint resolved since, and
 	// never learned of the one opened since.
-	carried := ledger.OpenFinding{Gate: "biome", Component: "web", Path: "d.ts", Line: 4, Rule: "noVar", Message: "carried"}
+	carried := ledger.OpenFinding{Gate: "biome", Component: "web", Path: "d.ts", Line: 4, Rule: "noVar", Message: "carried",
+		Fix: "upgrade serde to 1.0.200"}
 	kept := ledger.OpenFinding{Gate: "gitleaks", Path: ".env", Line: 1, Rule: "generic-api-key", Message: "kept"}
 	ledgerPriorSnapshot(t, store, ledger.OpenFindings{Branch: "main", Commit: "priora", At: head.At.Add(-2 * time.Hour),
 		Findings: []ledger.OpenFinding{
-			{Gate: "gosec", Component: "cli", Path: "old.go", Message: "stale words", Fingerprint: stays.Fingerprint()},
+			{Gate: "gosec", Component: "cli", Path: "old.go", Message: "stale words", Fix: "stale fix", Fingerprint: stays.Fingerprint()},
 			{Gate: "gosec", Component: "cli", Path: "a.go", Fingerprint: goes.Fingerprint()},
 			withFingerprint(carried, "v1:carried"),
 			withFingerprint(kept, "v1:kept"),
@@ -483,7 +484,7 @@ func TestTheOpenFindingsSnapshotIsTheLedgersOpenSet(t *testing.T) {
 	}
 	want := map[string]ledger.OpenFinding{
 		stays.Fingerprint(): {Gate: "gosec", Component: "cli", Path: "a.go", Line: 7, EndLine: 9, Rule: "G101",
-			Severity: "HIGH", Message: "hardcoded credential", Ordinal: 1,
+			Severity: "HIGH", Message: "hardcoded credential", Ordinal: 1, Fix: "upgrade golang.org/x/net to v0.40.0",
 			Fingerprint: stays.Fingerprint()},
 		appears.Fingerprint(): {Gate: "gosec", Component: "cli", Path: "b.go", Line: 2, Rule: "G104",
 			Message: "unchecked error", Fingerprint: appears.Fingerprint()},
