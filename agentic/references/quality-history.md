@@ -244,6 +244,12 @@ that replay, and it answers `gapBefore`'s "newest previous record" question from
 partition walk rather than each reading the branch's history separately. See
 [ADR 0058](../../docs/adr/0058-a-findings-detail-reaches-the-ledger-as-transitions.md).
 
+**The open-findings snapshot carries a finding's `fix`; a ledger event does not.** `FindingEvent`
+and `Record` have no fix field, so the branch's history stays fingerprints and transitions. A
+bucket the recording measured takes its fix from this run's finding, and a bucket it did not
+measure keeps the previous snapshot's — the same rule that carries every other field. See
+[findings.md](findings.md) for which gates write one.
+
 **A bucket the scan crashed on is excluded from the diff, not diffed as empty.**
 `internal/stages/record`'s `findingScope` reads the buckets a recording measured off the same
 counts `Component.Findings`/`RootFindings` already hold, then drops every `(gate, component)`

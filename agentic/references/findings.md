@@ -183,6 +183,38 @@ This partly reverses [ADR 0030](../../docs/adr/0030-findings-are-data-in-the-rep
 removal of the row link, which
 [ADR 0031](../../docs/adr/0031-a-located-finding-is-a-review-thread.md) states as an amendment.
 
+## A finding may carry the fix that clears it
+
+`Finding.Fix` is one sentence lydite writes, for its own gates only, saying what clears the claim.
+It is outside the fingerprint, like `Message`, `Severity` and `Row`: rewording a fix is not finding
+something new. It travels in the `scan`, `test` and `mutation` documents and in the open-findings
+snapshot, and never in a ledger event — an event is a fingerprint and a transition, and a fix is
+words about the claim.
+
+| Gate | `fix` |
+|---|---|
+| `govulncheck` | `Upgrade <module> to <version> or later.` — the leading `v` stripped; for module `stdlib`, `Update the Go toolchain to <version> or later.`; none when the record has no `fixed_version` |
+| `cargo-audit` | `Upgrade <crate> to a patched version: <entries joined with " or ">.` — only when the patched list is non-empty; the entries are joined with ` or ` because one may itself contain commas |
+| `crap` | `Add tests that cover this function, or split it into smaller functions.` |
+| `patch` | `Add a test that executes these lines.` |
+| `mutation` | `Add a test that fails under the <operator> mutation.` |
+
+Every other gate — `cargo-deny`, the licence gates, `gosec`, `biome`, `semgrep`, `cargo clippy`,
+`gitleaks`, `shellcheck`, the API-surface gates and `flaky` — carries none: a gate writes a fix
+only where the edit that clears the claim is the same for every instance of it.
+
+**A fix is source-free on every writer.** It is published in the report document and, for a
+located claim, in a pull request comment, so it names an operator or a version and never the text
+a mutant replaced or a line a tool quoted — `mutation` names its operator, never the original or
+mutated text. **It holds no line number either**: location is `Path`, `Line` and `EndLine`, and a
+number in the prose goes stale when an edit above it moves the line.
+
+`Fix` and `Detail` are two separately written statements: `Detail` is what the tool said about
+the claim, `Fix` is what lydite says clears it, and neither is derived from the other. Only the
+scan gates that write one (`govulncheck`, `cargo-audit`) reach the open-findings snapshot today,
+because `lydite test record` reads the scan document's findings alone; the `crap`, `patch` and
+`mutation` fixes travel in `test.json` and `mutation.json`.
+
 ## A report holds each claim once
 
 `ui.Report.AddFindings` collects on the fingerprint and keeps the first under each, through
