@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { breaks, history, series } from "../derive/index.ts";
 import { parseRecords, parseRollups, parseSnapshot } from "./parse.ts";
 
 const entry = '{"kind":"entry","at":"2026-09-01T09:00:00Z","commit":"a","branch":"main"}';
@@ -75,5 +76,52 @@ describe("parseSnapshot", () => {
   it("answers undefined for a part holding JSON that is not an object", () => {
     expect(parseSnapshot("[]")).toBeUndefined();
     expect(parseSnapshot("null")).toBeUndefined();
+  });
+});
+
+describe("a JSON null where the shape names a string, integer or float", () => {
+  const at = '"at":"2026-09-01T09:00:00Z"';
+
+  it("reads as the zero value Go leaves, for kind, commit and branch", () => {
+    const { values, skipped } = parseRecords(`{"kind":null,${at},"commit":null,"branch":null}\n`);
+    expect(skipped).toBe(0);
+    expect(values[0]).toMatchObject({ kind: "", commit: "", branch: "" });
+  });
+
+  it("reads a null finding-event gate, path and fingerprint as empty strings", () => {
+    const line = `{"kind":"entry",${at},"commit":"a","branch":"main","finding_events":[{"transition":"opened","gate":null,"path":null,"fingerprint":null}]}`;
+    const event = parseRecords(`${line}\n`).values[0]?.finding_events?.[0];
+    expect(event).toMatchObject({ gate: "", path: "", fingerprint: "" });
+  });
+
+  it("reads a null number as 0, in a nested object, a map and an array element", () => {
+    const line = `{"kind":"entry",${at},"commit":"a","branch":"main","components":{"c":{"coverage":{"covered":null,"total":3},"findings":{"x":null}}},"root_findings":{"y":null}}`;
+    const record = parseRecords(`${line}\n`).values[0];
+    expect(record?.components?.c?.coverage).toEqual({ covered: 0, total: 3 });
+    expect(record?.components?.c?.findings).toEqual({ x: 0 });
+    expect(record?.root_findings).toEqual({ y: 0 });
+    expect(parseRollups('{"day":"d","branch":"b","at":"x","entries":null,"gaps":null}\n').values[0]).toMatchObject({
+      entries: 0,
+      gaps: 0,
+    });
+  });
+
+  it("leaves a null object, map or array as null", () => {
+    const line = `{"kind":"entry",${at},"commit":"a","branch":"main","components":null,"ruleset":null,"finding_events":null,"gap":null}`;
+    const record = parseRecords(`${line}\n`).values[0] as unknown as { [key: string]: unknown };
+    expect(record.components).toBeNull();
+    expect(record.ruleset).toBeNull();
+    expect(record.finding_events).toBeNull();
+    expect(record.gap).toBeNull();
+  });
+
+  it("derives an empty commit for a Break and a Point, as the Go reader does", () => {
+    const text = [
+      `{"kind":"entry",${at},"commit":"a","branch":"main"}`,
+      '{"kind":"entry","at":"2026-09-02T09:00:00Z","commit":null,"branch":"main","parent":"zzz"}',
+    ].join("\n");
+    const h = history([parseRecords(text)], "main");
+    expect(breaks(h).map((b) => b.commit)).toEqual([""]);
+    expect(series(h).map((p) => p.commit)).toEqual(["a", ""]);
   });
 });

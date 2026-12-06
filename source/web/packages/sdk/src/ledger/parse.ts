@@ -17,7 +17,8 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
 // Shape describes the primitive type of a decoded field the way Go's
 // json.Unmarshal checks it: a string, an integer, a float, a nested object, a
 // map of one value shape, or an array of one element shape. A JSON null is
-// accepted anywhere, since Go leaves the field at its zero value.
+// accepted anywhere, since Go leaves the field at its zero value; zeroNulls
+// then writes that zero value into a null string, integer or float.
 type Shape =
   | "string"
   | "int"
@@ -118,6 +119,45 @@ function conforms(value: unknown, shape: Shape): boolean {
   return Object.entries(shape.fields).every(([key, sub]) => !(key in value) || conforms(value[key], sub));
 }
 
+// zeroNulls replaces, in place, every JSON null that sits where the shape names
+// a string, an integer or a float with that type's zero value, as Go's
+// json.Unmarshal leaves such a field. A null where the shape names an object,
+// map or array stays null. The value must already conform to the shape.
+function zeroNulls(value: unknown, shape: Shape): void {
+  const leaf = (v: unknown, sub: Shape): unknown => {
+    if (v === null && (sub === "string" || sub === "int" || sub === "float")) {
+      return sub === "string" ? "" : 0;
+    }
+    zeroNulls(v, sub);
+    return v;
+  };
+  if (typeof shape === "string") {
+    return;
+  }
+  if ("array" in shape) {
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => {
+        value[i] = leaf(v, shape.array);
+      });
+    }
+    return;
+  }
+  if (!isObject(value)) {
+    return;
+  }
+  if ("map" in shape) {
+    for (const key of Object.keys(value)) {
+      value[key] = leaf(value[key], shape.map);
+    }
+    return;
+  }
+  for (const [key, sub] of Object.entries(shape.fields)) {
+    if (key in value) {
+      value[key] = leaf(value[key], sub);
+    }
+  }
+}
+
 // parseLines reads NDJSON the way the Go ledger reads a partition: a blank
 // line, whitespace included, is no line at all, and a line that does not parse
 // as a JSON object is skipped and counted, as is one whose typed fields hold the wrong type, except a bare null, which Go reads as
@@ -150,6 +190,7 @@ function parseLines<T>(text: string, shape: Shape): Parsed<T> {
       skipped++;
       continue;
     }
+    zeroNulls(value, shape);
     values.push(value as T);
   }
   return { values, skipped };
