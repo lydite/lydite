@@ -1,0 +1,8 @@
+# The published schema is asserted byte for byte by a Go test, so a checkout
+# that rewrites its line endings fails that test on an unchanged schema.
+/source/cli/schema/**/*.json text eol=lf
+
+# The ledger golden fixtures are compared byte for byte (each re-encoded line
+# plus a trailing newline), so a checkout that rewrites their line endings
+# fails those tests on an unchanged contract.
+/source/cli/internal/ledger/testdata/golden/** text eol=lf

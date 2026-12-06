@@ -41,6 +41,14 @@ const (
 	AnchorFile Anchor = "file"
 )
 
+// Anchors is every anchor, from the least reach to the most. AnchorNowhere is
+// among them because it is a value a reader decodes, although a field holding
+// it is omitted on the wire.
+var Anchors = []Anchor{AnchorNowhere, AnchorFile, AnchorLine}
+
+// JSONSchemaEnum is the closed set the schema allows an anchor to hold.
+func (Anchor) JSONSchemaEnum() []Anchor { return Anchors }
+
 // Version prefixes every fingerprint.
 //
 // Changing how a fingerprint is derived orphans everything anchored to the old

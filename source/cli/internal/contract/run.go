@@ -35,6 +35,15 @@ const (
 	StatusDeclined Status = "declined"
 )
 
+// Statuses is every status a row can report.
+var Statuses = []Status{
+	StatusPass, StatusFail, StatusRefer, StatusUnmeasured,
+	StatusDropped, StatusNew, StatusContext, StatusDeclined,
+}
+
+// JSONSchemaEnum is the closed set the schema allows a status to hold.
+func (Status) JSONSchemaEnum() []Status { return Statuses }
+
 // Verdict is a whole run's answer, and the only thing that decides the exit
 // code.
 type Verdict string
@@ -56,6 +65,12 @@ const (
 	// everything.
 	VerdictIncomplete Verdict = "incomplete"
 )
+
+// Verdicts is every verdict a run can reach.
+var Verdicts = []Verdict{VerdictPass, VerdictFail, VerdictRefer, VerdictIncomplete}
+
+// JSONSchemaEnum is the closed set the schema allows a verdict to hold.
+func (Verdict) JSONSchemaEnum() []Verdict { return Verdicts }
 
 // RunRow is the wire shape of one row of a run. Statuses travel as their own
 // names rather than as glyphs: a consumer that has to map "!" back onto three
