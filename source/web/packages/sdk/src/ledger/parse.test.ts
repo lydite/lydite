@@ -18,9 +18,15 @@ describe("parseRecords", () => {
   });
 
   it("counts a line holding JSON that is not an object as skipped", () => {
-    const { values, skipped } = parseRecords(`[]\n42\n"entry"\nnull\n${entry}\n`);
+    const { values, skipped } = parseRecords(`[]\n42\n"entry"\n${entry}\n`);
     expect(values).toHaveLength(1);
-    expect(skipped).toBe(4);
+    expect(skipped).toBe(3);
+  });
+
+  it("reads a bare null line as neither a record nor a skipped line", () => {
+    const { values, skipped } = parseRecords(`null\n${entry}\n`);
+    expect(values).toHaveLength(1);
+    expect(skipped).toBe(0);
   });
 
   it("ignores blank and whitespace-only lines without counting them", () => {

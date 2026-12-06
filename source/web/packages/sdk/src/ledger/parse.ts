@@ -16,7 +16,8 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
 
 // parseLines reads NDJSON the way the Go ledger reads a partition: a blank
 // line, whitespace included, is no line at all, and a line that does not parse
-// as a JSON object is skipped and counted rather than failing the read. A
+// as a JSON object is skipped and counted, except a bare null, which Go reads as
+// a zero record and which is therefore neither a value nor skipped rather than failing the read. A
 // partition is append-only, so an unparseable line is one a future version
 // wrote or one somebody hand-edited, and refusing the whole file over it would
 // hide every record around it.
@@ -33,6 +34,12 @@ function parseLines<T>(text: string): Parsed<T> {
       value = JSON.parse(line);
     } catch {
       skipped++;
+      continue;
+    }
+    if (value === null) {
+      // Go decodes a literal null into a zero record without an error, so it
+      // is not skipped, and a zero record names no kind and contributes
+      // nothing to a derivation.
       continue;
     }
     if (!isObject(value)) {
