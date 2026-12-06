@@ -128,9 +128,9 @@ dependencies = [
 
 [[package]]
 name = "cargo-deny"
-version = "0.22.1"
+version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edbd1206c2bdbeba6834a4d3aad82b6be826a9d13d5640b59cfcca73e0bb8365"
+checksum = "6ef2a6eee946dfa9dc44116568fd24130418e314c8b42b0a4cccd36425ee6121"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -1043,9 +1043,9 @@ dependencies = [
 
 [[package]]
 name = "tame-index"
-version = "0.27.2"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bd2d99c8a2170be3363cb42324e405dfc0d74b0a1282bbb0d1b91433c20a111"
+checksum = "053011fe3b9719c7a00b4a5d45723963d6738dd4d4d4d62b23a5f995b631a146"
 dependencies = [
  "camino",
  "http",
