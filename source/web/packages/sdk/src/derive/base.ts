@@ -50,14 +50,17 @@ function emptyComparison(): Comparison {
 // report counted a line; CRAP is present when the run scored the component;
 // tests when its suite reported counts.
 export function againstBase(run: Measurements, base: LedgerRecord): { [component: string]: Comparison } {
-  const out: { [component: string]: Comparison } = {};
+  // A Map keeps a component named "constructor" or "__proto__" an ordinary key:
+  // a plain object's lookup would answer an inherited member for the first and
+  // its assignment would replace the prototype for the second.
+  const out = new Map<string, Comparison>();
   const at = (name: string): Comparison => {
-    const existing = out[name];
+    const existing = out.get(name);
     if (existing !== undefined) {
       return existing;
     }
     const c = emptyComparison();
-    out[name] = c;
+    out.set(name, c);
     return c;
   };
   for (const [name, m] of Object.entries(run.components ?? {})) {
@@ -85,5 +88,6 @@ export function againstBase(run: Measurements, base: LedgerRecord): { [component
       c.tests.base = { present: true, counts: { total: b.tests.total, failed: b.tests.failed, skipped: b.tests.skipped } };
     }
   }
-  return out;
+  // fromEntries defines own properties, so "__proto__" survives as a key.
+  return Object.fromEntries(out);
 }
