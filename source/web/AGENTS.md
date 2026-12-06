@@ -10,13 +10,17 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   `@fontsource-variable/*`. `report/src/ledger/` and `report/src/auth/` are reserved for the
   browser ledger reader. It is private and never published; its build is `report/dist/`.
 - `packages/` — libraries the Report renders through, one directory per package, each with its own
-  `package.json`, `src/` and suite. The directory holds none yet; a package added there joins the
-  workspace and the bundle guard's inputs without any list being edited. Whether a package is
+  `package.json`, `src/` and suite. A package added there joins the
+  workspace and the bundle guard's inputs without any list being edited. `sdk/` is
+  `@lydite/sdk` (private): the TypeScript types of the documents lydite publishes, generated from
+  the JSON Schema in `source/cli/schema/v0`, with their derivations. It is lydite-specific because it
+  models lydite's own wire documents; its Result/failure shape is a candidate for
+  `vipengele/typescript`. Whether a package is
   published is its own `private` flag: a package that is not `private` is published, and one that
   is stays internal to the workspace.
 
 Every member is declared as its own `component` in `.lydite/components.yml` (vitest with
-`coverage-v8`; `report` today), and installs once because they all resolve this workspace root
+`coverage-v8`; `report` and `sdk` today), and installs once because they all resolve this workspace root
 through `nodedeps`.
 
 Read, before changing:
