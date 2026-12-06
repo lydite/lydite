@@ -32,7 +32,7 @@ func reportDirWith(t *testing.T, command string, rows ...ui.Row) string {
 // how a pull request goes green while the gate that would have failed it never
 // ran.
 func TestAnAbsentReportDirectoryIsReportedAndNotOmitted(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 	comment := buildComment([]string{present, filepath.Join(t.TempDir(), "never-uploaded")}, "")
 
 	body := comment.Render()
@@ -42,7 +42,7 @@ func TestAnAbsentReportDirectoryIsReportedAndNotOmitted(t *testing.T) {
 	if !strings.Contains(body, "no such directory") {
 		t.Errorf("the comment does not say what was wrong:\n%s", body)
 	}
-	if comment.Verdict != ui.VerdictPass {
+	if comment.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q; a missing input is unmeasured and votes on nothing", comment.Verdict)
 	}
 	if !strings.Contains(comment.Headline, "no verdict came from") {
@@ -69,7 +69,7 @@ func TestADirectoryHoldingNoDocumentIsReported(t *testing.T) {
 // The run says which concerns it expected, and one that arrived in no
 // directory is a section rather than a silence.
 func TestAConcernExpectedFromNoDirectoryAtAllIsNamed(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 	comment := buildComment([]string{present}, "", "review", "test")
 
 	body := comment.Render()
@@ -91,7 +91,7 @@ func TestAConcernExpectedFromNoDirectoryAtAllIsNamed(t *testing.T) {
 // arrives. A run that legitimately does not run a command must not be told it
 // is missing one.
 func TestAnUnexpectedConcernIsNotReportedMissing(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 	comment := buildComment([]string{present}, "", "test")
 
 	if got := comment.Headline; got != "every check passed" {
@@ -106,7 +106,7 @@ func TestAnUnexpectedConcernIsNotReportedMissing(t *testing.T) {
 // concerns table still has to be named, not silently folded away for want of
 // a title lydite recognizes.
 func TestAnExpectedUndeclaredConcernIsNamed(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 	comment := buildComment([]string{present}, "", "test", "coverage")
 
 	body := comment.Render()
@@ -125,7 +125,7 @@ func TestAnExpectedUndeclaredConcernIsNamed(t *testing.T) {
 // also reported as missing because its name is absent from the concerns
 // table.
 func TestAnExpectedUndeclaredConcernThatArrivesIsNotAlsoReportedMissing(t *testing.T) {
-	dir := reportDirWith(t, "coverage", ui.Row{Status: ui.StatusPass, Label: "coverage(cli)", Value: "passed"})
+	dir := reportDirWith(t, "coverage", ui.Row{Status: contract.StatusPass, Label: "coverage(cli)", Value: "passed"})
 	comment := buildComment([]string{dir}, "", "coverage")
 
 	if got := comment.Headline; got != "every check passed" {
@@ -140,7 +140,7 @@ func TestAnExpectedUndeclaredConcernThatArrivesIsNotAlsoReportedMissing(t *testi
 // happens to take — a run invoking `lydite publish --expect ...` has to reach
 // the same behaviour the unit tests exercise directly.
 func TestTheExpectFlagIsWiredToTheRun(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 
 	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--reports", present, "--expect", "review,test")
 	if run.Err != nil || run.Code != 0 {
@@ -154,7 +154,7 @@ func TestTheExpectFlagIsWiredToTheRun(t *testing.T) {
 // A blank --expect entry names nothing, and must not itself render as a
 // concern the run expected.
 func TestABlankExpectEntryIsIgnored(t *testing.T) {
-	present := reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
 	comment := buildComment([]string{present}, "", "test", "", "  ")
 
 	if got := comment.Headline; got != "every check passed" {
@@ -166,7 +166,7 @@ func TestABlankExpectEntryIsIgnored(t *testing.T) {
 // convenience; losing it must not lose the row.
 func TestARowWhoseLogIsMissingStillRenders(t *testing.T) {
 	dir := reportDirWith(t, "scan", ui.Row{
-		Status: ui.StatusFail, Label: "gosec(cli)", Value: "failed",
+		Status: contract.StatusFail, Label: "gosec(cli)", Value: "failed",
 		Log: ".lydite-reports/scan/gosec-cli-.log",
 	})
 	body := buildComment([]string{dir}, "").Render()
@@ -187,7 +187,7 @@ func TestAFailingRowFallsBackToItsLogForTheReason(t *testing.T) {
 		t.Fatal("no log was written")
 	}
 	rep := ui.NewReport("scan")
-	rep.Add(ui.Row{Status: ui.StatusFail, Label: "gosec(cli)", Value: "failed", Log: rel})
+	rep.Add(ui.Row{Status: contract.StatusFail, Label: "gosec(cli)", Value: "failed", Log: rel})
 	saveDocument(root, rep)
 
 	body := buildComment([]string{reportsDir(root)}, "").Render()
@@ -203,7 +203,7 @@ func TestDetailIsPreferredOverTheLog(t *testing.T) {
 	rel := checkLog(root, "biome(web)", "chatter nobody wants\n")
 	rep := ui.NewReport("scan")
 	rep.Add(ui.Row{
-		Status: ui.StatusFail, Label: "biome(web)", Value: "failed",
+		Status: contract.StatusFail, Label: "biome(web)", Value: "failed",
 		Detail: []string{"src/bad.ts:1  lint/security/noGlobalEval"},
 		Log:    rel,
 	})
@@ -227,7 +227,7 @@ func TestAReferralExplainsItselfInTheComment(t *testing.T) {
 	root := t.TempDir()
 	rep := ui.NewReport("review")
 	rep.Add(ui.Row{
-		Status: ui.StatusRefer, Label: "referral", Value: "no exemptions declared",
+		Status: contract.StatusRefer, Label: "referral", Value: "no exemptions declared",
 		Detail: []string{
 			".lydite/exemptions.yml declares no exemptions, so every change is referred",
 			"ask a human to clear this change",
@@ -247,9 +247,9 @@ func TestAReferralExplainsItselfInTheComment(t *testing.T) {
 // requests never present the same results differently.
 func TestSectionsAreInADeclaredOrder(t *testing.T) {
 	dirs := []string{
-		reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"}),
-		reportDirWith(t, "review", ui.Row{Status: ui.StatusRefer, Label: "referral", Value: "no exemption matched"}),
-		reportDirWith(t, "scan", ui.Row{Status: ui.StatusPass, Label: "gosec(cli)", Value: "passed"}),
+		reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"}),
+		reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"}),
+		reportDirWith(t, "scan", ui.Row{Status: contract.StatusPass, Label: "gosec(cli)", Value: "passed"}),
 	}
 	comment := buildComment(dirs, "")
 	var titles []string
@@ -266,11 +266,11 @@ func TestSectionsAreInADeclaredOrder(t *testing.T) {
 // is the report's own precedence asked of a whole run.
 func TestAFailureOutranksAReferralAcrossSections(t *testing.T) {
 	dirs := []string{
-		reportDirWith(t, "review", ui.Row{Status: ui.StatusRefer, Label: "referral", Value: "no exemption matched"}),
-		reportDirWith(t, "test", ui.Row{Status: ui.StatusFail, Label: "test(web)", Value: "failed"}),
+		reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"}),
+		reportDirWith(t, "test", ui.Row{Status: contract.StatusFail, Label: "test(web)", Value: "failed"}),
 	}
 	comment := buildComment(dirs, "")
-	if comment.Verdict != ui.VerdictFail {
+	if comment.Verdict != contract.VerdictFail {
 		t.Fatalf("verdict is %q, want fail", comment.Verdict)
 	}
 	if !strings.Contains(comment.Headline, "test") {
@@ -281,9 +281,9 @@ func TestAFailureOutranksAReferralAcrossSections(t *testing.T) {
 // A referral is resolved by a person, and the comment is where they are told
 // how.
 func TestAReferralSaysWhatResolvesIt(t *testing.T) {
-	dir := reportDirWith(t, "review", ui.Row{Status: ui.StatusRefer, Label: "referral", Value: "no exemption matched"})
+	dir := reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"})
 	comment := buildComment([]string{dir}, "")
-	if comment.Verdict != ui.VerdictRefer {
+	if comment.Verdict != contract.VerdictRefer {
 		t.Fatalf("verdict is %q, want refer", comment.Verdict)
 	}
 	if !strings.Contains(comment.Headline, "/lydite clear") {
@@ -297,7 +297,7 @@ func TestOneDirectoryCanHoldEveryCommandsDocument(t *testing.T) {
 	root := t.TempDir()
 	for _, command := range []string{"scan", "test", "review"} {
 		rep := ui.NewReport(command)
-		rep.Add(ui.Row{Status: ui.StatusPass, Label: command + "(cli)", Value: "passed"})
+		rep.Add(ui.Row{Status: contract.StatusPass, Label: command + "(cli)", Value: "passed"})
 		saveDocument(root, rep)
 	}
 	comment := buildComment([]string{reportsDir(root)}, "")
@@ -357,10 +357,10 @@ func TestALogPathCannotEscapeTheReportDirectory(t *testing.T) {
 // to keep.
 func TestTheSummaryAccountsForRowsThatVoteOnNothing(t *testing.T) {
 	dir := reportDirWith(t, "test",
-		ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"},
-		ui.Row{Status: ui.StatusContext, Label: "coverage(cli)", Value: "81.5%"},
-		ui.Row{Status: ui.StatusContext, Label: "coverage(repo)", Value: "81.5%"},
-		ui.Row{Status: ui.StatusNew, Label: "coverage(web)", Value: "no baseline yet"},
+		ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"},
+		ui.Row{Status: contract.StatusContext, Label: "coverage(cli)", Value: "81.5%"},
+		ui.Row{Status: contract.StatusContext, Label: "coverage(repo)", Value: "81.5%"},
+		ui.Row{Status: contract.StatusNew, Label: "coverage(web)", Value: "no baseline yet"},
 	)
 	got := buildComment([]string{dir}, "").Sections[0].Summary
 	for _, want := range []string{"1 passed", "1 new", "2 not gated"} {
@@ -375,13 +375,13 @@ func TestTheSummaryAccountsForRowsThatVoteOnNothing(t *testing.T) {
 // must not be told "no verdict came from" the concern it chose to skip.
 func TestADeclinedSectionIsNotUnmeasured(t *testing.T) {
 	dir := reportDirWith(t, "mutation",
-		ui.Row{Status: ui.StatusDeclined, Label: "mutation", Value: "declined for this run"},
+		ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"},
 	)
 	comment := buildComment([]string{dir}, "")
-	if got := comment.Sections[0].Status; got != ui.StatusDeclined {
+	if got := comment.Sections[0].Status; got != contract.StatusDeclined {
 		t.Fatalf("section status is %q, want declined", got)
 	}
-	if comment.Verdict != ui.VerdictPass {
+	if comment.Verdict != contract.VerdictPass {
 		t.Fatalf("verdict is %q, want pass", comment.Verdict)
 	}
 	if strings.Contains(comment.Headline, "no verdict came from") {
@@ -396,14 +396,14 @@ func TestADeclinedSectionIsNotUnmeasured(t *testing.T) {
 // never outranks a real failure.
 func TestAFailureOutranksADeclinedRowInTheSameSection(t *testing.T) {
 	dir := reportDirWith(t, "mutation",
-		ui.Row{Status: ui.StatusFail, Label: "mutation(cli)", Value: "failed"},
-		ui.Row{Status: ui.StatusDeclined, Label: "mutation(web)", Value: "declined for this run"},
+		ui.Row{Status: contract.StatusFail, Label: "mutation(cli)", Value: "failed"},
+		ui.Row{Status: contract.StatusDeclined, Label: "mutation(web)", Value: "declined for this run"},
 	)
 	comment := buildComment([]string{dir}, "")
-	if got := comment.Sections[0].Status; got != ui.StatusFail {
+	if got := comment.Sections[0].Status; got != contract.StatusFail {
 		t.Fatalf("section status is %q, want fail", got)
 	}
-	if comment.Verdict != ui.VerdictFail {
+	if comment.Verdict != contract.VerdictFail {
 		t.Fatalf("verdict is %q, want fail", comment.Verdict)
 	}
 }
@@ -413,7 +413,7 @@ func TestAFailureOutranksADeclinedRowInTheSameSection(t *testing.T) {
 // from a decision.
 func TestTheSummaryNamesADeclinedRow(t *testing.T) {
 	dir := reportDirWith(t, "mutation",
-		ui.Row{Status: ui.StatusDeclined, Label: "mutation", Value: "declined for this run"},
+		ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"},
 	)
 	got := buildComment([]string{dir}, "").Sections[0].Summary
 	if !strings.Contains(got, "1 declined") {
@@ -428,10 +428,10 @@ func TestTheSummaryNamesADeclinedRow(t *testing.T) {
 // requests never present the same concerns in a different order.
 func TestTheCommentCarriesMutationAfterTheOtherThreeConcerns(t *testing.T) {
 	dirs := []string{
-		reportDirWith(t, "mutation", ui.Row{Status: ui.StatusFail, Label: "mutation(cli)", Value: "1 of 9 mutant(s) survived in 2m4s"}),
-		reportDirWith(t, "test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"}),
-		reportDirWith(t, "scan", ui.Row{Status: ui.StatusPass, Label: "gosec(cli)", Value: "clean"}),
-		reportDirWith(t, "review", ui.Row{Status: ui.StatusPass, Label: "referral", Value: "exempt"}),
+		reportDirWith(t, "mutation", ui.Row{Status: contract.StatusFail, Label: "mutation(cli)", Value: "1 of 9 mutant(s) survived in 2m4s"}),
+		reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"}),
+		reportDirWith(t, "scan", ui.Row{Status: contract.StatusPass, Label: "gosec(cli)", Value: "clean"}),
+		reportDirWith(t, "review", ui.Row{Status: contract.StatusPass, Label: "referral", Value: "exempt"}),
 	}
 	comment := buildComment(dirs, "")
 
@@ -443,7 +443,7 @@ func TestTheCommentCarriesMutationAfterTheOtherThreeConcerns(t *testing.T) {
 	if strings.Join(titles, ",") != strings.Join(want, ",") {
 		t.Fatalf("sections are %v, want %v", titles, want)
 	}
-	if comment.Verdict != ui.VerdictFail {
+	if comment.Verdict != contract.VerdictFail {
 		t.Errorf("verdict is %q; a survivor fails the run", comment.Verdict)
 	}
 	body := comment.Render()
@@ -471,7 +471,7 @@ func reportDirWithFindings(t *testing.T, command string, rows []ui.Row, found []
 // would put the same claim in two places, only one of which a reader can
 // resolve.
 func TestTheCommentLeavesLocatedFindingsToTheReview(t *testing.T) {
-	row := ui.Row{Status: ui.StatusFail, Label: "mutation(cli)", Value: "2 of 8 mutant(s) survived",
+	row := ui.Row{Status: contract.StatusFail, Label: "mutation(cli)", Value: "2 of 8 mutant(s) survived",
 		Detail: []string{"a survivor", "another survivor", "3 did not compile"}}
 	dir := reportDirWithFindings(t, "mutation", []ui.Row{row}, []contract.Finding{
 		{Gate: "mutation", Component: "cli", Path: "a.go", Line: 12, Message: "a survivor",
@@ -496,7 +496,7 @@ func TestTheCommentLeavesLocatedFindingsToTheReview(t *testing.T) {
 // running publish locally reads exactly the comment a reviewer sees — the
 // parity ADR 0023 exists for.
 func TestARowWhoseClaimsAreAllLocatedStillSaysSo(t *testing.T) {
-	row := ui.Row{Status: ui.StatusFail, Label: "biome(cli)", Value: "failed", Detail: []string{"a finding"}}
+	row := ui.Row{Status: contract.StatusFail, Label: "biome(cli)", Value: "failed", Detail: []string{"a finding"}}
 	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []contract.Finding{
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Message: "a finding",
 			Site: "one", Row: "biome(cli)", Anchor: contract.AnchorLine},
@@ -511,7 +511,7 @@ func TestARowWhoseClaimsAreAllLocatedStillSaysSo(t *testing.T) {
 // threads, because there are none: a count of zero is a sentence a reader has
 // to read and discard.
 func TestARowWithNoLocatedFindingsCountsNothing(t *testing.T) {
-	row := ui.Row{Status: ui.StatusFail, Label: "crap(cli)", Value: "1 more"}
+	row := ui.Row{Status: contract.StatusFail, Label: "crap(cli)", Value: "1 more"}
 	dir := reportDirWithFindings(t, "test", []ui.Row{row}, []contract.Finding{
 		{Gate: "crap", Component: "cli", Path: "a.go", Line: 40, Message: "a complex function",
 			Site: "one", Row: "crap(cli)"},
@@ -528,7 +528,7 @@ func TestARowWithNoLocatedFindingsCountsNothing(t *testing.T) {
 // Which rule fired is what a reader acts on, and a scanner's claims reach the
 // change nowhere — so the comment is the only surface that ever carries them.
 func TestAScannersClaimNamesTheRuleThatFired(t *testing.T) {
-	row := ui.Row{Status: ui.StatusFail, Label: "biome(cli)", Value: "failed"}
+	row := ui.Row{Status: contract.StatusFail, Label: "biome(cli)", Value: "failed"}
 	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, []contract.Finding{
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Rule: "lint/suspicious/noExplicitAny",
 			Message: "avoid any", Site: "one", Row: "biome(cli)"},
@@ -542,7 +542,7 @@ func TestAScannersClaimNamesTheRuleThatFired(t *testing.T) {
 // A gate that emits no findings still quotes what its author put next to the
 // verdict, which for several checks is the only place their output exists.
 func TestARowWithNoFindingsQuotesItsOwnDetail(t *testing.T) {
-	row := ui.Row{Status: ui.StatusFail, Label: "cargo clippy(engine)", Value: "failed",
+	row := ui.Row{Status: contract.StatusFail, Label: "cargo clippy(engine)", Value: "failed",
 		Detail: []string{"error: this is the only copy of this text"}}
 	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, nil)
 	body := buildComment([]string{dir}, "").Render()

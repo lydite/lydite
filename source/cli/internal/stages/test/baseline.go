@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
@@ -77,7 +78,7 @@ func baselineFor(ctx context.Context, w io.Writer, dir, base string, concurrency
 	if len(cached.Coverage) > 0 {
 		return cached, nil, nil
 	}
-	rows := []ui.Row{{Status: ui.StatusContext, Label: "baseline",
+	rows := []ui.Row{{Status: contract.StatusContext, Label: "baseline",
 		Value:  fmt.Sprintf("not cached for %s — measuring it now", shortSHA(base)),
 		Detail: []string{"the first change against this base tree pays this cost"}}}
 	// A cache miss measures, and the measurement answers both metrics at
@@ -201,7 +202,7 @@ func measureBaseTree(ctx context.Context, w io.Writer, dir, base string, concurr
 	// wrong that can outlive this function.
 	tails := map[string][]string{}
 	for _, row := range rows {
-		if name, ok := strings.CutPrefix(row.Label, "test("); ok && row.Status == ui.StatusFail {
+		if name, ok := strings.CutPrefix(row.Label, "test("); ok && row.Status == contract.StatusFail {
 			tails[strings.TrimSuffix(name, ")")] = row.Detail
 		}
 	}

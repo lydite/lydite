@@ -208,7 +208,7 @@ func foldIncomplete(inputs []shardInput, counts contract.Mutants, decl component
 		return true
 	}
 	for _, in := range inputs {
-		if in.read && in.doc.Verdict == ui.VerdictIncomplete {
+		if in.read && in.doc.Verdict == contract.VerdictIncomplete {
 			return true
 		}
 	}
@@ -264,7 +264,7 @@ func neverPassingIncomplete(inputs []shardInput, counts contract.Mutants) []shar
 		rows := make([]ui.Row, len(in.doc.Rows))
 		for j, row := range in.doc.Rows {
 			rows[j] = row
-			if row.Status != ui.StatusPass {
+			if row.Status != contract.StatusPass {
 				continue
 			}
 			for name, c := range counts.IncompleteComponents {
@@ -282,7 +282,7 @@ func neverPassingIncomplete(inputs []shardInput, counts contract.Mutants) []shar
 // foldedIncompleteRow is the unmeasured row of a component the counts say did
 // not finish, in the words a run gives it.
 func foldedIncompleteRow(label string, p contract.IncompleteCounts) ui.Row {
-	return ui.Row{Status: ui.StatusUnmeasured, Label: label,
+	return ui.Row{Status: contract.StatusUnmeasured, Label: label,
 		Value:  incompleteProgress(mutationstages.ComponentOutcome{Measured: p.Measured, Wanted: p.Wanted}),
 		Detail: []string{"the run reached its deadline before every mutant had a verdict"}}
 }
@@ -399,7 +399,7 @@ func shardCountsRow(counts mutationstages.ShardCounts, row *ui.Row) {
 	if counts.Err == nil {
 		return
 	}
-	row.Status = ui.StatusFail
+	row.Status = contract.StatusFail
 	row.Value += ", mutant counts not readable"
 	row.Detail = []string{counts.Err.Error()}
 }
@@ -485,9 +485,9 @@ func foldedMutationRow(inputs []shardInput, counts contract.Mutants, decl compon
 			"%d component(s) stopped before every mutant had a verdict, and are left out of the total", cut)}
 	}
 	if covered == 0 {
-		return ui.Row{Status: ui.StatusContext, Label: "mutation", Value: "no component was mutated", Detail: unfinished}
+		return ui.Row{Status: contract.StatusContext, Label: "mutation", Value: "no component was mutated", Detail: unfinished}
 	}
-	row := ui.Row{Status: ui.StatusContext, Label: "mutation",
+	row := ui.Row{Status: contract.StatusContext, Label: "mutation",
 		Value: fmt.Sprintf("%d of %d mutant(s) killed across %d component(s)", killed, total, covered)}
 	switch {
 	case timed == covered:

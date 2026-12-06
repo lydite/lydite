@@ -1,6 +1,9 @@
 package ui
 
-import "fmt"
+import (
+	"fmt"
+	"lydite/lydite/internal/contract"
+)
 
 // palette resolves a Status to an ANSI colour, or to nothing at all.
 //
@@ -16,17 +19,17 @@ type palette struct {
 // than approximated onto the 16-colour palette: the amber and the red are
 // close enough in a default terminal theme that rounding them collapses
 // "needs a human" and "you broke something" into the same signal.
-var statusRGB = map[Status][3]int{
-	StatusPass:       {0x16, 0xC7, 0x9A},
-	StatusFail:       {0xF2, 0x42, 0x6E},
-	StatusRefer:      {0xF0, 0xB4, 0x29},
-	StatusUnmeasured: {0xF0, 0xB4, 0x29},
-	StatusDropped:    {0xF0, 0xB4, 0x29},
-	StatusNew:        {0x6E, 0x75, 0x94},
-	StatusContext:    {0x6E, 0x75, 0x94},
+var statusRGB = map[contract.Status][3]int{
+	contract.StatusPass:       {0x16, 0xC7, 0x9A},
+	contract.StatusFail:       {0xF2, 0x42, 0x6E},
+	contract.StatusRefer:      {0xF0, 0xB4, 0x29},
+	contract.StatusUnmeasured: {0xF0, 0xB4, 0x29},
+	contract.StatusDropped:    {0xF0, 0xB4, 0x29},
+	contract.StatusNew:        {0x6E, 0x75, 0x94},
+	contract.StatusContext:    {0x6E, 0x75, 0x94},
 }
 
-func (p palette) paint(s Status, text string) string {
+func (p palette) paint(s contract.Status, text string) string {
 	rgb, ok := statusRGB[s]
 	if !p.enabled || !ok || text == "" {
 		return text

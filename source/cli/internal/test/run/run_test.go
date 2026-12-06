@@ -122,7 +122,7 @@ func TestAComponentWhoseInstallFailsDoesNotRunItsSuite(t *testing.T) {
 	row, _ := runComponent(context.Background(), root, planFor(t, root, component.Component{
 		Name: "web", Dir: "web", Runner: runner.Vitest,
 	}), cfg, nil, false, nil)
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("status = %q, want a failure", row.Status)
 	}
 	if row.Value != "not prepared" {
@@ -143,7 +143,7 @@ func TestACommandComponentWhoseInstallFailsDoesNotRunItsSuite(t *testing.T) {
 	cfg := config.Default()
 	cfg.TypeScript.Install = "exit 3"
 	row, _ := runComponent(context.Background(), root, planFor(t, root, nodeCommandComponent()), cfg, nil, false, nil)
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("status = %q, want a failure", row.Status)
 	}
 	if row.Value != "not prepared" {
@@ -255,7 +255,7 @@ func TestACommandComponentInAPnpmWorkspaceInstallsWithTheProvisionedPnpm(t *test
 
 	envs := componentEnvs(t, root, cfg, c)
 	row, _ := runComponent(context.Background(), root, planFor(t, root, c), cfg, envs.For(c.Name), false, nil)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v, want the command prepared under the provisioned pnpm and passing", row)
 	}
 	// The install's working directory as the shell reports it, which is the
@@ -359,7 +359,7 @@ func TestInstallNoteNamesWhereAnOverrideRuns(t *testing.T) {
 		if !ok {
 			t.Fatal("an override that resolves a shared root is a fact worth reporting, not silence")
 		}
-		if row.Status != ui.StatusContext {
+		if row.Status != contract.StatusContext {
 			t.Errorf("status = %q, want context: this describes where the install runs, not whether it succeeded", row.Status)
 		}
 		if !strings.Contains(row.Value, "workspace root") {
@@ -381,7 +381,7 @@ func TestInstallNoteNamesWhereAnOverrideRuns(t *testing.T) {
 		if !ok {
 			t.Fatal("an override with no lockfile to resolve a root from still runs somewhere, worth naming")
 		}
-		if row.Status != ui.StatusContext {
+		if row.Status != contract.StatusContext {
 			t.Errorf("status = %q, want context: this describes where the install runs, not whether it succeeded", row.Status)
 		}
 		if !strings.Contains(row.Value, "web") {
@@ -413,7 +413,7 @@ func TestTeardownRunsWhenSetupFails(t *testing.T) {
 		Setup:    []string{"exit 7"},
 		Teardown: []string{"touch " + marker},
 	}), config.Default(), nil, false, nil)
-	if row.Status != ui.StatusFail || row.Value != "setup failed" {
+	if row.Status != contract.StatusFail || row.Value != "setup failed" {
 		t.Fatalf("row = %+v, want the setup named as the failure", row)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -430,7 +430,7 @@ func TestTeardownRunsWhenTheSuiteFails(t *testing.T) {
 		Name: "fixture", Dir: "mod", Runner: runner.GoTest,
 		Teardown: []string{"touch " + marker},
 	}), config.Default(), nil, false, nil)
-	if row.Status != ui.StatusFail || row.Value != "failed" {
+	if row.Status != contract.StatusFail || row.Value != "failed" {
 		t.Fatalf("row = %+v, want the suite named as the failure", row)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -446,7 +446,7 @@ func TestAFailingTeardownFailsAPassingComponent(t *testing.T) {
 		Name: "fixture", Dir: "mod", Runner: runner.GoTest,
 		Teardown: []string{"exit 4"},
 	}), config.Default(), nil, false, nil)
-	if row.Status != ui.StatusFail || row.Value != "teardown failed" {
+	if row.Status != contract.StatusFail || row.Value != "teardown failed" {
 		t.Fatalf("row = %+v, want the teardown named", row)
 	}
 }
@@ -475,7 +475,7 @@ func TestSetupRunsBeforeTheSuite(t *testing.T) {
 		Setup: []string{"echo 1 > setup-ran"},
 		Args:  []string{"-run", "TestFoo", "./..."},
 	}), config.Default(), nil, false, nil)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v", row)
 	}
 	if _, err := os.Stat(filepath.Join(root, "mod", "setup-ran")); err != nil {
@@ -493,7 +493,7 @@ func TestAFailingComponentCarriesTheCauseAndTheLog(t *testing.T) {
 		Name: "fixture", Dir: "mod", Runner: runner.GoTest,
 	}), config.Default(), nil, false, nil)
 
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v", row)
 	}
 	detail := strings.Join(row.Detail, "\n")
@@ -522,7 +522,7 @@ func TestAPassingComponentStillCapturesItsOutput(t *testing.T) {
 	row, _ := runComponent(context.Background(), root, planFor(t, root, component.Component{
 		Name: "fixture", Dir: "mod", Runner: runner.GoTest,
 	}), config.Default(), nil, false, nil)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v", row)
 	}
 	if row.Log == "" {

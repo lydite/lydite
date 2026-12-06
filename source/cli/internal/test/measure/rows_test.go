@@ -68,7 +68,7 @@ func TestACarriedComponentIsCountedAndNamed(t *testing.T) {
 	}
 	baseline := gitstate.Baseline{"api": entry(50, 100), "sdk": entry(80, 100)}
 	row := ComposedRow("coverage(subset)", current, map[string]bool{"sdk": true}, baseline, onlyLang(runner.Go), 0.1)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v, want a pass", row)
 	}
 	if !strings.Contains(row.Value, "2 of 2 component(s), 1 carried forward") {
@@ -89,7 +89,7 @@ func TestAComposedComparisonOnlyCoversWhatItMeasured(t *testing.T) {
 	}
 	baseline := gitstate.Baseline{"api": entry(50, 100), "sdk": entry(5, 1000)}
 	row := ComposedRow("coverage(subset)", current, nil, baseline, onlyLang(runner.Go), 0.1)
-	if row.Status == ui.StatusFail {
+	if row.Status == contract.StatusFail {
 		t.Fatalf("row = %+v — the unrun component's baseline must not drag the comparison", row)
 	}
 	if !strings.Contains(row.Value, "1 of 2 component(s)") {
@@ -107,7 +107,7 @@ func TestAComposedFigureWithAnIncompleteBaselineIsNotCompared(t *testing.T) {
 		measured("sdk", runner.Go, 90, 100),
 	}
 	row := ComposedRow("coverage(subset)", current, nil, gitstate.Baseline{"api": entry(50, 100)}, onlyLang(runner.Go), 0.1)
-	if row.Status != ui.StatusNew {
+	if row.Status != contract.StatusNew {
 		t.Errorf("row = %+v, want new — the baseline covers one of the two components", row)
 	}
 }
@@ -124,10 +124,10 @@ func TestOnlyAnUnselectedComponentCarriesForward(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		carryable bool
-		want      ui.Status
+		want      contract.Status
 	}{
-		{"a component selection skipped", true, ui.StatusPass},
-		{"a component that failed", false, ui.StatusUnmeasured},
+		{"a component selection skipped", true, contract.StatusPass},
+		{"a component that failed", false, contract.StatusUnmeasured},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := UnmeasuredComponent(decl.Components[0], "why")
@@ -161,7 +161,7 @@ func TestComposedPatchGatesNewCodeAcrossComponents(t *testing.T) {
 		{Name: "b", Lang: runner.Go, Hit: 40, Total: 50, Base: base},
 	}
 	got := ComposedPatchRow("go patch", parts, 0.1)
-	if got.Status != ui.StatusFail {
+	if got.Status != contract.StatusFail {
 		t.Fatalf("80.0%% of new lines against an 82.5%% baseline must fail: %+v", got)
 	}
 	for _, want := range []string{"80.0%", "baseline 82.5%", "below it by 2.5%"} {
@@ -181,7 +181,7 @@ func TestComposedPatchIsWeightedByChangedLines(t *testing.T) {
 		{Name: "tiny", Lang: runner.Go, Hit: 0, Total: 2, Base: base},
 	}
 	got := ComposedPatchRow("go patch", parts, 0.1)
-	if got.Status != ui.StatusPass {
+	if got.Status != contract.StatusPass {
 		t.Fatalf("190/202 new lines against a 50%% baseline must pass; a mean of 95%% and 0%% would fail it. got %+v", got)
 	}
 	if !strings.Contains(got.Value, "190/202 new lines") {
@@ -198,7 +198,7 @@ func TestComposedPatchWillNotCompareAgainstAPartialBaseline(t *testing.T) {
 		{Name: "fresh", Lang: runner.Go, Hit: 50, Total: 50},
 	}
 	got := ComposedPatchRow("go patch", parts, 0.1)
-	if got.Status != ui.StatusNew {
+	if got.Status != contract.StatusNew {
 		t.Fatalf("a partial baseline must not be compared against: %+v", got)
 	}
 	if !strings.Contains(got.Value, "fresh") {
@@ -265,7 +265,7 @@ func TestACrapFindingCarriesItsFix(t *testing.T) {
 
 func TestAPatchFindingCarriesItsFix(t *testing.T) {
 	m := Measurement{Name: "app", Hits: coverage.LineHits{"a.go": {1: 0, 2: 0}}}
-	findings := PatchFindings(ui.Row{Status: ui.StatusFail, Label: "patch"}, t.TempDir(), m,
+	findings := PatchFindings(ui.Row{Status: contract.StatusFail, Label: "patch"}, t.TempDir(), m,
 		map[string][]int{"a.go": {1, 2}})
 	if len(findings) != 1 {
 		t.Fatalf("PatchFindings = %v, want one", findings)

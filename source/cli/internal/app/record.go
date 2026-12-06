@@ -163,7 +163,7 @@ func recordRows(res *flow.Result) ([]ui.Row, error) {
 		return nil, err
 	}
 	if !bound.Bound {
-		return append(rows, ui.Row{Status: ui.StatusFail, Label: "record",
+		return append(rows, ui.Row{Status: contract.StatusFail, Label: "record",
 			Value: fmt.Sprintf("not recorded — the measurement was taken on %s, but %s is checked out", shortSHA(bound.Measured), shortSHA(bound.Head)),
 			Detail: []string{
 				"record where the measurement was taken, or check that tree out first",
@@ -206,7 +206,7 @@ func recordRows(res *flow.Result) ([]ui.Row, error) {
 		// empty snapshot with nothing to say about why is this command failing
 		// to do its job.
 		if decided.Snapshot.Recorded() || decided.Verdict == recordstages.VerdictToRecord {
-			rows = append(rows, ui.Row{Status: ui.StatusFail, Label: "record",
+			rows = append(rows, ui.Row{Status: contract.StatusFail, Label: "record",
 				Value:  "not recorded — the write to the " + gitstate.BranchName + " branch did not land",
 				Detail: []string{written.Error()}})
 		} else {
@@ -249,7 +249,7 @@ func recordRows(res *flow.Result) ([]ui.Row, error) {
 // speak of: that row is the whole of the answer, and a second row repeating it
 // would say nothing the first did not.
 func openFindingsRow(parts int) ui.Row {
-	return ui.Row{Status: ui.StatusContext, Label: "open findings",
+	return ui.Row{Status: contract.StatusContext, Label: "open findings",
 		Value: fmt.Sprintf("snapshot written in %d part(s)", parts)}
 }
 
@@ -260,7 +260,7 @@ func openFindingsRow(parts int) ui.Row {
 // claim that one ruleset measured them all is withheld. The reason names the
 // kind of document that withheld it and nothing it holds.
 func rulesetRow(reason string) ui.Row {
-	return ui.Row{Status: ui.StatusContext, Label: "ruleset", Value: reason}
+	return ui.Row{Status: contract.StatusContext, Label: "ruleset", Value: reason}
 }
 
 // writeError is the error the write to the state branch failed with, which
@@ -334,13 +334,13 @@ func readRow(d recordstages.Directory) ui.Row {
 		if len(detail) == 0 {
 			detail = []string{d.MeasurementsErr.Error()}
 		}
-		return ui.Row{Status: ui.StatusUnmeasured, Label: "read(" + d.Dir + ")",
+		return ui.Row{Status: contract.StatusUnmeasured, Label: "read(" + d.Dir + ")",
 			Value: "no measurements", Detail: detail}
 	}
 	// Context and not amber. A directory holding a scan and no measurements is
 	// what the scan job uploads, and rendering the expected shape of a job as
 	// an amber row trains a reader to skip the tag that exists to be noticed.
-	return ui.Row{Status: ui.StatusContext, Label: "read(" + d.Dir + ")",
+	return ui.Row{Status: contract.StatusContext, Label: "read(" + d.Dir + ")",
 		Value: strings.Join(held, ", "), Detail: detail}
 }
 
@@ -355,19 +355,19 @@ func readRow(d recordstages.Directory) ui.Row {
 func baselineRow(decided recordstages.DecideBaselineOut, head string) (ui.Row, error) {
 	switch decided.Verdict {
 	case recordstages.VerdictToRecord:
-		return ui.Row{Status: ui.StatusPass, Label: "record",
+		return ui.Row{Status: contract.StatusPass, Label: "record",
 			Value: fmt.Sprintf("%d component(s) recorded for %s", len(decided.Snapshot.Coverage), shortSHA(head))}, nil
 	case recordstages.VerdictUnchanged:
-		return ui.Row{Status: ui.StatusPass, Label: "record",
+		return ui.Row{Status: contract.StatusPass, Label: "record",
 			Value: shortSHA(head) + " already holds this measurement"}, nil
 	case recordstages.VerdictRefused:
-		return ui.Row{Status: ui.StatusFail, Label: "record",
+		return ui.Row{Status: contract.StatusFail, Label: "record",
 			Value: fmt.Sprintf("not recorded — %s has no entry, and a baseline missing a component gates on nothing", decided.Missing),
 			Detail: []string{
 				"the next change against this tree measures it instead of gating against a partial baseline",
 			}}, nil
 	case recordstages.VerdictNothingToRecord:
-		return ui.Row{Status: ui.StatusUnmeasured, Label: "record",
+		return ui.Row{Status: contract.StatusUnmeasured, Label: "record",
 			Value: "nothing to record", Detail: []string{decided.Reason}}, nil
 	default:
 		return ui.Row{}, fmt.Errorf("the baseline was given no verdict (%d)", decided.Verdict)
@@ -410,7 +410,7 @@ func historyWhy(composed ledgerstages.ComposeRecordsOut) (string, error) {
 func findingsRow(perComponent map[string]map[string]int, root map[string]int, scanned bool) ui.Row {
 	const label = "findings"
 	if !scanned {
-		return ui.Row{Status: ui.StatusContext, Label: label,
+		return ui.Row{Status: contract.StatusContext, Label: label,
 			Value: "not counted — no report directory holds a " + documentName("scan")}
 	}
 	gates := 0
@@ -418,10 +418,10 @@ func findingsRow(perComponent map[string]map[string]int, root map[string]int, sc
 		gates += len(counts)
 	}
 	if gates == 0 && len(root) == 0 {
-		return ui.Row{Status: ui.StatusContext, Label: label,
+		return ui.Row{Status: contract.StatusContext, Label: label,
 			Value: "not counted — no declared component has a gate that reports findings"}
 	}
-	return ui.Row{Status: ui.StatusContext, Label: label,
+	return ui.Row{Status: contract.StatusContext, Label: label,
 		Value: fmt.Sprintf("%d gate(s) counted for %d component(s), %d root-scoped",
 			gates, len(perComponent), len(root))}
 }
@@ -437,16 +437,16 @@ func historyRow(landed []contract.Record, why, failure string) ui.Row {
 	const label = "history"
 	switch {
 	case failure != "":
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label,
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label,
 			Value:  "not appended — the next recording on this branch records the gap",
 			Detail: []string{failure}}
 	case why != "":
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "not appended — " + why}
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not appended — " + why}
 	case len(landed) == 0:
 		// What was offered and what landed are different things: a commit
 		// already on the branch is not appended again, and saying otherwise
 		// would claim a data point this run did not add.
-		return ui.Row{Status: ui.StatusContext, Label: label, Value: "already recorded"}
+		return ui.Row{Status: contract.StatusContext, Label: label, Value: "already recorded"}
 	}
 	var gap *contract.Gap
 	for _, rec := range landed {
@@ -455,13 +455,13 @@ func historyRow(landed []contract.Record, why, failure string) ui.Row {
 		}
 	}
 	if gap == nil {
-		return ui.Row{Status: ui.StatusContext, Label: label,
+		return ui.Row{Status: contract.StatusContext, Label: label,
 			Value: fmt.Sprintf("%d record(s) appended", len(landed))}
 	}
 	// A gap is reported where it is discovered, because the recording that
 	// should have written it wrote nothing at all — this is the only run that
 	// can say the hole is there.
-	return ui.Row{Status: ui.StatusContext, Label: label,
+	return ui.Row{Status: contract.StatusContext, Label: label,
 		Value:  fmt.Sprintf("%d record(s) appended, one of them a gap", len(landed)),
 		Detail: []string{gap.Reason}}
 }

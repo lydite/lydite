@@ -9,6 +9,7 @@ import (
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitdiff"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/ui"
@@ -107,14 +108,14 @@ func watchRow(ctx context.Context, dir string, file component.File) ui.Row {
 		declared += len(c.Watch)
 	}
 	if declared == 0 {
-		return ui.Row{Status: ui.StatusPass, Label: label, Value: "none declared"}
+		return ui.Row{Status: contract.StatusPass, Label: label, Value: "none declared"}
 	}
 	files, err := gitdiff.Tracked(ctx, dir)
 	if errors.Is(err, gitdiff.ErrNoRepository) {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "no git repository"}
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "no git repository"}
 	}
 	if err != nil {
-		return ui.Row{Status: ui.StatusFail, Label: label, Value: "not checked", Detail: []string{err.Error()}}
+		return ui.Row{Status: contract.StatusFail, Label: label, Value: "not checked", Detail: []string{err.Error()}}
 	}
 	// A scan root git lists nothing for — one that is itself ignored, a
 	// vendored checkout, a --dir pointed at build output — sits inside a work
@@ -123,11 +124,11 @@ func watchRow(ctx context.Context, dir string, file component.File) ui.Row {
 	// author had written a typo. The same case the orphans row reports as no
 	// source files found.
 	if len(files) == 0 {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "no files found"}
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "no files found"}
 	}
 	unmatched := affected.UnmatchedWatch(file, files)
 	if len(unmatched) == 0 {
-		return ui.Row{Status: ui.StatusPass, Label: label, Value: fmt.Sprintf("%d pattern(s) match", declared)}
+		return ui.Row{Status: contract.StatusPass, Label: label, Value: fmt.Sprintf("%d pattern(s) match", declared)}
 	}
 	detail := make([]string, 0, len(unmatched)+1)
 	for _, u := range unmatched {
@@ -138,7 +139,7 @@ func watchRow(ctx context.Context, dir string, file component.File) ui.Row {
 	// better spelling at all.
 	detail = append(detail, "patterns are anchored, so a subtree is spelled \"dir/**\"; correct or remove each pattern in "+component.FileName)
 	return ui.Row{
-		Status: ui.StatusFail,
+		Status: contract.StatusFail,
 		Label:  label,
 		Value:  fmt.Sprintf("%d of %d pattern(s) cover no file", len(unmatched), declared),
 		Detail: detail,

@@ -163,11 +163,11 @@ func addThreadsRows(rep *ui.Report, r *flow.Result, opsPath string, runErr error
 	}
 	ops := planned.Ops
 
-	rep.Add(ui.Row{Status: ui.StatusContext, Label: "findings",
+	rep.Add(ui.Row{Status: contract.StatusContext, Label: "findings",
 		Value: fmt.Sprintf("%d located of %d, %d duplicate(s) dropped", len(read.Located), read.Total, len(read.Dropped))})
-	rep.Add(ui.Row{Status: ui.StatusContext, Label: "threads",
+	rep.Add(ui.Row{Status: contract.StatusContext, Label: "threads",
 		Value: fmt.Sprintf("%d standing on %s#%d", listed.Standing, trusted.Trusted.Repository(), loaded.Ref.Number)})
-	rep.Add(ui.Row{Status: ui.StatusContext, Label: "plan",
+	rep.Add(ui.Row{Status: contract.StatusContext, Label: "plan",
 		Value: fmt.Sprintf("%d to open, %d to close, %d to answer — written to %s",
 			len(ops.Create), len(ops.Delete), len(ops.Reply), opsPath)})
 
@@ -177,7 +177,7 @@ func addThreadsRows(rep *ui.Report, r *flow.Result, opsPath string, runErr error
 		if !errors.As(runErr, &openErr) {
 			return threadsError(runErr)
 		}
-		rep.Add(ui.Row{Status: ui.StatusFail, Label: "review",
+		rep.Add(ui.Row{Status: contract.StatusFail, Label: "review",
 			Value:  fmt.Sprintf("refused — %d located finding(s) reached no surface", openErr.Lost),
 			Detail: []string{openErr.Err.Error(), "they are in this job's log and in the uploaded " + runner.ReportDir + " directory"}})
 	case flow.StatusSucceeded:
@@ -190,7 +190,7 @@ func addThreadsRows(rep *ui.Report, r *flow.Result, opsPath string, runErr error
 		if took.Refused > 0 {
 			value += fmt.Sprintf(" — %d delete(s) refused by the platform", took.Refused)
 		}
-		rep.Add(ui.Row{Status: ui.StatusPass, Label: "applied", Value: value})
+		rep.Add(ui.Row{Status: contract.StatusPass, Label: "applied", Value: value})
 	}
 	return nil
 }

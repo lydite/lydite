@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
 func writtenComment() ui.Comment {
-	return ui.Comment{Standing: true, Verdict: ui.VerdictPass, Headline: "every check passed", Version: "v1.2.3"}
+	return ui.Comment{Standing: true, Verdict: contract.VerdictPass, Headline: "every check passed", Version: "v1.2.3"}
 }
 
 // "-" is stdout: the rendered comment and nothing else reaches it.

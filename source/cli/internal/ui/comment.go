@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"lydite/lydite/internal/contract"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ type CommentRow struct {
 	// Status decides the mark the row opens with. A reader scanning an open
 	// section is looking for the line to act on, and in a table with no colour
 	// of its own the mark is the only thing that finds it for them.
-	Status Status
+	Status contract.Status
 	Check  string
 	Result string
 }
@@ -66,7 +67,7 @@ type CommentSection struct {
 	// row-level status rather than a verdict, so an unmeasured section is
 	// visibly distinct from a passing one — a section that could not run must
 	// never render as one that ran and found nothing.
-	Status Status
+	Status contract.Status
 	Title  string
 	// Summary is the counts after the title, on the one line that is visible
 	// while the section is shut.
@@ -91,7 +92,7 @@ type Comment struct {
 	// standing one, since a marker search takes the first body that matches.
 	Standing bool
 	// Verdict decides the badge, and is the worst of the sections'.
-	Verdict Verdict
+	Verdict contract.Verdict
 	// Headline is the one sentence under the badge. It says what is true
 	// now, not what to do about it; the sections carry that.
 	Headline string
@@ -109,14 +110,14 @@ type Comment struct {
 // take from the comment without reading it. The three read differently on
 // purpose — a referral names no defect and most referrals mean only that no
 // exemption matched, so it must not borrow the failure's word or its colour.
-func title(v Verdict) string {
+func title(v contract.Verdict) string {
 	switch v {
-	case VerdictPass:
-		return "### " + mark(StatusPass) + " Success"
-	case VerdictFail:
-		return "### " + mark(StatusFail) + " Failure"
-	case VerdictRefer:
-		return "### " + mark(StatusRefer) + " Needs attention"
+	case contract.VerdictPass:
+		return "### " + mark(contract.StatusPass) + " Success"
+	case contract.VerdictFail:
+		return "### " + mark(contract.StatusFail) + " Failure"
+	case contract.VerdictRefer:
+		return "### " + mark(contract.StatusRefer) + " Needs attention"
 	default:
 		return "### " + string(v)
 	}
@@ -170,15 +171,15 @@ func (c Comment) Render() string {
 // grey and deliberately not amber either — "nobody looked" is a different thing
 // from "somebody must", and rendering them alike is what lets a gate that never
 // ran hide among the ones asking for attention.
-func mark(s Status) string {
+func mark(s contract.Status) string {
 	switch s {
-	case StatusPass:
+	case contract.StatusPass:
 		return "✅"
-	case StatusFail:
+	case contract.StatusFail:
 		return "❌"
-	case StatusRefer:
+	case contract.StatusRefer:
 		return "🟡"
-	case StatusUnmeasured:
+	case contract.StatusUnmeasured:
 		return "⚪"
 	default:
 		return "◽"
@@ -188,7 +189,7 @@ func mark(s Status) string {
 // render writes one section, opened when it is the one the reader came for.
 func (s CommentSection) render(b *strings.Builder) {
 	open := ""
-	if s.Status == StatusFail || s.Status == StatusRefer {
+	if s.Status == contract.StatusFail || s.Status == contract.StatusRefer {
 		open = " open"
 	}
 	summary := mark(s.Status) + " <b>" + escapeCell(s.Title) + "</b>"
@@ -247,12 +248,12 @@ func (d CommentDetail) render(b *strings.Builder) {
 // Bold on the states that want attention and nothing on the rest. Emphasising
 // every row emphasises none, and a passing run of twelve rows in bold is a wall
 // rather than a report.
-func emphasise(status Status, value string) string {
+func emphasise(status contract.Status, value string) string {
 	if value == "" {
 		return "—"
 	}
 	switch status {
-	case StatusFail, StatusRefer:
+	case contract.StatusFail, contract.StatusRefer:
 		return "**" + escapeCell(value) + "**"
 	default:
 		return escapeCell(value)

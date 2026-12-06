@@ -96,7 +96,7 @@ func reportsWith(t *testing.T, found ...contract.Finding) string {
 	t.Helper()
 	dir := t.TempDir()
 	rep := ui.NewReport("scan")
-	rep.Add(ui.Row{Status: ui.StatusFail, Label: "biome(cli)", Value: "failed"})
+	rep.Add(ui.Row{Status: contract.StatusFail, Label: "biome(cli)", Value: "failed"})
 	rep.AddFindings(found...)
 	f, err := os.Create(filepath.Join(dir, "scan.json"))
 	if err != nil {

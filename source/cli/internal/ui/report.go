@@ -10,28 +10,6 @@ import (
 	"lydite/lydite/internal/finding"
 )
 
-// Verdict is a whole run's answer, and the only thing that decides the exit
-// code.
-type Verdict string
-
-const (
-	// VerdictPass is exit 0.
-	VerdictPass Verdict = "pass"
-	// VerdictFail is exit 1: a gate the author clears by doing more work.
-	VerdictFail Verdict = "fail"
-	// VerdictRefer is exit 4: not "no", but "not yet, and not by you".
-	// Distinct from VerdictFail because no edit to the branch satisfies it —
-	// it is resolved by a human, outside the repository.
-	VerdictRefer Verdict = "refer"
-	// VerdictIncomplete is exit 3: nothing failed and nothing was referred,
-	// and a measurement the run was asked for stopped before it finished. It
-	// is a run-level fact rather than a row's, because the rows saying so are
-	// unmeasured and an unmeasured row does not vote; without it a job that
-	// ran out of time would exit exactly as green as one that measured
-	// everything.
-	VerdictIncomplete Verdict = "incomplete"
-)
-
 // Exit codes, one per verdict. ExitIncomplete is a public contract: a caller
 // tells a run cut short from a run that failed by it, and a rerun resumes the
 // former.
@@ -151,18 +129,18 @@ func (r *Report) Command() string { return r.command }
 // An incomplete run is below both. A failure it already found stands whatever
 // is still unmeasured, and a referral is answered by a human whether or not a
 // rerun finishes the measurement.
-func (r *Report) Verdict() Verdict {
-	verdict := VerdictPass
+func (r *Report) Verdict() contract.Verdict {
+	verdict := contract.VerdictPass
 	for _, row := range r.rows {
 		switch row.Status {
-		case StatusFail:
-			return VerdictFail
-		case StatusRefer:
-			verdict = VerdictRefer
+		case contract.StatusFail:
+			return contract.VerdictFail
+		case contract.StatusRefer:
+			verdict = contract.VerdictRefer
 		}
 	}
-	if verdict == VerdictPass && r.incomplete {
-		return VerdictIncomplete
+	if verdict == contract.VerdictPass && r.incomplete {
+		return contract.VerdictIncomplete
 	}
 	return verdict
 }
@@ -174,11 +152,11 @@ func (r *Report) Verdict() Verdict {
 // marked incomplete is the exception it states for itself.
 func (r *Report) ExitCode() int {
 	switch r.Verdict() {
-	case VerdictFail:
+	case contract.VerdictFail:
 		return ExitFail
-	case VerdictRefer:
+	case contract.VerdictRefer:
 		return ExitRefer
-	case VerdictIncomplete:
+	case contract.VerdictIncomplete:
 		return ExitIncomplete
 	default:
 		return ExitPass
@@ -193,11 +171,11 @@ func (r *Report) Err() error {
 	return nil
 }
 
-var verdictWord = map[Verdict]string{
-	VerdictPass:       "passed",
-	VerdictFail:       "failed",
-	VerdictRefer:      "referred",
-	VerdictIncomplete: "incomplete",
+var verdictWord = map[contract.Verdict]string{
+	contract.VerdictPass:       "passed",
+	contract.VerdictFail:       "failed",
+	contract.VerdictRefer:      "referred",
+	contract.VerdictIncomplete: "incomplete",
 }
 
 // WriteText renders the human grammar: every row, a blank line, then the
@@ -212,14 +190,14 @@ func (r *Report) WriteText(w io.Writer, color bool) error {
 		}
 	}
 	verdict := r.Verdict()
-	status := StatusPass
+	status := contract.StatusPass
 	switch verdict {
-	case VerdictFail:
-		status = StatusFail
-	case VerdictRefer:
-		status = StatusRefer
-	case VerdictIncomplete:
-		status = StatusUnmeasured
+	case contract.VerdictFail:
+		status = contract.StatusFail
+	case contract.VerdictRefer:
+		status = contract.StatusRefer
+	case contract.VerdictIncomplete:
+		status = contract.StatusUnmeasured
 	}
 	_, err := fmt.Fprintf(w, "\n%s\n", pal.paint(status,
 		fmt.Sprintf("%s %s in %.1fs", r.command, verdictWord[verdict], time.Since(r.started).Seconds())))
@@ -236,10 +214,10 @@ func (r *Report) WriteText(w io.Writer, color bool) error {
 // TestJSONKeysArePartOfTheContract pins the keys, so a field added to Row for
 // rendering reasons cannot quietly become part of the published document.
 type jsonRow struct {
-	Status Status   `json:"status"`
-	Label  string   `json:"label"`
-	Value  string   `json:"value,omitempty"`
-	Detail []string `json:"detail,omitempty"`
+	Status contract.Status `json:"status"`
+	Label  string          `json:"label"`
+	Value  string          `json:"value,omitempty"`
+	Detail []string        `json:"detail,omitempty"`
 	// Log is the path to everything this row's work printed. A consumer
 	// linking it is the whole reason it travels here and not only in the
 	// prose a human reads.
@@ -247,11 +225,11 @@ type jsonRow struct {
 }
 
 type jsonReport struct {
-	Command    string    `json:"command"`
-	Verdict    Verdict   `json:"verdict"`
-	Exit       int       `json:"exit"`
-	DurationMS int64     `json:"duration_ms"`
-	Rows       []jsonRow `json:"rows"`
+	Command    string           `json:"command"`
+	Verdict    contract.Verdict `json:"verdict"`
+	Exit       int              `json:"exit"`
+	DurationMS int64            `json:"duration_ms"`
+	Rows       []jsonRow        `json:"rows"`
 	// Findings are the located claims this run made, keyed to nothing in
 	// Rows. A consumer anchoring one to a line reads these; a human reads the
 	// rows, which say the same thing in prose.
@@ -275,7 +253,7 @@ type jsonReport struct {
 // consumer to a rendering that is free to change.
 type Document struct {
 	Command    string
-	Verdict    Verdict
+	Verdict    contract.Verdict
 	Exit       int
 	DurationMS int64
 	Rows       []Row

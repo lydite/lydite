@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	clearanceflow "lydite/lydite/internal/flows/clearance"
@@ -1704,17 +1705,17 @@ func TestTheClearanceRowNamesWhatTheRunDid(t *testing.T) {
 		{
 			"a clearance",
 			clearance.Action{Kind: clearance.KindClear},
-			ui.Row{Status: ui.StatusPass, Label: "clearance", Value: "cleared by @a at 0123456789ab"},
+			ui.Row{Status: contract.StatusPass, Label: "clearance", Value: "cleared by @a at 0123456789ab"},
 		},
 		{
 			"an explanation",
 			clearance.Action{Kind: clearance.KindExplain},
-			ui.Row{Status: ui.StatusContext, Label: "explain", Value: "the reply's headline"},
+			ui.Row{Status: contract.StatusContext, Label: "explain", Value: "the reply's headline"},
 		},
 		{
 			"a refusal",
 			clearance.Action{Kind: clearance.KindRefuse, Reason: clearance.ReasonNotPermitted},
-			ui.Row{Status: ui.StatusRefer, Label: string(clearance.ReasonNotPermitted), Value: "the reply's headline"},
+			ui.Row{Status: contract.StatusRefer, Label: string(clearance.ReasonNotPermitted), Value: "the reply's headline"},
 		},
 	}
 	for _, tc := range cases {

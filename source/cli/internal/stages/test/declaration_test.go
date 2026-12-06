@@ -2,10 +2,9 @@ package teststages
 
 import (
 	"context"
+	"lydite/lydite/internal/contract"
 	"strings"
 	"testing"
-
-	"lydite/lydite/internal/ui"
 )
 
 // declaredRepo declares two components, one watching a path nothing holds, and
@@ -36,7 +35,7 @@ func TestDeclarationGatesTheDeclarationAndResolvesWhatThisRunOwns(t *testing.T) 
 	if got := labels(out.Rows); got != "orphans,watch" {
 		t.Fatalf("rows = %s, want orphans,watch", got)
 	}
-	if watch := out.Rows[1]; watch.Status != ui.StatusFail || !strings.Contains(strings.Join(watch.Detail, "\n"), "docs/openapi.json") {
+	if watch := out.Rows[1]; watch.Status != contract.StatusFail || !strings.Contains(strings.Join(watch.Detail, "\n"), "docs/openapi.json") {
 		t.Errorf("watch = %+v, want a failure naming the pattern that covers no file", watch)
 	}
 	if !strings.Contains(warned.String(), `exclude "nothing/**" covers no file`) {
@@ -79,7 +78,7 @@ func TestDeclarationOutsideARepositoryIsUnmeasured(t *testing.T) {
 		t.Fatalf("Declaration: %v", err)
 	}
 	for _, r := range out.Rows {
-		if r.Status != ui.StatusUnmeasured || r.Value != "no git repository" {
+		if r.Status != contract.StatusUnmeasured || r.Value != "no git repository" {
 			t.Errorf("%s = %+v, want unmeasured for want of a repository", r.Label, r)
 		}
 	}

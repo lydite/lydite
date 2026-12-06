@@ -10,6 +10,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	clearanceflow "lydite/lydite/internal/flows/clearance"
 	"lydite/lydite/internal/forge"
@@ -201,10 +202,10 @@ func clearanceRow(r *flow.Result) (ui.Row, error) {
 	// A comment on a plain issue names no revision, so there is nothing a
 	// clearance could apply to.
 	if !parsed.OnPullRequest {
-		return ui.Row{Status: ui.StatusContext, Label: "not a pull request", Value: "nothing to decide"}, nil
+		return ui.Row{Status: contract.StatusContext, Label: "not a pull request", Value: "nothing to decide"}, nil
 	}
 	if !parsed.Addressed {
-		return ui.Row{Status: ui.StatusContext, Label: "not addressed to lydite", Value: "ignored"}, nil
+		return ui.Row{Status: contract.StatusContext, Label: "not addressed to lydite", Value: "ignored"}, nil
 	}
 	decided, err := flow.Output[clearancestages.DecideOut](r, clearanceflow.StageDecide)
 	if err != nil {
@@ -217,10 +218,10 @@ func clearanceRow(r *flow.Result) (ui.Row, error) {
 		if err != nil {
 			return ui.Row{}, err
 		}
-		return ui.Row{Status: ui.StatusPass, Label: "clearance", Value: described.Description}, nil
+		return ui.Row{Status: contract.StatusPass, Label: "clearance", Value: described.Description}, nil
 	case clearance.KindExempt:
 		return ui.Row{
-			Status: ui.StatusRefer,
+			Status: contract.StatusRefer,
 			Label:  "exempt",
 			Value:  fmt.Sprintf("proposed %q over %d path(s)", action.Name, len(action.Paths)),
 		}, nil
@@ -230,11 +231,11 @@ func clearanceRow(r *flow.Result) (ui.Row, error) {
 			return ui.Row{}, err
 		}
 		if action.Kind == clearance.KindExplain {
-			return ui.Row{Status: ui.StatusContext, Label: "explain", Value: replied.Headline}, nil
+			return ui.Row{Status: contract.StatusContext, Label: "explain", Value: replied.Headline}, nil
 		}
-		return ui.Row{Status: ui.StatusRefer, Label: string(action.Reason), Value: replied.Headline}, nil
+		return ui.Row{Status: contract.StatusRefer, Label: string(action.Reason), Value: replied.Headline}, nil
 	default:
-		return ui.Row{Status: ui.StatusContext, Label: "no action", Value: "ignored"}, nil
+		return ui.Row{Status: contract.StatusContext, Label: "no action", Value: "ignored"}, nil
 	}
 }
 

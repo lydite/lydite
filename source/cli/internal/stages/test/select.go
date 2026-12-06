@@ -6,6 +6,7 @@ import (
 
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/ui"
@@ -76,7 +77,7 @@ func SelectAffected(ctx context.Context, in SelectAffectedIn) (SelectAffectedOut
 			skipped[c.Name] = testrun.NoSuiteTestRow(kind, c.Name)
 			continue
 		}
-		skipped[c.Name] = ui.Row{Status: ui.StatusUnmeasured, Label: testrun.TestLabel(c.Name), Value: "not affected"}
+		skipped[c.Name] = ui.Row{Status: contract.StatusUnmeasured, Label: testrun.TestLabel(c.Name), Value: "not affected"}
 	}
 	return SelectAffectedOut{
 		Selected: testrun.Intersect(res.Selected, in.Own),

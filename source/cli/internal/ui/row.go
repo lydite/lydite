@@ -14,54 +14,21 @@
 package ui
 
 import (
+	"lydite/lydite/internal/contract"
 	"strings"
 	"unicode/utf8"
-)
-
-// Status is what one row reports. The set is closed: rendering a status the
-// grammar has no glyph for would silently drop it to a context line, and a
-// verdict nobody can see is the failure mode this package exists to prevent.
-type Status string
-
-const (
-	// StatusPass is a check that ran and was satisfied.
-	StatusPass Status = "pass"
-	// StatusFail is a gate the author clears by doing more work.
-	StatusFail Status = "fail"
-	// StatusRefer is lydite handing the change to a human. It names no
-	// defect: on day one, with an empty exemption set, every change is
-	// referred including a perfect one.
-	StatusRefer Status = "refer"
-	// StatusUnmeasured is a gate that did not run — no tooling, no report,
-	// a path-filtered CI job. Amber, because reading as a pass is exactly
-	// how a green summary ships next to a real regression.
-	StatusUnmeasured Status = "unmeasured"
-	// StatusDropped is a measurement that a baseline has and the tree no
-	// longer produces, because the source left the tree.
-	StatusDropped Status = "dropped"
-	// StatusNew is a measurement with nothing to compare against yet.
-	StatusNew Status = "new"
-	// StatusContext carries a reason, a cause, or a next step. Never a
-	// verdict, so it never votes on the exit code.
-	StatusContext Status = "context"
-	// StatusDeclined is a whole concern the repository chose not to run at
-	// all — distinct from StatusUnmeasured, which is an input that went
-	// missing when it was expected. Non-voting like StatusContext, but
-	// worst() and counts() tell the two apart: a section is either a gap
-	// nobody asked about, or a decision stated on purpose.
-	StatusDeclined Status = "declined"
 )
 
 // glyph is the rendering half of the grammar. Four glyphs cover eight
 // statuses because several statuses want the same amount of attention while
 // voting differently — see the package doc.
-func (s Status) glyph() string {
+func glyph(s contract.Status) string {
 	switch s {
-	case StatusPass:
+	case contract.StatusPass:
 		return "✓"
-	case StatusFail:
+	case contract.StatusFail:
 		return "✗"
-	case StatusRefer, StatusUnmeasured, StatusDropped:
+	case contract.StatusRefer, contract.StatusUnmeasured, contract.StatusDropped:
 		return "!"
 	default:
 		return "→"
@@ -70,7 +37,7 @@ func (s Status) glyph() string {
 
 // Row is one line of the report, plus any detail lines hanging under it.
 type Row struct {
-	Status Status
+	Status contract.Status
 	// Label names what was checked. It occupies the left column and is
 	// truncated by nothing — a long label pushes the value right rather
 	// than being cut, since a clipped package path is worse than a ragged
@@ -105,7 +72,7 @@ const valueColumn = 34
 // render returns the row and its detail lines, already coloured if pal says
 // so.
 func (r Row) render(pal palette) []string {
-	head := pal.paint(r.Status, r.Status.glyph()) + " " + r.Label
+	head := pal.paint(r.Status, glyph(r.Status)) + " " + r.Label
 	if r.Value != "" {
 		// gap is the run from the label's last character to the value
 		// column, and the leaders fill it minus the space on either side.
@@ -116,12 +83,12 @@ func (r Row) render(pal palette) []string {
 		if gap < 3 {
 			head += " " + r.Value
 		} else {
-			head += " " + pal.paint(StatusContext, strings.Repeat(".", gap-2)) + " " + r.Value
+			head += " " + pal.paint(contract.StatusContext, strings.Repeat(".", gap-2)) + " " + r.Value
 		}
 	}
 	lines := []string{head}
 	for _, d := range r.Detail {
-		lines = append(lines, pal.paint(StatusContext, "  "+StatusContext.glyph()+" "+d))
+		lines = append(lines, pal.paint(contract.StatusContext, "  "+glyph(contract.StatusContext)+" "+d))
 	}
 	return lines
 }

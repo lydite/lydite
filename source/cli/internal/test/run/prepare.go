@@ -8,6 +8,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/nodedeps"
 	"lydite/lydite/internal/runner"
@@ -159,7 +160,7 @@ func installNote(root string, c component.Component, cfg config.Config) (ui.Row,
 	if cfg.TypeScript.Install != "" {
 		if wsRoot, ok := nodedeps.WorkspaceRoot(dir, root); ok {
 			return ui.Row{
-				Status: ui.StatusContext,
+				Status: contract.StatusContext,
 				Label:  installLabel(c.Name),
 				Value:  "override at workspace root",
 				Detail: []string{
@@ -168,7 +169,7 @@ func installNote(root string, c component.Component, cfg config.Config) (ui.Row,
 			}, true
 		}
 		return ui.Row{
-			Status: ui.StatusContext,
+			Status: contract.StatusContext,
 			Label:  installLabel(c.Name),
 			Value:  "override in " + c.Dir,
 			Detail: []string{
@@ -180,7 +181,7 @@ func installNote(root string, c component.Component, cfg config.Config) (ui.Row,
 		return ui.Row{}, false
 	}
 	return ui.Row{
-		Status: ui.StatusUnmeasured,
+		Status: contract.StatusUnmeasured,
 		Label:  installLabel(c.Name),
 		Value:  "not installed",
 		Detail: []string{

@@ -11,6 +11,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	queueflow "lydite/lydite/internal/flows/queue"
 	"lydite/lydite/internal/referral"
@@ -172,11 +173,11 @@ func queueRows(r *flow.Result) ([]ui.Row, error) {
 		return nil, err
 	}
 	return []ui.Row{{
-		Status: ui.StatusContext,
+		Status: contract.StatusContext,
 		Label:  "merge group",
 		Value:  fmt.Sprintf("#%d at %s, replayed onto %s", entry.PullRequest, shortSHA(entry.HeadSHA), shortSHA(base.BaseSHA)),
 	}, {
-		Status: ui.StatusContext,
+		Status: contract.StatusContext,
 		Label:  "fingerprint",
 		Value:  fmt.Sprintf("%s over %s", recomputed.Fingerprint, queueReasons(recomputed.Decision)),
 	}, queueRow(submitted.Answer)}, nil
@@ -214,9 +215,9 @@ func queueReasons(d referral.Decision) string {
 // request again. Reporting it as a failing job would say the mechanism broke
 // when it worked.
 func queueRow(a queueAnswer) ui.Row {
-	status := ui.StatusRefer
+	status := contract.StatusRefer
 	if a.State == string(clearance.StateSuccess) {
-		status = ui.StatusPass
+		status = contract.StatusPass
 	}
 	return ui.Row{Status: status, Label: clearance.Context, Value: firstNonEmpty(a.Description, a.State)}
 }

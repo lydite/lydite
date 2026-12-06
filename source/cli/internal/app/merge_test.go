@@ -70,7 +70,7 @@ func shardDir(t *testing.T, rows []ui.Row, doc *contract.Measurements) string {
 // the fold holds them against the declaration the way it holds the suite rows:
 // a component with no flaky row anywhere is a shard whose job died.
 func ungatedFlaky(name string) ui.Row {
-	return ui.Row{Status: ui.StatusContext, Label: "flaky(" + name + ")",
+	return ui.Row{Status: contract.StatusContext, Label: "flaky(" + name + ")",
 		Value: "not gated — --gate-flaky reruns the tests a change introduces"}
 }
 
@@ -90,12 +90,12 @@ func shardOf(t *testing.T, name string, covered, total int) string {
 	t.Helper()
 	return shardDir(t,
 		[]ui.Row{
-			{Status: ui.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
-			{Status: ui.StatusPass, Label: "watch", Value: "none declared"},
-			{Status: ui.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
-			{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"},
+			{Status: contract.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
+			{Status: contract.StatusPass, Label: "watch", Value: "none declared"},
+			{Status: contract.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
+			{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"},
 			ungatedFlaky(name),
-			{Status: ui.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
+			{Status: contract.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
 		},
 		&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 			name: {
@@ -152,9 +152,9 @@ func TestMergeFailsWhenAComponentHasNoRow(t *testing.T) {
 func TestMergeFailsWhenAComponentHasTwoRows(t *testing.T) {
 	root := mergeRepo(t)
 	both := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "test(a)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(a)", Value: "passed"},
 		ungatedFlaky("a"),
-		{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
 		ungatedFlaky("b"),
 	}, nil)
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 1, 2), both)
@@ -173,15 +173,15 @@ func TestMergeFailsWhenAComponentHasTwoRows(t *testing.T) {
 func TestMergeFoldsTheFlakyRowsLikeTheSuiteRows(t *testing.T) {
 	root := mergeRepo(t)
 	gated := func(name string) ui.Row {
-		return ui.Row{Status: ui.StatusPass, Label: "flaky(" + name + ")", Value: "2 new test(s), 2 runs each"}
+		return ui.Row{Status: contract.StatusPass, Label: "flaky(" + name + ")", Value: "2 new test(s), 2 runs each"}
 	}
 	shard := func(rows ...ui.Row) string { return shardDir(t, rows, nil) }
 
 	// One shard's flaky row is missing while its suite row is not, which is
 	// exactly the gap a fold that only counted suite rows would pass.
 	out, err := runMergeCmd(t, root,
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(b)", Value: "passed"}))
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(b)", Value: "passed"}))
 	if err == nil {
 		t.Fatalf("a component with no flaky row folded cleanly:\n%s", out)
 	}
@@ -192,8 +192,8 @@ func TestMergeFoldsTheFlakyRowsLikeTheSuiteRows(t *testing.T) {
 	// Two shards claiming one component's new tests is two jobs running the
 	// same rerun, and a consumer keying rows by label picks one of two answers.
 	out, err = runMergeCmd(t, root,
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(b)", Value: "passed"}, gated("b"), gated("a")))
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(b)", Value: "passed"}, gated("b"), gated("a")))
 	if err == nil {
 		t.Fatalf("a duplicated flaky row folded cleanly:\n%s", out)
 	}
@@ -203,9 +203,9 @@ func TestMergeFoldsTheFlakyRowsLikeTheSuiteRows(t *testing.T) {
 
 	// And a complete matrix carries each shard's own row, once.
 	out, err = runMergeCmd(t, root,
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
-		shard(ui.Row{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
-			ui.Row{Status: ui.StatusFail, Label: "flaky(b)", Value: "1 of 2 new test(s) disagreed between two runs"}))
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(a)", Value: "passed"}, gated("a")),
+		shard(ui.Row{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
+			ui.Row{Status: contract.StatusFail, Label: "flaky(b)", Value: "1 of 2 new test(s) disagreed between two runs"}))
 	if err == nil {
 		t.Fatalf("a shard whose flaky gate failed folded to a pass:\n%s", out)
 	}
@@ -223,9 +223,9 @@ func TestMergeFoldsTheFlakyRowsLikeTheSuiteRows(t *testing.T) {
 func TestMergeFailsWhenTheWholeTreeGatesDisagree(t *testing.T) {
 	root := mergeRepo(t)
 	odd := shardDir(t, []ui.Row{
-		{Status: ui.StatusFail, Label: "orphans", Value: "1 under no component"},
-		{Status: ui.StatusPass, Label: "watch", Value: "none declared"},
-		{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
+		{Status: contract.StatusFail, Label: "orphans", Value: "1 under no component"},
+		{Status: contract.StatusPass, Label: "watch", Value: "none declared"},
+		{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
 		ungatedFlaky("b"),
 	}, nil)
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 1, 2), odd)
@@ -243,11 +243,11 @@ func TestMergeFailsWhenTheWholeTreeGatesDisagree(t *testing.T) {
 func TestMergeToleratesAShardThatMeasuredNothing(t *testing.T) {
 	root := mergeRepo(t)
 	bare := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
 		ungatedFlaky("b"),
 	}, nil)
 	plain := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "test(a)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(a)", Value: "passed"},
 		ungatedFlaky("a"),
 	}, nil)
 	out, err := runMergeCmd(t, root, plain, bare)
@@ -264,7 +264,7 @@ func TestMergeToleratesAShardThatMeasuredNothing(t *testing.T) {
 func TestMergeCarriesAShardsVerdict(t *testing.T) {
 	root := mergeRepo(t)
 	failing := shardDir(t, []ui.Row{
-		{Status: ui.StatusFail, Label: "test(b)", Value: "failed"},
+		{Status: contract.StatusFail, Label: "test(b)", Value: "failed"},
 		ungatedFlaky("b"),
 	}, nil)
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 1, 2), failing)
@@ -318,9 +318,9 @@ func TestMergeHoldsTheFloorAgainstWhatTheShardsMeasured(t *testing.T) {
 	write(t, root, ".lydite/config.yml", "coverage:\n  floor: 80\n")
 	carried := shardDir(t,
 		[]ui.Row{
-			{Status: ui.StatusUnmeasured, Label: "test(b)", Value: "not affected"},
+			{Status: contract.StatusUnmeasured, Label: "test(b)", Value: "not affected"},
 			ungatedFlaky("b"),
-			{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
+			{Status: contract.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
 		},
 		&contract.Measurements{Tree: "tree", Components: map[string]contract.ComponentMeasurement{
 			// Well below the floor, and carried: the shard that owns b never
@@ -346,9 +346,9 @@ func TestMergeDoesNotGateWhatTheShardsDidNot(t *testing.T) {
 	ungated := func(name string, covered, total int) string {
 		return shardDir(t,
 			[]ui.Row{
-				{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"},
+				{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"},
 				ungatedFlaky(name),
-				{Status: ui.StatusContext, Label: "coverage(" + name + ")", Value: "measured"},
+				{Status: contract.StatusContext, Label: "coverage(" + name + ")", Value: "measured"},
 			},
 			&contract.Measurements{Tree: "tree", Components: map[string]contract.ComponentMeasurement{
 				name: {Entry: contract.Entry{
@@ -375,8 +375,8 @@ func TestMergeDoesNotGateWhatTheShardsDidNot(t *testing.T) {
 func TestMergeSaysAFloorItCouldNotApply(t *testing.T) {
 	root := mergeRepo(t)
 	write(t, root, ".lydite/config.yml", "coverage:\n  floor: 80\n")
-	plain := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, ungatedFlaky("a")}, nil)
-	bare := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(b)", Value: "passed"}, ungatedFlaky("b")}, nil)
+	plain := shardDir(t, []ui.Row{{Status: contract.StatusPass, Label: "test(a)", Value: "passed"}, ungatedFlaky("a")}, nil)
+	bare := shardDir(t, []ui.Row{{Status: contract.StatusPass, Label: "test(b)", Value: "passed"}, ungatedFlaky("b")}, nil)
 
 	out, err := runMergeCmd(t, root, plain, bare)
 	if err != nil {
@@ -395,14 +395,14 @@ func TestMergeSaysAFloorItCouldNotApply(t *testing.T) {
 func TestMergeFoldsWhatTheSchedulersDid(t *testing.T) {
 	root := mergeRepo(t)
 	busy := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "schedule", Value: "2 component(s), max 2 concurrent, 1 pair(s) serialised",
+		{Status: contract.StatusPass, Label: "schedule", Value: "2 component(s), max 2 concurrent, 1 pair(s) serialised",
 			Detail: []string{"a and b serialised on port 5432"}},
-		{Status: ui.StatusPass, Label: "test(a)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(a)", Value: "passed"},
 		ungatedFlaky("a"),
 	}, nil)
 	cut := shardDir(t, []ui.Row{
-		{Status: ui.StatusFail, Label: "schedule", Value: "interrupted after 0 of 1 component(s)"},
-		{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
+		{Status: contract.StatusFail, Label: "schedule", Value: "interrupted after 0 of 1 component(s)"},
+		{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
 		ungatedFlaky("b"),
 	}, nil)
 
@@ -435,7 +435,7 @@ func TestMergeInventsNoScheduleRow(t *testing.T) {
 	root := mergeRepo(t)
 	idle := func(name string) string {
 		return shardDir(t, []ui.Row{
-			{Status: ui.StatusUnmeasured, Label: "test(" + name + ")", Value: "not affected"},
+			{Status: contract.StatusUnmeasured, Label: "test(" + name + ")", Value: "not affected"},
 			ungatedFlaky(name),
 		}, nil)
 	}
@@ -456,9 +456,9 @@ func TestMergeSaysItLostTheFigureItCannotCompose(t *testing.T) {
 	root := mergeRepo(t)
 	measuredOnly := func(name string) string {
 		return shardDir(t, []ui.Row{
-			{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"},
+			{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"},
 			ungatedFlaky(name),
-			{Status: ui.StatusContext, Label: "coverage(" + name + ")", Value: "50.0% (1/2 lines)"},
+			{Status: contract.StatusContext, Label: "coverage(" + name + ")", Value: "50.0% (1/2 lines)"},
 		}, nil)
 	}
 	out, err := runMergeCmd(t, root, measuredOnly("a"), measuredOnly("b"))
@@ -478,7 +478,7 @@ func TestMergeReportsAFoldWithNothingToRecord(t *testing.T) {
 	root := mergeRepo(t)
 	barren := func(name string) string {
 		return shardDir(t,
-			[]ui.Row{{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"}, ungatedFlaky(name)},
+			[]ui.Row{{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"}, ungatedFlaky(name)},
 			&contract.Measurements{Tree: "tree", Gated: true, Reason: "no component produced a measurement"})
 	}
 	out, err := runMergeCmd(t, root, barren("a"), barren("b"))
@@ -500,10 +500,10 @@ func TestMergeReportsAFoldWithNothingToRecord(t *testing.T) {
 func TestMergeDoesNotPromiseARecordingThatWillBeRefused(t *testing.T) {
 	root := mergeRepo(t)
 	partial := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "test(b)", Value: "passed"},
+		{Status: contract.StatusPass, Label: "test(b)", Value: "passed"},
 		ungatedFlaky("b"),
 		// b ran and its report was unreadable, so it contributes no entry.
-		{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the coverage report lists no coverable line"},
+		{Status: contract.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the coverage report lists no coverable line"},
 	}, &contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{}})
 
 	out, err := runMergeCmd(t, root, shardOf(t, "a", 1, 2), partial)
@@ -542,7 +542,7 @@ func TestMergeRefusesADeclarationWithNoComponents(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ".lydite/components.yml", "components: []\n")
 	out, err := runMergeCmd(t, root, shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
+		{Status: contract.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
 	}, nil))
 	if err == nil {
 		t.Fatalf("a fold over no component reported a verdict:\n%s", out)
@@ -558,7 +558,7 @@ func TestMergeRefusesADeclarationWithNoComponents(t *testing.T) {
 // run saying less than the runs it folds.
 func TestATestRowTheFoldHasNoRuleForIsCarried(t *testing.T) {
 	root := mergeRepo(t)
-	odd := ui.Row{Status: ui.StatusContext, Label: "toolchain", Value: "go 1.26.6"}
+	odd := ui.Row{Status: contract.StatusContext, Label: "toolchain", Value: "go 1.26.6"}
 	out, err := runMergeCmd(t, root, withRows(t, shardOf(t, "a", 5, 10), odd), withRows(t, shardOf(t, "b", 5, 10), odd))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v\n%s", err, out)
@@ -568,7 +568,7 @@ func TestATestRowTheFoldHasNoRuleForIsCarried(t *testing.T) {
 	}
 
 	out, _ = runMergeCmd(t, root, withRows(t, shardOf(t, "a", 5, 10), odd),
-		withRows(t, shardOf(t, "b", 5, 10), ui.Row{Status: ui.StatusContext, Label: "toolchain", Value: "go 1.25.0"}))
+		withRows(t, shardOf(t, "b", 5, 10), ui.Row{Status: contract.StatusContext, Label: "toolchain", Value: "go 1.25.0"}))
 	if got := countRows(t, out, "toolchain"); got != 2 {
 		t.Errorf("the shards disagreed and the fold kept %d row(s), want both", got)
 	}
@@ -614,7 +614,7 @@ func TestAFoldOverShardsThatScheduledNothingEmitsNoScheduleRow(t *testing.T) {
 func TestAShardThatFailedOverNothingTheFoldCarriesIsReported(t *testing.T) {
 	root := mergeRepo(t)
 	failing := shardOf(t, "a", 5, 10)
-	setVerdict(t, failing, ui.VerdictFail)
+	setVerdict(t, failing, contract.VerdictFail)
 	out, err := runMergeCmd(t, root, failing, shardOf(t, "b", 5, 10))
 	if err == nil {
 		t.Fatalf("the fold passed over a shard that failed:\n%s", out)
@@ -653,7 +653,7 @@ func withoutRow(t *testing.T, dir, label string) string {
 
 // setVerdict rewrites a shard's verdict without touching its rows, which is
 // the one state a report cannot render itself into.
-func setVerdict(t *testing.T, dir string, v ui.Verdict) {
+func setVerdict(t *testing.T, dir string, v contract.Verdict) {
 	t.Helper()
 	doc := shardDoc(t, dir)
 	doc.Verdict = v
@@ -714,13 +714,13 @@ func TestMergeSumsTheScoresNoShardCanAnswerFor(t *testing.T) {
 		t.Helper()
 		return shardDir(t,
 			[]ui.Row{
-				{Status: ui.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
-				{Status: ui.StatusPass, Label: "watch", Value: "none declared"},
-				{Status: ui.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
-				{Status: ui.StatusPass, Label: "test(" + name + ")", Value: "passed"},
+				{Status: contract.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
+				{Status: contract.StatusPass, Label: "watch", Value: "none declared"},
+				{Status: contract.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
+				{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"},
 				ungatedFlaky(name),
-				{Status: ui.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
-				{Status: ui.StatusPass, Label: "crap(" + name + ")",
+				{Status: contract.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
+				{Status: contract.StatusPass, Label: "crap(" + name + ")",
 					Value: fmt.Sprintf("%d function(s) above 30, worst %.1f, baseline %d", above, worst, above)},
 			},
 			&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
@@ -737,13 +737,13 @@ func TestMergeSumsTheScoresNoShardCanAnswerFor(t *testing.T) {
 	// answer the same tree the same way.
 	carried := shardDir(t,
 		[]ui.Row{
-			{Status: ui.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
-			{Status: ui.StatusPass, Label: "watch", Value: "none declared"},
-			{Status: ui.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
-			{Status: ui.StatusUnmeasured, Label: "test(b)", Value: "not measured — the component was not selected for this run"},
+			{Status: contract.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
+			{Status: contract.StatusPass, Label: "watch", Value: "none declared"},
+			{Status: contract.StatusPass, Label: "schedule", Value: "1 component(s), max 1 concurrent"},
+			{Status: contract.StatusUnmeasured, Label: "test(b)", Value: "not measured — the component was not selected for this run"},
 			ungatedFlaky("b"),
-			{Status: ui.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
-			{Status: ui.StatusUnmeasured, Label: "crap(b)", Value: "not measured — the component was not selected for this run"},
+			{Status: contract.StatusUnmeasured, Label: "coverage(b)", Value: "not measured — the component was not selected for this run"},
+			{Status: contract.StatusUnmeasured, Label: "crap(b)", Value: "not measured — the component was not selected for this run"},
 		},
 		&contract.Measurements{Tree: "tree", Gated: true, Components: map[string]contract.ComponentMeasurement{
 			"b": {
@@ -802,17 +802,17 @@ func TestMergeCountsARustComponentTowardTheDenominatorEvenUnmeasured(t *testing.
 
 	shard := shardDir(t,
 		[]ui.Row{
-			{Status: ui.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
-			{Status: ui.StatusPass, Label: "watch", Value: "none declared"},
-			{Status: ui.StatusPass, Label: "schedule", Value: "2 component(s), max 1 concurrent"},
-			{Status: ui.StatusPass, Label: "test(svc)", Value: "passed"},
+			{Status: contract.StatusPass, Label: "orphans", Value: "none in 2 source file(s)"},
+			{Status: contract.StatusPass, Label: "watch", Value: "none declared"},
+			{Status: contract.StatusPass, Label: "schedule", Value: "2 component(s), max 1 concurrent"},
+			{Status: contract.StatusPass, Label: "test(svc)", Value: "passed"},
 			ungatedFlaky("svc"),
-			{Status: ui.StatusPass, Label: "coverage(svc)", Value: "measured"},
-			{Status: ui.StatusPass, Label: "crap(svc)", Value: "3 function(s) above 30, worst 41.5, baseline 3"},
-			{Status: ui.StatusPass, Label: "test(web)", Value: "passed"},
+			{Status: contract.StatusPass, Label: "coverage(svc)", Value: "measured"},
+			{Status: contract.StatusPass, Label: "crap(svc)", Value: "3 function(s) above 30, worst 41.5, baseline 3"},
+			{Status: contract.StatusPass, Label: "test(web)", Value: "passed"},
 			ungatedFlaky("web"),
-			{Status: ui.StatusUnmeasured, Label: "coverage(web)", Value: "not measured — no shard's measurements hold this component"},
-			{Status: ui.StatusUnmeasured, Label: "crap(web)", Value: "not measured — no shard's measurements hold this component"},
+			{Status: contract.StatusUnmeasured, Label: "coverage(web)", Value: "not measured — no shard's measurements hold this component"},
+			{Status: contract.StatusUnmeasured, Label: "crap(web)", Value: "not measured — no shard's measurements hold this component"},
 		},
 		// web is declared but absent from every document's Components map — the
 		// case the fold's declaration-based count exists for.
@@ -849,7 +849,7 @@ func TestMergeReportsANoSuiteComponentFromTheDeclarationOnce(t *testing.T) {
 		write(t, root, dir+"/.keep", "")
 	}
 	stray := withRows(t, shardOf(t, "b", 3, 4),
-		ui.Row{Status: ui.StatusUnmeasured, Label: testLabel("scripts"), Value: "not run — " + noSuiteReason},
+		ui.Row{Status: contract.StatusUnmeasured, Label: testLabel("scripts"), Value: "not run — " + noSuiteReason},
 		noSuiteFlakyRow("scripts"))
 	for name, shards := range map[string][]string{
 		"neither shard ran it": {shardOf(t, "a", 1, 2), shardOf(t, "b", 3, 4)},
@@ -866,7 +866,7 @@ func TestMergeReportsANoSuiteComponentFromTheDeclarationOnce(t *testing.T) {
 					continue
 				}
 				row := jsonRowByLabel(t, out, label)
-				if row.Status != string(ui.StatusUnmeasured) || !strings.Contains(row.Value, noSuiteReason) {
+				if row.Status != string(contract.StatusUnmeasured) || !strings.Contains(row.Value, noSuiteReason) {
 					t.Errorf("%s = %+v, want unmeasured, naming that it declares no suite", label, row)
 				}
 			}
@@ -893,7 +893,7 @@ func TestMergeGivesANoSuiteComponentNoCoverageRowsTheShardsDidNotTake(t *testing
 		write(t, root, dir+"/.keep", "")
 	}
 	shard := shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: testLabel("a"), Value: "passed"},
+		{Status: contract.StatusPass, Label: testLabel("a"), Value: "passed"},
 		ungatedFlaky("a"),
 	}, nil)
 	out, err := runMergeCmd(t, root, shard)
@@ -919,7 +919,7 @@ func TestMergeFailsOnADeclarationThatWillNotLoad(t *testing.T) {
 		t.Fatal("component.Load accepted a malformed declaration")
 	}
 	out, err := runMergeCmd(t, root, shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
+		{Status: contract.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
 	}, nil))
 	if err == nil {
 		t.Fatalf("a malformed declaration reported a verdict:\n%s", out)
@@ -940,7 +940,7 @@ func TestMergeFailsOnAConfigThatWillNotLoad(t *testing.T) {
 		t.Fatal("config.Load accepted a malformed config")
 	}
 	out, err := runMergeCmd(t, root, shardDir(t, []ui.Row{
-		{Status: ui.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
+		{Status: contract.StatusPass, Label: "orphans", Value: "none in 0 source file(s)"},
 	}, nil))
 	if err == nil {
 		t.Fatalf("a malformed config reported a verdict:\n%s", out)
@@ -1082,8 +1082,8 @@ func TestANoCoverageMergeCarriesTheShardsRulesetRatherThanItsOwn(t *testing.T) {
 	if own := rulesetIdentity(root, io.Discard); own != nil && *own == *shardsRuleset {
 		t.Fatalf("the fold's own root computes the shards' ruleset %+v, so the test cannot tell them apart", own)
 	}
-	a := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(a)", Value: "passed"}, ungatedFlaky("a")}, nil)
-	b := shardDir(t, []ui.Row{{Status: ui.StatusPass, Label: "test(b)", Value: "passed"}, ungatedFlaky("b")}, nil)
+	a := shardDir(t, []ui.Row{{Status: contract.StatusPass, Label: "test(a)", Value: "passed"}, ungatedFlaky("a")}, nil)
+	b := shardDir(t, []ui.Row{{Status: contract.StatusPass, Label: "test(b)", Value: "passed"}, ungatedFlaky("b")}, nil)
 	for _, dir := range []string{a, b} {
 		stampReport(t, dir, "test", shardsRuleset)
 	}

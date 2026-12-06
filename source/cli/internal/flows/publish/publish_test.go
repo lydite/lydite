@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	publishstages "lydite/lydite/internal/stages/publish"
 	"lydite/lydite/internal/ui"
@@ -29,7 +30,7 @@ func TestTheFlowBuilds(t *testing.T) {
 func oneDocument(string) ([]ui.Document, error) {
 	return []ui.Document{{
 		Command: "scan",
-		Rows:    []ui.Row{{Status: ui.StatusPass, Label: "gosec", Value: "clean"}},
+		Rows:    []ui.Row{{Status: contract.StatusPass, Label: "gosec", Value: "clean"}},
 	}}, nil
 }
 

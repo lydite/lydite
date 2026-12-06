@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/pathmatch"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/ui"
@@ -24,7 +25,7 @@ func TestDescribeClearanceNamesWhoClearedWhichRevision(t *testing.T) {
 	if want := "cleared by @octocat at 4c2eaea1f2b3"; out.Description != want {
 		t.Errorf("Description = %q, want %q", out.Description, want)
 	}
-	want := ui.Comment{Verdict: ui.VerdictPass, Headline: out.Description, Version: "v1.2.3", Base: "4c2eaea1f2b3"}.Render()
+	want := ui.Comment{Verdict: contract.VerdictPass, Headline: out.Description, Version: "v1.2.3", Base: "4c2eaea1f2b3"}.Render()
 	if out.Body != want {
 		t.Errorf("Body =\n%s\nwant\n%s", out.Body, want)
 	}
@@ -51,18 +52,18 @@ func TestComposeReplyExplainsTheStandingVerdict(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		status   *clearance.Status
-		verdict  ui.Verdict
+		verdict  contract.Verdict
 		headline string
 	}{
-		{"none published", nil, ui.VerdictRefer, "no verdict has been published for this revision yet"},
+		{"none published", nil, contract.VerdictRefer, "no verdict has been published for this revision yet"},
 		{"referred", &clearance.Status{State: clearance.StatePending, Description: "referred — comment /lydite clear"},
-			ui.VerdictRefer, "referred — comment /lydite clear"},
+			contract.VerdictRefer, "referred — comment /lydite clear"},
 		{"exempt", &clearance.Status{State: clearance.StateSuccess, Description: "exempt: docs"},
-			ui.VerdictPass, "exempt: docs"},
+			contract.VerdictPass, "exempt: docs"},
 		{"failing", &clearance.Status{State: clearance.StateFailure, Description: "not isolated"},
-			ui.VerdictFail, "not isolated"},
+			contract.VerdictFail, "not isolated"},
 		{"errored", &clearance.Status{State: clearance.StateError, Description: "no verdict reached"},
-			ui.VerdictRefer, "no verdict reached"},
+			contract.VerdictRefer, "no verdict reached"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := ComposeReply(context.Background(), ComposeReplyIn{
@@ -109,7 +110,7 @@ func TestComposeReplyRefusesWithTheReasonAndAWayForward(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ComposeReply: %v", err)
 			}
-			want := ui.Comment{Verdict: ui.VerdictRefer, Headline: c.want, Version: "v1.2.3", Base: "4c2eaea1f2b3"}.Render()
+			want := ui.Comment{Verdict: contract.VerdictRefer, Headline: c.want, Version: "v1.2.3", Base: "4c2eaea1f2b3"}.Render()
 			if out.Headline != c.want || out.Body != want {
 				t.Errorf("reply = %q / %q, want %q / %q", out.Headline, out.Body, c.want, want)
 			}
@@ -176,10 +177,10 @@ func TestComposeReplyProposesTheEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ui.Comment{
-		Verdict:  ui.VerdictRefer,
+		Verdict:  contract.VerdictRefer,
 		Headline: wantHeadline,
 		Sections: []ui.CommentSection{{
-			Status:  ui.StatusRefer,
+			Status:  contract.StatusRefer,
 			Title:   "proposed exemption",
 			Summary: "moved-sources",
 			Details: []ui.CommentDetail{{Lines: lines}},

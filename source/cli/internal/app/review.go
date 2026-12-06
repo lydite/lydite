@@ -11,6 +11,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	reviewflow "lydite/lydite/internal/flows/review"
 	"lydite/lydite/internal/referral"
@@ -139,7 +140,7 @@ func runReviewFlow(ctx context.Context, stdout, stderr io.Writer, p reviewflow.P
 	}
 	if dirty.Dirty {
 		report.Add(ui.Row{
-			Status: ui.StatusUnmeasured,
+			Status: contract.StatusUnmeasured,
 			Label:  "uncommitted changes",
 			Value:  "not included in this verdict",
 		})
@@ -206,7 +207,7 @@ func (commandScanReader) ReadScan(reports string) ([]reviewdecision.GateRow, err
 	}
 	rows := make([]reviewdecision.GateRow, 0, len(doc.Rows))
 	for _, row := range doc.Rows {
-		rows = append(rows, reviewdecision.GateRow{Label: row.Label, Passed: row.Status == ui.StatusPass})
+		rows = append(rows, reviewdecision.GateRow{Label: row.Label, Passed: row.Status == contract.StatusPass})
 	}
 	return rows, nil
 }
@@ -224,11 +225,11 @@ func capped(items []string) []string {
 // rowStatus renders each status reviewdecision decides as exactly one row
 // status, so the report's verdict is folded over the same answers the
 // decision's own verdict is.
-var rowStatus = map[reviewdecision.Status]ui.Status{
-	reviewdecision.StatusPass:      ui.StatusPass,
-	reviewdecision.StatusRefer:     ui.StatusRefer,
-	reviewdecision.StatusFail:      ui.StatusFail,
-	reviewdecision.StatusNonVoting: ui.StatusUnmeasured,
+var rowStatus = map[reviewdecision.Status]contract.Status{
+	reviewdecision.StatusPass:      contract.StatusPass,
+	reviewdecision.StatusRefer:     contract.StatusRefer,
+	reviewdecision.StatusFail:      contract.StatusFail,
+	reviewdecision.StatusNonVoting: contract.StatusUnmeasured,
 }
 
 // addOutcomeRows renders every outcome reviewdecision.Decide reached, in its
@@ -275,7 +276,7 @@ func addOutcomeRows(report *ui.Report, outcomes []reviewdecision.Outcome) error 
 
 // bundlingRow is the exemptions file changed alongside other paths: a gate,
 // not a referral, because the author clears it by splitting the change.
-func bundlingRow(o reviewdecision.Outcome, status ui.Status) ui.Row {
+func bundlingRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 	return ui.Row{
 		Status: status,
 		Label:  "exemption change not isolated",
@@ -312,7 +313,7 @@ func addDisqualificationRows(report *ui.Report, run []reviewdecision.Outcome) {
 // change, or something covered it and a disqualifier vetoed the match — since
 // those have completely different remedies, and only one of them is a remedy
 // the author can apply.
-func referralRow(o reviewdecision.Outcome, status ui.Status) ui.Row {
+func referralRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 	d := o.Decision
 	switch {
 	case o.Status != reviewdecision.StatusPass:

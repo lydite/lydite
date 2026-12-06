@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"lydite/lydite/internal/contract"
 	"strings"
 	"testing"
 )
 
 func TestTheStandingCommentCarriesTheMarkerSoItCanBeFoundAgain(t *testing.T) {
-	body := Comment{Standing: true, Verdict: VerdictRefer, Version: "v0.3.0"}.Render()
+	body := Comment{Standing: true, Verdict: contract.VerdictRefer, Version: "v0.3.0"}.Render()
 	if !strings.Contains(body, Marker) {
 		t.Fatal("the comment carries no marker, so the next run cannot find it to edit")
 	}
@@ -17,7 +18,7 @@ func TestTheStandingCommentCarriesTheMarkerSoItCanBeFoundAgain(t *testing.T) {
 // marker search — which takes the first body that matches — and edited in
 // place of the verdict it is answering about.
 func TestAReplyDoesNotCarryTheStandingMarker(t *testing.T) {
-	body := Comment{Verdict: VerdictPass, Headline: "cleared by @someone"}.Render()
+	body := Comment{Verdict: contract.VerdictPass, Headline: "cleared by @someone"}.Render()
 	if strings.Contains(body, Marker) {
 		t.Fatalf("a reply carries the standing marker, so a later run would edit it:\n%s", body)
 	}
@@ -26,7 +27,7 @@ func TestAReplyDoesNotCarryTheStandingMarker(t *testing.T) {
 // The App is the identity now, so a mark above the verdict restates the
 // byline and spends a row doing it.
 func TestCommentCarriesNoLogo(t *testing.T) {
-	body := Comment{Verdict: VerdictPass}.Render()
+	body := Comment{Verdict: contract.VerdictPass}.Render()
 	for _, unwanted := range []string{"<img", "raw.githubusercontent.com"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("the comment still carries a logo (%s):\n%s", unwanted, body)
@@ -36,10 +37,10 @@ func TestCommentCarriesNoLogo(t *testing.T) {
 
 // A reader who takes only the first line must still have taken the answer.
 func TestTheStatusIsTheFirstThingRendered(t *testing.T) {
-	for verdict, want := range map[Verdict]string{
-		VerdictPass:  "Success",
-		VerdictFail:  "Failure",
-		VerdictRefer: "Needs attention",
+	for verdict, want := range map[contract.Verdict]string{
+		contract.VerdictPass:  "Success",
+		contract.VerdictFail:  "Failure",
+		contract.VerdictRefer: "Needs attention",
 	} {
 		body := Comment{Verdict: verdict, Headline: "something happened"}.Render()
 		lines := strings.Split(strings.TrimPrefix(body, Marker+"\n"), "\n")
@@ -55,7 +56,7 @@ func TestTheStatusIsTheFirstThingRendered(t *testing.T) {
 // The explanation sits under the status, not beside it: one line saying what
 // the heading means for this change.
 func TestTheHeadlineFollowsTheStatusOnItsOwnLine(t *testing.T) {
-	body := Comment{Verdict: VerdictRefer, Headline: "referral needs a human"}.Render()
+	body := Comment{Verdict: contract.VerdictRefer, Headline: "referral needs a human"}.Render()
 	if !strings.Contains(body, "Needs attention\n\nreferral needs a human\n") {
 		t.Fatalf("the headline is not on its own line under the status:\n%s", body)
 	}
@@ -65,28 +66,28 @@ func TestTheHeadlineFollowsTheStatusOnItsOwnLine(t *testing.T) {
 // borrow the failure's colour. Unmeasured must not borrow the referral's
 // either: "nobody looked" is not "somebody must".
 func TestEveryStatusThatReadsDifferentlyLooksDifferent(t *testing.T) {
-	seen := map[string]Status{}
-	for _, s := range []Status{StatusPass, StatusFail, StatusRefer, StatusUnmeasured, StatusContext} {
+	seen := map[string]contract.Status{}
+	for _, s := range []contract.Status{contract.StatusPass, contract.StatusFail, contract.StatusRefer, contract.StatusUnmeasured, contract.StatusContext} {
 		got := mark(s)
 		if prior, ok := seen[got]; ok && prior != s {
 			t.Errorf("%s and %s share the mark %q", prior, s, got)
 		}
 		seen[got] = s
 	}
-	if mark(StatusRefer) == mark(StatusFail) {
+	if mark(contract.StatusRefer) == mark(contract.StatusFail) {
 		t.Error("a referral borrows the failure's mark")
 	}
-	if mark(StatusUnmeasured) == mark(StatusRefer) {
+	if mark(contract.StatusUnmeasured) == mark(contract.StatusRefer) {
 		t.Error("an unmeasured gate borrows the referral's mark")
 	}
 }
 
 func TestCommentRendersTheVerdictAndEachSection(t *testing.T) {
 	body := Comment{
-		Verdict:  VerdictFail,
+		Verdict:  contract.VerdictFail,
 		Headline: "test did not pass",
 		Sections: []CommentSection{{
-			Status:  StatusFail,
+			Status:  contract.StatusFail,
 			Title:   "test",
 			Summary: "1 failed, 2 passed",
 			Rows: []CommentRow{
@@ -121,11 +122,11 @@ func TestCommentRendersTheVerdictAndEachSection(t *testing.T) {
 // A reader arriving at a red comment must see what failed without a click,
 // while the concerns that passed stay one line each.
 func TestAFailingSectionOpensItselfAndAPassingOneDoesNot(t *testing.T) {
-	failing := Comment{Sections: []CommentSection{{Status: StatusFail, Title: "test"}}}.Render()
+	failing := Comment{Sections: []CommentSection{{Status: contract.StatusFail, Title: "test"}}}.Render()
 	if !strings.Contains(failing, "<details open>") {
 		t.Errorf("a failing section is shut:\n%s", failing)
 	}
-	passing := Comment{Sections: []CommentSection{{Status: StatusPass, Title: "scan"}}}.Render()
+	passing := Comment{Sections: []CommentSection{{Status: contract.StatusPass, Title: "scan"}}}.Render()
 	if strings.Contains(passing, "<details open>") {
 		t.Errorf("a passing section opened itself:\n%s", passing)
 	}
@@ -134,7 +135,7 @@ func TestAFailingSectionOpensItselfAndAPassingOneDoesNot(t *testing.T) {
 // A referral is what the comment exists to surface to a human, so it opens
 // for the same reason a failure does.
 func TestAReferredSectionOpensItself(t *testing.T) {
-	body := Comment{Sections: []CommentSection{{Status: StatusRefer, Title: "referral"}}}.Render()
+	body := Comment{Sections: []CommentSection{{Status: contract.StatusRefer, Title: "referral"}}}.Render()
 	if !strings.Contains(body, "<details open>") {
 		t.Fatalf("a referred section is shut:\n%s", body)
 	}
@@ -145,7 +146,7 @@ func TestAReferredSectionOpensItself(t *testing.T) {
 // request reads green while the gate that would have failed it never ran.
 func TestASectionWithNoRowsIsStillRendered(t *testing.T) {
 	body := Comment{Sections: []CommentSection{{
-		Status: StatusUnmeasured, Title: "scan", Summary: "no report document",
+		Status: contract.StatusUnmeasured, Title: "scan", Summary: "no report document",
 	}}}.Render()
 	if !strings.Contains(body, "<b>scan</b>") {
 		t.Fatalf("an unmeasured section was dropped:\n%s", body)
@@ -160,7 +161,7 @@ func TestASectionWithNoRowsIsStillRendered(t *testing.T) {
 // every column after it; a newline would end the table.
 func TestCommentCellsCannotBreakTheTable(t *testing.T) {
 	body := Comment{
-		Verdict: VerdictRefer,
+		Verdict: contract.VerdictRefer,
 		Sections: []CommentSection{{
 			Title: "referral",
 			Rows:  []CommentRow{{Check: "a | b", Result: "one\ntwo"}},
@@ -186,7 +187,7 @@ func TestCommentCellsCannotBreakTheTable(t *testing.T) {
 // a test failure render as markdown.
 func TestCapturedOutputCannotCloseItsOwnFence(t *testing.T) {
 	body := Comment{Sections: []CommentSection{{
-		Status:  StatusFail,
+		Status:  contract.StatusFail,
 		Title:   "test",
 		Details: []CommentDetail{{Lines: []string{"```", "## not a heading"}}},
 	}}}.Render()
@@ -198,7 +199,7 @@ func TestCapturedOutputCannotCloseItsOwnFence(t *testing.T) {
 // Nothing can yet establish that a run matches the reader's local one, so
 // the footer must not say so.
 func TestCommentDoesNotClaimParityItCannotEstablish(t *testing.T) {
-	body := Comment{Verdict: VerdictPass, Version: "v0.3.0", Base: "abc1234"}.Render()
+	body := Comment{Verdict: contract.VerdictPass, Version: "v0.3.0", Base: "abc1234"}.Render()
 	if strings.Contains(body, "same as your local run") {
 		t.Fatal("the footer claims parity that nothing verifies")
 	}
@@ -206,8 +207,8 @@ func TestCommentDoesNotClaimParityItCannotEstablish(t *testing.T) {
 
 // The three verdicts read differently on purpose.
 func TestEachVerdictHasItsOwnTitle(t *testing.T) {
-	seen := map[string]Verdict{}
-	for _, v := range []Verdict{VerdictPass, VerdictFail, VerdictRefer} {
+	seen := map[string]contract.Verdict{}
+	for _, v := range []contract.Verdict{contract.VerdictPass, contract.VerdictFail, contract.VerdictRefer} {
 		got := title(v)
 		if prior, ok := seen[got]; ok {
 			t.Fatalf("%s and %s share the title %q", prior, v, got)
@@ -220,19 +221,19 @@ func TestEachVerdictHasItsOwnTitle(t *testing.T) {
 // the row that wants acting on to find them.
 func TestARowThatWantsAttentionIsMarkedAndEmphasised(t *testing.T) {
 	body := Comment{Sections: []CommentSection{{
-		Status: StatusFail,
+		Status: contract.StatusFail,
 		Title:  "test",
 		Rows: []CommentRow{
-			{Status: StatusPass, Check: "test(cli)", Result: "passed"},
-			{Status: StatusFail, Check: "test(web)", Result: "failed"},
+			{Status: contract.StatusPass, Check: "test(cli)", Result: "passed"},
+			{Status: contract.StatusFail, Check: "test(web)", Result: "failed"},
 		},
 	}}}.Render()
 
-	if !strings.Contains(body, "| "+mark(StatusFail)+" | test(web) | **failed** |") {
+	if !strings.Contains(body, "| "+mark(contract.StatusFail)+" | test(web) | **failed** |") {
 		t.Errorf("the failing row is neither marked nor emphasised:\n%s", body)
 	}
 	// Emphasising every row emphasises none.
-	if !strings.Contains(body, "| "+mark(StatusPass)+" | test(cli) | passed |") {
+	if !strings.Contains(body, "| "+mark(contract.StatusPass)+" | test(cli) | passed |") {
 		t.Errorf("the passing row was emphasised too:\n%s", body)
 	}
 }

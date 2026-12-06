@@ -180,7 +180,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 	case err != nil:
 		return unexaminedRow(label, "the tests this change introduces could not be read: "+err.Error()), nil
 	case len(tests) == 0:
-		return ui.Row{Status: ui.StatusPass, Label: label, Value: "no new tests"}, nil
+		return ui.Row{Status: contract.StatusPass, Label: label, Value: "no new tests"}, nil
 	case inv.JUnitReport == "":
 		return unexaminedRow(label, "the suite wrote no test report, so no first outcome could be read"), nil
 	}
@@ -318,7 +318,7 @@ func (g *FlakyGate) Report(own []component.Component) ([]ui.Row, []contract.Find
 		case ok:
 			rows = append(rows, row)
 		case !g.requested:
-			rows = append(rows, ui.Row{Status: ui.StatusContext, Label: FlakyLabel(c.Name),
+			rows = append(rows, ui.Row{Status: contract.StatusContext, Label: FlakyLabel(c.Name),
 				Value: "not gated — --gate-flaky reruns the tests a change introduces"})
 		default:
 			rows = append(rows, unexaminedRow(FlakyLabel(c.Name), "the component's suite did not run, so there was nothing to rerun"))
@@ -369,10 +369,10 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 	row := ui.Row{Label: label, Detail: detail}
 	switch {
 	case disagreed > 0:
-		row.Status = ui.StatusFail
+		row.Status = contract.StatusFail
 		row.Value = fmt.Sprintf("%d of %d new test(s) disagreed between two runs", disagreed, len(results))
 	case unmeasured == len(results):
-		row.Status = ui.StatusUnmeasured
+		row.Status = contract.StatusUnmeasured
 		row.Value = fmt.Sprintf("not examined — none of the %d new test(s) could be measured", len(results))
 	case unmeasured > 0:
 		// Some agreed and none disagreed, but a test this run could not run
@@ -381,10 +381,10 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 		// would count a test that was never actually rerun among the ones
 		// that were, and a gate that examined part of the change must not
 		// render as one that examined all of it.
-		row.Status = ui.StatusUnmeasured
+		row.Status = contract.StatusUnmeasured
 		row.Value = fmt.Sprintf("%d of %d new test(s) could not be measured", unmeasured, len(results))
 	default:
-		row.Status = ui.StatusPass
+		row.Status = contract.StatusPass
 		row.Value = fmt.Sprintf("%d new test(s), 2 runs each", len(results))
 	}
 	return row, found
@@ -479,5 +479,5 @@ func componentPaths(dir string, changed []string) []string {
 
 // unexaminedRow is a gate that examined nothing, with the cause beside it.
 func unexaminedRow(label, why string) ui.Row {
-	return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "not examined — " + why}
+	return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not examined — " + why}
 }

@@ -351,8 +351,8 @@ func TestAnUnmeasuredRowStillSaysWhenAMutantHeldOutputOpen(t *testing.T) {
 	}}
 	row, findings := mutationRow(mutationLabel("app"), "app", "app", testLog(t),
 		mutation.Summary{Unviable: 1}, results, nil, time.Second)
-	if row.Status != ui.StatusUnmeasured {
-		t.Fatalf("status = %q, want %q", row.Status, ui.StatusUnmeasured)
+	if row.Status != contract.StatusUnmeasured {
+		t.Fatalf("status = %q, want %q", row.Status, contract.StatusUnmeasured)
 	}
 	if findings != nil {
 		t.Errorf("an unmeasured row reports findings: %v", findings)
@@ -480,13 +480,13 @@ func rowNamed(doc ui.Document, label string) (ui.Row, bool) {
 // never mutated.
 func TestAComponentNoShardMutatedFailsTheFold(t *testing.T) {
 	root := mergeRepo(t)
-	only := mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"})
+	only := mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"})
 
 	doc, err := runMutationMerge(t, root, only)
 	if err == nil {
 		t.Error("the fold passed over a component no shard reported")
 	}
-	if doc.Verdict != ui.VerdictFail {
+	if doc.Verdict != contract.VerdictFail {
 		t.Errorf("verdict is %q, want fail", doc.Verdict)
 	}
 	shards, ok := rowNamed(doc, "shards")
@@ -502,8 +502,8 @@ func TestAComponentNoShardMutatedFailsTheFold(t *testing.T) {
 // consumer keying rows by label picks one of two answers.
 func TestAComponentTwoShardsMutatedFailsTheFold(t *testing.T) {
 	root := mergeRepo(t)
-	killed := ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"}
-	other := ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 2s"}
+	killed := ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"}
+	other := ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 2s"}
 
 	doc, err := runMutationMerge(t, root, mutationShard(t, killed, other), mutationShard(t, killed))
 	if err == nil {
@@ -524,8 +524,8 @@ func TestAComponentTwoShardsMutatedFailsTheFold(t *testing.T) {
 func TestTheFoldSumsTheShardsScoresAndGatesNothing(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "7 of 8 mutant(s) killed in 1m30s"}),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "7 of 8 mutant(s) killed in 1m30s"}),
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
 	}
@@ -533,7 +533,7 @@ func TestTheFoldSumsTheShardsScoresAndGatesNothing(t *testing.T) {
 	if !ok {
 		t.Fatal("the fold emitted no summary row")
 	}
-	if summary.Status != ui.StatusContext {
+	if summary.Status != contract.StatusContext {
 		t.Errorf("the summary is %q; it gates nothing", summary.Status)
 	}
 	want := "10 of 11 mutant(s) killed across 2 component(s)"
@@ -543,7 +543,7 @@ func TestTheFoldSumsTheShardsScoresAndGatesNothing(t *testing.T) {
 	if strings.Join(summary.Detail, " ") != "no shard recorded how long its components took" {
 		t.Errorf("the summary's detail is %v, want it to say why there is no time", summary.Detail)
 	}
-	if doc.Verdict != ui.VerdictPass {
+	if doc.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q, want pass", doc.Verdict)
 	}
 }
@@ -557,10 +557,10 @@ func TestTheFoldTakesTheElapsedTimeFromTheCountsAndNotTheProse(t *testing.T) {
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m0s"}),
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m0s"}),
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 1m0s"}))
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 1m0s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
 	}
@@ -580,10 +580,10 @@ func TestAShardThatRecordedNoElapsedTimeIsNotCountedAtNought(t *testing.T) {
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m30s"}),
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m30s"}),
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
 	}
@@ -617,10 +617,10 @@ func TestTheFoldSumsTheShardsCountsIncludingAShardThatRanNothing(t *testing.T) {
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, Unviable: 2, ElapsedSeconds: 90}}},
-			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
+			ui.Row{Status: contract.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
 		countsShard(t,
 			contract.Mutants{Tree: "abc"},
-			ui.Row{Status: ui.StatusContext, Label: mutationLabel("b"), Value: "mutation is off for this component"}))
+			ui.Row{Status: contract.StatusContext, Label: mutationLabel("b"), Value: "mutation is off for this component"}))
 	if err == nil {
 		t.Error("a survivor did not fail the fold")
 	}
@@ -639,7 +639,7 @@ func TestTheFoldSumsTheShardsCountsIncludingAShardThatRanNothing(t *testing.T) {
 	// responsible for a component that opted out, and refusing its document
 	// would make an opt-out anywhere in the matrix a fold that cannot complete.
 	shards, _ := rowNamed(doc, "shards")
-	if shards.Status != ui.StatusPass {
+	if shards.Status != contract.StatusPass {
 		t.Errorf("the shards row is %+v, want the shard that ran nothing folded in", shards)
 	}
 }
@@ -654,10 +654,10 @@ func TestTheFoldCountsAComponentWhoseMutantsSaidNothing(t *testing.T) {
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
-			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
+			ui.Row{Status: contract.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Unviable: 3, ElapsedSeconds: 30}}},
-			ui.Row{Status: ui.StatusUnmeasured, Label: mutationLabel("b"),
+			ui.Row{Status: contract.StatusUnmeasured, Label: mutationLabel("b"),
 				Value: "3 mutant(s), none of which says anything about the suite: 3 did not compile"}))
 	if err == nil {
 		t.Error("a survivor did not fail the fold")
@@ -678,8 +678,8 @@ func TestAShardWithNoCountsIsReadBackFromItsRows(t *testing.T) {
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
 			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
-			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+			ui.Row{Status: contract.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
 		t.Error("a survivor did not fail the fold")
 	}
@@ -698,17 +698,17 @@ func TestAShardWithNoCountsIsReadBackFromItsRows(t *testing.T) {
 // absent, the fold would answer from the prose while the row still read `pass`.
 func TestAShardWhoseCountsWillNotParseFailsItsRow(t *testing.T) {
 	root := mergeRepo(t)
-	broken := mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 10s"})
+	broken := mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 10s"})
 	if err := os.WriteFile(filepath.Join(broken, mutantsName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := runMutationMerge(t, root, broken,
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
 		t.Error("a shard whose counts would not parse passed the fold")
 	}
 	row, ok := rowNamed(doc, "read("+broken+")")
-	if !ok || row.Status != ui.StatusFail {
+	if !ok || row.Status != contract.StatusFail {
 		t.Fatalf("the shard's row is %+v, want a failure naming what could not be read", row)
 	}
 	// The score is still reported, from the prose: the shard rendered a
@@ -726,14 +726,14 @@ func TestShardsThatMutatedDifferentTreesDoNotFold(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t, contract.Mutants{Tree: "aaaaaaaaaaaa", Components: map[string]contract.MutantCounts{"a": {Killed: 4}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 10s"}),
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 10s"}),
 		countsShard(t, contract.Mutants{Tree: "bbbbbbbbbbbb", Components: map[string]contract.MutantCounts{"b": {Killed: 3}}},
-			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+			ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
 		t.Error("shards of two trees folded into one run")
 	}
 	row, _ := rowNamed(doc, "shards")
-	if row.Status != ui.StatusFail || !strings.Contains(strings.Join(row.Detail, "\n"), "different trees") {
+	if row.Status != contract.StatusFail || !strings.Contains(strings.Join(row.Detail, "\n"), "different trees") {
 		t.Errorf("the shards row is %+v, want it to name the disagreement", row)
 	}
 }
@@ -743,14 +743,14 @@ func TestShardsThatMutatedDifferentTreesDoNotFold(t *testing.T) {
 func TestASurvivorInAShardFailsTheFold(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
-		mutationShard(t, ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m0s",
+		mutationShard(t, ui.Row{Status: contract.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m0s",
 			Detail: []string{"a.go:3:2: negate-conditional (\"<\" -> \">=\")"}}),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
 		t.Error("a survivor did not fail the fold")
 	}
 	row, ok := rowNamed(doc, mutationLabel("a"))
-	if !ok || row.Status != ui.StatusFail {
+	if !ok || row.Status != contract.StatusFail {
 		t.Fatalf("the survivor's row did not survive the fold: %+v", row)
 	}
 	if len(row.Detail) == 0 {
@@ -768,10 +768,10 @@ func TestASurvivorInAShardFailsTheFold(t *testing.T) {
 // to one shard's copy.
 func TestARowTheFoldHasNoRuleForIsCarried(t *testing.T) {
 	root := mergeRepo(t)
-	odd := ui.Row{Status: ui.StatusContext, Label: "toolchain", Value: "go 1.26.6"}
+	odd := ui.Row{Status: contract.StatusContext, Label: "toolchain", Value: "go 1.26.6"}
 	doc, err := runMutationMerge(t, root,
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}, odd),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"}, odd))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}, odd),
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"}, odd))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
 	}
@@ -786,9 +786,9 @@ func TestARowTheFoldHasNoRuleForIsCarried(t *testing.T) {
 	}
 	// And a disagreement is shown rather than arbitrated.
 	doc, _ = runMutationMerge(t, root,
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}, odd),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"},
-			ui.Row{Status: ui.StatusContext, Label: "toolchain", Value: "go 1.25.0"}))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}, odd),
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"},
+			ui.Row{Status: contract.StatusContext, Label: "toolchain", Value: "go 1.25.0"}))
 	carried = 0
 	for _, r := range doc.Rows {
 		if r.Label == "toolchain" {
@@ -848,10 +848,10 @@ func TestARepositoryDeclaringNoComponentIsReported(t *testing.T) {
 		t.Fatalf("the run failed rather than reporting: %v", err)
 	}
 	row, ok := rowNamed(doc, "mutation")
-	if !ok || row.Status != ui.StatusUnmeasured {
+	if !ok || row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want an unmeasured mutation row", row)
 	}
-	if doc.Verdict != ui.VerdictPass {
+	if doc.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q; nothing was declared, which is not a failure", doc.Verdict)
 	}
 }
@@ -871,10 +871,10 @@ func TestADeclinedRunWritesOneRowAndTouchesNoComponent(t *testing.T) {
 		t.Fatalf("rows = %+v, want exactly one", doc.Rows)
 	}
 	row := doc.Rows[0]
-	if row.Status != ui.StatusDeclined || row.Label != "mutation" || row.Value != "declined for this run" {
+	if row.Status != contract.StatusDeclined || row.Label != "mutation" || row.Value != "declined for this run" {
 		t.Errorf("row = %+v, want the declined row ADR 0044 describes", row)
 	}
-	if doc.Verdict != ui.VerdictPass {
+	if doc.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q; a declined run is not a failure", doc.Verdict)
 	}
 
@@ -884,7 +884,7 @@ func TestADeclinedRunWritesOneRowAndTouchesNoComponent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no document was written to the report directory: %v", err)
 	}
-	if len(written.Rows) != 1 || written.Rows[0].Status != ui.StatusDeclined {
+	if len(written.Rows) != 1 || written.Rows[0].Status != contract.StatusDeclined {
 		t.Errorf("written document rows = %+v, want the one declined row", written.Rows)
 	}
 }
@@ -903,7 +903,7 @@ func TestADeclinedMutationDocumentRendersAsADeclinedSection(t *testing.T) {
 	if len(comment.Sections) != 1 {
 		t.Fatalf("sections = %+v, want exactly the mutation section", comment.Sections)
 	}
-	if got := comment.Sections[0].Status; got != ui.StatusDeclined {
+	if got := comment.Sections[0].Status; got != contract.StatusDeclined {
 		t.Errorf("section status = %q, want declined", got)
 	}
 }
@@ -955,7 +955,7 @@ func TestAnOptedOutComponentIsReportedByARealRun(t *testing.T) {
 	if !ok {
 		t.Fatal("the opted-out component took no row, so a fold could not tell it from a shard that died")
 	}
-	if row.Status != ui.StatusContext {
+	if row.Status != contract.StatusContext {
 		t.Errorf("row is %q, want context — the amber tag is for a gate that could not run", row.Status)
 	}
 	if _, ok := rowNamed(doc, "mutation"); !ok {
@@ -993,7 +993,7 @@ func TestTheSummaryCountsOnlyWhatRan(t *testing.T) {
 		{summary: mutation.Summary{Killed: 99}, elapsed: time.Hour, ran: false},
 	}
 	row := mutationSummaryRow(results)
-	if row.Status != ui.StatusContext {
+	if row.Status != contract.StatusContext {
 		t.Errorf("the summary is %q; it gates nothing", row.Status)
 	}
 	want := "10 of 11 mutant(s) killed across 2 component(s) in 2m0s"
@@ -1020,10 +1020,10 @@ func TestTheSummaryCountsOnlyWhatRan(t *testing.T) {
 func TestRowsInterleaveIntoDeclarationOrder(t *testing.T) {
 	declared := []component.Component{{Name: "a"}, {Name: "b"}, {Name: "c"}}
 	ran := []ui.Row{
-		{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "ran"},
-		{Status: ui.StatusPass, Label: mutationLabel("c"), Value: "ran"},
+		{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "ran"},
+		{Status: contract.StatusPass, Label: mutationLabel("c"), Value: "ran"},
 	}
-	skipped := map[string]ui.Row{"b": {Status: ui.StatusUnmeasured, Label: mutationLabel("b"), Value: "not affected"}}
+	skipped := map[string]ui.Row{"b": {Status: contract.StatusUnmeasured, Label: mutationLabel("b"), Value: "not affected"}}
 
 	rep := ui.NewReport("mutation")
 	addRows(rep, ran, declared, skipped, mutationLabel)
@@ -1206,7 +1206,7 @@ func TestDeeper(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row for the component: %+v", doc.Rows)
 	}
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v, want a pass", row)
 	}
 	if !strings.Contains(row.Value, "mutant(s) killed") {
@@ -1231,7 +1231,7 @@ func TestDeeperIsCalledAndNothingIsAsserted(t *testing.T) {
 		t.Fatalf("a survivor did not fail the run: %+v", doc.Rows)
 	}
 	row, _ := rowNamed(doc, mutationLabel("app"))
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v, want a failure", row)
 	}
 	if !strings.Contains(row.Value, "survived") {
@@ -1268,7 +1268,7 @@ func TestDeeperIsCalledAndNothingIsAsserted(t *testing.T) {
 	row, _ := rowNamed(doc, mutationLabel("app"))
 	// Every mutant on that line is acknowledged, so nothing is left to say
 	// anything about the suite — unmeasured, never a pass.
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured: an acknowledged mutant measures nothing", row)
 	}
 	if !strings.Contains(row.Value, "declared equivalent (refers this change for review)") {
@@ -1295,7 +1295,7 @@ func TestADeclarationCoveringNoMutantIsCountedOnTheRow(t *testing.T) {
 	}
 	const note = "1 declaration(s) cover no mutant"
 	row, _ := rowNamed(doc, mutationLabel("app"))
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v, want a pass: the count gates nothing", row)
 	}
 	if !slices.Contains(row.Detail, note) {
@@ -1333,7 +1333,7 @@ func TestSomethingUnrelatedIsBroken(t *testing.T) {
 		t.Fatalf("a red baseline failed the mutation gate as well: %v", err)
 	}
 	row, _ := rowNamed(doc, mutationLabel("app"))
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured", row)
 	}
 	if !strings.Contains(row.Value, "baseline suite did not pass") {
@@ -1486,7 +1486,7 @@ func TestARowCarriesAnAsideAndALogOnlyWhenItHasThem(t *testing.T) {
 		t.Errorf("a row with no log names %q", row.Log)
 	}
 	unmeasured, _ := mutationRow(mutationLabel("app"), "app", "app", logged, mutation.Summary{Unviable: 2}, nil, nil, time.Second)
-	if unmeasured.Status != ui.StatusUnmeasured {
+	if unmeasured.Status != contract.StatusUnmeasured {
 		t.Fatalf("a run with an empty denominator is %q, want unmeasured", unmeasured.Status)
 	}
 	if !hasDetail(unmeasured, "full output: "+logged.Rel) || unmeasured.Log != logged.Rel {
@@ -1575,8 +1575,8 @@ func capturedStderr(t *testing.T, during func()) string {
 func TestEachComponentTakesOneRowInTheMutationFold(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}),
-		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"}))
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "1 of 1 mutant(s) killed in 1s"}),
+		mutationShard(t, ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "1 of 1 mutant(s) killed in 1s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
 	}
@@ -1627,11 +1627,11 @@ func TestOnlyAnAffectedComponentIsMutated(t *testing.T) {
 	if !ok {
 		t.Fatalf("the deselected component took no row: %+v", doc.Rows)
 	}
-	if web.Status != ui.StatusUnmeasured || web.Value != "not affected" {
+	if web.Status != contract.StatusUnmeasured || web.Value != "not affected" {
 		t.Errorf("web = %+v, want unmeasured/not affected", web)
 	}
 	app, ok := rowNamed(doc, mutationLabel("app"))
-	if !ok || app.Status != ui.StatusPass {
+	if !ok || app.Status != contract.StatusPass {
 		t.Fatalf("app = %+v, want the component the change touched to have run", app)
 	}
 	sel, ok := rowNamed(doc, "select")
@@ -1677,12 +1677,12 @@ func TestAffectedInterleavesASkippedComponentInDeclarationOrder(t *testing.T) {
 		if !ok {
 			t.Fatalf("the skipped component %s took no row", name)
 		}
-		if r.Status != ui.StatusUnmeasured || r.Value != "not affected" {
+		if r.Status != contract.StatusUnmeasured || r.Value != "not affected" {
 			t.Errorf("%s = %+v, want unmeasured/not affected", name, r)
 		}
 	}
 	app, ok := rowNamed(doc, mutationLabel("app"))
-	if !ok || app.Status != ui.StatusPass {
+	if !ok || app.Status != contract.StatusPass {
 		t.Fatalf("app = %+v, want the component the change touched to have run", app)
 	}
 }
@@ -1772,7 +1772,7 @@ func TestAnExplicitBaseSelectsTheComponentsItsMutantsCameFrom(t *testing.T) {
 	}
 	// The component the explicit base's range does not touch, and the one
 	// whose mutants that same range produced none of.
-	if app.Status != ui.StatusUnmeasured || app.Value != "not affected" {
+	if app.Status != contract.StatusUnmeasured || app.Value != "not affected" {
 		t.Errorf("app = %+v, want unmeasured/not affected — the range this run mutated does not touch it", app)
 	}
 	if _, ok := rowNamed(doc, mutationLabel("web")); !ok {
@@ -1848,7 +1848,7 @@ func TestABaselineThatWouldNotFitUnderTheMemoryBoundIsUnmeasured(t *testing.T) {
 		t.Fatalf("a bound nothing could run under failed the run rather than reporting it: %v", err)
 	}
 	row, ok := rowNamed(doc, mutationLabel("app"))
-	if !ok || row.Status != ui.StatusUnmeasured {
+	if !ok || row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want an unmeasured row naming the bound", row)
 	}
 	if !strings.Contains(row.Value, "leaves no room") {
@@ -1868,7 +1868,7 @@ func TestAFailingTeardownFailsAPassingComponentAndMasksNothing(t *testing.T) {
 		t.Fatalf("a teardown that failed left a passing component: %+v", doc.Rows)
 	}
 	row, _ := rowNamed(doc, mutationLabel("app"))
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v, want the teardown failure", row)
 	}
 	if !strings.Contains(row.Value, "teardown") {
@@ -1937,15 +1937,15 @@ func TestDeeperIsCalledAndNothingIsAsserted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a survivor failed a run that gates nothing: %v\n%+v", err, doc.Rows)
 	}
-	if doc.Verdict != ui.VerdictPass {
+	if doc.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q, want a pass: nothing here was gated", doc.Verdict)
 	}
 	row, ok := rowNamed(doc, mutationLabel("app"))
 	if !ok {
 		t.Fatalf("no row for the component: %+v", doc.Rows)
 	}
-	if row.Status != ui.StatusContext {
-		t.Fatalf("row = %+v, want %q", row, ui.StatusContext)
+	if row.Status != contract.StatusContext {
+		t.Fatalf("row = %+v, want %q", row, contract.StatusContext)
 	}
 	// Measured and recorded is the whole point of the run, so the numbers and
 	// the survivor are on the row a reader acts on.
@@ -1990,11 +1990,11 @@ func TestDeeper(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row for the component: %+v", doc.Rows)
 	}
-	if row.Status == ui.StatusPass {
+	if row.Status == contract.StatusPass {
 		t.Fatalf("a component nothing gated rendered a pass: %+v", row)
 	}
-	if row.Status != ui.StatusContext {
-		t.Fatalf("row = %+v, want %q", row, ui.StatusContext)
+	if row.Status != contract.StatusContext {
+		t.Fatalf("row = %+v, want %q", row, contract.StatusContext)
 	}
 	if !strings.Contains(row.Value, "mutant(s) killed") {
 		t.Errorf("value = %q, want the kill count", row.Value)
@@ -2016,7 +2016,7 @@ func TestSomethingUnrelatedIsBroken(t *testing.T) {
 		t.Fatalf("a red baseline failed the run: %v", err)
 	}
 	row, _ := rowNamed(doc, mutationLabel("app"))
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured — a red baseline measured nothing", row)
 	}
 	if !strings.Contains(row.Value, "baseline suite did not pass") {
@@ -2055,7 +2055,7 @@ func TestAComponentThatCouldNotRunFailsUnderNoGateToo(t *testing.T) {
 	kept := addMutationRows(rep, mutationstages.SelectAffectedOut{Selected: []component.Component{c}}, ran,
 		mutationReporting{limit: 1, noGate: true})
 	row, _ := rowNamed(documentOf(t, rep), mutationLabel("app"))
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v, want a failure", row)
 	}
 	if len(kept) != 0 {
@@ -2088,7 +2088,7 @@ func TestAGatingRunKeepsTheRowItMeasured(t *testing.T) {
 	if got := completedRow(failing, false); !reflect.DeepEqual(got, failing) {
 		t.Errorf("a gating run rendered %+v, want the row it measured, %+v", got, failing)
 	}
-	if completedRow(failing, false).Status != ui.StatusFail {
+	if completedRow(failing, false).Status != contract.StatusFail {
 		t.Error("a survivor stopped failing a run that gates")
 	}
 	passing, _ := mutationRow(mutationLabel("app"), "app", "app", testLog(t),
@@ -2101,7 +2101,7 @@ func TestAGatingRunKeepsTheRowItMeasured(t *testing.T) {
 	empty, _ := mutationRow(mutationLabel("app"), "app", "app", testLog(t),
 		mutation.Summary{Unviable: 2}, nil, nil, 12*time.Second)
 	for _, noGate := range []bool{true, false} {
-		if got := completedRow(empty, noGate); got.Status != ui.StatusUnmeasured {
+		if got := completedRow(empty, noGate); got.Status != contract.StatusUnmeasured {
 			t.Errorf("an empty denominator is %q under no-gate=%v, want unmeasured", got.Status, noGate)
 		}
 	}
@@ -2118,17 +2118,17 @@ func TestAGatingRunKeepsTheRowItMeasured(t *testing.T) {
 func TestATeardownFailureTakesOverAMeasurementAndNothingElse(t *testing.T) {
 	for _, c := range []struct {
 		kind   mutationstages.OutcomeKind
-		status ui.Status
+		status contract.Status
 		want   bool
 	}{
-		{mutationstages.KindCompleted, ui.StatusPass, true},
-		{mutationstages.KindCompleted, ui.StatusContext, true},
-		{mutationstages.KindCompleted, ui.StatusFail, false},
-		{mutationstages.KindCompleted, ui.StatusUnmeasured, false},
-		{mutationstages.KindBaselineFailed, ui.StatusUnmeasured, false},
-		{mutationstages.KindIncomplete, ui.StatusUnmeasured, true},
-		{mutationstages.KindIncomplete, ui.StatusContext, true},
-		{mutationstages.KindIncomplete, ui.StatusFail, false},
+		{mutationstages.KindCompleted, contract.StatusPass, true},
+		{mutationstages.KindCompleted, contract.StatusContext, true},
+		{mutationstages.KindCompleted, contract.StatusFail, false},
+		{mutationstages.KindCompleted, contract.StatusUnmeasured, false},
+		{mutationstages.KindBaselineFailed, contract.StatusUnmeasured, false},
+		{mutationstages.KindIncomplete, contract.StatusUnmeasured, true},
+		{mutationstages.KindIncomplete, contract.StatusContext, true},
+		{mutationstages.KindIncomplete, contract.StatusFail, false},
 	} {
 		if got := teardownFailureReplaces(c.kind, c.status); got != c.want {
 			t.Errorf("a teardown failure over a %s component's %q row = %v, want %v", c.kind, c.status, got, c.want)
@@ -2159,7 +2159,7 @@ func TestAComponentDeclaringNoSuiteIsNotScheduledForMutation(t *testing.T) {
 	if !ok {
 		t.Fatal("the component declaring no suite took no row")
 	}
-	if row.Status != ui.StatusUnmeasured || !strings.Contains(row.Value, noSuiteReason) {
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, noSuiteReason) {
 		t.Errorf("mutation(scripts) = %+v, want unmeasured, naming that it declares no suite", row)
 	}
 }
@@ -2261,7 +2261,7 @@ func mutationCompleted(name string, s mutation.Summary, results []mutation.Resul
 // mutationLifecycleFailure is a row a lifecycle helper decided, as the
 // Lifecycle hands it to the stage.
 func mutationLifecycleFailure(name, value, what string) ui.Row {
-	return ui.Row{Status: ui.StatusFail, Label: mutationLabel(name), Value: value,
+	return ui.Row{Status: contract.StatusFail, Label: mutationLabel(name), Value: value,
 		Detail: []string{what, "full output: " + mutationLogRel(name)}, Log: mutationLogRel(name)}
 }
 
@@ -2297,7 +2297,7 @@ func TestAMutationRunsOutcomesRenderAsOneReport(t *testing.T) {
 		sel          mutationstages.SelectAffectedOut
 		run          mutationstages.RunMutantsOut
 		how          mutationReporting
-		wantVerdict  ui.Verdict
+		wantVerdict  contract.Verdict
 		wantRows     []ui.Row
 		wantFindings []located
 		wantKept     []string
@@ -2339,21 +2339,21 @@ func TestAMutationRunsOutcomesRenderAsOneReport(t *testing.T) {
 				Suites:   3,
 			},
 			how:         mutationReporting{onlyAffected: true, declared: 4, limit: 4, summary: true},
-			wantVerdict: ui.VerdictFail,
+			wantVerdict: contract.VerdictFail,
 			wantRows: []ui.Row{
-				{Status: ui.StatusPass, Label: "select", Value: "3 of 4 affected",
+				{Status: contract.StatusPass, Label: "select", Value: "3 of 4 affected",
 					Detail: []string{"api: api/a.go", "web: depends on api", "worker: worker/src/b.ts"}},
-				{Status: ui.StatusPass, Label: "schedule", Value: "3 component(s), max 2 concurrent"},
-				{Status: ui.StatusFail, Label: "mutation(api)", Value: "1 of 3 mutant(s) survived in 12s",
+				{Status: contract.StatusPass, Label: "schedule", Value: "3 component(s), max 2 concurrent"},
+				{Status: contract.StatusFail, Label: "mutation(api)", Value: "1 of 3 mutant(s) survived in 12s",
 					Detail: []string{survivor.Mutant.String(), mutationRemedy, "full output: " + mutationLogRel("api")},
 					Log:    mutationLogRel("api")},
-				{Status: ui.StatusUnmeasured, Label: "mutation(docs)", Value: "not affected"},
+				{Status: contract.StatusUnmeasured, Label: "mutation(docs)", Value: "not affected"},
 				webTeardown,
-				{Status: ui.StatusUnmeasured, Label: "mutation(worker)",
+				{Status: contract.StatusUnmeasured, Label: "mutation(worker)",
 					Value: "not measured — preparing the worker directory: npm ci failed in worker; full output: " + mutationLogRel("worker")},
 				// The teardown took web's row and not its counts: its mutants
 				// said what they had to say before the teardown ran.
-				{Status: ui.StatusContext, Label: "mutation", Value: "6 of 7 mutant(s) killed across 2 component(s) in 42s"},
+				{Status: contract.StatusContext, Label: "mutation", Value: "6 of 7 mutant(s) killed across 2 component(s) in 42s"},
 			},
 			wantFindings: []located{{Row: "mutation(api)", Path: "api/a.go", Line: 3}},
 			wantKept:     []string{"api", "web"},
@@ -2377,10 +2377,10 @@ func TestAMutationRunsOutcomesRenderAsOneReport(t *testing.T) {
 				Suites:   2,
 			},
 			how:         mutationReporting{limit: 4, noGate: true},
-			wantVerdict: ui.VerdictFail,
+			wantVerdict: contract.VerdictFail,
 			wantRows: []ui.Row{
-				{Status: ui.StatusPass, Label: "schedule", Value: "2 component(s), max 2 concurrent"},
-				{Status: ui.StatusContext, Label: "mutation(a)", Value: "1 of 2 mutant(s) survived in 5s",
+				{Status: contract.StatusPass, Label: "schedule", Value: "2 component(s), max 2 concurrent"},
+				{Status: contract.StatusContext, Label: "mutation(a)", Value: "1 of 2 mutant(s) survived in 5s",
 					Detail: []string{survivor.Mutant.String(), mutationRemedy, "full output: " + mutationLogRel("a")},
 					Log:    mutationLogRel("a")},
 				bTeardown,
@@ -2412,18 +2412,18 @@ func TestAMutationRunsOutcomesRenderAsOneReport(t *testing.T) {
 				Interrupted: true,
 			},
 			how:         mutationReporting{limit: 2, summary: true},
-			wantVerdict: ui.VerdictFail,
+			wantVerdict: contract.VerdictFail,
 			wantRows: []ui.Row{
-				{Status: ui.StatusFail, Label: "schedule", Value: "interrupted after 3 of 5 component(s)"},
-				{Status: ui.StatusUnmeasured, Label: "mutation(a)", Value: "not completed",
+				{Status: contract.StatusFail, Label: "schedule", Value: "interrupted after 3 of 5 component(s)"},
+				{Status: contract.StatusUnmeasured, Label: "mutation(a)", Value: "not completed",
 					Detail: []string{"the run was interrupted before this component finished"}, Log: mutationLogRel("a")},
-				{Status: ui.StatusPass, Label: "mutation(b)", Value: "2 of 2 mutant(s) killed in 8s", Log: mutationLogRel("b")},
-				{Status: ui.StatusUnmeasured, Label: "mutation(c)", Value: "not completed",
+				{Status: contract.StatusPass, Label: "mutation(b)", Value: "2 of 2 mutant(s) killed in 8s", Log: mutationLogRel("b")},
+				{Status: contract.StatusUnmeasured, Label: "mutation(c)", Value: "not completed",
 					Detail: []string{"the run was interrupted before this component finished"}, Log: mutationLogRel("c")},
-				{Status: ui.StatusUnmeasured, Label: "mutation(d)", Value: "not run",
+				{Status: contract.StatusUnmeasured, Label: "mutation(d)", Value: "not run",
 					Detail: []string{"the run ended before this component started"}},
 				eServices,
-				{Status: ui.StatusContext, Label: "mutation", Value: "2 of 2 mutant(s) killed across 1 component(s) in 8s"},
+				{Status: contract.StatusContext, Label: "mutation", Value: "2 of 2 mutant(s) killed across 1 component(s) in 8s"},
 			},
 			wantKept: []string{"b"},
 		},
@@ -2494,23 +2494,23 @@ func TestAnInterruptedRunUnderNoGateWithdrawsWhatAGatingRunWould(t *testing.T) {
 	sel := mutationstages.SelectAffectedOut{Selected: []component.Component{
 		{Name: "a", Dir: "a"}, {Name: "b", Dir: "b"}, {Name: "c", Dir: "c"}, {Name: "d", Dir: "d"}}}
 	withdrawn := func(name string) ui.Row {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: mutationLabel(name), Value: "not completed",
+		return ui.Row{Status: contract.StatusUnmeasured, Label: mutationLabel(name), Value: "not completed",
 			Detail: []string{"the run was interrupted before this component finished"}, Log: mutationLogRel(name)}
 	}
-	killed := func(status ui.Status) ui.Row {
+	killed := func(status contract.Status) ui.Row {
 		return ui.Row{Status: status, Label: "mutation(b)", Value: "2 of 2 mutant(s) killed in 8s", Log: mutationLogRel("b")}
 	}
-	schedule := ui.Row{Status: ui.StatusFail, Label: "schedule", Value: "interrupted after 4 of 4 component(s)"}
-	summary := ui.Row{Status: ui.StatusContext, Label: "mutation", Value: "2 of 2 mutant(s) killed across 1 component(s) in 8s"}
+	schedule := ui.Row{Status: contract.StatusFail, Label: "schedule", Value: "interrupted after 4 of 4 component(s)"}
+	summary := ui.Row{Status: contract.StatusContext, Label: "mutation", Value: "2 of 2 mutant(s) killed across 1 component(s) in 8s"}
 
 	for _, c := range []struct {
 		name     string
 		noGate   bool
 		wantRows []ui.Row
 	}{
-		{name: "gating", wantRows: []ui.Row{schedule, withdrawn("a"), killed(ui.StatusPass), withdrawn("c"), withdrawn("d"), summary}},
+		{name: "gating", wantRows: []ui.Row{schedule, withdrawn("a"), killed(contract.StatusPass), withdrawn("c"), withdrawn("d"), summary}},
 		{name: "under --no-gate", noGate: true,
-			wantRows: []ui.Row{schedule, withdrawn("a"), killed(ui.StatusContext), withdrawn("c"), withdrawn("d"), summary}},
+			wantRows: []ui.Row{schedule, withdrawn("a"), killed(contract.StatusContext), withdrawn("c"), withdrawn("d"), summary}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rep := ui.NewReport("mutation")
@@ -2549,7 +2549,7 @@ func TestEachOutcomeKindIsItsOwnRow(t *testing.T) {
 		want    ui.Row
 	}{
 		mutationstages.KindNotRun: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)", Value: "not run",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)", Value: "not run",
 				Detail: []string{"the run ended before this component started"}},
 		},
 		mutationstages.KindBlocked: {
@@ -2557,64 +2557,64 @@ func TestEachOutcomeKindIsItsOwnRow(t *testing.T) {
 			want:    setup,
 		},
 		mutationstages.KindMutationOff: {
-			want: ui.Row{Status: ui.StatusContext, Label: "mutation(app)", Value: "mutation is off for this component",
+			want: ui.Row{Status: contract.StatusContext, Label: "mutation(app)", Value: "mutation is off for this component",
 				Detail: []string{"`mutation: false` in .lydite/components.yml"}},
 		},
 		mutationstages.KindRawCommand: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — the component declares a raw command, so lydite cannot derive the build-only and plain variants a mutant needs"},
 		},
 		mutationstages.KindInvocationFailed: {
 			outcome: mutationstages.ComponentOutcome{Err: errors.New("go-test needs a package pattern")},
-			want: ui.Row{Status: ui.StatusFail, Label: "mutation(app)", Value: "not runnable",
+			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "not runnable",
 				Detail: []string{"go-test needs a package pattern"}},
 		},
 		mutationstages.KindNoBackend: {
 			outcome: mutationstages.ComponentOutcome{Err: errors.New("lydite has no mutation backend for shell yet")},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — lydite has no mutation backend for shell yet"},
 		},
 		mutationstages.KindUntouched: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — this change touches no source this component is written in"},
 		},
 		mutationstages.KindNoCoverageReport: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — the runner's instrumented variant names no coverage report, so there are no executed lines to mutate"},
 		},
 		mutationstages.KindClearReportFailed: {
 			outcome: mutationstages.ComponentOutcome{Err: errors.New("remove cover.out: permission denied")},
-			want: ui.Row{Status: ui.StatusFail, Label: "mutation(app)", Value: "not runnable",
+			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "not runnable",
 				Detail: []string{"remove cover.out: permission denied", logged}, Log: logRel},
 		},
 		mutationstages.KindBaselineInterrupted: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — the run was interrupted before this component's baseline suite ran"},
 		},
 		mutationstages.KindBaselineFailed: {
 			outcome: mutationstages.ComponentOutcome{Output: "--- FAIL: TestDepth\nFAIL\n"},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value:  "not measured — the baseline suite did not pass, so nothing can be concluded about what a mutant would change",
 				Detail: []string{"--- FAIL: TestDepth", "FAIL", logged}, Log: logRel},
 		},
 		mutationstages.KindBaselineTooLarge: {
 			outcome: mutationstages.ComponentOutcome{Peak: 3 << 30, Bound: 4 << 30},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value:  "not measured — the baseline suite held 3221225472 byte(s), which leaves no room under the 4294967296 byte memory bound its mutants would run at",
 				Detail: []string{logged}, Log: logRel},
 		},
 		mutationstages.KindMeasureFailed: {
 			outcome: mutationstages.ComponentOutcome{Err: errors.New("no coverage report at app/cover.out")},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — no coverage report at app/cover.out"},
 		},
 		mutationstages.KindGenerateFailed: {
 			outcome: mutationstages.ComponentOutcome{Err: errors.New("a.go: syntax error")},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — a.go: syntax error"},
 		},
 		mutationstages.KindNothingToMutate: {
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value:  "not measured — no line this change touched is both mutable and reported as executed",
 				Detail: []string{logged}, Log: logRel},
 		},
@@ -2625,17 +2625,17 @@ func TestEachOutcomeKindIsItsOwnRow(t *testing.T) {
 		mutationstages.KindExecuteFailed: {
 			outcome: mutationstages.ComponentOutcome{Err: fmt.Errorf("preparing the worker directory: %w",
 				lifecycleRowError{mutationLifecycleFailure("app", "not prepared", "npm ci failed in app")})},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)",
 				Value: "not measured — preparing the worker directory: npm ci failed in app; " + logged},
 		},
 		mutationstages.KindCompleted: {
 			outcome: mutationstages.ComponentOutcome{Summary: mutation.Summary{Killed: 3}, Elapsed: 12 * time.Second},
-			want: ui.Row{Status: ui.StatusPass, Label: "mutation(app)", Value: "3 of 3 mutant(s) killed in 12s",
+			want: ui.Row{Status: contract.StatusPass, Label: "mutation(app)", Value: "3 of 3 mutant(s) killed in 12s",
 				Log: logRel},
 		},
 		mutationstages.KindIncomplete: {
 			outcome: mutationstages.ComponentOutcome{Summary: mutation.Summary{Killed: 1}, Measured: 1, Wanted: 3},
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)", Value: "1 of 3 measured, rerun to resume",
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)", Value: "1 of 3 measured, rerun to resume",
 				Detail: []string{"the run reached its deadline before every mutant had a verdict", logged}, Log: logRel},
 		},
 	}
@@ -2766,7 +2766,7 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 				o.Reused = 1
 				return o
 			}(),
-			want: ui.Row{Status: ui.StatusUnmeasured, Label: "mutation(app)", Value: progress, Log: logRel,
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)", Value: progress, Log: logRel,
 				Detail: []string{"the run reached its deadline before every mutant had a verdict",
 					"1 did not compile", "1 declaration(s) cover no mutant", "full output: " + logRel,
 					"1 of 2 verdicts reused"}},
@@ -2774,7 +2774,7 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 		{
 			name:    "a survivor was found",
 			outcome: mutationIncomplete("app", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 2, 5),
-			want: ui.Row{Status: ui.StatusFail, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
 				Detail: []string{progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel}},
 			wantFindings: 1,
 		},
@@ -2786,7 +2786,7 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 				return o
 			}(),
 			noGate: true,
-			want: ui.Row{Status: ui.StatusContext, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+			want: ui.Row{Status: contract.StatusContext, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
 				Detail: []string{progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel,
 					"2 of 2 verdicts reused"}},
 			wantFindings: 1,
@@ -2898,21 +2898,21 @@ func TestADeadlineKeepsTheSurvivorsFoundBeforeIt(t *testing.T) {
 	doc := documentOf(t, rep)
 
 	want := []ui.Row{
-		{Status: ui.StatusUnmeasured, Label: "schedule",
+		{Status: contract.StatusUnmeasured, Label: "schedule",
 			Value:  "reached the deadline with 3 of 4 component(s) started, 1 pair(s) serialised",
 			Detail: []string{"a and b serialised on port 5432"}},
-		{Status: ui.StatusFail, Label: "mutation(a)", Value: "1 of 2 mutant(s) survived in 5s",
+		{Status: contract.StatusFail, Label: "mutation(a)", Value: "1 of 2 mutant(s) survived in 5s",
 			Detail: []string{survivor.Mutant.String(), mutationRemedy, "full output: " + mutationLogRel("a")},
 			Log:    mutationLogRel("a")},
-		{Status: ui.StatusFail, Label: "mutation(b)", Value: "1 of 1 mutant(s) survived in 7s",
+		{Status: contract.StatusFail, Label: "mutation(b)", Value: "1 of 1 mutant(s) survived in 7s",
 			Detail: []string{"1 of 4 measured, rerun to resume", survivor.Mutant.String(), mutationRemedy,
 				"full output: " + mutationLogRel("b")},
 			Log: mutationLogRel("b")},
-		{Status: ui.StatusUnmeasured, Label: "mutation(c)",
+		{Status: contract.StatusUnmeasured, Label: "mutation(c)",
 			Value: "not measured — the run reached its deadline before this component's baseline suite ran, rerun to resume"},
-		{Status: ui.StatusUnmeasured, Label: "mutation(d)", Value: "not run",
+		{Status: contract.StatusUnmeasured, Label: "mutation(d)", Value: "not run",
 			Detail: []string{"the run reached its deadline before this component started, rerun to resume"}},
-		{Status: ui.StatusContext, Label: "mutation", Value: "1 of 2 mutant(s) killed across 1 component(s) in 5s"},
+		{Status: contract.StatusContext, Label: "mutation", Value: "1 of 2 mutant(s) killed across 1 component(s) in 5s"},
 	}
 	if !reflect.DeepEqual(doc.Rows, want) {
 		got, _ := json.MarshalIndent(doc.Rows, "", "  ")
@@ -2956,10 +2956,10 @@ func TestAnInterruptAfterTheDeadlineStillWithdraws(t *testing.T) {
 	doc := documentOf(t, rep)
 
 	want := []ui.Row{
-		{Status: ui.StatusFail, Label: "schedule", Value: "interrupted after 1 of 2 component(s)"},
-		{Status: ui.StatusUnmeasured, Label: "mutation(a)", Value: "not completed",
+		{Status: contract.StatusFail, Label: "schedule", Value: "interrupted after 1 of 2 component(s)"},
+		{Status: contract.StatusUnmeasured, Label: "mutation(a)", Value: "not completed",
 			Detail: []string{"the run was interrupted before this component finished"}, Log: mutationLogRel("a")},
-		{Status: ui.StatusUnmeasured, Label: "mutation(b)", Value: "not run",
+		{Status: contract.StatusUnmeasured, Label: "mutation(b)", Value: "not run",
 			Detail: []string{"the run reached its deadline before this component started, rerun to resume"}},
 	}
 	if !reflect.DeepEqual(doc.Rows, want) {

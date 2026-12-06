@@ -1631,12 +1631,12 @@ func bumpExemption(paths ...string) string {
 
 // scanReports writes a report directory holding a scan document whose rows
 // carry the statuses given, keyed by label.
-func scanReports(t *testing.T, rows map[string]ui.Status) string {
+func scanReports(t *testing.T, rows map[string]contract.Status) string {
 	t.Helper()
 	dir := t.TempDir()
 	type jsonRow struct {
-		Status ui.Status `json:"status"`
-		Label  string    `json:"label"`
+		Status contract.Status `json:"status"`
+		Label  string          `json:"label"`
 	}
 	doc := struct {
 		Command string    `json:"command"`
@@ -1660,10 +1660,10 @@ func scanReports(t *testing.T, rows map[string]ui.Status) string {
 // and passed — the evidence a version-bump exemption's condition asks for.
 func cleanScan(t *testing.T) string {
 	t.Helper()
-	return scanReports(t, map[string]ui.Status{
-		"gosec(cli)":       ui.StatusPass,
-		"govulncheck(cli)": ui.StatusPass,
-		"licence(cli)":     ui.StatusPass,
+	return scanReports(t, map[string]contract.Status{
+		"gosec(cli)":       contract.StatusPass,
+		"govulncheck(cli)": contract.StatusPass,
+		"licence(cli)":     contract.StatusPass,
 	})
 }
 
@@ -1716,10 +1716,10 @@ func TestReviewRefersAVersionBumpWithNoReports(t *testing.T) {
 // lockfile-only change with a clean SCA run.
 func TestReviewRefersAVersionBumpWhoseLicenceGateFailed(t *testing.T) {
 	dir, base := bumpRepo(t)
-	reports := scanReports(t, map[string]ui.Status{
-		"gosec(cli)":       ui.StatusPass,
-		"govulncheck(cli)": ui.StatusPass,
-		"licence(cli)":     ui.StatusFail,
+	reports := scanReports(t, map[string]contract.Status{
+		"gosec(cli)":       contract.StatusPass,
+		"govulncheck(cli)": contract.StatusPass,
+		"licence(cli)":     contract.StatusFail,
 	})
 
 	out, err := runReview(t, dir, base, "--reports", reports)
@@ -1735,11 +1735,11 @@ func TestReviewRefersAVersionBumpWhoseLicenceGateFailed(t *testing.T) {
 // component nothing measured, which must not read as one that passed.
 func TestReviewRefersAVersionBumpWithNoLicenceRowForAComponent(t *testing.T) {
 	dir, base := bumpRepo(t)
-	reports := scanReports(t, map[string]ui.Status{
-		"gosec(cli)":       ui.StatusPass,
-		"govulncheck(cli)": ui.StatusPass,
-		"licence(cli)":     ui.StatusPass,
-		"biome(web)":       ui.StatusPass,
+	reports := scanReports(t, map[string]contract.Status{
+		"gosec(cli)":       contract.StatusPass,
+		"govulncheck(cli)": contract.StatusPass,
+		"licence(cli)":     contract.StatusPass,
+		"biome(web)":       contract.StatusPass,
 	})
 
 	out, err := runReview(t, dir, base, "--reports", reports)
@@ -1752,9 +1752,9 @@ func TestReviewRefersAVersionBumpWithNoLicenceRowForAComponent(t *testing.T) {
 // nobody took, and the condition asks for evidence.
 func TestReviewRefersAVersionBumpWithNoAdvisoryRowForAComponent(t *testing.T) {
 	dir, base := bumpRepo(t)
-	reports := scanReports(t, map[string]ui.Status{
-		"gosec(cli)":   ui.StatusPass,
-		"licence(cli)": ui.StatusPass,
+	reports := scanReports(t, map[string]contract.Status{
+		"gosec(cli)":   contract.StatusPass,
+		"licence(cli)": contract.StatusPass,
 	})
 
 	out, err := runReview(t, dir, base, "--reports", reports)
@@ -1780,7 +1780,7 @@ func TestReviewRefersAVersionBumpWithADeclaredComponentMissingFromTheScan(t *tes
 		},
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.2"})},
 	)
-	reports := scanReports(t, map[string]ui.Status{})
+	reports := scanReports(t, map[string]contract.Status{})
 
 	out, err := runReview(t, dir, base, "--reports", reports)
 	if err == nil {
@@ -1800,7 +1800,7 @@ func TestReviewRefersAVersionBumpWithADeclaredGoComponentMissingItsAdvisoryRow(t
 		},
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.2"})},
 	)
-	reports := scanReports(t, map[string]ui.Status{"licence(cli)": ui.StatusPass})
+	reports := scanReports(t, map[string]contract.Status{"licence(cli)": contract.StatusPass})
 
 	out, err := runReview(t, dir, base, "--reports", reports)
 	if err == nil {
@@ -1861,15 +1861,15 @@ func TestReviewRefersAnAddedDependencyDespiteTheCondition(t *testing.T) {
 // reviewFlowVerdicts is the report's verdict for each verdict reviewdecision
 // decides. The two spell the same words, and the map says so rather than a
 // conversion assuming it.
-var reviewFlowVerdicts = map[reviewdecision.Verdict]ui.Verdict{
-	reviewdecision.VerdictPass:  ui.VerdictPass,
-	reviewdecision.VerdictRefer: ui.VerdictRefer,
-	reviewdecision.VerdictFail:  ui.VerdictFail,
+var reviewFlowVerdicts = map[reviewdecision.Verdict]contract.Verdict{
+	reviewdecision.VerdictPass:  contract.VerdictPass,
+	reviewdecision.VerdictRefer: contract.VerdictRefer,
+	reviewdecision.VerdictFail:  contract.VerdictFail,
 }
 
 // reviewFlowExitVerdicts is the report's verdict for each exit code a review
 // run returns, which is the verdict of the report the command itself built.
-var reviewFlowExitVerdicts = map[int]ui.Verdict{0: ui.VerdictPass, 1: ui.VerdictFail, ui.ExitRefer: ui.VerdictRefer}
+var reviewFlowExitVerdicts = map[int]contract.Verdict{0: contract.VerdictPass, 1: contract.VerdictFail, ui.ExitRefer: contract.VerdictRefer}
 
 // reviewFlowDecide decides a fixture's review the way the command does, and
 // renders its rows into a report of their own.
@@ -1907,56 +1907,56 @@ func TestReviewReportVerdictIsTheDecisionsVerdict(t *testing.T) {
 		base    map[string]string
 		head    map[string]string
 		message string
-		want    ui.Verdict
+		want    contract.Verdict
 	}{
 		{
 			name: "exempt",
 			base: map[string]string{referral.FileName: "exemptions:\n  - name: readme-only\n    reason: r\n    paths: [\"README.md\"]\n", "README.md": "hello"},
 			head: map[string]string{"README.md": "hello again"},
-			want: ui.VerdictPass,
+			want: contract.VerdictPass,
 		},
 		{
 			name: "nothing declared",
 			base: map[string]string{"README.md": "hello"},
 			head: map[string]string{"README.md": "hello again"},
-			want: ui.VerdictRefer,
+			want: contract.VerdictRefer,
 		},
 		{
 			name: "a disqualifier vetoes a match",
 			base: map[string]string{referral.FileName: suppressed, "src/a.go": "package src\n"},
 			head: map[string]string{"src/a.go": "package src\n\nvar x = eval() // #nosec G204\n"},
-			want: ui.VerdictRefer,
+			want: contract.VerdictRefer,
 		},
 		{
 			name: "a bundled exemption change",
 			base: map[string]string{"README.md": "hello"},
 			head: map[string]string{referral.FileName: "exemptions:\n  - name: wide\n    reason: r\n    paths: [\"**\"]\n", "src/app.go": "package src"},
-			want: ui.VerdictFail,
+			want: contract.VerdictFail,
 		},
 		{
 			name: "an isolated exemption change",
 			base: map[string]string{"README.md": "hello"},
 			head: map[string]string{referral.FileName: "exemptions:\n  - name: wide\n    reason: r\n    paths: [\"**\"]\n"},
-			want: ui.VerdictRefer,
+			want: contract.VerdictRefer,
 		},
 		{
 			name: "an additive API change",
 			base: sdkBase(sdkOptIn),
 			head: map[string]string{"sdk/api.go": sdkAPI + "\n// Also runs the thing.\nfunc Also() {}\n"},
-			want: ui.VerdictPass,
+			want: contract.VerdictPass,
 		},
 		{
 			name: "an undeclared API break",
 			base: sdkBase(sdkOptIn),
 			head: map[string]string{"sdk/api.go": "package sdk\n"},
-			want: ui.VerdictFail,
+			want: contract.VerdictFail,
 		},
 		{
 			name:    "a declared API break",
 			base:    sdkBase(sdkOptIn),
 			head:    map[string]string{"sdk/api.go": "package sdk\n"},
 			message: "feat(sdk)!: drop Do",
-			want:    ui.VerdictRefer,
+			want:    contract.VerdictRefer,
 		},
 		{
 			name: "an API surface nothing could compare",
@@ -1966,7 +1966,7 @@ func TestReviewReportVerdictIsTheDecisionsVerdict(t *testing.T) {
 				return b
 			}(),
 			head: map[string]string{"sdk/api.go": sdkAPI},
-			want: ui.VerdictRefer,
+			want: contract.VerdictRefer,
 		},
 		{
 			name: "a manifest that added nothing",
@@ -1975,7 +1975,7 @@ func TestReviewReportVerdictIsTheDecisionsVerdict(t *testing.T) {
 				"go.sum":          goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"}),
 			},
 			head: map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.2"})},
-			want: ui.VerdictPass,
+			want: contract.VerdictPass,
 		},
 		{
 			name: "an added dependency",
@@ -1987,7 +1987,7 @@ func TestReviewReportVerdictIsTheDecisionsVerdict(t *testing.T) {
 				"github.com/spf13/cobra":         "v1.10.1",
 				"github.com/google/licensecheck": "v0.3.1",
 			})},
-			want: ui.VerdictRefer,
+			want: contract.VerdictRefer,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2024,11 +2024,11 @@ func TestReviewReportVerdictIsTheDecisionsVerdict(t *testing.T) {
 // that votes the same way: a pass as a pass, a referral as a referral, a
 // failure as a failure, and a concern that never votes as one that does not.
 func TestReviewRendersEachDecidedStatusAsOneRowStatus(t *testing.T) {
-	want := map[reviewdecision.Status]ui.Status{
-		reviewdecision.StatusPass:      ui.StatusPass,
-		reviewdecision.StatusRefer:     ui.StatusRefer,
-		reviewdecision.StatusFail:      ui.StatusFail,
-		reviewdecision.StatusNonVoting: ui.StatusUnmeasured,
+	want := map[reviewdecision.Status]contract.Status{
+		reviewdecision.StatusPass:      contract.StatusPass,
+		reviewdecision.StatusRefer:     contract.StatusRefer,
+		reviewdecision.StatusFail:      contract.StatusFail,
+		reviewdecision.StatusNonVoting: contract.StatusUnmeasured,
 	}
 	if len(rowStatus) != len(want) {
 		t.Errorf("rowStatus = %v, want %v", rowStatus, want)
@@ -2063,18 +2063,18 @@ func TestReviewCapsDisqualificationsWithoutMovingTheVerdict(t *testing.T) {
 		t.Fatalf("rows = %+v, want %d disqualifications, a count and the referral", rows, listCap)
 	}
 	for i, row := range rows[:listCap] {
-		if row.Status != ui.StatusRefer || row.Label != "suppression added" || row.Value != dqs[i].Evidence {
+		if row.Status != contract.StatusRefer || row.Label != "suppression added" || row.Value != dqs[i].Evidence {
 			t.Errorf("row %d = %+v, want disqualification %+v", i, row, dqs[i])
 		}
 	}
-	if more := rows[listCap]; more.Status != ui.StatusRefer || more.Label != "more disqualifiers" || more.Value != "2 not shown" {
+	if more := rows[listCap]; more.Status != contract.StatusRefer || more.Label != "more disqualifiers" || more.Value != "2 not shown" {
 		t.Errorf("count row = %+v, want a referring count of the 2 not shown", more)
 	}
-	if last := rows[len(rows)-1]; last.Status != ui.StatusRefer || last.Label != "referral" || last.Value != "go-source matched, then disqualified" {
+	if last := rows[len(rows)-1]; last.Status != contract.StatusRefer || last.Label != "referral" || last.Value != "go-source matched, then disqualified" {
 		t.Errorf("referral row = %+v, want the vetoed match, referring", last)
 	}
-	if report.Verdict() != ui.VerdictRefer {
-		t.Errorf("verdict = %q, want %q", report.Verdict(), ui.VerdictRefer)
+	if report.Verdict() != contract.VerdictRefer {
+		t.Errorf("verdict = %q, want %q", report.Verdict(), contract.VerdictRefer)
 	}
 }
 

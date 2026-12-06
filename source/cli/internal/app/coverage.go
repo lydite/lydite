@@ -51,10 +51,10 @@ func ungatedComposedRow(label string, ms []measurement, carried map[string]bool,
 func candidateRow(stderr io.Writer, root string, doc contract.Measurements, value string) ui.Row {
 	if err := writeMeasurements(root, doc); err != nil {
 		_, _ = fmt.Fprintf(stderr, "warning: could not write the candidate baseline: %v\n", err)
-		return ui.Row{Status: ui.StatusContext, Label: "record",
+		return ui.Row{Status: contract.StatusContext, Label: "record",
 			Value: "not recorded — the candidate baseline could not be written, so there is nothing for `lydite test record` to land"}
 	}
-	return ui.Row{Status: ui.StatusContext, Label: "record", Value: value}
+	return ui.Row{Status: contract.StatusContext, Label: "record", Value: value}
 }
 
 // crapRow is testmeasure.CRAPRow.

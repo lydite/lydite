@@ -150,7 +150,7 @@ func coverageRows(ctx context.Context, in CoverageIn, own []component.Component)
 	nameUnusedDeclarations(w, ordered)
 	if !in.Gate {
 		rows := ungatedRows(ordered, composed)
-		rows = append(rows, ui.Row{Status: ui.StatusContext, Label: "baseline",
+		rows = append(rows, ui.Row{Status: contract.StatusContext, Label: "baseline",
 			Value: "not read — pass --gate-coverage to compare against it"})
 		return CoverageOut{Rows: append(rows, testmeasure.FloorRows(ordered, floor, composed)...)}
 	}
@@ -164,7 +164,7 @@ func coverageRows(ctx context.Context, in CoverageIn, own []component.Component)
 		// The measurements are still worth showing: they are what a reader
 		// needs in order to act on the gate that could not run.
 		rows := ungatedRows(ordered, composed)
-		rows = append(rows, ui.Row{Status: ui.StatusFail, Label: "baseline",
+		rows = append(rows, ui.Row{Status: contract.StatusFail, Label: "baseline",
 			Value: "not gated", Detail: strings.Split(err.Error(), "\n")})
 		return CoverageOut{Rows: append(rows, testmeasure.FloorRows(ordered, floor, composed)...)}
 	}
@@ -266,7 +266,7 @@ func ungatedComponentRows(ms []testmeasure.Measurement) []ui.Row {
 		if !m.Measured() {
 			rows = append(rows, testmeasure.UnmeasuredRow("coverage("+m.Name+")", m.Why))
 		} else {
-			rows = append(rows, ui.Row{Status: ui.StatusContext, Label: "coverage(" + m.Name + ")", Value: testmeasure.LineValue(m.Lines)})
+			rows = append(rows, ui.Row{Status: contract.StatusContext, Label: "coverage(" + m.Name + ")", Value: testmeasure.LineValue(m.Lines)})
 		}
 		row, _ := testmeasure.CRAPRow(m, nil, false)
 		rows = append(rows, row)
@@ -305,7 +305,7 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 		// nothing, a component with no entry to record, a tree that would not
 		// resolve — and all three report to stderr, which the pull-request
 		// comment does not render.
-		rows = append(rows, ui.Row{Status: ui.StatusContext, Label: "baseline",
+		rows = append(rows, ui.Row{Status: contract.StatusContext, Label: "baseline",
 			Value:  "not read — HEAD is its own merge-base, so there is no earlier measurement to compare against",
 			Detail: []string{"nothing was gated: this tree is the one a later change is measured against, and recording it is what this run is for"}})
 		// No patch parts: HEAD is its own merge-base, so the diff this figure

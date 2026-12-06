@@ -150,8 +150,8 @@ func TestNoComponentsIsReportedThroughTheReport(t *testing.T) {
 	for _, r := range doc.Rows {
 		if strings.Contains(r.Value, "no components declared") {
 			declared = true
-			if r.Status != string(ui.StatusUnmeasured) {
-				t.Errorf("status = %q, want %q", r.Status, ui.StatusUnmeasured)
+			if r.Status != string(contract.StatusUnmeasured) {
+				t.Errorf("status = %q, want %q", r.Status, contract.StatusUnmeasured)
 			}
 		}
 	}
@@ -171,8 +171,8 @@ func TestOrphanGateOutsideAGitRepositoryIsUnmeasured(t *testing.T) {
 		t.Log("the fixture component itself may pass or fail; only the orphan row matters here")
 	}
 	row := jsonRowByLabel(t, out, "orphans")
-	if row.Status != string(ui.StatusUnmeasured) {
-		t.Errorf("status = %q, want %q — an unrunnable gate is not a passing one", row.Status, ui.StatusUnmeasured)
+	if row.Status != string(contract.StatusUnmeasured) {
+		t.Errorf("status = %q, want %q — an unrunnable gate is not a passing one", row.Status, contract.StatusUnmeasured)
 	}
 	if !strings.Contains(row.Value, "git") {
 		t.Errorf("value = %q, want it to name the missing repository", row.Value)
@@ -244,8 +244,8 @@ func TestOrphanRowCarriesTheCountAndThePaths(t *testing.T) {
 		t.Error("an orphan must fail the run")
 	}
 	row := jsonRowByLabel(t, out, "orphans")
-	if row.Status != string(ui.StatusFail) {
-		t.Errorf("status = %q, want %q", row.Status, ui.StatusFail)
+	if row.Status != string(contract.StatusFail) {
+		t.Errorf("status = %q, want %q", row.Status, contract.StatusFail)
 	}
 	if !strings.HasPrefix(row.Value, "1 ") {
 		t.Errorf("value = %q, want it to start with the orphan count", row.Value)
@@ -271,8 +271,8 @@ func TestAnExcludeClearsAnOrphan(t *testing.T) {
 	})
 	out, _ := runTestCmd(t, root, "--json", "--component", "cli")
 	row := jsonRowByLabel(t, out, "orphans")
-	if row.Status != string(ui.StatusPass) {
-		t.Errorf("status = %q, want %q — the exclude covers the only orphan", row.Status, ui.StatusPass)
+	if row.Status != string(contract.StatusPass) {
+		t.Errorf("status = %q, want %q — the exclude covers the only orphan", row.Status, contract.StatusPass)
 	}
 }
 
@@ -357,7 +357,7 @@ func TestAComponentWhoseInstallResolvedNoRootIsUnmeasured(t *testing.T) {
 			runSuites(context.Background(), root, []component.Component{tc.c}, config.Default(), 1, rep)
 
 			note := rowByLabel(t, rep, "install(web)")
-			if note.Status != ui.StatusUnmeasured || note.Value != "not installed" {
+			if note.Status != contract.StatusUnmeasured || note.Value != "not installed" {
 				t.Errorf("row = %+v, want an unmeasured install rather than the silence of one that ran", note)
 			}
 			if !strings.Contains(strings.Join(note.Detail, " "), "lockfile") {
@@ -366,7 +366,7 @@ func TestAComponentWhoseInstallResolvedNoRootIsUnmeasured(t *testing.T) {
 			// The suite runs anyway: a component whose dependencies are in place
 			// by some other means passes, and the row claims only that lydite did
 			// not put them there.
-			if suite := rowByLabel(t, rep, "test(web)"); suite.Status != ui.StatusPass {
+			if suite := rowByLabel(t, rep, "test(web)"); suite.Status != contract.StatusPass {
 				t.Errorf("row = %+v, want the suite to have run", suite)
 			}
 
@@ -382,8 +382,8 @@ func TestAComponentWhoseInstallResolvedNoRootIsUnmeasured(t *testing.T) {
 			if err := rep.WriteJSON(&doc); err != nil {
 				t.Fatal(err)
 			}
-			if got := jsonRowByLabel(t, doc.String(), "install(web)"); got.Status != string(ui.StatusUnmeasured) {
-				t.Errorf("status = %q, want %q", got.Status, ui.StatusUnmeasured)
+			if got := jsonRowByLabel(t, doc.String(), "install(web)"); got.Status != string(contract.StatusUnmeasured) {
+				t.Errorf("status = %q, want %q", got.Status, contract.StatusUnmeasured)
 			}
 		})
 	}
@@ -422,7 +422,7 @@ func TestACommandComponentSharesOneInstallWithItsRunnerSibling(t *testing.T) {
 				t.Errorf("pnpm ran %d times, want one install for the root every component resolves", got)
 			}
 			for _, label := range tc.suites {
-				if suite := rowByLabel(t, rep, label); suite.Status != ui.StatusPass {
+				if suite := rowByLabel(t, rep, label); suite.Status != contract.StatusPass {
 					t.Errorf("row = %+v, want the suite to have run", suite)
 				}
 			}
@@ -453,7 +453,7 @@ func TestACommandComponentWithNoPackageJSONInstallsNothing(t *testing.T) {
 	if got := stubRuns(t, runs); got != 0 {
 		t.Errorf("pnpm ran %d time(s), want no install: mod holds no package.json, so it is not one of the workspace's packages", got)
 	}
-	if suite := rowByLabel(t, rep, "test(mod)"); suite.Status != ui.StatusPass {
+	if suite := rowByLabel(t, rep, "test(mod)"); suite.Status != contract.StatusPass {
 		t.Errorf("row = %+v, want the suite to have run", suite)
 	}
 }
@@ -494,10 +494,10 @@ func TestAnOverrideTakesAContextRowNamingWhereItRuns(t *testing.T) {
 	// behaviour — internal/nodedeps covers the detection.
 	for _, tc := range []struct {
 		name, install, value string
-		status               ui.Status
+		status               contract.Status
 	}{
-		{name: "succeeds", install: "true", value: "passed", status: ui.StatusPass},
-		{name: "fails", install: "exit 3", value: "not prepared", status: ui.StatusFail},
+		{name: "succeeds", install: "true", value: "passed", status: contract.StatusPass},
+		{name: "fails", install: "exit 3", value: "not prepared", status: contract.StatusFail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := fixtureRepo(t, "components: []\n")
@@ -509,7 +509,7 @@ func TestAnOverrideTakesAContextRowNamingWhereItRuns(t *testing.T) {
 			runSuites(context.Background(), root, []component.Component{nodeComponent()}, cfg, 1, rep)
 
 			install := rowByLabel(t, rep, "install(web)")
-			if install.Status != ui.StatusContext {
+			if install.Status != contract.StatusContext {
 				t.Errorf("row = %+v, want a context row naming where the override runs", install)
 			}
 			if suite := rowByLabel(t, rep, "test(web)"); suite.Status != tc.status || suite.Value != tc.value {
@@ -722,7 +722,7 @@ func TestComponentsNotReachedAreReportedUnmeasured(t *testing.T) {
 			continue
 		}
 		seen++
-		if r.Status != ui.StatusUnmeasured || r.Value != "not run" {
+		if r.Status != contract.StatusUnmeasured || r.Value != "not run" {
 			t.Errorf("row = %+v, want an unmeasured `not run`", r)
 		}
 	}
@@ -735,13 +735,13 @@ func TestComponentsNotReachedAreReportedUnmeasured(t *testing.T) {
 	// rendering a green gate. The component rows stay unmeasured — they did
 	// not fail, they did not run — and the schedule row is what fails.
 	schedule := rowByLabel(t, rep, "schedule")
-	if schedule.Status != ui.StatusFail {
+	if schedule.Status != contract.StatusFail {
 		t.Errorf("schedule row = %+v, want a failure: the run did not start every component", schedule)
 	}
 	if !strings.Contains(schedule.Value, "0 of 2") {
 		t.Errorf("schedule value = %q, want how many of the components actually started", schedule.Value)
 	}
-	if rep.Verdict() != ui.VerdictFail || rep.ExitCode() != 1 {
+	if rep.Verdict() != contract.VerdictFail || rep.ExitCode() != 1 {
 		t.Errorf("verdict = %q, exit = %d; want a truncated run to publish a failure",
 			rep.Verdict(), rep.ExitCode())
 	}
@@ -755,7 +755,7 @@ func TestScheduleRowNamesTheContendedPorts(t *testing.T) {
 		Started:       4,
 		Conflicts:     []scheduler.Conflict{{A: "go/api", B: "rust", On: "port 5432"}},
 	}, 4, 4)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v", row)
 	}
 	if !strings.Contains(row.Value, "max 3 concurrent") {
@@ -965,11 +965,11 @@ func TestAKilledSuiteIsNotReportedAsAFailure(t *testing.T) {
 	<-done
 
 	row := rowByLabel(t, rep, "test(slow)")
-	if row.Status != ui.StatusUnmeasured || row.Value != "not completed" {
+	if row.Status != contract.StatusUnmeasured || row.Value != "not completed" {
 		t.Errorf("row = %+v, want the killed suite reported as unmeasured, not as a test failure", row)
 	}
 	schedule := rowByLabel(t, rep, "schedule")
-	if schedule.Status != ui.StatusFail {
+	if schedule.Status != contract.StatusFail {
 		t.Errorf("schedule = %+v, want a failure: the run was cut short", schedule)
 	}
 	if rep.ExitCode() != 1 {
@@ -1015,7 +1015,7 @@ func TestAPlanningFailureSurvivesAnInterrupt(t *testing.T) {
 	<-done
 
 	row := rowByLabel(t, rep, "test(broken)")
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v, want the declaration error kept: the interrupt did not cause it", row)
 	}
 	if !strings.Contains(strings.Join(row.Detail, " "), "ghost") {
@@ -1245,11 +1245,11 @@ func TestTheFlakyGateFailsANewTestThatDisagreesWithItself(t *testing.T) {
 	}
 	// The suite itself passed: run 1 is the process that leaves the marker, so
 	// the only red row is the gate's.
-	if got := jsonRowByLabel(t, out, "test(probe)"); got.Status != string(ui.StatusPass) {
+	if got := jsonRowByLabel(t, out, "test(probe)"); got.Status != string(contract.StatusPass) {
 		t.Fatalf("test(probe) = %+v, want a passing suite: the disagreement is the gate's finding, not the suite's", got)
 	}
 	row := jsonRowByLabel(t, out, "flaky(probe)")
-	if row.Status != string(ui.StatusFail) {
+	if row.Status != string(contract.StatusFail) {
 		t.Fatalf("flaky(probe) = %+v, want a failure", row)
 	}
 	if !strings.Contains(row.Value, "1 of 3 new test(s)") {
@@ -1310,7 +1310,7 @@ func TestWithoutTheFlagEveryComponentTakesAContextRow(t *testing.T) {
 		t.Fatalf("test failed: %v\n%s", err, out)
 	}
 	row := jsonRowByLabel(t, out, "flaky(fixture)")
-	if row.Status != string(ui.StatusContext) {
+	if row.Status != string(contract.StatusContext) {
 		t.Errorf("flaky(fixture) = %+v, want a context row: nothing was gated", row)
 	}
 	if !strings.Contains(row.Value, "--gate-flaky") {
@@ -1335,7 +1335,7 @@ func TestGateFlakyReportsEvenWhenNothingWasSelected(t *testing.T) {
 	}
 	for _, name := range []string{"a", "b"} {
 		row := jsonRowByLabel(t, out, flakyLabel(name))
-		if row.Status != string(ui.StatusUnmeasured) {
+		if row.Status != string(contract.StatusUnmeasured) {
 			t.Errorf("flaky(%s) = %+v, want unmeasured: the component's suite never ran", name, row)
 		}
 	}
@@ -1517,10 +1517,10 @@ func TestAComponentDeclaringNoSuiteTakesNoLock(t *testing.T) {
 		t.Errorf("schedule = %+v, want one component scheduled and no pair serialised", schedule)
 	}
 	row := rowByLabel(t, rep, testLabel("scripts"))
-	if row.Status != ui.StatusUnmeasured || !strings.Contains(row.Value, noSuiteReason) {
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, noSuiteReason) {
 		t.Errorf("test(scripts) = %+v, want unmeasured, naming that it declares no suite", row)
 	}
-	if got := rowByLabel(t, rep, testLabel("fixture")); got.Status != ui.StatusPass {
+	if got := rowByLabel(t, rep, testLabel("fixture")); got.Status != contract.StatusPass {
 		t.Errorf("test(fixture) = %+v, want the suite beside it to pass unaffected", got)
 	}
 	if !ms[0].Unmeasurable || ms[0].Why != noSuiteReason {
@@ -1553,17 +1553,17 @@ func TestAnUnshardedRunReportsANoSuiteComponentFromItsDeclaration(t *testing.T) 
 	}
 	for _, label := range []string{testLabel("scripts"), flakyLabel("scripts"), "coverage(scripts)", "crap(scripts)", "floor(scripts)"} {
 		row := jsonRowByLabel(t, out, label)
-		if row.Status != string(ui.StatusUnmeasured) {
+		if row.Status != string(contract.StatusUnmeasured) {
 			t.Errorf("%s = %+v, want unmeasured", label, row)
 		}
 		if !strings.Contains(row.Value, noSuiteReason) || strings.Contains(row.Value, "raw command") {
 			t.Errorf("%s value = %q, want the no-suite reason and not a raw command's", label, row.Value)
 		}
 	}
-	if row := jsonRowByLabel(t, out, testLabel("fixture")); row.Status != string(ui.StatusPass) {
+	if row := jsonRowByLabel(t, out, testLabel("fixture")); row.Status != string(contract.StatusPass) {
 		t.Errorf("test(fixture) = %+v, want a pass", row)
 	}
-	if row := jsonRowByLabel(t, out, "coverage(fixture)"); row.Status != string(ui.StatusContext) {
+	if row := jsonRowByLabel(t, out, "coverage(fixture)"); row.Status != string(contract.StatusContext) {
 		t.Errorf("coverage(fixture) = %+v, want its measured figure", row)
 	}
 	if row := jsonRowByLabel(t, out, "crap(fixture)"); strings.Contains(row.Value, noSuiteReason) {
@@ -1588,7 +1588,7 @@ func TestANoSuiteComponentTakesAFloorRowOnlyWhenAFloorIsConfigured(t *testing.T)
 	set := ui.NewReport("test")
 	noSuiteCoverageRows(set, "scripts", 10)
 	row := rowByLabel(t, set, "floor(scripts)")
-	if row.Status != ui.StatusUnmeasured || !strings.Contains(row.Value, "10.0%") || !strings.Contains(row.Value, noSuiteReason) {
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, "10.0%") || !strings.Contains(row.Value, noSuiteReason) {
 		t.Errorf("floor(scripts) = %+v, want unmeasured, naming the floor and the no-suite reason", row)
 	}
 }
@@ -1625,7 +1625,7 @@ func TestCoverageRowsReportEvenWhenNothingWasSelected(t *testing.T) {
 	}
 	for _, name := range []string{"a", "b"} {
 		for _, label := range []string{"coverage(" + name + ")", "crap(" + name + ")"} {
-			if row := jsonRowByLabel(t, out, label); row.Status != string(ui.StatusUnmeasured) {
+			if row := jsonRowByLabel(t, out, label); row.Status != string(contract.StatusUnmeasured) {
 				t.Errorf("%s = %+v, want unmeasured: the component's suite never ran", label, row)
 			}
 		}

@@ -9,6 +9,7 @@ import (
 
 	"go.vipengele.org/cli/spec"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	releaseflow "lydite/lydite/internal/flows/release"
 	releasestages "lydite/lydite/internal/stages/release"
@@ -129,7 +130,7 @@ func releaseRow(r *flow.Result) (ui.Row, error) {
 	}
 	if previous.First {
 		return ui.Row{
-			Status: ui.StatusPass,
+			Status: contract.StatusPass,
 			Label:  declarationsLabel,
 			Value:  fmt.Sprintf("none — %s is the first release and its range is empty", resolved.Tag),
 		}, nil
@@ -140,21 +141,21 @@ func releaseRow(r *flow.Result) (ui.Row, error) {
 	}
 	if len(judged.Declaring) == 0 {
 		return ui.Row{
-			Status: ui.StatusPass,
+			Status: contract.StatusPass,
 			Label:  declarationsLabel,
 			Value:  fmt.Sprintf("none in the %d commits in %s", judged.Count, judged.Range),
 		}, nil
 	}
 	if judged.Admits {
 		return ui.Row{
-			Status: ui.StatusPass,
+			Status: contract.StatusPass,
 			Label:  declarationsLabel,
 			Value:  fmt.Sprintf("%d of the %d commits in %s, and this bump admits one", len(judged.Declaring), judged.Count, judged.Range),
 			Detail: judged.Declaring,
 		}, nil
 	}
 	return ui.Row{
-		Status: ui.StatusFail,
+		Status: contract.StatusFail,
 		Label:  declarationsLabel,
 		Value:  fmt.Sprintf("%d of the %d commits in %s, and this bump admits none", len(judged.Declaring), judged.Count, judged.Range),
 		Detail: append(judged.Declaring,

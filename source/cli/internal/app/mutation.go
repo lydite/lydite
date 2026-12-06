@@ -160,7 +160,7 @@ already found still fails the run, and then it exits 1.`,
 			// measure, and the row says so rather than the section going
 			// missing the way an unrun job would leave it. See ADR 0044.
 			if declined.Get(inv) {
-				rep.Add(ui.Row{Status: ui.StatusDeclined, Label: "mutation", Value: "declined for this run"})
+				rep.Add(ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"})
 				return renderReport(inv.Env.Stdout, rep, root, asJSON, color)
 			}
 
@@ -228,7 +228,7 @@ already found still fails the run, and then it exits 1.`,
 				return err
 			}
 			if !loaded.Declared {
-				rep.Add(ui.Row{Status: ui.StatusUnmeasured, Label: "mutation",
+				rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: "mutation",
 					Value: "no components declared in " + component.FileName})
 				return renderReport(inv.Env.Stdout, rep, root, asJSON, color)
 			}
@@ -556,7 +556,7 @@ func lifecycleRow(label string, err error) ui.Row {
 	if errors.As(err, &decided) {
 		return decided.row
 	}
-	return ui.Row{Status: ui.StatusFail, Label: label, Value: "not runnable", Detail: []string{err.Error()}}
+	return ui.Row{Status: contract.StatusFail, Label: label, Value: "not runnable", Detail: []string{err.Error()}}
 }
 
 // mutationReporting is what the command decided about how a run's outcomes
@@ -608,7 +608,7 @@ func addMutationRows(rep *ui.Report, sel mutationstages.SelectAffectedOut, run m
 		rep.Add(selectRow(sel.Selection, how.declared))
 		skipped = make(map[string]ui.Row, len(sel.Skipped))
 		for _, c := range sel.Skipped {
-			skipped[c.Name] = ui.Row{Status: ui.StatusUnmeasured,
+			skipped[c.Name] = ui.Row{Status: contract.StatusUnmeasured,
 				Label: mutationLabel(c.Name), Value: "not affected"}
 		}
 	}
@@ -722,7 +722,7 @@ func mutationScheduleRow(run mutationstages.RunMutantsOut, limit int, incomplete
 	if run.Interrupted || !incomplete {
 		return row
 	}
-	row.Status = ui.StatusUnmeasured
+	row.Status = contract.StatusUnmeasured
 	row.Value = fmt.Sprintf("reached the deadline with %d of %d component(s) started", run.Schedule.Started, run.Suites)
 	if pairs := scheduler.Pairs(run.Schedule.Conflicts); pairs > 0 {
 		row.Value += fmt.Sprintf(", %d pair(s) serialised", pairs)
@@ -777,7 +777,7 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 	switch o.Kind {
 	case mutationstages.KindNotRun:
 		return ui.Row{
-			Status: ui.StatusUnmeasured,
+			Status: contract.StatusUnmeasured,
 			Label:  label,
 			Value:  "not run",
 			Detail: []string{"the run ended before this component started"},
@@ -792,12 +792,12 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 		// is for a gate that could not run, and spending it on a decision the
 		// repository stated deliberately is what teaches a reader to skim
 		// past it.
-		return ui.Row{Status: ui.StatusContext, Label: label, Value: "mutation is off for this component",
+		return ui.Row{Status: contract.StatusContext, Label: label, Value: "mutation is off for this component",
 			Detail: []string{"`mutation: false` in " + component.FileName}}, componentMutation{}
 	case mutationstages.KindRawCommand:
 		return unmeasuredRow(label, "the component declares a raw command, so lydite cannot derive the build-only and plain variants a mutant needs"), componentMutation{}
 	case mutationstages.KindInvocationFailed:
-		return ui.Row{Status: ui.StatusFail, Label: label, Value: "not runnable", Detail: []string{o.Err.Error()}}, componentMutation{}
+		return ui.Row{Status: contract.StatusFail, Label: label, Value: "not runnable", Detail: []string{o.Err.Error()}}, componentMutation{}
 	case mutationstages.KindUntouched:
 		return unmeasuredRow(label, "this change touches no source this component is written in"), componentMutation{}
 	case mutationstages.KindNoCoverageReport:
@@ -845,7 +845,7 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 	case mutationstages.KindIncomplete:
 		return incompleteRow(label, log, o, noGate)
 	default:
-		return ui.Row{Status: ui.StatusFail, Label: label, Value: "not runnable",
+		return ui.Row{Status: contract.StatusFail, Label: label, Value: "not runnable",
 			Detail: []string{fmt.Sprintf("lydite has no account of a %s outcome", o.Kind)}}, componentMutation{}
 	}
 }
@@ -869,7 +869,7 @@ func incompleteRow(label string, log *componentLog, o mutationstages.ComponentOu
 		row.Detail = append([]string{progress}, row.Detail...)
 		row = completedRow(row, noGate)
 	} else {
-		row = ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: progress,
+		row = ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: progress,
 			Detail: []string{"the run reached its deadline before every mutant had a verdict"}}
 		if a := aside(o.Summary); a != "" {
 			row.Detail = append(row.Detail, a)
@@ -904,11 +904,11 @@ func incompleteProgress(o mutationstages.ComponentOutcome) string {
 // can stand behind, anchored to a line, on a pull request.
 func withdrawInterrupted(rows []ui.Row, results []componentMutation, index []int) {
 	for _, i := range index {
-		if rows[i].Status != ui.StatusFail {
+		if rows[i].Status != contract.StatusFail {
 			continue
 		}
 		rows[i] = ui.Row{
-			Status: ui.StatusUnmeasured,
+			Status: contract.StatusUnmeasured,
 			Label:  rows[i].Label,
 			Value:  "not completed",
 			Detail: []string{"the run was interrupted before this component finished"},
@@ -959,8 +959,8 @@ func completedRow(row ui.Row, noGate bool) ui.Row {
 	if !noGate {
 		return row
 	}
-	if row.Status == ui.StatusPass || row.Status == ui.StatusFail {
-		row.Status = ui.StatusContext
+	if row.Status == contract.StatusPass || row.Status == contract.StatusFail {
+		row.Status = contract.StatusContext
 	}
 	return row
 }
@@ -982,11 +982,11 @@ func completedRow(row ui.Row, noGate bool) ui.Row {
 // A row that already names why the component could not be measured keeps that
 // reason, and so does a survivor a gating run is failing on: both are upstream
 // of the teardown, and the cause a reader acts on is the one they name.
-func teardownFailureReplaces(kind mutationstages.OutcomeKind, status ui.Status) bool {
-	if kind == mutationstages.KindIncomplete && status == ui.StatusUnmeasured {
+func teardownFailureReplaces(kind mutationstages.OutcomeKind, status contract.Status) bool {
+	if kind == mutationstages.KindIncomplete && status == contract.StatusUnmeasured {
 		return true
 	}
-	return status == ui.StatusPass || status == ui.StatusContext
+	return status == contract.StatusPass || status == contract.StatusContext
 }
 
 // mutationRow is one component's verdict.
@@ -1021,7 +1021,7 @@ func mutationRow(label, component, dir string, log *componentLog, s mutation.Sum
 	// request reads it beside the score it bought. It is prose for that reader
 	// alone: mutants.json carries the same span as a number, and the fold and
 	// the ledger both take it from there rather than from this sentence.
-	row := ui.Row{Status: ui.StatusPass, Label: label, Log: log.Rel,
+	row := ui.Row{Status: contract.StatusPass, Label: label, Log: log.Rel,
 		Value: fmt.Sprintf("%d of %d mutant(s) killed in %s", killed, total, elapsed.Round(time.Second))}
 	if a := aside(s); a != "" {
 		row.Detail = append(row.Detail, a)
@@ -1039,7 +1039,7 @@ func mutationRow(label, component, dir string, log *componentLog, s mutation.Sum
 	if len(survivors) == 0 {
 		return row, nil
 	}
-	row.Status = ui.StatusFail
+	row.Status = contract.StatusFail
 	row.Value = fmt.Sprintf("%d of %d mutant(s) survived in %s", len(survivors), total, elapsed.Round(time.Second))
 	findings := mutationFindings(label, component, dir, survivors, changed)
 	// Every survivor, not a sample: the author's next action is to write an
@@ -1249,10 +1249,10 @@ func mutationSummaryRow(results []componentMutation) ui.Row {
 		total.Acknowledged += r.summary.Acknowledged
 	}
 	if ran == 0 {
-		return ui.Row{Status: ui.StatusContext, Label: "mutation", Value: "no component was mutated"}
+		return ui.Row{Status: contract.StatusContext, Label: "mutation", Value: "no component was mutated"}
 	}
 	killed, denom := total.Score()
-	row := ui.Row{Status: ui.StatusContext, Label: "mutation",
+	row := ui.Row{Status: contract.StatusContext, Label: "mutation",
 		Value: fmt.Sprintf("%d of %d mutant(s) killed across %d component(s) in %s",
 			killed, denom, ran, elapsed.Round(time.Second))}
 	if a := aside(total); a != "" {

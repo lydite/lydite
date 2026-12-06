@@ -163,7 +163,7 @@ func TestWriteMutantsIgnoresTheDirectoryItCreates(t *testing.T) {
 func TestTheCountsAreNotReadAsAReport(t *testing.T) {
 	dir := t.TempDir()
 	rep := ui.NewReport("mutation")
-	rep.Add(ui.Row{Status: ui.StatusPass, Label: mutationLabel("app"), Value: "1 of 1 mutant(s) killed in 1s"})
+	rep.Add(ui.Row{Status: contract.StatusPass, Label: mutationLabel("app"), Value: "1 of 1 mutant(s) killed in 1s"})
 	f, err := os.Create(filepath.Join(dir, documentName("mutation"))) // #nosec G304 -- a temp directory this test owns
 	if err != nil {
 		t.Fatal(err)

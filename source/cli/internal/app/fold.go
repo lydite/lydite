@@ -96,7 +96,7 @@ func shardInputsNoting(rep *ui.Report, command string, shards []shardreport.Shar
 			if unread != nil {
 				detail = append(detail, unread(shard.Dir)...)
 			}
-			rep.Add(ui.Row{Status: ui.StatusFail, Label: "read(" + shard.Dir + ")",
+			rep.Add(ui.Row{Status: contract.StatusFail, Label: "read(" + shard.Dir + ")",
 				Value: "no " + command + " report", Detail: detail})
 			inputs = append(inputs, in)
 			continue
@@ -104,7 +104,7 @@ func shardInputsNoting(rep *ui.Report, command string, shards []shardreport.Shar
 		doc := shard.Document
 		in.doc, in.read = doc, true
 		rep.AddFindings(doc.Findings...)
-		row := ui.Row{Status: ui.StatusContext, Label: "read(" + shard.Dir + ")",
+		row := ui.Row{Status: contract.StatusContext, Label: "read(" + shard.Dir + ")",
 			Value: fmt.Sprintf("%d row(s), %s", len(doc.Rows), doc.Verdict)}
 		if alongside != nil {
 			alongside(shard.Dir, &in, &row)
@@ -183,7 +183,7 @@ var maxConcurrent = regexp.MustCompile(`max (\d+) concurrent`)
 // a run that tested part of the repository, and the fold must not launder that
 // into a pass.
 func foldedScheduleRow(inputs []shardInput) (ui.Row, bool) {
-	row := ui.Row{Status: ui.StatusPass, Label: "schedule"}
+	row := ui.Row{Status: contract.StatusPass, Label: "schedule"}
 	best, shards, scheduled := 0, 0, 0
 	for _, in := range inputs {
 		if in.read {
@@ -197,8 +197,8 @@ func foldedScheduleRow(inputs []shardInput) (ui.Row, bool) {
 				continue
 			}
 			scheduled++
-			if r.Status == ui.StatusFail {
-				row.Status = ui.StatusFail
+			if r.Status == contract.StatusFail {
+				row.Status = contract.StatusFail
 			}
 			if m := maxConcurrent.FindStringSubmatch(r.Value); m != nil {
 				// The largest any shard reached, written as a clamp: a
@@ -232,12 +232,12 @@ func foldedScheduleRow(inputs []shardInput) (ui.Row, bool) {
 // dropped, and a fold that quietly passed would be the exact failure the
 // completeness check exists to prevent, one layer out.
 func uncarriedVerdicts(rep *ui.Report, inputs []shardInput) []string {
-	if rep.Verdict() == ui.VerdictFail {
+	if rep.Verdict() == contract.VerdictFail {
 		return nil
 	}
 	var failed []string
 	for _, in := range inputs {
-		if in.read && in.doc.Verdict == ui.VerdictFail {
+		if in.read && in.doc.Verdict == contract.VerdictFail {
 			failed = append(failed,
 				in.dir+" failed, and the fold reproduced no row explaining it — read that shard's own report")
 		}
@@ -354,12 +354,12 @@ func carryUnhandled(rep *ui.Report, inputs []shardInput, folded func(string) boo
 func shardsRow(rep *ui.Report, decl component.File, inputs []shardInput, problems []string) {
 	problems = append(problems, uncarriedVerdicts(rep, inputs)...)
 	if len(problems) > 0 {
-		rep.Add(ui.Row{Status: ui.StatusFail, Label: "shards",
+		rep.Add(ui.Row{Status: contract.StatusFail, Label: "shards",
 			Value: fmt.Sprintf("%d shard(s) do not fold into one run of %d component(s)", len(inputs), len(decl.Components)),
 			Detail: append(problems,
 				"every declared component takes exactly one row across the shards, and every whole-tree gate the same answer; a shard whose job died satisfies neither, and an unmeasured row would let that publish a passing verdict")})
 		return
 	}
-	rep.Add(ui.Row{Status: ui.StatusPass, Label: "shards",
+	rep.Add(ui.Row{Status: contract.StatusPass, Label: "shards",
 		Value: fmt.Sprintf("%d shard(s) cover %d of %d component(s)", len(inputs), len(decl.Components), len(decl.Components))})
 }

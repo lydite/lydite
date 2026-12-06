@@ -9,6 +9,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
 )
@@ -67,7 +68,7 @@ func TestAPlanningFailureNamesTheOpenedLog(t *testing.T) {
 		return Output{W: io.Discard, Rel: "reports/broken/test.log"}
 	})
 	row := plans[0].Row
-	if plans[0].Ready || row.Status != ui.StatusFail || row.Value != "services not started" {
+	if plans[0].Ready || row.Status != contract.StatusFail || row.Value != "services not started" {
 		t.Fatalf("plan = %+v, want an unrunnable component failing on its services", plans[0])
 	}
 	if row.Log != "reports/broken/test.log" || !strings.Contains(strings.Join(row.Detail, "\n"), "full output: reports/broken/test.log") {
@@ -89,7 +90,7 @@ func TestRunComponentsReturnsRowsInDeclarationOrder(t *testing.T) {
 	plans := PlanComponents(context.Background(), root, selected, "test", func(component.Component, int, bool) Output {
 		return Output{W: io.Discard}
 	})
-	skipped := map[string]ui.Row{"skipped": {Status: ui.StatusUnmeasured, Label: TestLabel("skipped"), Value: "not affected"}}
+	skipped := map[string]ui.Row{"skipped": {Status: contract.StatusUnmeasured, Label: TestLabel("skipped"), Value: "not affected"}}
 
 	rows, ms := RunComponents(context.Background(), root, plans, declared, skipped, config.Default(), nil, 2, false, nil)
 
@@ -116,7 +117,7 @@ func TestOrphanRowWarnsAboutAnUnusedExcludeOnTheWriterItIsGiven(t *testing.T) {
 	}
 	var warned bytes.Buffer
 	row := OrphanRow(context.Background(), root, file, &warned)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Errorf("row = %+v, want a pass: every source file is under a component", row)
 	}
 	if !strings.Contains(warned.String(), `exclude "nothing/**" covers no file`) {

@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
 )
@@ -65,7 +66,7 @@ func TestAPnpmPinBelowTwelveFailsOnlyItsOwnInstall(t *testing.T) {
 			cfg := config.Default()
 
 			row, ok := prepareIn(t, root, old, cfg)
-			if ok || row.Status != ui.StatusFail || row.Value != "not prepared" {
+			if ok || row.Status != contract.StatusFail || row.Value != "not prepared" {
 				t.Fatalf("row = %+v, ok = %v, want a failed preparation", row, ok)
 			}
 			want := "lydite requires pnpm ≥ 12; old/package.json pins pnpm@10.18.3"

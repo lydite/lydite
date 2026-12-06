@@ -278,11 +278,11 @@ func TestScanReportsAComponentWithNoDerivableLanguage(t *testing.T) {
 		labels[r.Label] = r.Status
 	}
 	for _, label := range []string{"scan(legacy)", "licence(legacy)", "findings(legacy)"} {
-		if got, ok := labels[label]; !ok || got != string(ui.StatusUnmeasured) {
+		if got, ok := labels[label]; !ok || got != string(contract.StatusUnmeasured) {
 			t.Fatalf("rows = %+v, want an unmeasured %s", doc.Rows, label)
 		}
 	}
-	if got, ok := labels["scan"]; !ok || got != string(ui.StatusUnmeasured) {
+	if got, ok := labels["scan"]; !ok || got != string(contract.StatusUnmeasured) {
 		t.Fatalf("rows = %+v, want the run to say no check ran", doc.Rows)
 	}
 }
@@ -298,7 +298,7 @@ func TestEachGateThatDoesNotApplySaysSoInItsOwnWords(t *testing.T) {
 	labels := make([]string, 0, len(rows))
 	values := map[string]string{}
 	for _, r := range rows {
-		if r.Status != ui.StatusUnmeasured {
+		if r.Status != contract.StatusUnmeasured {
 			t.Errorf("row %s = %s, want unmeasured: a gate that could not run is never a pass", r.Label, r.Status)
 		}
 		labels = append(labels, r.Label)
@@ -399,7 +399,7 @@ func TestScanReportsADeclaredLanguageWithNoScannerAsUnmeasured(t *testing.T) {
 	}
 	for _, label := range []string{"scan(tools)", "licence(tools)", "findings(tools)"} {
 		r, ok := rows[label]
-		if !ok || r.status != string(ui.StatusUnmeasured) {
+		if !ok || r.status != string(contract.StatusUnmeasured) {
 			t.Fatalf("rows = %+v, want an unmeasured %s", doc.Rows, label)
 		}
 		if !strings.Contains(r.value, string(runner.Python)) || strings.Contains(r.value, "raw command") {
@@ -427,7 +427,7 @@ func TestAShellComponentWithShellOffIsUnmeasuredNamingTheKey(t *testing.T) {
 			rows := scanRows(t, dir)
 			for _, label := range []string{"scan(scripts)", "licence(scripts)", "findings(scripts)"} {
 				r, ok := rows[label]
-				if !ok || r.status != string(ui.StatusUnmeasured) {
+				if !ok || r.status != string(contract.StatusUnmeasured) {
 					t.Fatalf("rows = %+v, want an unmeasured %s", rows, label)
 				}
 				if !strings.Contains(r.value, "shell.enabled") {
@@ -469,10 +469,10 @@ func TestAShellComponentWithShellOnIsScannedByShellCheck(t *testing.T) {
 	for _, r := range doc.Rows {
 		rows[r.Label] = r.Status
 	}
-	if got := rows["shellcheck(scripts)"]; got != string(ui.StatusFail) {
+	if got := rows["shellcheck(scripts)"]; got != string(contract.StatusFail) {
 		t.Fatalf("rows = %+v, want a failing shellcheck(scripts) over an unquoted expansion", doc.Rows)
 	}
-	if got := rows["licence(scripts)"]; got != string(ui.StatusUnmeasured) {
+	if got := rows["licence(scripts)"]; got != string(contract.StatusUnmeasured) {
 		t.Errorf("rows = %+v, want an unmeasured licence(scripts)", doc.Rows)
 	}
 	for _, label := range []string{"scan(scripts)", "findings(scripts)"} {
@@ -558,7 +558,7 @@ func TestAScanThatRanNothingSaysSo(t *testing.T) {
 	if err := json.Unmarshal([]byte(run.Stdout), &doc); err != nil {
 		t.Fatalf("parsing the report: %v", err)
 	}
-	if len(doc.Rows) != 1 || doc.Rows[0].Status != string(ui.StatusUnmeasured) || doc.Rows[0].Label != "scan" {
+	if len(doc.Rows) != 1 || doc.Rows[0].Status != string(contract.StatusUnmeasured) || doc.Rows[0].Label != "scan" {
 		t.Fatalf("rows = %+v, want one unmeasured scan row rather than an empty document", doc.Rows)
 	}
 }
@@ -601,7 +601,7 @@ func TestTwoComponentsOverOneDirectoryAreScannedOnce(t *testing.T) {
 	// One set of checks, run under the first component in declaration order.
 	var checks []string
 	for _, r := range doc.Rows {
-		if r.Status != string(ui.StatusUnmeasured) {
+		if r.Status != string(contract.StatusUnmeasured) {
 			checks = append(checks, r.Label)
 		}
 	}
@@ -612,7 +612,7 @@ func TestTwoComponentsOverOneDirectoryAreScannedOnce(t *testing.T) {
 	// disappearing from a report that is otherwise one row per component.
 	var deduped string
 	for _, r := range doc.Rows {
-		if r.Label == "scan(api-integration)" && r.Status == string(ui.StatusUnmeasured) {
+		if r.Label == "scan(api-integration)" && r.Status == string(contract.StatusUnmeasured) {
 			deduped = r.Label
 		}
 	}
@@ -785,7 +785,7 @@ func TestARunOfOnlyUnmeasuredRowsIsNotAPass(t *testing.T) {
 	}
 	var sawRunRow bool
 	for _, r := range doc.Rows {
-		if r.Label == "scan" && r.Status == string(ui.StatusUnmeasured) {
+		if r.Label == "scan" && r.Status == string(contract.StatusUnmeasured) {
 			sawRunRow = true
 		}
 	}
@@ -904,7 +904,7 @@ func TestTheSecretGateIsRootScopedAndSwitchesOffWithOneKey(t *testing.T) {
 			row = r.Status
 		}
 	}
-	if row != string(ui.StatusFail) {
+	if row != string(contract.StatusFail) {
 		t.Fatalf("rows = %+v, want a failing %s row over a tree holding a credential", doc.Rows, secrets.Gate)
 	}
 	var claims int
@@ -1041,14 +1041,14 @@ func TestOnlyAGatingLicenceVerdictRendersGreenOrRed(t *testing.T) {
 	pairs := []licence.Dependency{{Package: "copyleft", Version: "v1.0.0", Licence: "GPL-3.0-only"}}
 	cases := []struct {
 		comparison licence.Comparison
-		status     ui.Status
+		status     contract.Status
 		says       string
 	}{
-		{licence.Comparison{Verdict: licence.VerdictPass}, ui.StatusPass, "passed"},
-		{licence.Comparison{Verdict: licence.VerdictFail, Pairs: pairs}, ui.StatusFail, "introduced"},
-		{licence.Comparison{Verdict: licence.VerdictUnmeasured, Reason: "checking out deadbee"}, ui.StatusUnmeasured, "deadbee"},
-		{licence.Comparison{Verdict: licence.VerdictContext, Pairs: pairs}, ui.StatusContext, "no diff base"},
-		{licence.Comparison{Verdict: licence.VerdictNotConfigured}, ui.StatusContext, config.FileName},
+		{licence.Comparison{Verdict: licence.VerdictPass}, contract.StatusPass, "passed"},
+		{licence.Comparison{Verdict: licence.VerdictFail, Pairs: pairs}, contract.StatusFail, "introduced"},
+		{licence.Comparison{Verdict: licence.VerdictUnmeasured, Reason: "checking out deadbee"}, contract.StatusUnmeasured, "deadbee"},
+		{licence.Comparison{Verdict: licence.VerdictContext, Pairs: pairs}, contract.StatusContext, "no diff base"},
+		{licence.Comparison{Verdict: licence.VerdictNotConfigured}, contract.StatusContext, config.FileName},
 	}
 	for _, c := range cases {
 		row := licenceRow("licence(api)", c.comparison)
@@ -1095,7 +1095,7 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 			})
 
 			rows := rep.Rows()
-			if len(rows) != 1 || rows[0].Status != ui.StatusUnmeasured || rows[0].Label != "licence(api)" {
+			if len(rows) != 1 || rows[0].Status != contract.StatusUnmeasured || rows[0].Label != "licence(api)" {
 				t.Fatalf("rows = %+v, want one unmeasured licence(api) row", rows)
 			}
 			if rows[0].Value != "the component's dependencies could not be read" {
@@ -1126,7 +1126,7 @@ func TestTheRustLicenceRowNamesTheDocumentThatDecidedNothing(t *testing.T) {
 	})
 
 	rows := rep.Rows()
-	if len(rows) != 1 || rows[0].Status != ui.StatusContext {
+	if len(rows) != 1 || rows[0].Status != contract.StatusContext {
 		t.Fatalf("rows = %+v, want one context licence row", rows)
 	}
 	if !strings.Contains(rows[0].Value, config.FileName) || !strings.Contains(rows[0].Value, rust.DenyConfigFile) {
@@ -1150,7 +1150,7 @@ func TestTheRustLicenceRowUnderLyditesPolicyNamesWhatTheChangeIntroduced(t *test
 	})
 
 	rows := rep.Rows()
-	if len(rows) != 1 || rows[0].Status != ui.StatusFail {
+	if len(rows) != 1 || rows[0].Status != contract.StatusFail {
 		t.Fatalf("rows = %+v, want one failing licence row", rows)
 	}
 	if rows[0].Label != "licence(svc)" || !strings.Contains(rows[0].Value, "introduced") {
@@ -1171,13 +1171,13 @@ func TestARustComponentsOwnPolicyCountsEveryCrateItRejected(t *testing.T) {
 	cases := []struct {
 		name       string
 		comparison licence.Comparison
-		status     ui.Status
+		status     contract.Status
 		says       string
 	}{
 		{"rejected", licence.Comparison{Verdict: licence.VerdictFail,
 			Pairs: []licence.Dependency{{Package: "cbindgen", Version: "0.26.0", Licence: "MPL-2.0"}}},
-			ui.StatusFail, "1 non-conforming licence(s)"},
-		{"allowed", licence.Comparison{Verdict: licence.VerdictPass}, ui.StatusPass, "passed"},
+			contract.StatusFail, "1 non-conforming licence(s)"},
+		{"allowed", licence.Comparison{Verdict: licence.VerdictPass}, contract.StatusPass, "passed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1247,7 +1247,7 @@ func TestAShellComponentsLicenceRowSaysThereIsNothingToRead(t *testing.T) {
 	recordLicence(rep, "scripts", runner.Shell, scanstages.LicenceVerdict{})
 
 	rows := rep.Rows()
-	if len(rows) != 1 || rows[0].Status != ui.StatusUnmeasured || rows[0].Label != "licence(scripts)" {
+	if len(rows) != 1 || rows[0].Status != contract.StatusUnmeasured || rows[0].Label != "licence(scripts)" {
 		t.Fatalf("rows = %+v, want one unmeasured licence(scripts) row", rows)
 	}
 	if want := "not measured — shell declares no dependency set to read licences from"; rows[0].Value != want {

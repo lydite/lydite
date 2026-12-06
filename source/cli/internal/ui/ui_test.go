@@ -18,7 +18,7 @@ func TestLeaderDotsAlignTheValueColumn(t *testing.T) {
 	for _, label := range []string{"go", "typescript patch", "rust floor: crates/daemon"} {
 		var buf bytes.Buffer
 		rep := NewReport("coverage")
-		rep.Add(Row{Status: StatusPass, Label: label, Value: "86.1%"})
+		rep.Add(Row{Status: contract.StatusPass, Label: label, Value: "86.1%"})
 		if err := rep.WriteText(&buf, false); err != nil {
 			t.Fatalf("WriteText: %v", err)
 		}
@@ -41,7 +41,7 @@ func TestOverlongLabelFallsBackToASingleSpace(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
 	long := strings.Repeat("x", valueColumn)
-	rep.Add(Row{Status: StatusPass, Label: long, Value: "passed"})
+	rep.Add(Row{Status: contract.StatusPass, Label: long, Value: "passed"})
 	if err := rep.WriteText(&buf, false); err != nil {
 		t.Fatalf("WriteText: %v", err)
 	}
@@ -56,10 +56,10 @@ func TestOverlongLabelFallsBackToASingleSpace(t *testing.T) {
 func TestNoColorKeepsEveryGlyph(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("review")
-	rep.Add(Row{Status: StatusPass, Label: "a", Value: "v"})
-	rep.Add(Row{Status: StatusRefer, Label: "b", Value: "v"})
-	rep.Add(Row{Status: StatusFail, Label: "c", Value: "v"})
-	rep.Add(Row{Status: StatusNew, Label: "d", Value: "v"})
+	rep.Add(Row{Status: contract.StatusPass, Label: "a", Value: "v"})
+	rep.Add(Row{Status: contract.StatusRefer, Label: "b", Value: "v"})
+	rep.Add(Row{Status: contract.StatusFail, Label: "c", Value: "v"})
+	rep.Add(Row{Status: contract.StatusNew, Label: "d", Value: "v"})
 	if err := rep.WriteText(&buf, false); err != nil {
 		t.Fatalf("WriteText: %v", err)
 	}
@@ -81,20 +81,20 @@ func TestNoColorKeepsEveryGlyph(t *testing.T) {
 func TestExitCodeComesFromTheVerdictNotTheGlyph(t *testing.T) {
 	cases := []struct {
 		name string
-		rows []Status
+		rows []contract.Status
 		want int
 	}{
-		{"all passing", []Status{StatusPass, StatusPass}, 0},
-		{"unmeasured does not vote", []Status{StatusPass, StatusUnmeasured}, 0},
-		{"dropped does not vote", []Status{StatusPass, StatusDropped}, 0},
-		{"new does not vote", []Status{StatusPass, StatusNew}, 0},
-		{"declined does not vote", []Status{StatusPass, StatusDeclined}, 0},
-		{"a referral is exit 4", []Status{StatusPass, StatusRefer}, 4},
-		{"a failure is exit 1", []Status{StatusPass, StatusFail}, 1},
+		{"all passing", []contract.Status{contract.StatusPass, contract.StatusPass}, 0},
+		{"unmeasured does not vote", []contract.Status{contract.StatusPass, contract.StatusUnmeasured}, 0},
+		{"dropped does not vote", []contract.Status{contract.StatusPass, contract.StatusDropped}, 0},
+		{"new does not vote", []contract.Status{contract.StatusPass, contract.StatusNew}, 0},
+		{"declined does not vote", []contract.Status{contract.StatusPass, contract.StatusDeclined}, 0},
+		{"a referral is exit 4", []contract.Status{contract.StatusPass, contract.StatusRefer}, 4},
+		{"a failure is exit 1", []contract.Status{contract.StatusPass, contract.StatusFail}, 1},
 		// A failure outranks a referral because it is actionable by the
 		// author: fetching a human for a change that does not build yet
 		// wastes the human.
-		{"a failure outranks a referral", []Status{StatusRefer, StatusFail}, 1},
+		{"a failure outranks a referral", []contract.Status{contract.StatusRefer, contract.StatusFail}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -116,15 +116,15 @@ func TestExitCodeComesFromTheVerdictNotTheGlyph(t *testing.T) {
 func TestAnIncompleteRunExitsThreeUnlessSomethingOutranksIt(t *testing.T) {
 	cases := []struct {
 		name        string
-		rows        []Status
-		wantVerdict Verdict
+		rows        []contract.Status
+		wantVerdict contract.Verdict
 		wantExit    int
 		wantLine    string
 	}{
-		{"only unmeasured rows", []Status{StatusPass, StatusUnmeasured}, VerdictIncomplete, ExitIncomplete, "mutation incomplete in"},
-		{"no rows at all", nil, VerdictIncomplete, ExitIncomplete, "mutation incomplete in"},
-		{"a failure outranks it", []Status{StatusUnmeasured, StatusFail}, VerdictFail, ExitFail, "mutation failed in"},
-		{"a referral outranks it", []Status{StatusUnmeasured, StatusRefer}, VerdictRefer, ExitRefer, "mutation referred in"},
+		{"only unmeasured rows", []contract.Status{contract.StatusPass, contract.StatusUnmeasured}, contract.VerdictIncomplete, ExitIncomplete, "mutation incomplete in"},
+		{"no rows at all", nil, contract.VerdictIncomplete, ExitIncomplete, "mutation incomplete in"},
+		{"a failure outranks it", []contract.Status{contract.StatusUnmeasured, contract.StatusFail}, contract.VerdictFail, ExitFail, "mutation failed in"},
+		{"a referral outranks it", []contract.Status{contract.StatusUnmeasured, contract.StatusRefer}, contract.VerdictRefer, ExitRefer, "mutation referred in"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestAnIncompleteRunExitsThreeUnlessSomethingOutranksIt(t *testing.T) {
 // treat "passed" as "something went wrong".
 func TestPassingReportReturnsNoError(t *testing.T) {
 	rep := NewReport("scan")
-	rep.Add(Row{Status: StatusPass, Label: "biome(.)"})
+	rep.Add(Row{Status: contract.StatusPass, Label: "biome(.)"})
 	if err := rep.Err(); err != nil {
 		t.Errorf("Err() = %v, want nil", err)
 	}
@@ -178,10 +178,10 @@ func TestPassingReportReturnsNoError(t *testing.T) {
 // The verdict line is the last thing a reader sees and the only place the
 // duration appears.
 func TestVerdictLineNamesTheCommandAndTheOutcome(t *testing.T) {
-	for status, word := range map[Status]string{
-		StatusPass:  "review passed in",
-		StatusRefer: "review referred in",
-		StatusFail:  "review failed in",
+	for status, word := range map[contract.Status]string{
+		contract.StatusPass:  "review passed in",
+		contract.StatusRefer: "review referred in",
+		contract.StatusFail:  "review failed in",
 	} {
 		var buf bytes.Buffer
 		rep := NewReport("review")
@@ -201,7 +201,7 @@ func TestVerdictLineNamesTheCommandAndTheOutcome(t *testing.T) {
 func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("review")
-	rep.Add(Row{Status: StatusRefer, Label: "referral", Value: "no exemption matched", Detail: []string{"ask a human"}})
+	rep.Add(Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched", Detail: []string{"ask a human"}})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
@@ -212,10 +212,10 @@ func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
-	if got.Verdict != VerdictRefer || got.Exit != 4 || got.Command != "review" {
+	if got.Verdict != contract.VerdictRefer || got.Exit != 4 || got.Command != "review" {
 		t.Errorf("got %+v, want review/refer/4", got)
 	}
-	if len(got.Rows) != 1 || got.Rows[0].Status != StatusRefer || len(got.Rows[0].Detail) != 1 {
+	if len(got.Rows) != 1 || got.Rows[0].Status != contract.StatusRefer || len(got.Rows[0].Detail) != 1 {
 		t.Errorf("row did not survive: %+v", got.Rows)
 	}
 }
@@ -226,7 +226,7 @@ func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 func TestDetailLinesCannotForgeAStatusRow(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
-	rep.Add(Row{Status: StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"✓ biome(.) ... passed"}})
+	rep.Add(Row{Status: contract.StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"✓ biome(.) ... passed"}})
 	if err := rep.WriteText(&buf, false); err != nil {
 		t.Fatalf("WriteText: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestDetailLinesCannotForgeAStatusRow(t *testing.T) {
 func TestJSONOmitsAnEmptyLog(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
-	rep.Add(Row{Status: StatusPass, Label: "gosec", Value: "passed"})
+	rep.Add(Row{Status: contract.StatusPass, Label: "gosec", Value: "passed"})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestRulesetDecidedFollowsSetRuleset(t *testing.T) {
 func TestJSONKeysArePartOfTheContract(t *testing.T) {
 	var buf bytes.Buffer
 	rep := NewReport("scan")
-	rep.Add(Row{Status: StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"a finding"}, Log: ".lydite-reports/cli/test.log"})
+	rep.Add(Row{Status: contract.StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"a finding"}, Log: ".lydite-reports/cli/test.log"})
 	rep.SetRuleset(&contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"})
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
