@@ -50,6 +50,7 @@ export function series(h: History): Point[] {
     if (record.root_findings && Object.keys(record.root_findings).length > 0) {
       p.root_findings = { ...record.root_findings };
     }
+    const components = new Map<string, PointComponent>();
     for (const [name, c] of Object.entries(record.components ?? {})) {
       const pc: PointComponent = {};
       if (c.coverage) {
@@ -78,8 +79,11 @@ export function series(h: History): Point[] {
       if (Object.keys(pc).length === 0) {
         continue;
       }
-      p.components ??= {};
-      p.components[name] = pc;
+      components.set(name, pc);
+    }
+    if (components.size > 0) {
+      // fromEntries defines own properties, so "__proto__" survives as a key.
+      p.components = Object.fromEntries(components);
     }
     out.push(p);
   }

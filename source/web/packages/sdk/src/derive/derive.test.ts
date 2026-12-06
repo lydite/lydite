@@ -93,6 +93,18 @@ describe("series", () => {
     expect(point && "root_findings" in point).toBe(false);
   });
 
+  it("keeps a component named __proto__ as an own key with its metrics", () => {
+    const components = JSON.parse(
+      '{"__proto__":{"coverage":{"covered":3,"total":4},"producer":"go-test"}}',
+    ) as NonNullable<LedgerRecord["components"]>;
+    const [point] = series(read(entry("2026-09-01T09:00:00Z", "a", "0", { components })));
+    expect(Object.keys(point?.components ?? {})).toEqual(["__proto__"]);
+    expect(Object.getOwnPropertyDescriptor(point?.components, "__proto__")?.value).toStrictEqual({
+      coverage: { covered: 3, total: 4 },
+    });
+    expect(JSON.parse(JSON.stringify(point))).toHaveProperty("components");
+  });
+
   it("is not a point for a gap", () => {
     const h = read({ kind: "gap", at: "2026-09-01T09:00:00Z", commit: "a", branch: "main", gap: { reason: "x" } });
     expect(series(h)).toEqual([]);
