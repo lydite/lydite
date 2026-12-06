@@ -125,3 +125,13 @@ describe("a JSON null where the shape names a string, integer or float", () => {
     expect(series(h).map((p) => p.commit)).toEqual(["a", ""]);
   });
 });
+
+describe("a record whose at is null", () => {
+  it("is kept at the zero instant and not counted as skipped", () => {
+    const parsed = parseRecords('{"kind":"entry","at":null,"commit":"a","branch":"main"}\n');
+    expect(parsed.skipped).toBe(0);
+    const h = history([parsed], "main");
+    expect(h.skipped).toBe(0);
+    expect(h.records.map(({ record }) => record.commit)).toEqual(["a"]);
+  });
+});

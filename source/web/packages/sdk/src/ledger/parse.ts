@@ -18,9 +18,12 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
 // json.Unmarshal checks it: a string, an integer, a float, a nested object, a
 // map of one value shape, or an array of one element shape. A JSON null is
 // accepted anywhere, since Go leaves the field at its zero value; zeroNulls
-// then writes that zero value into a null string, integer or float.
+// then writes that zero value into a null string, integer or float. A "time"
+// is a string on the wire that Go decodes into a time.Time, so a null there is
+// the zero instant and stays null for the reader to place.
 type Shape =
   | "string"
+  | "time"
   | "int"
   | "float"
   | { fields: { [key: string]: Shape } }
@@ -54,7 +57,7 @@ const component: Shape = {
 const recordShape: Shape = {
   fields: {
     kind: "string",
-    at: "string",
+    at: "time",
     commit: "string",
     parent: "string",
     tree: "string",
@@ -82,7 +85,7 @@ const rollupShape: Shape = {
   fields: {
     day: "string",
     branch: "string",
-    at: "string",
+    at: "time",
     commit: "string",
     components: { map: component },
     root_findings: counts,
@@ -95,7 +98,7 @@ const openDocumentShape: Shape = {
   fields: {
     branch: "string",
     commit: "string",
-    at: "string",
+    at: "time",
     part: "int",
     parts: "int",
     findings: {
@@ -125,7 +128,7 @@ function conforms(value: unknown, shape: Shape): boolean {
   if (value === null) {
     return true;
   }
-  if (shape === "string") {
+  if (shape === "string" || shape === "time") {
     return typeof value === "string";
   }
   if (shape === "int") {
