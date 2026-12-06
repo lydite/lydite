@@ -120,6 +120,18 @@ describe("series", () => {
     expect(JSON.parse(JSON.stringify(point))).toHaveProperty("components");
   });
 
+  it("carries each mutation count through field for field", () => {
+    const mutation = { killed: 1, timed_out: 2, out_of_memory: 3, survived: 4, unviable: 5, acknowledged: 6 };
+    const [point] = series(
+      read(
+        entry("2026-09-01T09:00:00Z", "a", "0", {
+          components: { api: { mutation, producer: "go-test" } },
+        }),
+      ),
+    );
+    expect(point?.components?.api?.mutation).toStrictEqual(mutation);
+  });
+
   it("is not a point for a gap", () => {
     const h = read({ kind: "gap", at: "2026-09-01T09:00:00Z", commit: "a", branch: "main", gap: { reason: "x" } });
     expect(series(h)).toEqual([]);
