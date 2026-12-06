@@ -143,15 +143,32 @@ all three managers, and a future slice that decides `scan` should install for so
 reason can extend the same opportunistic read; nothing here forecloses that, and nothing here
 pays for it before it is asked for.
 
-A **nested member** under yarn or pnpm is blind for a second, independent reason, and stays
-blind even where a tree is installed. `node_modules` records no importer entry and no
-per-entry edge — it is a hoisted tree, a flat store of what resolved for the workspace as a
-whole — so nothing in it separates one member's dependencies from its siblings'. Scoping there
-needs either an install run per member, which no path of `scan` permits, or a structure
-neither manager writes. The row is `unmeasured`, naming exactly that: reading the root's tree
-whole would report every sibling's dependencies as this component's, locating each against a
-manifest that never declared it. A yarn or pnpm component whose own directory holds the
-lockfile is the workspace root, and is read whole the way it always is.
+A **nested yarn member** is blind for a second, independent reason, and stays blind even
+where a tree is installed. Yarn's `node_modules` records no importer entry and no per-entry
+edge — it is a hoisted tree, a flat store of what resolved for the workspace as a whole — so
+nothing in it separates one member's dependencies from its siblings'. Scoping there needs
+either an install run per member, which no path of `scan` permits, or a structure yarn does
+not write. The row is `unmeasured`, naming exactly that: reading the root's tree whole would
+report every sibling's dependencies as this component's, locating each against a manifest
+that never declared it. A yarn or pnpm component whose own directory holds the lockfile is the
+workspace root, and is read whole the way it always is.
+
+A **nested pnpm member** is measurable from an installed tree, because pnpm's isolated layout
+does write a structure that separates members: `pnpmMemberDependencies` reads each member's
+own links. pnpm links each declared dependency into the member's own `node_modules`, pointing
+into the workspace root's `.pnpm` store, and links each stored package's own dependencies
+beside it inside that store. A member's set is the closure over those links starting from the
+member's `node_modules`, so a sibling member's dependencies, which no link from this one
+reaches, are not in it. A link resolving outside the root's `node_modules` is a workspace
+member, not a dependency; it is left out of the set, but what it links stays reachable from
+the member that depends on it.
+
+The walk relies on pnpm's isolated default layout and nothing else. Every way it can be unable
+to measure is an error and an `unmeasured` row, never a smaller set: a missing `.pnpm` store
+(`node-linker=hoisted`), a link into a `node_modules` outside the root's (a `virtualStoreDir`
+elsewhere, which would read registry packages as workspace members), and a dependency the
+member's `package.json` declares with no link in its `node_modules` (`dedupe-direct-deps`, a
+partial install). As for the root, no tree at all is `unmeasured`.
 
 ## Consequences
 
@@ -168,14 +185,14 @@ lockfile is the workspace root, and is read whole the way it always is.
   own rule, the lockfile-bump exemption `internal/referral` is expected to gain therefore never
   applies to it either — the exemption is conditional on the gate having run and passed, never
   on its absence, and an `unmeasured` row is exactly that absence.
-- A **nested member** of a yarn or pnpm workspace is `unmeasured` even where a tree is
-  installed, and pays the same cost: its licences go unread and the lockfile-bump exemption
-  stays shut for it. This is the price of the no-install property, paid by those two managers
-  only — an npm member is measured, and a yarn or pnpm component at its own root is measured
-  whenever a tree is there.
+- A **nested member** of a yarn workspace is `unmeasured` even where a tree is installed,
+  and pays the same cost: its licences go unread and the lockfile-bump exemption stays shut
+  for it. This is the price of the no-install property, paid by yarn members only — an npm
+  member is measured, a nested pnpm member is measured whenever an isolated-layout tree is
+  there, and a yarn or pnpm component at its own root is measured whenever a tree is there.
 - Every one of these blind cases renders `unmeasured`, never `pass`. A root that does not
-  resolve, an npm member with no importer entry, a nested yarn or pnpm member, a missing
-  `node_modules`: each is a read that failed, reported as one. The gate is blind rather than
+  resolve, an npm member with no importer entry, a nested yarn member, a nested pnpm member
+  whose tree is not pnpm's isolated layout, a missing `node_modules`: each is a read that failed, reported as one. The gate is blind rather than
   wrong, and an empty set — every dependency conforming to a policy that read none of them —
   is never substituted for a measurement that could not be taken.
 - No new pinned tool, no new manifest, no new Dependabot entry. `license-checker`, `licensee`
