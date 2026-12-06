@@ -91,6 +91,33 @@ const rollupShape: Shape = {
   },
 };
 
+const openDocumentShape: Shape = {
+  fields: {
+    branch: "string",
+    commit: "string",
+    at: "string",
+    part: "int",
+    parts: "int",
+    findings: {
+      array: {
+        fields: {
+          gate: "string",
+          component: "string",
+          path: "string",
+          line: "int",
+          end_line: "int",
+          rule: "string",
+          severity: "string",
+          message: "string",
+          ordinal: "int",
+          fix: "string",
+          fingerprint: "string",
+        },
+      },
+    },
+  },
+};
+
 // conforms reports whether a decoded JSON value could be unmarshalled into the
 // Go type the shape describes. A key the shape does not name is ignored, as Go
 // ignores an unknown field.
@@ -213,8 +240,9 @@ export function parseRollups(text: string): Parsed<Rollup> {
 
 // parseSnapshot reads one part of an open-findings snapshot
 // (snapshot/v1/<branch>/findings[.<n>].json). A snapshot is a cache, so a part
-// that does not parse as a JSON object is undefined — the same answer as a part
-// that is absent — never an error.
+// that does not parse as a JSON object, or whose typed fields hold the wrong
+// type, is undefined — the same answer as a part that is absent — never an
+// error. Go treats a document it cannot unmarshal the same way.
 export function parseSnapshot(text: string): OpenDocument | undefined {
   let value: unknown;
   try {
@@ -222,5 +250,9 @@ export function parseSnapshot(text: string): OpenDocument | undefined {
   } catch {
     return undefined;
   }
-  return isObject(value) ? (value as unknown as OpenDocument) : undefined;
+  if (!isObject(value) || !conforms(value, openDocumentShape)) {
+    return undefined;
+  }
+  zeroNulls(value, openDocumentShape);
+  return value as unknown as OpenDocument;
 }
