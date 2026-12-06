@@ -203,7 +203,7 @@ func mutationShardsRuleset(inputs []shardInput, counts mutationstages.ReadShardC
 // whose counts were not read leaves behind. The rows saying so are unmeasured
 // and do not vote, so without this a fold over a shard that ran out of time
 // would exit as green as one over shards that measured everything.
-func foldIncomplete(inputs []shardInput, counts mutantsDoc, decl component.File) bool {
+func foldIncomplete(inputs []shardInput, counts contract.Mutants, decl component.File) bool {
 	if len(counts.IncompleteComponents) > 0 {
 		return true
 	}
@@ -255,7 +255,7 @@ func rowIncomplete(row ui.Row) bool {
 // of the two the fold takes the answer that does not render a gate that never
 // finished as one that cleared: the row becomes the unmeasured one the counts
 // describe. inputs itself is left as it is.
-func neverPassingIncomplete(inputs []shardInput, counts mutantsDoc) []shardInput {
+func neverPassingIncomplete(inputs []shardInput, counts contract.Mutants) []shardInput {
 	if len(counts.IncompleteComponents) == 0 {
 		return inputs
 	}
@@ -281,7 +281,7 @@ func neverPassingIncomplete(inputs []shardInput, counts mutantsDoc) []shardInput
 
 // foldedIncompleteRow is the unmeasured row of a component the counts say did
 // not finish, in the words a run gives it.
-func foldedIncompleteRow(label string, p mutation.IncompleteCounts) ui.Row {
+func foldedIncompleteRow(label string, p contract.IncompleteCounts) ui.Row {
 	return ui.Row{Status: ui.StatusUnmeasured, Label: label,
 		Value:  incompleteProgress(mutationstages.ComponentOutcome{Measured: p.Measured, Wanted: p.Wanted}),
 		Detail: []string{"the run reached its deadline before every mutant had a verdict"}}
@@ -441,7 +441,7 @@ var killedOf = regexp.MustCompile(`^(\d+) of (\d+) mutant\(s\) (killed|survived)
 // reports for the same declaration. A component whose counts carried no time —
 // a shard with no document, or one an older lydite wrote — is left out of it,
 // and the row says how many contributed rather than counting them at nought.
-func foldedMutationRow(inputs []shardInput, counts mutantsDoc, decl component.File) ui.Row {
+func foldedMutationRow(inputs []shardInput, counts contract.Mutants, decl component.File) ui.Row {
 	killed, total, covered, timed, cut := 0, 0, 0, 0, 0
 	var elapsed time.Duration
 	for _, c := range decl.Components {
@@ -454,7 +454,7 @@ func foldedMutationRow(inputs []shardInput, counts mutantsDoc, decl component.Fi
 			// mutants said nothing about the suite — its row is `unmeasured`
 			// and its denominator nought, and counting it is what makes a
 			// folded run report the component count an unsharded one does.
-			n, of := s.Summary().Score()
+			n, of := mutation.SummaryOf(s).Score()
 			killed, total, covered = killed+n, total+of, covered+1
 			if d, ok := s.Elapsed(); ok {
 				elapsed += d

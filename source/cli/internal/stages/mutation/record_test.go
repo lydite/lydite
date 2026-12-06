@@ -69,7 +69,7 @@ func TestExactlyTheOutcomesThatRanAreRecorded(t *testing.T) {
 	if want := git(t, root, "rev-parse", "HEAD^{tree}"); doc.Tree != want {
 		t.Errorf("tree = %s, want HEAD's %s", doc.Tree, want)
 	}
-	want := map[string]mutation.ComponentCounts{
+	want := map[string]contract.MutantCounts{
 		"app": mutation.CountsOf(mutation.Summary{Killed: 3, Survived: 1}, 2*time.Second),
 		"api": mutation.CountsOf(mutation.Summary{Survived: 2}, time.Second),
 	}
@@ -210,7 +210,7 @@ func TestAnIncompleteOutcomeIsRecordedAsIncomplete(t *testing.T) {
 	}
 	want := mutation.CountsOf(mutation.Summary{Killed: 1, Survived: 1}, 7*time.Second)
 	want.Reused = 1
-	want.Incomplete = &mutation.IncompleteCounts{Measured: 2, Wanted: 5}
+	want.Incomplete = &contract.IncompleteCounts{Measured: 2, Wanted: 5}
 	if got := doc.IncompleteComponents["app"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("app = %+v, want %+v", got, want)
 	}

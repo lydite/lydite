@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/threads"
 	"lydite/lydite/internal/trust"
 )
@@ -28,8 +29,8 @@ type SCMRepository interface {
 	PostStatus(ctx context.Context, s Status) error
 	CreateComment(ctx context.Context, number int, body string) error
 	ReviewComments(ctx context.Context, number int) ([]threads.Comment, error)
-	CreateReview(ctx context.Context, number int, head string, comments []threads.Create) error
-	CreateFileComment(ctx context.Context, number int, head string, create threads.Create) error
+	CreateReview(ctx context.Context, number int, head string, comments []contract.ThreadCreate) error
+	CreateFileComment(ctx context.Context, number int, head string, create contract.ThreadCreate) error
 	ReplyToReviewComment(ctx context.Context, number int, id int64, body string) error
 	DeleteReviewComment(ctx context.Context, id int64) error
 }
@@ -109,12 +110,12 @@ func (g *GitHubRepository) ReviewComments(ctx context.Context, number int) ([]th
 
 // CreateReview opens every line-anchored thread comments carries in one
 // review against head.
-func (g *GitHubRepository) CreateReview(ctx context.Context, number int, head string, comments []threads.Create) error {
+func (g *GitHubRepository) CreateReview(ctx context.Context, number int, head string, comments []contract.ThreadCreate) error {
 	return g.Client.CreateReview(ctx, g.Repo, number, head, comments)
 }
 
 // CreateFileComment opens a thread on a whole file at head.
-func (g *GitHubRepository) CreateFileComment(ctx context.Context, number int, head string, create threads.Create) error {
+func (g *GitHubRepository) CreateFileComment(ctx context.Context, number int, head string, create contract.ThreadCreate) error {
 	return g.Client.CreateFileComment(ctx, g.Repo, number, head, create)
 }
 

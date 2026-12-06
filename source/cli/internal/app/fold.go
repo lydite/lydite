@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	shardreport "lydite/lydite/internal/shard"
 	shardstages "lydite/lydite/internal/stages/shards"
 	"lydite/lydite/internal/ui"
@@ -37,7 +38,7 @@ type shardInput struct {
 	read bool
 	// measured is the shard's measurements, absent for a shard that ran with
 	// --no-coverage or wrote none.
-	measured measurementsDoc
+	measured contract.Measurements
 }
 
 // readShards reads each named directory's report for one command, adding a row

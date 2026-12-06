@@ -22,6 +22,7 @@ import (
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
@@ -188,7 +189,7 @@ func TestTheFoldReadsBackTheScoreARunRendered(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			row, _ := mutationRow(mutationLabel("app"), "app", "app", testLog(t), c.s, c.results, nil, 42*time.Second)
 			decl := component.File{Components: []component.Component{{Name: "app"}}}
-			folded := foldedMutationRow([]shardInput{{read: true, doc: ui.Document{Rows: []ui.Row{row}}}}, mutantsDoc{}, decl)
+			folded := foldedMutationRow([]shardInput{{read: true, doc: ui.Document{Rows: []ui.Row{row}}}}, contract.Mutants{}, decl)
 
 			want := formatScore(c.killed, c.denom, 1)
 			if folded.Value != want {
@@ -555,10 +556,10 @@ func TestTheFoldTakesTheElapsedTimeFromTheCountsAndNotTheProse(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m0s"}),
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 1m0s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
@@ -578,10 +579,10 @@ func TestAShardThatRecordedNoElapsedTimeIsNotCountedAtNought(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 8, ElapsedSeconds: 90}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "8 of 8 mutant(s) killed in 1m30s"}),
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"b": {Killed: 3}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err != nil {
 		t.Fatalf("a complete fold failed: %v", err)
@@ -595,7 +596,7 @@ func TestAShardThatRecordedNoElapsedTimeIsNotCountedAtNought(t *testing.T) {
 
 // countsShard writes one shard's report directory with the counts document
 // beside the rendered report, the way a matrix job leaves it behind.
-func countsShard(t *testing.T, counts mutantsDoc, rows ...ui.Row) string {
+func countsShard(t *testing.T, counts contract.Mutants, rows ...ui.Row) string {
 	t.Helper()
 	dir := mutationShard(t, rows...)
 	data, err := json.Marshal(counts)
@@ -615,10 +616,10 @@ func TestTheFoldSumsTheShardsCountsIncludingAShardThatRanNothing(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 7, Survived: 1, Unviable: 2, ElapsedSeconds: 90}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, Unviable: 2, ElapsedSeconds: 90}}},
 			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
 		countsShard(t,
-			mutantsDoc{Tree: "abc"},
+			contract.Mutants{Tree: "abc"},
 			ui.Row{Status: ui.StatusContext, Label: mutationLabel("b"), Value: "mutation is off for this component"}))
 	if err == nil {
 		t.Error("a survivor did not fail the fold")
@@ -652,10 +653,10 @@ func TestTheFoldCountsAComponentWhoseMutantsSaidNothing(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
 			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"b": {Unviable: 3, ElapsedSeconds: 30}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Unviable: 3, ElapsedSeconds: 30}}},
 			ui.Row{Status: ui.StatusUnmeasured, Label: mutationLabel("b"),
 				Value: "3 mutant(s), none of which says anything about the suite: 3 did not compile"}))
 	if err == nil {
@@ -676,7 +677,7 @@ func TestAShardWithNoCountsIsReadBackFromItsRows(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
 		countsShard(t,
-			mutantsDoc{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
+			contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 7, Survived: 1, ElapsedSeconds: 90}}},
 			ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 8 mutant(s) survived in 1m30s"}),
 		mutationShard(t, ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
@@ -724,9 +725,9 @@ func TestAShardWhoseCountsWillNotParseFailsItsRow(t *testing.T) {
 func TestShardsThatMutatedDifferentTreesDoNotFold(t *testing.T) {
 	root := mergeRepo(t)
 	doc, err := runMutationMerge(t, root,
-		countsShard(t, mutantsDoc{Tree: "aaaaaaaaaaaa", Components: map[string]mutantCounts{"a": {Killed: 4}}},
+		countsShard(t, contract.Mutants{Tree: "aaaaaaaaaaaa", Components: map[string]contract.MutantCounts{"a": {Killed: 4}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 10s"}),
-		countsShard(t, mutantsDoc{Tree: "bbbbbbbbbbbb", Components: map[string]mutantCounts{"b": {Killed: 3}}},
+		countsShard(t, contract.Mutants{Tree: "bbbbbbbbbbbb", Components: map[string]contract.MutantCounts{"b": {Killed: 3}}},
 			ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"}))
 	if err == nil {
 		t.Error("shards of two trees folded into one run")
@@ -2975,10 +2976,10 @@ func TestAnInterruptAfterTheDeadlineStillWithdraws(t *testing.T) {
 // alone, so a component any shard left incomplete reaches the quality history
 // by no route: not beside a shard that finished it, and not on its own.
 func TestARecordingNeverReceivesAnIncompleteCount(t *testing.T) {
-	cut := mutantCounts{Killed: 1, Survived: 1, Incomplete: &mutation.IncompleteCounts{Measured: 2, Wanted: 5}}
-	folded, err := foldMutants([]mutantsDoc{
-		{Tree: "abc", Components: map[string]mutantCounts{"a": {Killed: 5}, "b": {Killed: 3}}},
-		{Tree: "abc", IncompleteComponents: map[string]mutantCounts{"a": cut, "c": cut}},
+	cut := contract.MutantCounts{Killed: 1, Survived: 1, Incomplete: &contract.IncompleteCounts{Measured: 2, Wanted: 5}}
+	folded, err := foldMutants([]contract.Mutants{
+		{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 5}, "b": {Killed: 3}}},
+		{Tree: "abc", IncompleteComponents: map[string]contract.MutantCounts{"a": cut, "c": cut}},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -479,12 +479,12 @@ func historyRow(landed []contract.Record, why, failure string) ui.Row {
 // because a fold folds what the reads returned rather than reading a directory
 // a second time.
 type recordReports struct {
-	measurements map[string]measurementsDoc
-	mutants      map[string]mutantsDoc
+	measurements map[string]contract.Measurements
+	mutants      map[string]contract.Mutants
 }
 
 func newRecordReports() *recordReports {
-	return &recordReports{measurements: map[string]measurementsDoc{}, mutants: map[string]mutantsDoc{}}
+	return &recordReports{measurements: map[string]contract.Measurements{}, mutants: map[string]contract.Mutants{}}
 }
 
 func (r *recordReports) ReadMeasurements(dir string) (recordstages.Measurements, error) {
@@ -514,7 +514,7 @@ func (r *recordReports) ReadMutants(dir string) (recordstages.Mutants, error) {
 }
 
 func (r *recordReports) FoldMeasurements(dirs []string) (recordstages.Measurements, error) {
-	docs := make([]measurementsDoc, 0, len(dirs))
+	docs := make([]contract.Measurements, 0, len(dirs))
 	for _, dir := range dirs {
 		doc, ok := r.measurements[dir]
 		if !ok {
@@ -530,7 +530,7 @@ func (r *recordReports) FoldMeasurements(dirs []string) (recordstages.Measuremen
 }
 
 func (r *recordReports) FoldMutants(dirs []string) (recordstages.Mutants, error) {
-	docs := make([]mutantsDoc, 0, len(dirs))
+	docs := make([]contract.Mutants, 0, len(dirs))
 	for _, dir := range dirs {
 		doc, ok := r.mutants[dir]
 		if !ok {
@@ -546,8 +546,8 @@ func (r *recordReports) FoldMutants(dirs []string) (recordstages.Mutants, error)
 }
 
 // recordedMeasurements is doc as a recording reads it, its snapshot taken by
-// the document's own rule for what the lydite branch stores.
-func recordedMeasurements(doc measurementsDoc) recordstages.Measurements {
+// snapshot's rule for what the lydite branch stores.
+func recordedMeasurements(doc contract.Measurements) recordstages.Measurements {
 	components := make(map[string]recordstages.Measurement, len(doc.Components))
 	for name, m := range doc.Components {
 		components[name] = recordstages.Measurement{Entry: m.Entry, Unanchored: m.Unanchored, CRAP: m.CRAP}
@@ -557,13 +557,13 @@ func recordedMeasurements(doc measurementsDoc) recordstages.Measurements {
 		Components: components,
 		Tests:      doc.Tests,
 		Reason:     doc.Reason,
-		Snapshot:   doc.snapshot(),
+		Snapshot:   snapshot(doc),
 		Ruleset:    doc.Ruleset,
 	}
 }
 
 // recordedMutants is doc as a recording reads it.
-func recordedMutants(doc mutantsDoc) recordstages.Mutants {
+func recordedMutants(doc contract.Mutants) recordstages.Mutants {
 	components := make(map[string]recordstages.MutantCounts, len(doc.Components))
 	for name, c := range doc.Components {
 		components[name] = recordstages.MutantCounts{
@@ -582,7 +582,7 @@ func recordedMutants(doc mutantsDoc) recordstages.Mutants {
 // missingFromRecord is recordstages.MissingFromRecord over this package's own
 // measurements document, so `lydite test merge` refuses a partial fold by the
 // same rule a recording does.
-func missingFromRecord(decl component.File, doc measurementsDoc) (string, bool) {
+func missingFromRecord(decl component.File, doc contract.Measurements) (string, bool) {
 	return recordstages.MissingFromRecord(decl, recordedMeasurements(doc))
 }
 

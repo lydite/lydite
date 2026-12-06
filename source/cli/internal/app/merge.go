@@ -136,7 +136,7 @@ func testMergeError(err error) error {
 type testMergeRead struct {
 	shards   shardstages.ReadShardsOut
 	measured teststages.ReadShardMeasurementsOut
-	docs     map[string]measurementsDoc
+	docs     map[string]contract.Measurements
 }
 
 // measuredShard is the hook shardInputs gives each shard's row: the
@@ -146,7 +146,7 @@ type testMergeRead struct {
 // that gated nothing rather than a run that went missing. A file that is there
 // and will not parse is neither, and is named: treated as absent it would leave
 // that shard's components composing nothing while the row still read `pass`.
-func measuredShard(m teststages.ShardMeasurements, docs map[string]measurementsDoc, in *shardInput, row *ui.Row) {
+func measuredShard(m teststages.ShardMeasurements, docs map[string]contract.Measurements, in *shardInput, row *ui.Row) {
 	switch {
 	case m.Read:
 		in.measured = docs[m.Dir]
@@ -331,7 +331,7 @@ func foldedRow(label string, decl component.File) bool {
 // them were carried forward rather than measured, the baseline each was gated
 // against, and each one's patch part.
 type composition struct {
-	doc      measurementsDoc
+	doc      contract.Measurements
 	ms       []measurement
 	carried  map[string]bool
 	baseline gitstate.Baseline
@@ -345,8 +345,8 @@ type composition struct {
 	// crapScores is what the shards scored and crapCarried what they carried
 	// forward, kept apart for the reason coverage keeps `carried` apart: the
 	// figure counts both, and says how many of itself this run measured.
-	crapScores  []gitstate.CRAPEntry
-	crapCarried []gitstate.CRAPEntry
+	crapScores  []contract.CRAPEntry
+	crapCarried []contract.CRAPEntry
 	// floorMs is ms with every carried entry back to unmeasured, which is
 	// what the shards themselves held the floor against: a carried number
 	// describes the base tree, and the component whose baseline it came from
@@ -373,7 +373,7 @@ type composition struct {
 // whatever happened to be measured.
 func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) composition {
 	out := composition{carried: map[string]bool{}, baseline: gitstate.Baseline{}}
-	var docs []measurementsDoc
+	var docs []contract.Measurements
 	for _, in := range inputs {
 		if in.measured.Tree != "" {
 			docs = append(docs, in.measured)
@@ -412,7 +412,7 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 			out.floorMs = append(out.floorMs, m)
 			continue
 		}
-		m := e.asMeasurement(c)
+		m := asMeasurement(e, c)
 		out.ms = append(out.ms, m)
 		if e.Carried {
 			out.carried[c.Name] = true
@@ -422,7 +422,7 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 		if e.Base != nil {
 			out.baseline[c.Name] = *e.Base
 		}
-		if p, ok := e.patchPartOf(c.Name); ok {
+		if p, ok := patchPartOf(e, c.Name); ok {
 			out.parts = append(out.parts, p)
 		}
 		if e.CRAP != nil {
@@ -451,7 +451,7 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 // It records nothing. `record` reads the same --reports directories and folds
 // them again, because it runs in a job with a token that can push and this one
 // does not.
-func recordRow(decl component.File, folded measurementsDoc) ui.Row {
+func recordRow(decl component.File, folded contract.Measurements) ui.Row {
 	if len(folded.Components) == 0 {
 		return ui.Row{Status: ui.StatusUnmeasured, Label: "record",
 			Value: "nothing to record", Detail: []string{folded.Reason}}

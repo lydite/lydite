@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/clearance"
-	"lydite/lydite/internal/threads"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/trust"
 )
 
@@ -82,11 +82,11 @@ func TestGitHubRepositoryDelegatesEveryCallToTheClient(t *testing.T) {
 	if comments, err := scm.ReviewComments(ctx, 7); err != nil || len(comments) != 1 || comments[0].ID != 99 {
 		t.Errorf("ReviewComments = %+v, %v", comments, err)
 	}
-	create := threads.Create{Path: "a.go", Line: 3, Subject: "line", Body: "nit"}
-	if err := scm.CreateReview(ctx, 7, "abc123", []threads.Create{create}); err != nil {
+	create := contract.ThreadCreate{Path: "a.go", Line: 3, Subject: "line", Body: "nit"}
+	if err := scm.CreateReview(ctx, 7, "abc123", []contract.ThreadCreate{create}); err != nil {
 		t.Errorf("CreateReview: %v", err)
 	}
-	if err := scm.CreateFileComment(ctx, 7, "abc123", threads.Create{Path: "b.go", Subject: "file", Body: "nit"}); err != nil {
+	if err := scm.CreateFileComment(ctx, 7, "abc123", contract.ThreadCreate{Path: "b.go", Subject: "file", Body: "nit"}); err != nil {
 		t.Errorf("CreateFileComment: %v", err)
 	}
 	if err := scm.ReplyToReviewComment(ctx, 7, 99, "ack"); err != nil {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
@@ -73,8 +72,8 @@ func ledgerCommit(t *testing.T, dir, message string) gitstate.Commit {
 
 // ledgerEntry is a coverage entry of covered lines out of total, measured by
 // the one instrument every fixture here uses.
-func ledgerEntry(covered, total int) gitstate.Entry {
-	return gitstate.Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: "go 1.26"}
+func ledgerEntry(covered, total int) contract.Entry {
+	return contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go 1.26"}
 }
 
 // ledgerStore is a ledger directory holding one entry per commit named, on

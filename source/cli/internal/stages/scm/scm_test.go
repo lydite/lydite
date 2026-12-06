@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/threads"
 	"lydite/lydite/internal/trust"
@@ -84,12 +85,12 @@ func (f *fakeRepository) ReviewComments(_ context.Context, _ int) ([]threads.Com
 	return nil, nil
 }
 
-func (f *fakeRepository) CreateReview(_ context.Context, _ int, _ string, _ []threads.Create) error {
+func (f *fakeRepository) CreateReview(_ context.Context, _ int, _ string, _ []contract.ThreadCreate) error {
 	f.t.Fatal("CreateReview: unexpected call")
 	return nil
 }
 
-func (f *fakeRepository) CreateFileComment(_ context.Context, _ int, _ string, _ threads.Create) error {
+func (f *fakeRepository) CreateFileComment(_ context.Context, _ int, _ string, _ contract.ThreadCreate) error {
 	f.t.Fatal("CreateFileComment: unexpected call")
 	return nil
 }

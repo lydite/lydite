@@ -13,7 +13,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	"lydite/lydite/internal/gitstate"
@@ -131,7 +131,7 @@ func recordStateBranch(t *testing.T, origin string) string {
 // recordMeasured is one directory's measurements of svc on tree, with the
 // snapshot a baseline lands.
 func recordMeasured(tree string) recordstages.Measurements {
-	entry := gitstate.Entry{LineCount: coverage.LineCount{Covered: 1, Total: 2}, Producer: "go 1.26"}
+	entry := contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go 1.26"}
 	return recordstages.Measurements{
 		Tree:       tree,
 		Components: map[string]recordstages.Measurement{"svc": {Entry: entry}},

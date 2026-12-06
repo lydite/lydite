@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/threads"
 )
 
@@ -479,7 +480,7 @@ const (
 // requires a position — the API answers 422 for both. So CreateFileComment
 // opens those one at a time, and a run is one review plus a call per thread
 // that is about a file rather than a line.
-func (c *Client) CreateReview(ctx context.Context, repo Repo, number int, head string, comments []threads.Create) error {
+func (c *Client) CreateReview(ctx context.Context, repo Repo, number int, head string, comments []contract.ThreadCreate) error {
 	type reviewInput struct {
 		Path string `json:"path"`
 		Body string `json:"body"`
@@ -511,7 +512,7 @@ func (c *Client) CreateReview(ctx context.Context, repo Repo, number int, head s
 // `subject_type: file` is accepted here and refused inside a review, which is
 // why this exists separately. It needs the revision explicitly: a comment with
 // no line has nothing else that places it.
-func (c *Client) CreateFileComment(ctx context.Context, repo Repo, number int, head string, create threads.Create) error {
+func (c *Client) CreateFileComment(ctx context.Context, repo Repo, number int, head string, create contract.ThreadCreate) error {
 	body := map[string]any{"path": create.Path, "body": create.Body, "subject_type": "file"}
 	if head != "" {
 		body["commit_id"] = head

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/ledger"
 )
@@ -631,8 +630,8 @@ func TestAnUnreadableBaselineIsAMissRatherThanAnError(t *testing.T) {
 // entry builds a baseline entry with no producer, which is what a test about
 // storage and retrieval is asking about — the producer is compared by the
 // gate, and nothing here is a gate.
-func entry(covered, total int) Entry {
-	return Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}}
+func entry(covered, total int) contract.Entry {
+	return contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}}
 }
 
 // The metrics land in one commit and read back independently. One commit
@@ -672,7 +671,7 @@ func TestEveryMetricLandsInOneCommitAndMissesOnItsOwn(t *testing.T) {
 		t.Errorf("the write added %d commits to %s, want 1 carrying both documents", got, BranchName)
 	}
 	both, err := ReadSnapshot(ctx, clone, "both")
-	if err != nil || both.CRAP["api"] != (CRAPEntry{Above: 2, Worst: 156.25, Producer: "go1.26.6"}) {
+	if err != nil || both.CRAP["api"] != (contract.CRAPEntry{Above: 2, Worst: 156.25, Producer: "go1.26.6"}) {
 		t.Errorf("the CRAP baseline = (%v, %v), want what was written", both.CRAP, err)
 	}
 	if both.Coverage["api"] != entry(30, 100) {

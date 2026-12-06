@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/shard"
 )
@@ -42,7 +43,7 @@ func mergeDeclaration(t *testing.T, names ...string) string {
 }
 
 // mergeCounts writes a counts document into a fresh shard directory.
-func mergeCounts(t *testing.T, doc mutation.CountsDocument) string {
+func mergeCounts(t *testing.T, doc contract.Mutants) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := mutation.WriteCounts(dir, doc); err != nil {
@@ -112,7 +113,7 @@ func TestLoadComponentsFailsOnAnUnreadableDeclaration(t *testing.T) {
 // of its prose: neither read nor an error. A document that is there and will
 // not parse is that shard's error, so the fold can say so on its row.
 func TestReadShardCountsSortsEachShardIntoReadAbsentOrUnreadable(t *testing.T) {
-	doc := mutation.CountsDocument{Tree: "abc", Components: map[string]mutation.ComponentCounts{"a": {Killed: 3}}}
+	doc := contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 3}}}
 	good := mergeCounts(t, doc)
 	absent := t.TempDir()
 	broken := t.TempDir()
@@ -146,7 +147,7 @@ func TestReadShardCountsSortsEachShardIntoReadAbsentOrUnreadable(t *testing.T) {
 // A shard whose report was not read has no row for its counts to be said on,
 // so they are never read, however readable they are.
 func TestReadShardCountsLeavesAnUnreadShardAlone(t *testing.T) {
-	dir := mergeCounts(t, mutation.CountsDocument{Tree: "abc"})
+	dir := mergeCounts(t, contract.Mutants{Tree: "abc"})
 	out, err := ReadShardCounts(t.Context(), ReadShardCountsIn{Shards: []shard.Shard{{Dir: dir}}})
 	if err != nil {
 		t.Fatal(err)
@@ -160,11 +161,11 @@ func TestReadShardCountsLeavesAnUnreadShardAlone(t *testing.T) {
 // wrote none contributes nothing rather than failing the fold.
 func TestFoldShardCountsFoldsTheShardsThatWroteCounts(t *testing.T) {
 	out, err := FoldShardCounts(t.Context(), FoldShardCountsIn{Shards: []ShardCounts{
-		{Dir: "one", Read: true, Counts: mutation.CountsDocument{Tree: "abc",
-			Components: map[string]mutation.ComponentCounts{"a": {Killed: 3}}}},
+		{Dir: "one", Read: true, Counts: contract.Mutants{Tree: "abc",
+			Components: map[string]contract.MutantCounts{"a": {Killed: 3}}}},
 		{Dir: "none"},
-		{Dir: "two", Read: true, Counts: mutation.CountsDocument{Tree: "abc",
-			Components: map[string]mutation.ComponentCounts{"b": {Killed: 1, Survived: 1}}}},
+		{Dir: "two", Read: true, Counts: contract.Mutants{Tree: "abc",
+			Components: map[string]contract.MutantCounts{"b": {Killed: 1, Survived: 1}}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +173,7 @@ func TestFoldShardCountsFoldsTheShardsThatWroteCounts(t *testing.T) {
 	if out.Err != nil {
 		t.Fatalf("the shards did not fold: %v", out.Err)
 	}
-	want := mutation.CountsDocument{Tree: "abc", Components: map[string]mutation.ComponentCounts{
+	want := contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{
 		"a": {Killed: 3}, "b": {Killed: 1, Survived: 1},
 	}}
 	if !reflect.DeepEqual(out.Counts, want) {
@@ -185,8 +186,8 @@ func TestFoldShardCountsFoldsTheShardsThatWroteCounts(t *testing.T) {
 // itself does not fail.
 func TestFoldShardCountsReturnsADisagreementAboutTheTreeAsData(t *testing.T) {
 	out, err := FoldShardCounts(t.Context(), FoldShardCountsIn{Shards: []ShardCounts{
-		{Dir: "one", Read: true, Counts: mutation.CountsDocument{Tree: "aaaa"}},
-		{Dir: "two", Read: true, Counts: mutation.CountsDocument{Tree: "bbbb"}},
+		{Dir: "one", Read: true, Counts: contract.Mutants{Tree: "aaaa"}},
+		{Dir: "two", Read: true, Counts: contract.Mutants{Tree: "bbbb"}},
 	}})
 	if err != nil {
 		t.Fatalf("a disagreement failed the stage: %v", err)
@@ -194,7 +195,7 @@ func TestFoldShardCountsReturnsADisagreementAboutTheTreeAsData(t *testing.T) {
 	if out.Err == nil || !strings.Contains(out.Err.Error(), "different trees") {
 		t.Errorf("Err = %v, want the disagreement named", out.Err)
 	}
-	if !reflect.DeepEqual(out.Counts, mutation.CountsDocument{}) {
+	if !reflect.DeepEqual(out.Counts, contract.Mutants{}) {
 		t.Errorf("counts = %+v beside a disagreement, want none", out.Counts)
 	}
 }
@@ -206,7 +207,7 @@ func TestFoldShardCountsWithNothingToFoldAnswersNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Err != nil || !reflect.DeepEqual(out.Counts, mutation.CountsDocument{}) {
+	if out.Err != nil || !reflect.DeepEqual(out.Counts, contract.Mutants{}) {
 		t.Errorf("folded %+v, want neither counts nor an error", out)
 	}
 }

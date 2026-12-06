@@ -7,15 +7,15 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 )
 
 // recordEntry is a coverage entry of covered lines out of total, measured by
 // the one instrument every fixture here uses.
-func recordEntry(covered, total int) gitstate.Entry {
-	return gitstate.Entry{LineCount: coverage.LineCount{Covered: covered, Total: total}, Producer: "go 1.26"}
+func recordEntry(covered, total int) contract.Entry {
+	return contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go 1.26"}
 }
 
 // recordMeasured is a Go component a run can measure.

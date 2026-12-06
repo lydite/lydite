@@ -12,7 +12,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
-	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
@@ -24,14 +24,14 @@ import (
 
 // lines is a measured count, for a test that cares about the ratio rather than
 // about which report produced it.
-func lines(covered, total int) coverage.LineCount {
-	return coverage.LineCount{Covered: covered, Total: total}
+func lines(covered, total int) contract.LineCount {
+	return contract.LineCount{Covered: covered, Total: total}
 }
 
 // entry is a baseline entry with no producer, for a test whose subject is the
 // arithmetic rather than the instrument. A test about the producer names one.
-func entry(covered, total int) gitstate.Entry {
-	return gitstate.Entry{LineCount: lines(covered, total)}
+func entry(covered, total int) contract.Entry {
+	return contract.Entry{LineCount: lines(covered, total)}
 }
 
 // measured is a component that produced a measurement.
@@ -305,12 +305,12 @@ func TestPatchIsGatedAgainstTheComponentsOwnBaseline(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		hit, tot  int
-		base      coverage.LineCount
+		base      contract.LineCount
 		wantState ui.Status
 	}{
 		{"untested new code fails", 0, 4, lines(80, 100), ui.StatusFail},
 		{"well tested new code passes", 4, 4, lines(80, 100), ui.StatusPass},
-		{"no baseline is reported", 0, 4, coverage.LineCount{}, ui.StatusNew},
+		{"no baseline is reported", 0, 4, contract.LineCount{}, ui.StatusNew},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := testmeasure.PatchRow("patch(api)", tc.hit, tc.tot, tc.base, 0.1); got.Status != tc.wantState {

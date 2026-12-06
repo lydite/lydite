@@ -8,7 +8,6 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ledger"
 )
 
@@ -79,9 +78,9 @@ func TestOnlyAComponentWithNoScalarAtAllIsDropped(t *testing.T) {
 	folded := Measurements{
 		Components: map[string]Measurement{
 			"measured": {Entry: recordEntry(3, 4)},
-			"scored": {Entry: gitstate.Entry{Producer: "go 1.26"},
-				CRAP: &gitstate.CRAPEntry{Above: 0, Worst: 12.5}},
-			"empty": {Entry: gitstate.Entry{Producer: "go 1.26"}},
+			"scored": {Entry: contract.Entry{Producer: "go 1.26"},
+				CRAP: &contract.CRAPEntry{Above: 0, Worst: 12.5}},
+			"empty": {Entry: contract.Entry{Producer: "go 1.26"}},
 		},
 		Tests: map[string]contract.Counts{"red": {Total: 9, Failed: 2}},
 	}
@@ -180,7 +179,7 @@ func TestHistoryComponentsRecordsTheUnanchoredCounts(t *testing.T) {
 func TestHistoryComponentsCarriesEveryScalarToItsComponent(t *testing.T) {
 	folded := Measurements{
 		Components: map[string]Measurement{
-			"svc": {Entry: recordEntry(1, 2), CRAP: &gitstate.CRAPEntry{Above: 2, Worst: 40}},
+			"svc": {Entry: recordEntry(1, 2), CRAP: &contract.CRAPEntry{Above: 2, Worst: 40}},
 		},
 		Tests: map[string]contract.Counts{"svc": {Total: 4, Failed: 1}},
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 )
 
@@ -39,7 +40,7 @@ func TestGoProfileLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != (LineCount{Covered: 3, Total: 4}) {
+	if got != (contract.LineCount{Covered: 3, Total: 4}) {
 		t.Fatalf("goProfileLines = %+v, want {3 4}", got)
 	}
 	if got.Percent() != 75 {
@@ -113,7 +114,7 @@ func TestLCOVCountsComeFromTheSummaryRecords(t *testing.T) {
 		"LF:4\nLH:3\n" +
 		"end_of_record\n"
 	lines, hits := ParseLCOV([]byte(lcov), t.TempDir())
-	if lines != (LineCount{Covered: 3, Total: 4}) {
+	if lines != (contract.LineCount{Covered: 3, Total: 4}) {
 		t.Errorf("ParseLCOV counts = %+v, want {3 4} from LF/LH", lines)
 	}
 	if got := len(hits["src/lib.rs"]); got != 3 {
@@ -135,7 +136,7 @@ func TestMeasureReadsAGoProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Lines != (LineCount{Covered: 1, Total: 2}) {
+	if got.Lines != (contract.LineCount{Covered: 1, Total: 2}) {
 		t.Errorf("Lines = %+v, want {1 2}", got.Lines)
 	}
 	// Keyed the way git names the file: the module path is stripped and the
@@ -290,7 +291,7 @@ func TestAnEmbeddedTraversalInAnSFPathIsRefused(t *testing.T) {
 	// Held, the DA record stands exactly as the tool reported it. If the
 	// traversal reached secret.rs, its declaration would drop line 1 from
 	// both sides of the figure instead.
-	if got.Lines != (LineCount{Covered: 1, Total: 1}) {
+	if got.Lines != (contract.LineCount{Covered: 1, Total: 1}) {
 		t.Errorf("Lines = %+v, want {1 1} — the raw DA record, unexcluded because secret.rs was never opened", got.Lines)
 	}
 }
@@ -302,7 +303,7 @@ func TestMeasureReadsAPythonComponentsLCOV(t *testing.T) {
 	// Measured with the probe's declaration withdrawn, so what is compared here
 	// is coverage.py's own LF and LH rather than what a deduction left of them.
 	got := measureProbe(t, "pylcovprobe", "python-lcov.info", runner.Python, withdrawn)
-	if got.Lines != (LineCount{Covered: 26, Total: 33}) {
+	if got.Lines != (contract.LineCount{Covered: 26, Total: 33}) {
 		t.Errorf("Lines = %+v, want {26 33} — coverage.py's own LF and LH over both files", got.Lines)
 	}
 	for _, file := range []string{"scope.py", "test_scope.py"} {
@@ -326,7 +327,7 @@ func TestMeasureReadsAPythonComponentsLCOV(t *testing.T) {
 // tool's LF of 33 across both files becomes 26 and its LH of 26 becomes 25.
 func TestAPythonDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 	honoured := measureProbe(t, "pylcovprobe", "python-lcov.info", runner.Python, nil)
-	if honoured.Lines != (LineCount{Covered: 25, Total: 26}) {
+	if honoured.Lines != (contract.LineCount{Covered: 25, Total: 26}) {
 		t.Errorf("Lines = %+v, want {25 26}", honoured.Lines)
 	}
 	excluded := []int{9, 10, 11, 12, 13, 14, 15}
@@ -343,7 +344,7 @@ func TestAPythonDeclarationTakesItsFunctionOutOfTheFigure(t *testing.T) {
 	}
 
 	withheld := measureProbe(t, "pylcovprobe", "python-lcov.info", runner.Python, withdrawn)
-	if withheld.Lines != (LineCount{Covered: 26, Total: 33}) {
+	if withheld.Lines != (contract.LineCount{Covered: 26, Total: 33}) {
 		t.Errorf("with the declaration withdrawn, Lines = %+v, want {26 33} — the tool's own LF and LH", withheld.Lines)
 	}
 	if got := hasLines(withheld.Hits["scope.py"], excluded...); len(got) != len(excluded) {
@@ -414,7 +415,7 @@ func TestAnAbsolutePythonSFPathIsKeyedTheWayGitNamesTheFile(t *testing.T) {
 	if _, ok := got.Hits["svc/scope.py"]; !ok {
 		t.Errorf("Hits keys = %v, want svc/scope.py", keys(got.Hits))
 	}
-	if got.Lines != (LineCount{Covered: 2, Total: 2}) {
+	if got.Lines != (contract.LineCount{Covered: 2, Total: 2}) {
 		t.Errorf("Lines = %+v, want {2 2}", got.Lines)
 	}
 }

@@ -71,11 +71,11 @@ func recordCmdRepo(t *testing.T, declaration, cfg string, dirs ...string) string
 
 // recordCmdMeasured is a measurement of svc taken on the tree root has checked
 // out: one of two lines covered.
-func recordCmdMeasured(t *testing.T, root string) measurementsDoc {
+func recordCmdMeasured(t *testing.T, root string) contract.Measurements {
 	t.Helper()
-	return measurementsDoc{
+	return contract.Measurements{
 		Tree:       treeOf(t, root),
-		Components: map[string]componentMeasurement{"svc": {Entry: producing(1, 2, "go 1.26")}},
+		Components: map[string]contract.ComponentMeasurement{"svc": {Entry: producing(1, 2, "go 1.26")}},
 	}
 }
 
@@ -96,7 +96,7 @@ const recordCmdRulesetJSON = `  ],
 // recordCmdRuleset rather than the ruleset this checkout resolves to: the
 // identity a recording carries is the one its documents name, so a fixture
 // fixes it.
-func recordCmdWriteMeasured(t *testing.T, root string, doc measurementsDoc) {
+func recordCmdWriteMeasured(t *testing.T, root string, doc contract.Measurements) {
 	t.Helper()
 	if err := writeMeasurements(root, doc); err != nil {
 		t.Fatal(err)
@@ -425,7 +425,7 @@ func TestEachReportDirectorySaysWhatItHeldAndWhatWouldNotParse(t *testing.T) {
 		// Every document there and readable.
 		whole := filepath.Join(t.TempDir(), "report-directory-holding-every-document")
 		recordCmdWriteMeasured(t, whole, recordCmdMeasured(t, root))
-		if err := writeMutants(whole, mutantsDoc{Tree: tree, Components: map[string]mutantCounts{"svc": {Killed: 3}}}); err != nil {
+		if err := writeMutants(whole, contract.Mutants{Tree: tree, Components: map[string]contract.MutantCounts{"svc": {Killed: 3}}}); err != nil {
 			t.Fatal(err)
 		}
 		scanDocument(t, reportsDir(whole), nil, gosecFinding("svc", "sha1.New()"))
@@ -546,13 +546,13 @@ record passed in 0.0s
 func TestTheReportReaderFoldsWhatItReadRatherThanReadingAgain(t *testing.T) {
 	root := t.TempDir()
 	dir := reportsDir(root)
-	if err := writeMeasurements(root, measurementsDoc{
+	if err := writeMeasurements(root, contract.Measurements{
 		Tree:       "deadbeef",
-		Components: map[string]componentMeasurement{"svc": {Entry: producing(1, 2, "go 1.26")}},
+		Components: map[string]contract.ComponentMeasurement{"svc": {Entry: producing(1, 2, "go 1.26")}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeMutants(root, mutantsDoc{Tree: "deadbeef", Components: map[string]mutantCounts{
+	if err := writeMutants(root, contract.Mutants{Tree: "deadbeef", Components: map[string]contract.MutantCounts{
 		"svc": {Killed: 1, TimedOut: 2, OutOfMemory: 3, Survived: 4, Unviable: 5, Acknowledged: 6, ElapsedSeconds: 7.5},
 	}}); err != nil {
 		t.Fatal(err)

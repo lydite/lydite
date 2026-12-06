@@ -27,62 +27,30 @@ import (
 // rendered under.
 const GateAPISurface = "api surface"
 
-// SurfaceComparison is one component's comparison, computed and separated
-// from any decision so it can cross a job boundary: see CompareSurfaces and
-// Decide.
-type SurfaceComparison struct {
-	Component    string             `json:"component"`
-	Dir          string             `json:"dir"`
-	Findings     []contract.Finding `json:"findings,omitempty"`
-	Uncomputable string             `json:"uncomputable,omitempty"`
-	// Skipped names every part of the component the comparison left out
-	// because it declares no surface at all — a TypeScript package naming no
-	// entry point. It is rendered rather than dropped: a package nothing
-	// compared is otherwise indistinguishable from one compared and found
-	// clean. Like Findings and Uncomputable it crosses the job boundary as
-	// text the compared code could have written, and like them it can only
-	// ever add a line to the report, never remove a gate.
-	Skipped []string `json:"skipped,omitempty"`
-}
-
-// SurfaceDocument is what `review compare` writes and `review --surfaces`
-// reads: the merge-base that run resolved, and each opted-in component's raw
-// comparison result.
-//
-// The base travels with the results rather than being re-resolved by the
-// reader: origin's default branch can move between two independent
-// resolutions of "auto", and a decision computed against a different base
-// than the one the comparisons actually ran against would be answering a
-// question nobody asked.
-type SurfaceDocument struct {
-	Base    string              `json:"base"`
-	Results []SurfaceComparison `json:"results"`
-}
-
 // WriteSurfaces records CompareSurfaces's result, for a later, separate
 // invocation to read with ReadSurfaces.
-func WriteSurfaces(path, base string, results []SurfaceComparison) error {
+func WriteSurfaces(path, base string, results []contract.SurfaceComparison) error {
 	f, err := os.Create(path) // #nosec G304 -- a workflow's own artifact path, not attacker-controlled
 	if err != nil {
 		return fmt.Errorf("writing the surface comparisons: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	return json.NewEncoder(f).Encode(SurfaceDocument{Base: base, Results: results})
+	return json.NewEncoder(f).Encode(contract.SurfaceDocument{Base: base, Results: results})
 }
 
 // ReadSurfaces is WriteSurfaces's inverse.
-func ReadSurfaces(path string) (SurfaceDocument, error) {
+func ReadSurfaces(path string) (contract.SurfaceDocument, error) {
 	f, err := os.Open(path) // #nosec G304 -- a workflow's own artifact path, not attacker-controlled
 	if err != nil {
-		return SurfaceDocument{}, fmt.Errorf("reading the surface comparisons: %w", err)
+		return contract.SurfaceDocument{}, fmt.Errorf("reading the surface comparisons: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	var doc SurfaceDocument
+	var doc contract.SurfaceDocument
 	if err := json.NewDecoder(f).Decode(&doc); err != nil {
-		return SurfaceDocument{}, fmt.Errorf("reading the surface comparisons: %w", err)
+		return contract.SurfaceDocument{}, fmt.Errorf("reading the surface comparisons: %w", err)
 	}
 	if doc.Base == "" {
-		return SurfaceDocument{}, fmt.Errorf("the surface document names no base commit")
+		return contract.SurfaceDocument{}, fmt.Errorf("the surface document names no base commit")
 	}
 	return doc, nil
 }
@@ -112,7 +80,7 @@ type Toolchains interface {
 // step that treats exit codes at or under 2 as an answer rather than a
 // malfunction would then publish nothing at all, which is worse than a
 // referral it can at least act on.
-func Surfaces(ctx context.Context, dir, base, document string, guardCredential bool, tc Toolchains, progress io.Writer) ([]SurfaceComparison, error) {
+func Surfaces(ctx context.Context, dir, base, document string, guardCredential bool, tc Toolchains, progress io.Writer) ([]contract.SurfaceComparison, error) {
 	if document == "" {
 		return CompareSurfaces(ctx, dir, base, guardCredential, tc, progress)
 	}
@@ -142,7 +110,7 @@ func Surfaces(ctx context.Context, dir, base, document string, guardCredential b
 // agentic/rules/give-untrusted-build-scripts-no-inherited-environment.md).
 //
 // progress is where a comparison's own tool reports what it is doing.
-func CompareSurfaces(ctx context.Context, dir, base string, guardCredential bool, tc Toolchains, progress io.Writer) ([]SurfaceComparison, error) {
+func CompareSurfaces(ctx context.Context, dir, base string, guardCredential bool, tc Toolchains, progress io.Writer) ([]contract.SurfaceComparison, error) {
 	opted, err := optedInComponents(dir)
 	if err != nil {
 		return nil, err
@@ -172,25 +140,25 @@ func CompareSurfaces(ctx context.Context, dir, base string, guardCredential bool
 		// asked says so under its own name, since a component missing from
 		// the result is indistinguishable from one that was compared and
 		// found clean.
-		results := make([]SurfaceComparison, 0, len(opted))
+		results := make([]contract.SurfaceComparison, 0, len(opted))
 		for _, c := range opted {
-			results = append(results, SurfaceComparison{Component: c.Name, Dir: c.Dir, Uncomputable: err.Error()})
+			results = append(results, contract.SurfaceComparison{Component: c.Name, Dir: c.Dir, Uncomputable: err.Error()})
 		}
 		return results, nil
 	}
 	defer remove()
 
-	results := make([]SurfaceComparison, 0, len(opted))
+	results := make([]contract.SurfaceComparison, 0, len(opted))
 	for _, c := range opted {
 		if what := untrustedBuild(c); guardCredential && what != "" {
-			results = append(results, SurfaceComparison{
+			results = append(results, contract.SurfaceComparison{
 				Component: c.Name, Dir: c.Dir,
 				Uncomputable: "this component's comparison runs " + what + ", which must not happen in the same process that is about to publish with a credential — run `review compare` and `review --surfaces` as two separate invocations instead",
 			})
 			continue
 		}
 		findings, skipped, uncomputable := compareSurface(ctx, c, root, dir, envs, tc, progress)
-		results = append(results, SurfaceComparison{Component: c.Name, Dir: c.Dir, Findings: findings, Skipped: skipped, Uncomputable: uncomputable})
+		results = append(results, contract.SurfaceComparison{Component: c.Name, Dir: c.Dir, Findings: findings, Skipped: skipped, Uncomputable: uncomputable})
 	}
 	return results, nil
 }
@@ -233,14 +201,14 @@ func optedInComponents(dir string) ([]component.Component, error) {
 
 // uncomputableSurfaces reports every component that opted into api_surface as
 // uncomputable for the given reason, without running any comparison.
-func uncomputableSurfaces(dir, reason string) ([]SurfaceComparison, error) {
+func uncomputableSurfaces(dir, reason string) ([]contract.SurfaceComparison, error) {
 	opted, err := optedInComponents(dir)
 	if err != nil {
 		return nil, err
 	}
-	var results []SurfaceComparison
+	var results []contract.SurfaceComparison
 	for _, c := range opted {
-		results = append(results, SurfaceComparison{Component: c.Name, Dir: c.Dir, Uncomputable: reason})
+		results = append(results, contract.SurfaceComparison{Component: c.Name, Dir: c.Dir, Uncomputable: reason})
 	}
 	return results, nil
 }
@@ -261,7 +229,7 @@ func uncomputableSurfaces(dir, reason string) ([]SurfaceComparison, error) {
 // missing from the document's results — forged, or simply never written —
 // is its own uncomputable row rather than a silent absence a reader cannot
 // tell apart from "found nothing".
-func reconcileSurfaces(dir, base string, doc SurfaceDocument) ([]SurfaceComparison, error) {
+func reconcileSurfaces(dir, base string, doc contract.SurfaceDocument) ([]contract.SurfaceComparison, error) {
 	opted, err := optedInComponents(dir)
 	if err != nil {
 		return nil, err
@@ -271,15 +239,15 @@ func reconcileSurfaces(dir, base string, doc SurfaceDocument) ([]SurfaceComparis
 			"the comparison document names %s as its base, but this run resolved %s — a comparison against a different commit cannot be trusted",
 			short(doc.Base), short(base)))
 	}
-	byName := make(map[string]SurfaceComparison, len(doc.Results))
+	byName := make(map[string]contract.SurfaceComparison, len(doc.Results))
 	for _, r := range doc.Results {
 		byName[r.Component] = r
 	}
-	results := make([]SurfaceComparison, 0, len(opted))
+	results := make([]contract.SurfaceComparison, 0, len(opted))
 	for _, c := range opted {
 		r, ok := byName[c.Name]
 		if !ok {
-			r = SurfaceComparison{Uncomputable: "the comparison document carries no result for this component"}
+			r = contract.SurfaceComparison{Uncomputable: "the comparison document carries no result for this component"}
 		}
 		// Component and Dir come from this tree's own component list, never
 		// from the document: they name where a finding's path is rebased
@@ -302,7 +270,7 @@ func reconcileSurfaces(dir, base string, doc SurfaceDocument) ([]SurfaceComparis
 //
 // The second return is every part of the component that declares no surface at
 // all, which is neither a break nor a failure to compare one but has to reach a
-// reader all the same: see SurfaceComparison.Skipped.
+// reader all the same: see contract.SurfaceComparison.Skipped.
 //
 // The three languages differ only in which tool makes the comparison. What a
 // break means, and what a surface that could not be compared means, is one rule

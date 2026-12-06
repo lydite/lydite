@@ -24,7 +24,6 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
 )
 
@@ -54,15 +53,15 @@ type Measurements struct {
 
 // Measurement is one component's entry in Measurements.
 type Measurement struct {
-	gitstate.Entry
+	contract.Entry
 	// Unanchored is the counts the run took, before a within-tolerance dip
 	// was anchored back to the baseline's percentage. Nil when the two agree.
 	// The history records what was measured, and the baseline what was
 	// anchored, so both are carried.
-	Unanchored *coverage.LineCount
+	Unanchored *contract.LineCount
 	// CRAP is the component's complexity scalars, nil for a component lydite
 	// scores none of and for one whose score could not be taken.
-	CRAP *gitstate.CRAPEntry
+	CRAP *contract.CRAPEntry
 }
 
 // Mutants is what a `lydite mutation` run made of its mutants: one

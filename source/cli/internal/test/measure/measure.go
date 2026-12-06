@@ -23,7 +23,6 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
-	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -46,7 +45,7 @@ type Measurement struct {
 	// declares a raw command.
 	Lang runner.Lang
 	// Lines is the measurement, zero when Why is set.
-	Lines coverage.LineCount
+	Lines contract.LineCount
 	// Hits is the per-line data the patch gate reads, nil when Why is set.
 	Hits coverage.LineHits
 	// Unused names each `[lydite:exclude_from_coverage]` declaration in this
@@ -134,8 +133,8 @@ func (m Measurement) Scored() bool { return m.CRAPWhy == "" && m.CRAP.Measured()
 
 // CRAPEntry is what this measurement records as a CRAP baseline: the two
 // scalars, and the instrument that measured the coverage half of them.
-func (m Measurement) CRAPEntry() gitstate.CRAPEntry {
-	return gitstate.CRAPEntry{Above: m.CRAP.Above(), Worst: m.CRAP.Worst, Producer: m.Producer}
+func (m Measurement) CRAPEntry() contract.CRAPEntry {
+	return contract.CRAPEntry{Above: m.CRAP.Above(), Worst: m.CRAP.Worst, Producer: m.Producer}
 }
 
 // Scorable reports whether CRAP could ever apply to this component, which is a
@@ -167,13 +166,13 @@ func ScorableLang(lang runner.Lang) bool {
 // Entry is what this measurement records as a baseline: the counts, and what
 // produced them. One conversion, so no caller can write counts and forget the
 // producer beside them.
-func (m Measurement) Entry() gitstate.Entry {
-	return gitstate.Entry{LineCount: m.Lines, Producer: m.Producer}
+func (m Measurement) Entry() contract.Entry {
+	return contract.Entry{LineCount: m.Lines, Producer: m.Producer}
 }
 
 // FromEntry is a component whose measurement is a baseline entry carried
 // forward rather than taken this run, keeping the producer that measured it.
-func FromEntry(m Measurement, e gitstate.Entry) Measurement {
+func FromEntry(m Measurement, e contract.Entry) Measurement {
 	return Measurement{Name: m.Name, Dir: m.Dir, Lang: m.Lang, Lines: e.LineCount, Producer: e.Producer}
 }
 
