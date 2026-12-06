@@ -38,7 +38,7 @@ func (commandToolchains) CheckEnv(tc *toolchain.Env, c component.Component) []st
 // the surface held, broke under a declaration, or broke without one, and a
 // surface nothing could compare is a disqualification that names the
 // component and why, with no row of its own here.
-func apiSurfaceRow(o reviewdecision.Outcome, status ui.Status) ui.Row {
+func apiSurfaceRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 	res := o.Surface
 	label := gateAPISurface + "(" + res.Component + ")"
 	skipped := detailOf(reviewdecision.SkippedNote(res.Skipped))

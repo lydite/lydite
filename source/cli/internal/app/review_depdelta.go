@@ -1,6 +1,7 @@
 package app
 
 import (
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/reviewdecision"
 	"lydite/lydite/internal/ui"
 )
@@ -15,7 +16,7 @@ const gateDependencies = "dependencies"
 // report as one. A manifest that was compared and added nothing says so under
 // its own name: a manifest missing from the report is indistinguishable from
 // one nothing was measured over.
-func dependencyRow(o reviewdecision.Outcome, status ui.Status) ui.Row {
+func dependencyRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 	return ui.Row{
 		Status: status,
 		Label:  gateDependencies + "(" + o.Manifest.Path + ")",

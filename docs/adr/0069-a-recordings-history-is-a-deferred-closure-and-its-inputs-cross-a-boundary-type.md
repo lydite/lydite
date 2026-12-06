@@ -1,5 +1,7 @@
 # A recording's history is a deferred closure across the write, and another command's document reaches a stage only through a boundary type
 
+Status: the report documents are contract types in `internal/contract`, not `package main` types, and the boundary type stays for decoupling rather than to avoid an import cycle.
+
 `lydite test record` is built on `internal/flow`: `internal/stages/record`
 (`recordstages`) holds its stages, `internal/flows/record` (`recordflow`) wires them, and
 `cmd/lydite/record.go` renders their outcomes. Two decisions about that shape are recorded here.

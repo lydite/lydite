@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	testrun "lydite/lydite/internal/test/run"
-	"lydite/lydite/internal/ui"
 )
 
 // selectionDecl is two suites and a component declaring none.
@@ -69,7 +69,7 @@ func TestSelectAffectedRunsWhatTheChangeTouched(t *testing.T) {
 	if len(out.Ordered) != 3 {
 		t.Errorf("ordered = %+v, want the owned declaration", out.Ordered)
 	}
-	if got := out.Skipped["b"]; got.Status != ui.StatusUnmeasured || got.Label != "test(b)" || got.Value != "not affected" {
+	if got := out.Skipped["b"]; got.Status != contract.StatusUnmeasured || got.Label != "test(b)" || got.Value != "not affected" {
 		t.Errorf("skipped b = %+v, want test(b) unmeasured as not affected", got)
 	}
 	if got, want := out.Skipped["s"], testrun.NoSuiteTestRow("test", "s"); got.Value != want.Value || got.Label != want.Label {

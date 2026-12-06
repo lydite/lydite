@@ -104,7 +104,7 @@ func newScanCmd() *spec.Command {
 			// are what remove it.
 			if !ranAnyCheck(rep) && len(scanned.results) == 0 {
 				rep.Add(ui.Row{
-					Status: ui.StatusUnmeasured,
+					Status: contract.StatusUnmeasured,
 					Label:  "scan",
 					Value:  "nothing ran — no declared component has a language lydite checks, or every one of them is disabled",
 				})
@@ -198,7 +198,7 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result) error {
 			// covered" from "never declared" — the same reason a component
 			// nothing scans gets rows.
 			rep.Add(ui.Row{
-				Status: ui.StatusUnmeasured,
+				Status: contract.StatusUnmeasured,
 				Label:  "scan(" + name + ")",
 				Value:  "not scanned separately — same directory and environment as " + p.DuplicateOf,
 			})
@@ -231,7 +231,7 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 	if !v.Gated {
 		// A row rather than nothing: a licence row absent from a scanned
 		// component reads as a gate that ran and found nothing.
-		rep.Add(ui.Row{Status: ui.StatusUnmeasured, Label: label,
+		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label,
 			Value: "not measured — " + string(lang) + " declares no dependency set to read licences from"})
 		return
 	}
@@ -241,7 +241,7 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 		// Unmeasured and never fail: a component whose own dependencies could
 		// not be enumerated has had nothing decided about it, and a red row
 		// here would ask its author to answer for a claim the gate never made.
-		rep.Add(ui.Row{Status: ui.StatusUnmeasured, Label: label,
+		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label,
 			Value: "the component's dependencies could not be read", Detail: []string{v.Err.Error()}})
 		return
 	}
@@ -319,11 +319,11 @@ func scannedLang(l runner.Lang) bool { return scanlang.Scanned(l) }
 func unscannedRows(name string, lang runner.Lang) []ui.Row {
 	why := unscannedReason(lang)
 	return []ui.Row{
-		{Status: ui.StatusUnmeasured, Label: "scan(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: "scan(" + name + ")",
 			Value: "not scanned — " + why + ", so no linter, vulnerability or SAST check runs over it"},
-		{Status: ui.StatusUnmeasured, Label: licence.Gate + "(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: licence.Gate + "(" + name + ")",
 			Value: "not measured — " + why + ", so there is no dependency set to read licences from"},
-		{Status: ui.StatusUnmeasured, Label: "findings(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: "findings(" + name + ")",
 			Value: "not counted — " + why + ", so no gate reports a finding count for it"},
 	}
 }
@@ -358,11 +358,11 @@ func offByDefaultRows(name string, lang runner.Lang) []ui.Row {
 	}
 	why := "shell's checks are off unless shell.enabled: true is set in " + config.FileName
 	return []ui.Row{
-		{Status: ui.StatusUnmeasured, Label: "scan(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: "scan(" + name + ")",
 			Value: "not scanned — " + why + ", so ShellCheck does not run over it"},
-		{Status: ui.StatusUnmeasured, Label: licence.Gate + "(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: licence.Gate + "(" + name + ")",
 			Value: "not measured — " + why + ", and shell declares no dependency set to read licences from either way"},
-		{Status: ui.StatusUnmeasured, Label: "findings(" + name + ")",
+		{Status: contract.StatusUnmeasured, Label: "findings(" + name + ")",
 			Value: "not counted — " + why + ", so no gate reports a finding count for it"},
 	}
 }
@@ -423,17 +423,17 @@ func licenceRow(label string, c licence.Comparison) ui.Row {
 	row := ui.Row{Label: label, Detail: licenceDetail(c.Pairs)}
 	switch c.Verdict {
 	case licence.VerdictPass:
-		row.Status, row.Value = ui.StatusPass, "passed"
+		row.Status, row.Value = contract.StatusPass, "passed"
 	case licence.VerdictFail:
-		row.Status, row.Value = ui.StatusFail,
+		row.Status, row.Value = contract.StatusFail,
 			fmt.Sprintf("%d non-conforming licence(s) introduced against the merge-base", len(c.Pairs))
 	case licence.VerdictUnmeasured:
-		row.Status, row.Value = ui.StatusUnmeasured, c.Reason
+		row.Status, row.Value = contract.StatusUnmeasured, c.Reason
 	case licence.VerdictContext:
-		row.Status, row.Value = ui.StatusContext,
+		row.Status, row.Value = contract.StatusContext,
 			fmt.Sprintf("%d non-conforming dependencies, gating nothing — no diff base to compare against", len(c.Pairs))
 	case licence.VerdictNotConfigured:
-		row.Status, row.Value = ui.StatusContext,
+		row.Status, row.Value = contract.StatusContext,
 			"not configured — state licence.policy.allow in "+config.FileName
 	}
 	return row
@@ -461,7 +461,7 @@ func licenceDetail(pairs []licence.Dependency) []string {
 // opposite.
 func ranAnyCheck(rep *ui.Report) bool {
 	for _, row := range rep.Rows() {
-		if row.Status != ui.StatusUnmeasured {
+		if row.Status != contract.StatusUnmeasured {
 			return true
 		}
 	}
@@ -479,11 +479,11 @@ func ranAnyCheck(rep *ui.Report) bool {
 func resultRows(root string, results []executil.Result) []ui.Row {
 	rows := make([]ui.Row, 0, len(results))
 	for _, r := range results {
-		status := ui.StatusPass
+		status := contract.StatusPass
 		value := "passed"
 		var detail []string
 		if !r.Ok() {
-			status, value = ui.StatusFail, "failed"
+			status, value = contract.StatusFail, "failed"
 			detail = strings.Split(strings.TrimRight(r.Detail, "\n"), "\n")
 			if len(detail) == 1 && strings.TrimSpace(detail[0]) == "" {
 				detail = nil

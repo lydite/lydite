@@ -96,10 +96,10 @@ func TestAnUngatedRunNeverRendersAsAPass(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q row; got %v", label, rep.Rows())
 		}
-		if row.Status == ui.StatusPass {
+		if row.Status == contract.StatusPass {
 			t.Errorf("%s is a pass, but nothing was gated: %+v", label, row)
 		}
-		if row.Status != ui.StatusContext {
+		if row.Status != contract.StatusContext {
 			t.Errorf("%s status = %q, want context", label, row.Status)
 		}
 	}
@@ -133,11 +133,11 @@ func TestAComponentIsGatedAgainstItsOwnBaseline(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		covered int
-		want    ui.Status
+		want    contract.Status
 	}{
-		{"a real dip fails", 70, ui.StatusFail},
-		{"holding steady passes", 80, ui.StatusPass},
-		{"an improvement passes", 90, ui.StatusPass},
+		{"a real dip fails", 70, contract.StatusFail},
+		{"holding steady passes", 80, contract.StatusPass},
+		{"an improvement passes", 90, contract.StatusPass},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := testmeasure.ComponentRow(measured("api", runner.Go, tc.covered, 100), base, 0.1)
@@ -148,7 +148,7 @@ func TestAComponentIsGatedAgainstItsOwnBaseline(t *testing.T) {
 	}
 	// A component the baseline has never seen is reported, not failed —
 	// mirroring how a language with no baseline was always handled.
-	if row := testmeasure.ComponentRow(measured("web", runner.TypeScript, 1, 10), base, 0.1); row.Status != ui.StatusNew {
+	if row := testmeasure.ComponentRow(measured("web", runner.TypeScript, 1, 10), base, 0.1); row.Status != contract.StatusNew {
 		t.Errorf("row = %+v, want new", row)
 	}
 }
@@ -163,7 +163,7 @@ func TestAScopeChangeNamesItselfRatherThanTheTwoProducers(t *testing.T) {
 	m.Producer = "go 1.26.6, scope -coverpkg=./internal/foo/... ./..."
 
 	row := testmeasure.ComponentRow(m, base, 0.1)
-	if row.Status != ui.StatusNew {
+	if row.Status != contract.StatusNew {
 		t.Errorf("row = %+v, want new", row)
 	}
 	if strings.Contains(row.Value, "measured by") {
@@ -183,7 +183,7 @@ func TestAToolchainChangeKeepsTheExistingWording(t *testing.T) {
 	m.Producer = "go 1.26.6"
 
 	row := testmeasure.ComponentRow(m, base, 0.1)
-	if row.Status != ui.StatusNew {
+	if row.Status != contract.StatusNew {
 		t.Errorf("row = %+v, want new", row)
 	}
 	if !strings.Contains(row.Value, "measured by go 1.26.6, baseline by go 1.26.5") {
@@ -201,7 +201,7 @@ func TestAnUnmeasuredComponentNamesWhyAndWhatIsCarried(t *testing.T) {
 	skipped := unmeasuredComponent(c, "the component was not selected for this run")
 	skipped.Carryable = true
 	row := testmeasure.ComponentRow(skipped, base, 0.1)
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured", row)
 	}
 	if !strings.Contains(row.Value, "not selected") {
@@ -231,13 +231,13 @@ func TestTheFloorGatesEachComponentAndNamesWhatItSkipped(t *testing.T) {
 		unmeasuredComponent(component.Component{Name: "web", Dir: "web", Runner: runner.Vitest}, "not affected"),
 	}, 50, true))
 	rows := rowsOf(rep)
-	if got := rows["floor(sdk)"].Status; got != ui.StatusFail {
+	if got := rows["floor(sdk)"].Status; got != contract.StatusFail {
 		t.Errorf("floor(sdk) = %q, want a failure at 10%% against a 50%% floor", got)
 	}
 	if _, ok := rows["floor(api)"]; ok {
 		t.Errorf("a component clearing the floor produced a row: %+v", rows["floor(api)"])
 	}
-	if got := rows["floor(web)"].Status; got != ui.StatusUnmeasured {
+	if got := rows["floor(web)"].Status; got != contract.StatusUnmeasured {
 		t.Errorf("floor(web) = %q, want unmeasured", got)
 	}
 	// With one component below the floor there is no summary line to
@@ -306,11 +306,11 @@ func TestPatchIsGatedAgainstTheComponentsOwnBaseline(t *testing.T) {
 		name      string
 		hit, tot  int
 		base      contract.LineCount
-		wantState ui.Status
+		wantState contract.Status
 	}{
-		{"untested new code fails", 0, 4, lines(80, 100), ui.StatusFail},
-		{"well tested new code passes", 4, 4, lines(80, 100), ui.StatusPass},
-		{"no baseline is reported", 0, 4, contract.LineCount{}, ui.StatusNew},
+		{"untested new code fails", 0, 4, lines(80, 100), contract.StatusFail},
+		{"well tested new code passes", 4, 4, lines(80, 100), contract.StatusPass},
+		{"no baseline is reported", 0, 4, contract.LineCount{}, contract.StatusNew},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := testmeasure.PatchRow("patch(api)", tc.hit, tc.tot, tc.base, 0.1); got.Status != tc.wantState {
@@ -368,7 +368,7 @@ func TestEveryDeclaredComponentIsAccountedFor(t *testing.T) {
 		}
 	}
 	for _, r := range []ui.Row{got[0], got[2]} {
-		if r.Status != ui.StatusUnmeasured || !strings.Contains(r.Value, "not selected") {
+		if r.Status != contract.StatusUnmeasured || !strings.Contains(r.Value, "not selected") {
 			t.Errorf("%s = %+v, want unmeasured, naming why", r.Label, r)
 		}
 	}
@@ -638,7 +638,7 @@ func TestAFigureOverEveryComponentSaysHowManyItCovered(t *testing.T) {
 	// The components that measured nothing say so themselves, each at the
 	// altitude anybody can act on.
 	for _, name := range []string{"coverage(web)", "coverage(admin)"} {
-		if rows[name].Status != ui.StatusUnmeasured {
+		if rows[name].Status != contract.StatusUnmeasured {
 			t.Errorf("%s = %+v, want unmeasured rather than a figure", name, rows[name])
 		}
 		if strings.Contains(rows[name].Value, "0.0%") {
@@ -658,7 +658,7 @@ func TestAGlobalFigureThatMeasuredNothingIsUnmeasured(t *testing.T) {
 		Measurements: ms, Config: config.Default(),
 		Instrument: true,
 	})
-	if got := rowsOf(rep)["coverage(repo)"]; got.Status != ui.StatusUnmeasured {
+	if got := rowsOf(rep)["coverage(repo)"]; got.Status != contract.StatusUnmeasured {
 		t.Errorf("coverage = %+v, want unmeasured", got)
 	}
 }
@@ -743,7 +743,7 @@ func TestGatingOnTheDefaultBranchRecordsRatherThanRemeasures(t *testing.T) {
 	if strings.Contains(base.Value, "measuring it now") {
 		t.Errorf("baseline row = %q — the tree this run measured was measured again", base.Value)
 	}
-	if got := rows["coverage(api)"].Status; got != ui.StatusContext {
+	if got := rows["coverage(api)"].Status; got != contract.StatusContext {
 		t.Errorf("coverage(api) = %q, want a context row: nothing was compared", got)
 	}
 }
@@ -826,7 +826,7 @@ func TestAGateThatCouldNotRunFailsThroughARowAndKeepsTheReport(t *testing.T) {
 	if !ok {
 		t.Fatalf("no baseline row; got %v", rep.Rows())
 	}
-	if base.Status != ui.StatusFail {
+	if base.Status != contract.StatusFail {
 		t.Errorf("baseline = %+v, want a failure — the gate was asked for and could not run", base)
 	}
 	if len(base.Detail) == 0 {
@@ -1188,10 +1188,10 @@ func TestAFloorThatClearedNothingIsNotAPass(t *testing.T) {
 		unmeasuredComponent(component.Component{Name: "web", Dir: "web", Runner: runner.Vitest}, "no report"),
 	}, 80, true))
 	got := rowsOf(rep)["floor"]
-	if got.Status == ui.StatusPass {
+	if got.Status == contract.StatusPass {
 		t.Errorf("floor = %+v, want no pass — it was applied to nothing", got)
 	}
-	if got.Status != ui.StatusUnmeasured {
+	if got.Status != contract.StatusUnmeasured {
 		t.Errorf("floor = %+v, want unmeasured", got)
 	}
 }
@@ -1576,7 +1576,7 @@ func TestTheFloorDenominatorExcludesWhatItCanNeverApplyTo(t *testing.T) {
 	}
 	// It is still named, because a component the floor can never apply to is
 	// worth knowing about.
-	if got := rows["floor(docs)"].Status; got != ui.StatusUnmeasured {
+	if got := rows["floor(docs)"].Status; got != contract.StatusUnmeasured {
 		t.Errorf("floor(docs) = %q, want it named as unmeasured", got)
 	}
 }

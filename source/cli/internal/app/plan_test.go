@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/scheduler"
 	teststages "lydite/lydite/internal/stages/test"
-	"lydite/lydite/internal/ui"
 )
 
 // planRepo is a declaration whose shards are not the declaration order: `api`
@@ -174,8 +174,8 @@ func TestPlanAndTestReachTheSameOrphanVerdict(t *testing.T) {
 	tested, _ := runTestCmd(t, root, "--json", "--component", "cli")
 	fromPlan := jsonRowByLabel(t, planned, "orphans")
 	fromTest := jsonRowByLabel(t, tested, "orphans")
-	if fromPlan.Status != string(ui.StatusFail) {
-		t.Errorf("status = %q, want %q — the declaration covers neither the orphan nor an exclude", fromPlan.Status, ui.StatusFail)
+	if fromPlan.Status != string(contract.StatusFail) {
+		t.Errorf("status = %q, want %q — the declaration covers neither the orphan nor an exclude", fromPlan.Status, contract.StatusFail)
 	}
 	if fmt.Sprint(fromPlan) != fmt.Sprint(fromTest) {
 		t.Errorf("the two commands disagree about the orphans:\nplan %+v\ntest %+v", fromPlan, fromTest)
@@ -192,8 +192,8 @@ func TestPlanOutsideAGitRepositoryIsUnmeasured(t *testing.T) {
 		t.Fatalf("plan: %v\n%s", err, out)
 	}
 	row := jsonRowByLabel(t, out, "orphans")
-	if row.Status != string(ui.StatusUnmeasured) {
-		t.Errorf("status = %q, want %q — an unrunnable gate is not a passing one", row.Status, ui.StatusUnmeasured)
+	if row.Status != string(contract.StatusUnmeasured) {
+		t.Errorf("status = %q, want %q — an unrunnable gate is not a passing one", row.Status, contract.StatusUnmeasured)
 	}
 	if !strings.Contains(row.Value, "git") {
 		t.Errorf("value = %q, want it to name the missing repository", row.Value)

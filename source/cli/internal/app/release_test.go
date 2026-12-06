@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ui"
@@ -326,7 +327,7 @@ func TestReleaseCheckJSONCarriesTheVerdict(t *testing.T) {
 	if doc.Command != "release" || len(doc.Rows) != 1 {
 		t.Fatalf("one row, under the command's own name: %s", out)
 	}
-	if doc.Rows[0].Status != string(ui.StatusFail) {
+	if doc.Rows[0].Status != string(contract.StatusFail) {
 		t.Errorf("a declared break on a patch bump is a fail: %s", out)
 	}
 	if len(doc.Rows[0].Detail) == 0 || !strings.Contains(doc.Rows[0].Detail[0], "the verdict is a status") {

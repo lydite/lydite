@@ -83,7 +83,7 @@ func TestTheFlakyGateSaysWhenAChangeIntroducesNoTest(t *testing.T) {
 	row := examineComponent(t, root, "tip", component.Component{
 		Name: "probe", Dir: "probe", Runner: runner.GoTest,
 	})
-	if row.Status != ui.StatusPass || row.Value != "no new tests" {
+	if row.Status != contract.StatusPass || row.Value != "no new tests" {
 		t.Errorf("flaky(probe) = %+v, want a pass saying the change introduced none", row)
 	}
 }
@@ -139,7 +139,7 @@ func TestTheFlakyGateNamesWhatItCannotExamine(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := examineComponent(t, root, "HEAD", tc.c)
-			if row.Status != ui.StatusUnmeasured {
+			if row.Status != contract.StatusUnmeasured {
 				t.Fatalf("row = %+v, want unmeasured: a gate that could not run is not one that passed", row)
 			}
 			if !strings.Contains(row.Value, tc.want) {
@@ -156,7 +156,7 @@ func TestAnUnresolvableMergeBaseLeavesTheFlakyRowUnmeasured(t *testing.T) {
 	row := examineComponent(t, root, "0000000000000000000000000000000000000000", component.Component{
 		Name: "probe", Dir: "probe", Runner: runner.GoTest,
 	})
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured", row)
 	}
 	if !strings.Contains(row.Value, "merge-base") {
@@ -173,7 +173,7 @@ func TestExamineNamesAnInvocationThatWroteNoReport(t *testing.T) {
 	row, found := examineWithInvocation(t, root, "", component.Component{
 		Name: "probe", Dir: "probe", Runner: runner.GoTest,
 	}, runner.Invocation{})
-	if row.Status != ui.StatusUnmeasured || len(found) != 0 {
+	if row.Status != contract.StatusUnmeasured || len(found) != 0 {
 		t.Fatalf("row = %+v, findings = %+v; want unmeasured and no claim", row, found)
 	}
 	if !strings.Contains(row.Value, "no test report") {
@@ -190,7 +190,7 @@ func TestExamineNamesASuiteReportThatCannotBeRead(t *testing.T) {
 	row, found := examineWithInvocation(t, root, "", component.Component{
 		Name: "probe", Dir: "probe", Runner: runner.GoTest,
 	}, runner.Invocation{JUnitReport: "nothing-wrote-this.xml"})
-	if row.Status != ui.StatusUnmeasured || len(found) != 0 {
+	if row.Status != contract.StatusUnmeasured || len(found) != 0 {
 		t.Fatalf("row = %+v, findings = %+v; want unmeasured and no claim", row, found)
 	}
 	if !strings.Contains(row.Value, "could not be read") {
@@ -207,7 +207,7 @@ func TestExamineNamesATestFileThatDoesNotParse(t *testing.T) {
 	row, found := examineWithInvocation(t, root, "", component.Component{
 		Name: "probe", Dir: "probe", Runner: runner.GoTest,
 	}, runner.Invocation{JUnitReport: "absent.xml"})
-	if row.Status != ui.StatusUnmeasured || len(found) != 0 {
+	if row.Status != contract.StatusUnmeasured || len(found) != 0 {
 		t.Fatalf("row = %+v, findings = %+v; want unmeasured and no claim", row, found)
 	}
 	if !strings.Contains(row.Value, "could not be read") {
@@ -225,7 +225,7 @@ func TestReportNamesAComponentWhoseSuiteNeverRan(t *testing.T) {
 		t.Fatalf("rows = %+v, findings = %+v; want one row and no claim", rows, found)
 	}
 	row := rows[0]
-	if row.Label != FlakyLabel("never-ran") || row.Status != ui.StatusUnmeasured {
+	if row.Label != FlakyLabel("never-ran") || row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured: the gate never examined this component", row)
 	}
 	if !strings.Contains(row.Value, "did not run") {
@@ -255,7 +255,7 @@ func TestTheFlakyRowPassesWhenEveryNewTestAgrees(t *testing.T) {
 			Verdict: flaky.Agreed, Run1: &pass, Run2: &pass},
 	}
 	row, found := flakyRow(FlakyLabel(c.Name), c, results)
-	if row.Status != ui.StatusPass {
+	if row.Status != contract.StatusPass {
 		t.Fatalf("row = %+v, want a pass: every new test agreed with itself", row)
 	}
 	if !strings.Contains(row.Value, "2 new test(s), 2 runs each") {
@@ -282,7 +282,7 @@ func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
 	}
 
 	row, found := flakyRow(FlakyLabel(c.Name), c, results)
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row = %+v, want the disagreement to own the row", row)
 	}
 	if !strings.Contains(row.Value, "1 of 3") {
@@ -299,7 +299,7 @@ func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
 	// Nothing measurable at all is unmeasured rather than a pass over tests
 	// nobody looked at.
 	row, found = flakyRow(FlakyLabel(c.Name), c, results[2:])
-	if row.Status != ui.StatusUnmeasured || len(found) != 0 {
+	if row.Status != contract.StatusUnmeasured || len(found) != 0 {
 		t.Errorf("row = %+v, findings = %+v; want an unmeasured row and no claim", row, found)
 	}
 
@@ -308,7 +308,7 @@ func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
 	// and a gate that examined part of the change must not render as one
 	// that examined all of it.
 	row, found = flakyRow(FlakyLabel(c.Name), c, []flaky.Result{results[0], results[2]})
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured: an agreement and an unexamined test is not a pass", row)
 	}
 	if !strings.Contains(row.Value, "1 of 2") {
@@ -324,7 +324,7 @@ func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
 	// Every new test skipped in both runs is nothing rerun twice, not a pass:
 	// the gate examined none of the change and must say so.
 	row, found = flakyRow(FlakyLabel(c.Name), c, []flaky.Result{skippedBoth})
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured: a test skipped in both runs was never actually rerun", row)
 	}
 	if len(found) != 0 {
@@ -335,7 +335,7 @@ func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
 	// disagreed: a pass here would count the skipped test among the ones
 	// that actually ran twice.
 	row, found = flakyRow(FlakyLabel(c.Name), c, []flaky.Result{results[0], skippedBoth})
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Fatalf("row = %+v, want unmeasured: an agreement and a skipped-both test is not a pass", row)
 	}
 	if !strings.Contains(row.Value, "1 of 2") {
@@ -533,7 +533,7 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 			Verdict: flaky.Unmeasured, Why: "a test is declared here whose name a parser could not read"},
 	}
 	row, found := flakyRow(FlakyLabel(c.Name), c, results)
-	if row.Status != ui.StatusFail || !strings.Contains(row.Value, "2 of 3") {
+	if row.Status != contract.StatusFail || !strings.Contains(row.Value, "2 of 3") {
 		t.Fatalf("row = %+v, want both disagreements counted against every new test", row)
 	}
 	detail := strings.Join(row.Detail, "\n")

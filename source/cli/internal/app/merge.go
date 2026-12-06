@@ -151,7 +151,7 @@ func measuredShard(m teststages.ShardMeasurements, docs map[string]contract.Meas
 	case m.Read:
 		in.measured = docs[m.Dir]
 	case m.Err != nil:
-		row.Status = ui.StatusFail
+		row.Status = contract.StatusFail
 		row.Value += ", measurements not readable"
 		row.Detail = []string{m.Err.Error()}
 	}
@@ -393,7 +393,7 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 	}
 	folded, err := foldMeasurements(docs)
 	if err != nil {
-		rep.Add(ui.Row{Status: ui.StatusFail, Label: "record",
+		rep.Add(ui.Row{Status: contract.StatusFail, Label: "record",
 			Value: "not folded", Detail: []string{err.Error()}})
 		return out
 	}
@@ -453,17 +453,17 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 // does not.
 func recordRow(decl component.File, folded contract.Measurements) ui.Row {
 	if len(folded.Components) == 0 {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: "record",
+		return ui.Row{Status: contract.StatusUnmeasured, Label: "record",
 			Value: "nothing to record", Detail: []string{folded.Reason}}
 	}
 	if gap, blocked := missingFromRecord(decl, folded); blocked {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: "record",
+		return ui.Row{Status: contract.StatusUnmeasured, Label: "record",
 			Value: fmt.Sprintf("not recordable — %s has no entry, and a baseline missing a component gates on nothing", gap),
 			Detail: []string{
 				"`lydite test record` refuses this fold; the next change against this tree measures it instead",
 			}}
 	}
-	return ui.Row{Status: ui.StatusContext, Label: "record",
+	return ui.Row{Status: contract.StatusContext, Label: "record",
 		Value: fmt.Sprintf("%d of %d component(s) ready for %s — `lydite test record` lands it",
 			len(folded.Components), recordable(decl), shortSHA(folded.Tree))}
 }

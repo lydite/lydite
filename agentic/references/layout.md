@@ -7,6 +7,7 @@
 source/cli/                       # the Go module (module path lydite/lydite); every go command runs here
 source/cli/cmd/lydite/            # main.go only: the binary's version stamp and a call to internal/app
 source/cli/internal/app/          # the lydite CLI: every command, the App, and the exit codes
+source/cli/internal/contract/     # the report documents lydite publishes (measurements, mutants, scan, ledger), as contract types
 source/cli/internal/selfupdate/   # lydite's releases as go.vipengele.org/update reads them (see ADR 0084)
 source/cli/internal/flow/         # the flow engine: stages, bindings, conditions and policies
                                   #   (see architecture.md)

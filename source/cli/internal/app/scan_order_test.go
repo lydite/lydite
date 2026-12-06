@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/ui"
 )
@@ -104,7 +105,7 @@ func TestScanOrderIsDeclarationOrderThenRootScoped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reading the document: %v\n%s", err, stdout)
 		}
-		if doc.Verdict != ui.VerdictFail || doc.Exit != 1 {
+		if doc.Verdict != contract.VerdictFail || doc.Exit != 1 {
 			t.Errorf("verdict = %q exit %d, want fail and 1", doc.Verdict, doc.Exit)
 		}
 

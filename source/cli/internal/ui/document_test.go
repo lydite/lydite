@@ -14,13 +14,13 @@ import (
 // show.
 func TestADocumentSurvivesTheRoundTrip(t *testing.T) {
 	rep := NewReport("test")
-	rep.Add(Row{Status: StatusPass, Label: "test(cli)", Value: "passed", Log: ".lydite-reports/cli/test.log"})
+	rep.Add(Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed", Log: ".lydite-reports/cli/test.log"})
 	rep.Add(Row{
-		Status: StatusFail, Label: "test(web)", Value: "failed",
+		Status: contract.StatusFail, Label: "test(web)", Value: "failed",
 		Detail: []string{"FAIL src/app.test.ts", "1 failed"},
 		Log:    ".lydite-reports/web/test.log",
 	})
-	rep.Add(Row{Status: StatusUnmeasured, Label: "test(sdk)", Value: "not affected"})
+	rep.Add(Row{Status: contract.StatusUnmeasured, Label: "test(sdk)", Value: "not affected"})
 
 	var buf bytes.Buffer
 	if err := rep.WriteJSON(&buf); err != nil {
@@ -34,7 +34,7 @@ func TestADocumentSurvivesTheRoundTrip(t *testing.T) {
 	if doc.Command != "test" {
 		t.Errorf("command is %q, want test", doc.Command)
 	}
-	if doc.Verdict != VerdictFail || doc.Exit != 1 {
+	if doc.Verdict != contract.VerdictFail || doc.Exit != 1 {
 		t.Errorf("verdict %q exit %d, want fail and 1", doc.Verdict, doc.Exit)
 	}
 	if len(doc.Rows) != 3 {
@@ -47,7 +47,7 @@ func TestADocumentSurvivesTheRoundTrip(t *testing.T) {
 	if len(failing.Detail) != 2 {
 		t.Errorf("the detail did not survive: %v", failing.Detail)
 	}
-	if doc.Rows[2].Status != StatusUnmeasured {
+	if doc.Rows[2].Status != contract.StatusUnmeasured {
 		t.Errorf("an unmeasured row read back as %q", doc.Rows[2].Status)
 	}
 }
@@ -88,7 +88,7 @@ func TestSomethingThatIsNotAReportIsRefused(t *testing.T) {
 // reads them rather than parsing the prose a row renders.
 func TestFindingsSurviveTheRoundTrip(t *testing.T) {
 	rep := NewReport("mutation")
-	rep.Add(Row{Status: StatusFail, Label: "mutation(cli)", Value: "1 of 8 mutant(s) survived"})
+	rep.Add(Row{Status: contract.StatusFail, Label: "mutation(cli)", Value: "1 of 8 mutant(s) survived"})
 	rep.AddFindings(contract.Finding{
 		Gate: "mutation", Component: "cli", Path: "internal/runner/runner.go",
 		Line: 412, Message: "a survivor", Site: "relational < >=", Ordinal: 1,
@@ -124,7 +124,7 @@ func TestFindingsSurviveTheRoundTrip(t *testing.T) {
 func TestAFindingsFixSurvivesTheRoundTrip(t *testing.T) {
 	for name, fix := range map[string]string{"with a fix": "Pin the version.", "without a fix": ""} {
 		rep := NewReport("scan")
-		rep.Add(Row{Status: StatusFail, Label: "gosec(cli)", Value: "1 finding"})
+		rep.Add(Row{Status: contract.StatusFail, Label: "gosec(cli)", Value: "1 finding"})
 		rep.AddFindings(contract.Finding{
 			Gate: "gosec", Path: "a.go", Line: 3, Message: "m", Site: "s", Fix: fix,
 		})
@@ -176,7 +176,7 @@ func TestADocumentWithNoFindingsIsAReport(t *testing.T) {
 // mistake it for a key it has to understand.
 func TestNoFindingsWritesNoKey(t *testing.T) {
 	rep := NewReport("scan")
-	rep.Add(Row{Status: StatusPass, Label: "gosec(cli)", Value: "passed"})
+	rep.Add(Row{Status: contract.StatusPass, Label: "gosec(cli)", Value: "passed"})
 
 	var buf bytes.Buffer
 	if err := rep.WriteJSON(&buf); err != nil {

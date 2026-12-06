@@ -20,7 +20,7 @@ func TestShardReadReadsTheDocumentSaveDocumentWrites(t *testing.T) {
 	for _, command := range []string{"test", "mutation", "scan"} {
 		root := t.TempDir()
 		rep := ui.NewReport(command)
-		rep.Add(ui.Row{Status: ui.StatusPass, Label: "select", Value: "every component"})
+		rep.Add(ui.Row{Status: contract.StatusPass, Label: "select", Value: "every component"})
 		saveDocument(root, rep)
 		dir := reportsDir(root)
 		if _, err := os.Stat(documentPath(dir, command)); err != nil {
@@ -43,8 +43,8 @@ func TestShardInputsAddsFindingsThenTheHookedRowPerShard(t *testing.T) {
 	claim := contract.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
 		Message: "survived", Site: "a < b"}
 	read := shardreport.Shard{Dir: "one", Read: true, Document: ui.Document{
-		Command: "mutation", Verdict: ui.VerdictFail,
-		Rows:     []ui.Row{{Status: ui.StatusFail, Label: "mutation(api)"}},
+		Command: "mutation", Verdict: contract.VerdictFail,
+		Rows:     []ui.Row{{Status: contract.StatusFail, Label: "mutation(api)"}},
 		Findings: []contract.Finding{claim},
 	}}
 	missing := shardreport.Shard{Dir: "two", Err: os.ErrNotExist}
@@ -70,8 +70,8 @@ func TestShardInputsAddsFindingsThenTheHookedRowPerShard(t *testing.T) {
 		t.Errorf("hooked = %v, want only the shard that was read", hooked)
 	}
 	want := []ui.Row{
-		{Status: ui.StatusContext, Label: "read(one)", Value: "1 row(s), fail, hooked"},
-		{Status: ui.StatusFail, Label: "read(two)", Value: "no mutation report",
+		{Status: contract.StatusContext, Label: "read(one)", Value: "1 row(s), fail, hooked"},
+		{Status: contract.StatusFail, Label: "read(two)", Value: "no mutation report",
 			Detail: []string{os.ErrNotExist.Error()}},
 	}
 	if got := rep.Rows(); !reflect.DeepEqual(got, want) {

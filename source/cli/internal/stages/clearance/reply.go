@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/ui"
 )
@@ -38,7 +39,7 @@ func DescribeClearance(_ context.Context, in DescribeClearanceIn) (DescribeClear
 	description := clearance.WithFingerprint(
 		fmt.Sprintf("cleared by @%s at %s", in.Login, shortSHA(in.Head)), in.Fingerprint)
 	body := ui.Comment{
-		Verdict:  ui.VerdictPass,
+		Verdict:  contract.VerdictPass,
 		Headline: description,
 		Version:  in.Version,
 		Base:     shortSHA(in.Head),
@@ -83,7 +84,7 @@ func ComposeReply(_ context.Context, in ComposeReplyIn) (ComposeReplyOut, error)
 			return ComposeReplyOut{}, err
 		}
 	case clearance.KindRefuse:
-		comment.Verdict = ui.VerdictRefer
+		comment.Verdict = contract.VerdictRefer
 		comment.Headline = refusal(in.Action.Reason, in.Login, in.Head)
 	default:
 		return ComposeReplyOut{}, fmt.Errorf("a decision of kind %d is not answered by a reply alone", in.Action.Kind)
@@ -94,18 +95,18 @@ func ComposeReply(_ context.Context, in ComposeReplyIn) (ComposeReplyOut, error)
 // explanation restates the standing verdict without changing it.
 func explanation(comment *ui.Comment, status *clearance.Status) {
 	if status == nil {
-		comment.Verdict = ui.VerdictRefer
+		comment.Verdict = contract.VerdictRefer
 		comment.Headline = "no verdict has been published for this revision yet"
 		return
 	}
 	comment.Headline = status.Description
 	switch status.State {
 	case clearance.StateSuccess:
-		comment.Verdict = ui.VerdictPass
+		comment.Verdict = contract.VerdictPass
 	case clearance.StateFailure:
-		comment.Verdict = ui.VerdictFail
+		comment.Verdict = contract.VerdictFail
 	default:
-		comment.Verdict = ui.VerdictRefer
+		comment.Verdict = contract.VerdictRefer
 	}
 }
 
@@ -120,13 +121,13 @@ func proposal(comment *ui.Comment, action clearance.Action) error {
 	if err != nil {
 		return err
 	}
-	comment.Verdict = ui.VerdictRefer
+	comment.Verdict = contract.VerdictRefer
 	comment.Headline = fmt.Sprintf("a draft entry covering the %d path(s) no declared exemption covers. "+
 		"Nothing has changed and nobody has reviewed this: the referral stands until an entry "+
 		"like it is merged into `%s` on the default branch, and the reason has to be answered "+
 		"before it will parse.", len(action.Paths), referral.FileName)
 	comment.Sections = []ui.CommentSection{{
-		Status:  ui.StatusRefer,
+		Status:  contract.StatusRefer,
 		Title:   "proposed exemption",
 		Summary: action.Name,
 		Details: []ui.CommentDetail{{Lines: lines}},

@@ -41,7 +41,7 @@ func shardFile(t *testing.T, file, content string) string {
 
 func TestReadReadsAShardsDocument(t *testing.T) {
 	rep := ui.NewReport("mutation")
-	rep.Add(ui.Row{Status: ui.StatusFail, Label: "mutation(api)", Value: "1 of 2 mutant(s) survived"})
+	rep.Add(ui.Row{Status: contract.StatusFail, Label: "mutation(api)", Value: "1 of 2 mutant(s) survived"})
 	claim := contract.Finding{Gate: "mutation", Component: "api", Path: "api/a.go", Line: 3,
 		Message: "survived", Site: "a < b"}
 	rep.AddFindings(claim)
@@ -55,7 +55,7 @@ func TestReadReadsAShardsDocument(t *testing.T) {
 		t.Errorf("Dir = %q, want %q", shard.Dir, dir)
 	}
 	doc := shard.Document
-	if doc.Command != "mutation" || doc.Verdict != ui.VerdictFail {
+	if doc.Command != "mutation" || doc.Verdict != contract.VerdictFail {
 		t.Errorf("document = %s/%s, want mutation/fail", doc.Command, doc.Verdict)
 	}
 	if len(doc.Rows) != 1 || doc.Rows[0].Label != "mutation(api)" {

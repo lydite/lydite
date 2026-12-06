@@ -13,7 +13,6 @@ import (
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
 	testrun "lydite/lydite/internal/test/run"
-	"lydite/lydite/internal/ui"
 )
 
 // measured is a component that produced a measurement.
@@ -69,11 +68,11 @@ func TestCoverageUngatedNeverRendersAsAPass(t *testing.T) {
 		t.Errorf("rows = %s, want each suite's coverage beside its CRAP, then the repository, and nothing about scripts", got)
 	}
 	for _, label := range []string{"coverage(api)", "coverage(sdk)", "coverage(repo)"} {
-		if r := row(t, out.Rows, label); r.Status != ui.StatusContext {
+		if r := row(t, out.Rows, label); r.Status != contract.StatusContext {
 			t.Errorf("%s = %+v, want context: nothing was gated", label, r)
 		}
 	}
-	if b := row(t, out.Rows, "baseline"); b.Status != ui.StatusContext || !strings.Contains(b.Value, "pass --gate-coverage") {
+	if b := row(t, out.Rows, "baseline"); b.Status != contract.StatusContext || !strings.Contains(b.Value, "pass --gate-coverage") {
 		t.Errorf("baseline = %+v, want context naming the flag", b)
 	}
 	want := testrun.NoSuiteCoverageRows("scripts", 0)
@@ -104,7 +103,7 @@ func TestCoverageNarrowedAccountsForEveryOwnedComponentAndNotTheRepository(t *te
 	if strings.Contains(labels(out.Rows), "(repo)") {
 		t.Errorf("rows = %s, want no figure over the repository from a narrowed run", labels(out.Rows))
 	}
-	if r := row(t, out.Rows, "coverage(sdk)"); r.Status != ui.StatusUnmeasured {
+	if r := row(t, out.Rows, "coverage(sdk)"); r.Status != contract.StatusUnmeasured {
 		t.Errorf("coverage(sdk) = %+v, want unmeasured: this run owned it and did not measure it", r)
 	}
 }
@@ -121,7 +120,7 @@ func TestCoverageThatCouldNotGateFailsThroughARow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Coverage: %v", err)
 	}
-	if b := row(t, out.Rows, "baseline"); b.Status != ui.StatusFail || b.Value != "not gated" || len(b.Detail) == 0 {
+	if b := row(t, out.Rows, "baseline"); b.Status != contract.StatusFail || b.Value != "not gated" || len(b.Detail) == 0 {
 		t.Errorf("baseline = %+v, want a failure with its reason", b)
 	}
 	row(t, out.Rows, "coverage(api)")
@@ -147,10 +146,10 @@ func TestCoverageOnItsOwnMergeBaseProposesThisTree(t *testing.T) {
 		t.Fatalf("Coverage: %v", err)
 	}
 	last := out.Rows[len(out.Rows)-1]
-	if last.Label != "baseline" || last.Status != ui.StatusContext || !strings.Contains(last.Value, "HEAD is its own merge-base") {
+	if last.Label != "baseline" || last.Status != contract.StatusContext || !strings.Contains(last.Value, "HEAD is its own merge-base") {
 		t.Errorf("last row = %+v, want the baseline row saying nothing was compared", last)
 	}
-	if r := row(t, out.Rows, "coverage(api)"); r.Status != ui.StatusContext {
+	if r := row(t, out.Rows, "coverage(api)"); r.Status != contract.StatusContext {
 		t.Errorf("coverage(api) = %+v, want context: nothing was compared", r)
 	}
 	tree, err := gitstate.TreeSHA(context.Background(), root, "HEAD")

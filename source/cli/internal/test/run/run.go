@@ -23,6 +23,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/compose"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
@@ -61,7 +62,7 @@ const NoSuiteReason = "the component declares no suite — neither a runner nor 
 // NoSuiteTestRow is the test row of a component that declares no suite, under
 // whichever command's label kind names.
 func NoSuiteTestRow(kind, name string) ui.Row {
-	return ui.Row{Status: ui.StatusUnmeasured, Label: kind + "(" + name + ")", Value: "not run — " + NoSuiteReason}
+	return ui.Row{Status: contract.StatusUnmeasured, Label: kind + "(" + name + ")", Value: "not run — " + NoSuiteReason}
 }
 
 // NoSuiteCoverageRows is the coverage, complexity and — when a floor is
@@ -198,7 +199,7 @@ func PlanComponents(ctx context.Context, root string, selected []component.Compo
 				// and a suite started without the database it declared is the
 				// one outcome worse than not running it.
 				p.Row = ui.Row{
-					Status: ui.StatusUnmeasured,
+					Status: contract.StatusUnmeasured,
 					Label:  kind + "(" + c.Name + ")",
 					Value:  "not run",
 					Detail: []string{"the run ended before this component started"},
@@ -292,7 +293,7 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 		// omitted rows would read as a complete run over fewer components,
 		// and a check that could not run must never read as one that did.
 		rows[i] = ui.Row{
-			Status: ui.StatusUnmeasured,
+			Status: contract.StatusUnmeasured,
 			Label:  TestLabel(p.C.Name),
 			Value:  "not run",
 			Detail: []string{"the run ended before this component started"},
@@ -326,11 +327,11 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 			// passed produced a real result, and one that never started
 			// already says so — rewriting that would tell a reader a
 			// component did not finish something it never began.
-			if r.Status != ui.StatusFail {
+			if r.Status != contract.StatusFail {
 				continue
 			}
 			rows[i] = ui.Row{
-				Status: ui.StatusUnmeasured,
+				Status: contract.StatusUnmeasured,
 				Label:  r.Label,
 				Value:  "not completed",
 				Detail: []string{"the run was interrupted before this component finished"},
@@ -348,7 +349,7 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 	// declaring no suite never reached runComponent, and keeps the
 	// unmeasurable measurement its declaration gave it.
 	for i := range plans {
-		if rows[i].Status != ui.StatusPass && !DeclaresNoSuite(plans[i].C) {
+		if rows[i].Status != contract.StatusPass && !DeclaresNoSuite(plans[i].C) {
 			// The row's own words, so the coverage row and the suite row give
 			// a reader the same account of one event rather than two.
 			replaced := measure.UnmeasuredComponent(plans[i].C, rows[i].Label+" did not pass: "+rows[i].Value)
@@ -428,9 +429,9 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 // is exactly the run whose components were all killed mid-suite — the case
 // most in need of a row saying the run was cut short.
 func ScheduleRow(ctx context.Context, outcome scheduler.Outcome, components, limit int) ui.Row {
-	row := ui.Row{Status: ui.StatusPass, Label: "schedule"}
+	row := ui.Row{Status: contract.StatusPass, Label: "schedule"}
 	if ctx.Err() != nil {
-		row.Status = ui.StatusFail
+		row.Status = contract.StatusFail
 		row.Value = fmt.Sprintf("interrupted after %d of %d component(s)", outcome.Started, components)
 	} else {
 		row.Value = fmt.Sprintf("%d component(s), max %d concurrent", components, outcome.MaxConcurrent)
@@ -466,7 +467,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 	}
 	inv, err := invocationFor(c, variant, gate)
 	if err != nil {
-		return ui.Row{Status: ui.StatusFail, Label: label, Value: "not runnable", Detail: []string{err.Error()}}, m
+		return ui.Row{Status: contract.StatusFail, Label: label, Value: "not runnable", Detail: []string{err.Error()}}, m
 	}
 
 	dir := filepath.Join(root, filepath.FromSlash(c.Dir))
@@ -500,7 +501,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		// it has left state behind that the next run will inherit — but it
 		// never masks a failure that already happened, because the earlier
 		// one is what the reader has to act on.
-		if !ok && row.Status == ui.StatusPass {
+		if !ok && row.Status == contract.StatusPass {
 			row = failed
 		}
 	}()
@@ -534,7 +535,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 	}
 	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}))
 	withTestCounts(&passed, dir, inv)
-	return ui.Row{Status: ui.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
+	return ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
 }
 
 // withTestCounts reads the JUnit report the invocation asked for, and says why
@@ -643,7 +644,7 @@ func Failure(label, rel, what, value, output string) ui.Row {
 	if rel != "" {
 		detail = append(detail, "full output: "+rel)
 	}
-	return ui.Row{Status: ui.StatusFail, Label: label, Value: value, Detail: detail, Log: rel}
+	return ui.Row{Status: contract.StatusFail, Label: label, Value: value, Detail: detail, Log: rel}
 }
 
 // TailLines is how much of a failing command's output goes under its row.

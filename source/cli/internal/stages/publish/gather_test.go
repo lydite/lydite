@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/ui"
 )
 
@@ -15,7 +16,7 @@ import (
 // either its documents or why it contributed none — an unreadable directory
 // is content for the comment, never an error that takes the comment down.
 func TestGatherReportsPairsEveryDirectoryWithWhatItHeld(t *testing.T) {
-	doc := ui.Document{Command: "test", Rows: []ui.Row{{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"}}}
+	doc := ui.Document{Command: "test", Rows: []ui.Row{{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"}}}
 	read := func(dir string) ([]ui.Document, error) {
 		switch dir {
 		case "present":

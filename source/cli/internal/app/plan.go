@@ -12,6 +12,7 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	testflow "lydite/lydite/internal/flows/test"
 	teststages "lydite/lydite/internal/stages/test"
@@ -154,7 +155,7 @@ func planError(err error) error {
 // conflict, because it has none — it is alone precisely because nothing
 // contends with it.
 func shardRow(s teststages.PlanShard) ui.Row {
-	row := ui.Row{Status: ui.StatusContext, Label: "shard(" + s.Name + ")",
+	row := ui.Row{Status: contract.StatusContext, Label: "shard(" + s.Name + ")",
 		Value: fmt.Sprintf("%d component(s)", len(s.Components))}
 	for _, c := range s.Conflicts {
 		row.Detail = append(row.Detail, fmt.Sprintf("%s and %s share %s", c.A, c.B, c.On))
@@ -173,7 +174,7 @@ func planRow(file component.File, shards []teststages.PlanShard) ui.Row {
 	for _, s := range shards {
 		sharded += len(s.Components)
 	}
-	row := ui.Row{Status: ui.StatusPass, Label: "plan",
+	row := ui.Row{Status: contract.StatusPass, Label: "plan",
 		Value: fmt.Sprintf("%d shard(s) over %d component(s)", len(shards), sharded)}
 	for _, c := range file.Components {
 		if declaresNoSuite(c) {

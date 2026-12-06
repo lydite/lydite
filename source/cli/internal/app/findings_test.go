@@ -18,7 +18,7 @@ import (
 
 // failedPatch is the row a patch gate fails with. A gate makes a claim exactly
 // where it fails, so every test about what a claim says starts from one.
-var failedPatch = ui.Row{Status: ui.StatusFail, Label: "patch(api)", Value: "failed"}
+var failedPatch = ui.Row{Status: contract.StatusFail, Label: "patch(api)", Value: "failed"}
 
 // over is a component whose CRAP report names `n` functions above the
 // threshold, each in its own file so the fingerprints differ on something a
@@ -61,7 +61,7 @@ func TestAFailingRowsDetailIsRenderedFromItsFindings(t *testing.T) {
 	t.Parallel()
 	row, findings := crapRow(over("api", 2), gitstate.CRAPBaseline{"api": {Above: 0}}, true)
 
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("row status is %q, want fail", row.Status)
 	}
 	detail := strings.Join(row.Detail, "\n")
@@ -258,7 +258,7 @@ func TestTheFoldCarriesEveryShardsClaims(t *testing.T) {
 		root := t.TempDir()
 		dirs[i] = reportsDir(root)
 		shard := ui.NewReport("test")
-		shard.Add(ui.Row{Status: ui.StatusFail, Label: "patch(" + name + ")", Value: "failed"})
+		shard.Add(ui.Row{Status: contract.StatusFail, Label: "patch(" + name + ")", Value: "failed"})
 		shard.AddFindings(contract.Finding{
 			Gate: "patch", Component: name, Path: name + "/a.go", Line: 3,
 			Message: "untested", Site: "first()",
@@ -296,7 +296,7 @@ func TestTheFoldHoldsARepeatedClaimOnce(t *testing.T) {
 		root := t.TempDir()
 		dirs[i] = reportsDir(root)
 		shard := ui.NewReport("test")
-		shard.Add(ui.Row{Status: ui.StatusFail, Label: "patch(api)", Value: "failed"})
+		shard.Add(ui.Row{Status: contract.StatusFail, Label: "patch(api)", Value: "failed"})
 		shard.AddFindings(claim)
 		saveDocument(root, shard)
 	}
@@ -356,7 +356,7 @@ func TestAPatchClaimIsAnchoredToItsLines(t *testing.T) {
 // request.
 func TestAnInterruptedComponentWithdrawsItsClaims(t *testing.T) {
 	t.Parallel()
-	rows := []ui.Row{{Status: ui.StatusFail, Label: mutationLabel("api"), Value: "1 survived"}}
+	rows := []ui.Row{{Status: contract.StatusFail, Label: mutationLabel("api"), Value: "1 survived"}}
 	results := []componentMutation{{
 		ran:      true,
 		findings: []contract.Finding{{Gate: "mutation", Component: "api", Path: "a.go", Line: 10, Site: "x"}},
@@ -364,7 +364,7 @@ func TestAnInterruptedComponentWithdrawsItsClaims(t *testing.T) {
 
 	withdrawInterrupted(rows, results, []int{0})
 
-	if rows[0].Status != ui.StatusUnmeasured {
+	if rows[0].Status != contract.StatusUnmeasured {
 		t.Errorf("an interrupted component's row is %q, want unmeasured", rows[0].Status)
 	}
 	if len(results[0].findings) != 0 {
@@ -376,12 +376,12 @@ func TestAnInterruptedComponentWithdrawsItsClaims(t *testing.T) {
 // both its row and its claims alone.
 func TestAnInterruptLeavesAComponentThatAlreadyPassed(t *testing.T) {
 	t.Parallel()
-	rows := []ui.Row{{Status: ui.StatusPass, Label: mutationLabel("api"), Value: "8 killed"}}
+	rows := []ui.Row{{Status: contract.StatusPass, Label: mutationLabel("api"), Value: "8 killed"}}
 	results := []componentMutation{{ran: true}}
 
 	withdrawInterrupted(rows, results, []int{0})
 
-	if rows[0].Status != ui.StatusPass {
+	if rows[0].Status != contract.StatusPass {
 		t.Errorf("a component that passed became %q", rows[0].Status)
 	}
 	if !results[0].ran {
@@ -420,7 +420,7 @@ func TestOnlyAFailingPatchRowMakesAClaim(t *testing.T) {
 	m.Hits = coverage.LineHits{"a.go": {3: 0}}
 	scoped := map[string][]int{"a.go": {3}}
 
-	for _, status := range []ui.Status{ui.StatusPass, ui.StatusNew, ui.StatusUnmeasured, ui.StatusContext} {
+	for _, status := range []contract.Status{contract.StatusPass, contract.StatusNew, contract.StatusUnmeasured, contract.StatusContext} {
 		row := ui.Row{Status: status, Label: "patch(api)"}
 		if got := patchFindings(row, t.TempDir(), m, scoped); len(got) != 0 {
 			t.Errorf("a %q row made %d claim(s): %+v", status, len(got), got)

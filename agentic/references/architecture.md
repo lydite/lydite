@@ -27,7 +27,7 @@ A command built this way is four layers, each importing only the one below it:
    independently of Flow, and know nothing about it.
 
 Nothing below the CLI imports `cli/core`, `cli/spec`, a CLI options struct, `internal/ui`'s report type, or
-`internal/app`, which would be an import cycle: `internal/app` imports every stage. Domain packages never import `internal/flow`, and neither do stages: a stage's
+`internal/app`. Domain packages never import `internal/flow`, and neither do stages: a stage's
 signature is `func(context.Context, In) (Out, error)`, which compiles and tests without the flow
 package in scope at all. The dependency arrow points one way — CLI → flow definitions → stages →
 domain — and a change that needs to jump it (a stage that wants a `spec.Invocation`, a domain
@@ -269,7 +269,7 @@ logic, in `internal/app`. `ReportReader` is a five-method interface — `ReadMea
 `ReadMutants`, `FoldMeasurements`, `FoldMutants` — typed entirely in `recordstages`' own boundary
 types (`Measurements`, `Scan`, `Mutants`, each holding only the fields a stage reads), and
 `record.go`'s adapter is the only thing that converts one command's document into another's stage
-input. No `internal/app` type reaches `internal/stages/record`: `internal/app` imports the stage, so the stage importing it back is an import cycle.
+input. The documents are contract types in `internal/contract`; the boundary stays for decoupling, since a stage typed on a document changes whenever the document does and the document is a published contract.
 
 ## Package layout
 

@@ -459,7 +459,7 @@ func TestMeasurementsWithNoCountsBesideThemRecordAsTheyAlwaysDid(t *testing.T) {
 	}
 
 	rows := recordReadRows(t, reportsDir(root))
-	if len(rows) != 1 || rows[0].Status != ui.StatusContext {
+	if len(rows) != 1 || rows[0].Status != contract.StatusContext {
 		t.Fatalf("rows = %+v, want one context row", rows)
 	}
 	if len(rows[0].Detail) != 0 {
@@ -572,7 +572,7 @@ func TestHistoryIsNotAppendedForAFoldWithNoScalars(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := historyRow(nil, why, "")
-	if row.Status != ui.StatusUnmeasured || !strings.Contains(row.Value, "no component produced a scalar") {
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, "no component produced a scalar") {
 		t.Errorf("history = %+v, want an amber row saying no scalar was produced", row)
 	}
 }
@@ -718,7 +718,7 @@ func TestAFailingScanInItsOwnDirectoryStillRecordsWhatItFound(t *testing.T) {
 	}
 	scans := t.TempDir()
 	scanDocument(t, scans,
-		[]ui.Row{{Status: ui.StatusFail, Label: "gosec(svc)", Value: "failed"}},
+		[]ui.Row{{Status: contract.StatusFail, Label: "gosec(svc)", Value: "failed"}},
 		gosecFinding("svc", "sha1.New()"), gosecFinding("svc", "md5.New()"))
 
 	out, errOut, err := runRecordCmd(t, root, "--json", "--reports", scans)
@@ -748,7 +748,7 @@ func TestADirectoryHoldingOnlyAScanIsNotReportedAsUnmeasured(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d rows for one directory, want exactly one saying what came out of it", len(rows))
 	}
-	if rows[0].Status != ui.StatusContext {
+	if rows[0].Status != contract.StatusContext {
 		t.Errorf("read row = %+v, want context: a scan with no measurements beside it is what the scan job uploads", rows[0])
 	}
 	if !strings.Contains(rows[0].Value, "1 finding(s)") {
@@ -770,7 +770,7 @@ func TestADirectoryHoldingOnlyAScanIsNotReportedAsUnmeasured(t *testing.T) {
 // the caller named.
 func TestAReportDirectoryHoldingNeitherDocumentStillSaysWhy(t *testing.T) {
 	rows := recordReadRows(t, t.TempDir())
-	if len(rows) != 1 || rows[0].Status != ui.StatusUnmeasured {
+	if len(rows) != 1 || rows[0].Status != contract.StatusUnmeasured {
 		t.Fatalf("rows = %+v, want one amber row", rows)
 	}
 	if len(rows[0].Detail) == 0 {
@@ -902,7 +902,7 @@ func TestAReportDirectoryWithNoScanDocumentSaysNothingAboutOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := recordReadRows(t, reportsDir(root))
-	if len(rows) != 1 || rows[0].Status != ui.StatusContext {
+	if len(rows) != 1 || rows[0].Status != contract.StatusContext {
 		t.Fatalf("rows = %+v, want one context row", rows)
 	}
 	if len(rows[0].Detail) != 0 {
@@ -931,7 +931,7 @@ func TestADocumentThatWillNotParseIsReportedRatherThanReadAsAbsent(t *testing.T)
 	}
 
 	rows := recordReadRows(t, dir)
-	if len(rows) != 1 || rows[0].Status != ui.StatusContext {
+	if len(rows) != 1 || rows[0].Status != contract.StatusContext {
 		t.Fatalf("rows = %+v, want one context row — the measurements were still folded", rows)
 	}
 	if len(rows[0].Detail) == 0 {
@@ -947,7 +947,7 @@ func TestADocumentThatWillNotParseIsReportedRatherThanReadAsAbsent(t *testing.T)
 		}
 	}
 	rows = recordReadRows(t, both)
-	if len(rows) != 1 || rows[0].Status != ui.StatusUnmeasured {
+	if len(rows) != 1 || rows[0].Status != contract.StatusUnmeasured {
 		t.Fatalf("rows = %+v, want one amber row", rows)
 	}
 	if len(rows[0].Detail) != 2 {
@@ -1115,7 +1115,7 @@ func TestTheFindingsRowNamesWhichOfTheZeroesItIs(t *testing.T) {
 			row := findingsRow(tc.perComponent, tc.root, tc.scanned)
 			// Never a verdict: the count is not a gate, and an amber row here
 			// would colour every recording a consumer makes without a scan job.
-			if row.Status != ui.StatusContext {
+			if row.Status != contract.StatusContext {
 				t.Errorf("status = %s, want context", row.Status)
 			}
 			if !strings.Contains(row.Value, tc.want) {

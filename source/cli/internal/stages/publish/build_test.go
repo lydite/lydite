@@ -60,7 +60,7 @@ func TestQuotedOutputIsCappedButNoRowIsLost(t *testing.T) {
 	doc := ui.Document{Command: "test"}
 	for i := range detailCap + 3 {
 		doc.Rows = append(doc.Rows, ui.Row{
-			Status: ui.StatusFail,
+			Status: contract.StatusFail,
 			Label:  fmt.Sprintf("test(c%d)", i),
 			Value:  "failed",
 			Detail: []string{fmt.Sprintf("component %d blew up", i)},
@@ -87,7 +87,7 @@ func failingRows(n int) []ui.Row {
 	var rows []ui.Row
 	for i := range n {
 		rows = append(rows, ui.Row{
-			Status: ui.StatusFail,
+			Status: contract.StatusFail,
 			Label:  fmt.Sprintf("test(c%d)", i),
 			Value:  "failed",
 			Detail: []string{fmt.Sprintf("component %d blew up", i)},
@@ -103,7 +103,7 @@ func TestASectionWithinTheCapQuotesEveryFailureAndLeavesNothingOut(t *testing.T)
 	for _, failing := range []int{0, 1, detailCap - 1, detailCap} {
 		t.Run(fmt.Sprintf("%d failing", failing), func(t *testing.T) {
 			rows := append(failingRows(failing),
-				ui.Row{Status: ui.StatusPass, Label: "scan(cli)", Value: "passed"})
+				ui.Row{Status: contract.StatusPass, Label: "scan(cli)", Value: "passed"})
 			comment := buildComment(t, reportDirWith("test", rows...))
 			got := comment.Sections[0]
 			if len(got.Details) != failing {
@@ -119,20 +119,20 @@ func TestASectionWithinTheCapQuotesEveryFailureAndLeavesNothingOut(t *testing.T)
 // A section's summary names every state its rows are in, in a fixed order, and
 // names no state none of them is in.
 func TestCountsNamesOnlyTheStatesItsRowsAreIn(t *testing.T) {
-	row := func(s ui.Status) ui.Row { return ui.Row{Status: s} }
+	row := func(s contract.Status) ui.Row { return ui.Row{Status: s} }
 	for _, tc := range []struct {
 		name string
 		rows []ui.Row
 		want string
 	}{
 		{"no rows", nil, "nothing reported"},
-		{"one passing row", []ui.Row{row(ui.StatusPass)}, "1 passed"},
-		{"mixed", []ui.Row{row(ui.StatusPass), row(ui.StatusFail), row(ui.StatusPass)}, "1 failed, 2 passed"},
+		{"one passing row", []ui.Row{row(contract.StatusPass)}, "1 passed"},
+		{"mixed", []ui.Row{row(contract.StatusPass), row(contract.StatusFail), row(contract.StatusPass)}, "1 failed, 2 passed"},
 		{
 			"every state",
 			[]ui.Row{
-				row(ui.StatusDropped), row(ui.StatusContext), row(ui.StatusNew), row(ui.StatusPass),
-				row(ui.StatusUnmeasured), row(ui.StatusDeclined), row(ui.StatusRefer), row(ui.StatusFail),
+				row(contract.StatusDropped), row(contract.StatusContext), row(contract.StatusNew), row(contract.StatusPass),
+				row(contract.StatusUnmeasured), row(contract.StatusDeclined), row(contract.StatusRefer), row(contract.StatusFail),
 			},
 			"1 failed, 1 referred, 1 declined, 1 unmeasured, 1 passed, 1 new, 1 not gated, 1 dropped",
 		},
@@ -163,7 +163,7 @@ func TestSortedKeysOrdersAlphabetically(t *testing.T) {
 // own name after the declared concerns, and those sections appear in the same
 // alphabetical order whichever directories they arrived in.
 func TestUndeclaredCommandsRenderAfterTheConcernsInAlphabeticalOrder(t *testing.T) {
-	pass := ui.Row{Status: ui.StatusPass, Label: "check", Value: "passed"}
+	pass := ui.Row{Status: contract.StatusPass, Label: "check", Value: "passed"}
 	doc := func(command string) ui.Document {
 		return ui.Document{Command: command, Rows: []ui.Row{pass}}
 	}
@@ -202,10 +202,10 @@ func TestShortSHAKeepsTwelveCharactersAtMost(t *testing.T) {
 // comment's badge into a referral or a failure on its own.
 func TestADeclinedSectionDoesNotVoteOnTheVerdict(t *testing.T) {
 	dir := reportDirWith("mutation",
-		ui.Row{Status: ui.StatusDeclined, Label: "mutation", Value: "declined for this run"},
+		ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"},
 	)
 	comment := buildComment(t, dir)
-	if verdictOf(comment.Sections) != ui.VerdictPass {
+	if verdictOf(comment.Sections) != contract.VerdictPass {
 		t.Fatalf("verdictOf = %q, want pass", verdictOf(comment.Sections))
 	}
 }
@@ -243,7 +243,7 @@ func TestAFailingRowSClaimsAreBoundedInTheComment(t *testing.T) {
 			Site:    fmt.Sprintf("site-%d", i),
 		})
 	}
-	lines := detailFor(t.TempDir(), ui.Row{Status: ui.StatusFail, Label: "gosec(cli)"}, found, noLog, tailLines)
+	lines := detailFor(t.TempDir(), ui.Row{Status: contract.StatusFail, Label: "gosec(cli)"}, found, noLog, tailLines)
 	if len(lines) > tailLines+2 {
 		t.Errorf("the row rendered %d lines, want it bounded near %d", len(lines), tailLines)
 	}
@@ -265,7 +265,7 @@ func TestAFailingRowSaysNothingAboutClaimsItDidNotDrop(t *testing.T) {
 	found := []contract.Finding{
 		{Gate: "gosec", Path: "a.go", Line: 1, Rule: "G401", Message: "a claim", Site: "one"},
 	}
-	lines := detailFor(t.TempDir(), ui.Row{Status: ui.StatusFail, Label: "gosec(cli)"}, found, noLog, tailLines)
+	lines := detailFor(t.TempDir(), ui.Row{Status: contract.StatusFail, Label: "gosec(cli)"}, found, noLog, tailLines)
 	for _, line := range lines {
 		if strings.Contains(line, "more finding(s) in this row") {
 			t.Errorf("lines = %q, want no overflow line when nothing overflowed", lines)
@@ -279,7 +279,7 @@ func TestAFailingRowSaysNothingAboutClaimsItDidNotDrop(t *testing.T) {
 			Message: "a claim", Site: fmt.Sprintf("site-%d", i),
 		})
 	}
-	lines = detailFor(t.TempDir(), ui.Row{Status: ui.StatusFail, Label: "gosec(cli)"}, atCap, noLog, tailLines)
+	lines = detailFor(t.TempDir(), ui.Row{Status: contract.StatusFail, Label: "gosec(cli)"}, atCap, noLog, tailLines)
 	if len(lines) != tailLines {
 		t.Errorf("rendered %d lines for exactly the cap, want %d with no overflow line", len(lines), tailLines)
 	}
@@ -303,7 +303,7 @@ func TestClipClaimAtExactlyTheCap(t *testing.T) {
 func TestADirectoryThatContributedNothingIsNamedAfterEveryConcern(t *testing.T) {
 	comment := buildComment(t,
 		ReportDir{Dir: "gone", Missing: "no such directory, so nothing from it is in this comment"},
-		reportDirWith("test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"}),
+		reportDirWith("test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"}),
 		ReportDir{Dir: "empty", Missing: "holds no report document"},
 	)
 	if len(comment.Sections) != 2 {
@@ -311,7 +311,7 @@ func TestADirectoryThatContributedNothingIsNamedAfterEveryConcern(t *testing.T) 
 	}
 	last := comment.Sections[1]
 	want := ui.CommentSection{
-		Status:  ui.StatusUnmeasured,
+		Status:  contract.StatusUnmeasured,
 		Title:   "missing reports",
 		Summary: "2 input(s) produced nothing to read",
 		Items: []string{
@@ -322,7 +322,7 @@ func TestADirectoryThatContributedNothingIsNamedAfterEveryConcern(t *testing.T) 
 	if !reflect.DeepEqual(last, want) {
 		t.Errorf("missing reports section = %#v, want %#v", last, want)
 	}
-	if comment.Verdict != ui.VerdictPass {
+	if comment.Verdict != contract.VerdictPass {
 		t.Errorf("verdict is %q; a missing input is unmeasured and votes on nothing", comment.Verdict)
 	}
 	if !strings.Contains(comment.Headline, "no verdict came from missing reports") {
@@ -341,7 +341,7 @@ func TestAFailingRowReadsItsLogThroughTheGivenReader(t *testing.T) {
 	}
 	out, err := BuildComment(context.Background(), BuildIn{
 		Gathered: []ReportDir{reportDirWith("scan", ui.Row{
-			Status: ui.StatusFail, Label: "gosec(cli)", Value: "failed",
+			Status: contract.StatusFail, Label: "gosec(cli)", Value: "failed",
 			Log: ".lydite-reports/scan/gosec-cli.log",
 		})},
 		ReadLog:   readLog,
@@ -362,7 +362,7 @@ func TestAFailingRowReadsItsLogThroughTheGivenReader(t *testing.T) {
 // comment is the standing one a later run edits in place.
 func TestTheFooterCarriesTheVersionAndAShortBase(t *testing.T) {
 	out, err := BuildComment(context.Background(), BuildIn{
-		Gathered: []ReportDir{reportDirWith("test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})},
+		Gathered: []ReportDir{reportDirWith("test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})},
 		Base:     "4c2eaea1f2b3c4d5e6f708192a3b4c5d6e7f8091",
 		Version:  "v1.2.3",
 		ReadLog:  noLog, TailLines: tailLines,
@@ -381,7 +381,7 @@ func TestTheFooterCarriesTheVersionAndAShortBase(t *testing.T) {
 // declared place, and a blank expectation names nothing.
 func TestAnExpectedConcernFromNoDirectoryIsItsOwnSection(t *testing.T) {
 	out, err := BuildComment(context.Background(), BuildIn{
-		Gathered: []ReportDir{reportDirWith("test", ui.Row{Status: ui.StatusPass, Label: "test(cli)", Value: "passed"})},
+		Gathered: []ReportDir{reportDirWith("test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})},
 		Expect:   []string{"test", "review", " ", "coverage"},
 		ReadLog:  noLog, TailLines: tailLines,
 	})
@@ -395,7 +395,7 @@ func TestAnExpectedConcernFromNoDirectoryIsItsOwnSection(t *testing.T) {
 	if want := []string{"referral", "test", "coverage"}; !reflect.DeepEqual(titles, want) {
 		t.Fatalf("sections are %v, want %v", titles, want)
 	}
-	if got := out.Comment.Sections[0]; got.Status != ui.StatusUnmeasured ||
+	if got := out.Comment.Sections[0]; got.Status != contract.StatusUnmeasured ||
 		!reflect.DeepEqual(got.Items, []string{"the run expected a `review` report and none of its inputs holds one"}) {
 		t.Errorf("the absent concern's section is %#v", got)
 	}

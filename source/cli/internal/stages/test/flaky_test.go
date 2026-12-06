@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/ui"
@@ -30,7 +31,7 @@ func TestPrepareFlakyGateBuildsAGateNobodyAskedFor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FlakyGate: %v", err)
 	}
-	if len(report.Rows) != 1 || report.Rows[0].Status != ui.StatusContext || !strings.Contains(report.Rows[0].Value, "not gated") {
+	if len(report.Rows) != 1 || report.Rows[0].Status != contract.StatusContext || !strings.Contains(report.Rows[0].Value, "not gated") {
 		t.Errorf("rows = %+v, want one context row saying nothing was gated", report.Rows)
 	}
 }
@@ -62,7 +63,7 @@ func TestRunThenFlakyGateReportWhatOnePassRunningBothReports(t *testing.T) {
 		{Name: "c", Dir: "mod", Runner: runner.GoTest},
 	}
 	selected := own[:2]
-	skipped := map[string]ui.Row{"c": {Status: ui.StatusUnmeasured, Label: "test(c)", Value: "not affected"}}
+	skipped := map[string]ui.Row{"c": {Status: contract.StatusUnmeasured, Label: "test(c)", Value: "not affected"}}
 	cfg := config.Default()
 
 	// One pass: the run carries the gate out, and the gate reports straight

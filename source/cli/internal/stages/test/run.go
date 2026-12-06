@@ -5,6 +5,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	testmeasure "lydite/lydite/internal/test/measure"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/toolchain"
@@ -70,7 +71,7 @@ func Run(ctx context.Context, in RunIn) (RunOut, error) {
 		}
 		if len(in.Decl.Components) == 0 {
 			out.Rows = append(out.Rows, ui.Row{
-				Status: ui.StatusUnmeasured,
+				Status: contract.StatusUnmeasured,
 				Label:  kind,
 				Value:  "no components declared in " + component.FileName,
 			})

@@ -8,6 +8,7 @@ import (
 
 	"lydite/lydite/internal/affected"
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/orphan"
@@ -34,13 +35,13 @@ func OrphanRow(ctx context.Context, dir string, file component.File, w io.Writer
 	const label = "orphans"
 	res, err := orphan.Find(ctx, dir, file)
 	if errors.Is(err, orphan.ErrNoRepository) {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "no git repository"}
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "no git repository"}
 	}
 	if errors.Is(err, orphan.ErrNoFiles) {
-		return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "no source files found"}
+		return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "no source files found"}
 	}
 	if err != nil {
-		return ui.Row{Status: ui.StatusFail, Label: label, Value: "not checked", Detail: []string{err.Error()}}
+		return ui.Row{Status: contract.StatusFail, Label: label, Value: "not checked", Detail: []string{err.Error()}}
 	}
 	for _, e := range res.UnusedExcludes {
 		// The rule, not a guess at what was meant. Deriving a suggestion from
@@ -51,7 +52,7 @@ func OrphanRow(ctx context.Context, dir string, file component.File, w io.Writer
 		_, _ = fmt.Fprintf(w, "lydite: %s: exclude %q covers no file. Patterns are anchored, so a subtree is spelled \"dir/**\"\n", component.FileName, e)
 	}
 	if len(res.Orphans) == 0 {
-		return ui.Row{Status: ui.StatusPass, Label: label, Value: fmt.Sprintf("none in %d source file(s)", res.Scanned)}
+		return ui.Row{Status: contract.StatusPass, Label: label, Value: fmt.Sprintf("none in %d source file(s)", res.Scanned)}
 	}
 	// Every orphan, not a sample. The author's next action is to decide
 	// which component each one belongs to, and a truncated list turns that
@@ -60,7 +61,7 @@ func OrphanRow(ctx context.Context, dir string, file component.File, w io.Writer
 	detail = append(detail, res.Orphans...)
 	detail = append(detail, "declare a component covering these, or add them to "+component.FileName+"'s excludes")
 	return ui.Row{
-		Status: ui.StatusFail,
+		Status: contract.StatusFail,
 		Label:  label,
 		Value:  fmt.Sprintf("%d under no component", len(res.Orphans)),
 		Detail: detail,
@@ -116,12 +117,12 @@ func AffectedFrom(ctx context.Context, dir string, file component.File, base str
 // was gated, and a gate that did not run must never render as one that did.
 func SelectRow(res affected.Result, declared int) ui.Row {
 	row := ui.Row{
-		Status: ui.StatusPass,
+		Status: contract.StatusPass,
 		Label:  "select",
 		Value:  fmt.Sprintf("%d of %d affected", len(res.Selected), declared),
 	}
 	if len(res.Selected) == 0 {
-		row.Status = ui.StatusUnmeasured
+		row.Status = contract.StatusUnmeasured
 		row.Detail = []string{"no changes against the merge-base, so no component could have been broken"}
 		return row
 	}

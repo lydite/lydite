@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/clearance"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/referral"
-	"lydite/lydite/internal/ui"
 )
 
 // fakeRelay answers both endpoints the queue path talks to and keeps every
@@ -512,13 +512,13 @@ func TestQueueFailsWhenTheMintAnswersNoToken(t *testing.T) {
 // forward, and anything else is an entry going back to a person.
 func TestTheQueueRowFollowsTheStateTheRelayPublished(t *testing.T) {
 	cleared := queueRow(queueAnswer{State: string(clearance.StateSuccess), Description: "cleared by @octocat"})
-	if cleared.Status != ui.StatusPass {
-		t.Errorf("status = %v for a published success, want %v", cleared.Status, ui.StatusPass)
+	if cleared.Status != contract.StatusPass {
+		t.Errorf("status = %v for a published success, want %v", cleared.Status, contract.StatusPass)
 	}
 	for _, state := range []clearance.State{clearance.StatePending, clearance.StateFailure, clearance.StateError} {
 		row := queueRow(queueAnswer{State: string(state), Description: "the decision is not the one that was cleared"})
-		if row.Status != ui.StatusRefer {
-			t.Errorf("status = %v for a %s answer, want %v", row.Status, state, ui.StatusRefer)
+		if row.Status != contract.StatusRefer {
+			t.Errorf("status = %v for a %s answer, want %v", row.Status, state, contract.StatusRefer)
 		}
 	}
 }

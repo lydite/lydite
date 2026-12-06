@@ -40,12 +40,12 @@ func TestTheGateIsTheDeltaAndNotTheCount(t *testing.T) {
 		name  string
 		above int
 		base  int
-		want  ui.Status
+		want  contract.Status
 	}{
-		{"a change that adds one fails", 4, 3, ui.StatusFail},
-		{"standing debt passes", 3, 3, ui.StatusPass},
-		{"a change that clears one passes", 2, 3, ui.StatusPass},
-		{"debt no baseline has ever seen still passes", 40, 40, ui.StatusPass},
+		{"a change that adds one fails", 4, 3, contract.StatusFail},
+		{"standing debt passes", 3, 3, contract.StatusPass},
+		{"a change that clears one passes", 2, 3, contract.StatusPass},
+		{"debt no baseline has ever seen still passes", 40, 40, contract.StatusPass},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -71,7 +71,7 @@ func TestAFailingRowNamesTheFunctionsToActOn(t *testing.T) {
 			Lines: contract.LineCount{Covered: 0, Total: 20}},
 	}}
 	row, _ := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0}}, true)
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Fatalf("crap(api) = %+v, want a failure", row)
 	}
 	detail := strings.Join(row.Detail, "\n")
@@ -173,7 +173,7 @@ func TestAnUngatedRunStillReportsWhatItScored(t *testing.T) {
 	if !ok {
 		t.Fatalf("no crap(api) row in an ungated run: %v", rep.Rows())
 	}
-	if got.Status != ui.StatusContext || !strings.Contains(got.Value, "3 function(s) above 30") {
+	if got.Status != contract.StatusContext || !strings.Contains(got.Value, "3 function(s) above 30") {
 		t.Errorf("crap(api) = %+v, want the score, uncompared", got)
 	}
 	if _, ok := rows["crap"]; !ok {
@@ -195,17 +195,17 @@ func TestAScoreWithNothingComparableIsNewAndNotAFailure(t *testing.T) {
 	m.Producer = "go1.26.6"
 
 	fresh, _ := crapRow(m, nil, true)
-	if fresh.Status != ui.StatusNew || !strings.Contains(fresh.Value, "no baseline yet") {
+	if fresh.Status != contract.StatusNew || !strings.Contains(fresh.Value, "no baseline yet") {
 		t.Errorf("crap(api) with no baseline = %+v, want new", fresh)
 	}
 	moved, _ := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0, Producer: "go1.25.1"}}, true)
-	if moved.Status != ui.StatusNew || !strings.Contains(moved.Value, "not compared") {
+	if moved.Status != contract.StatusNew || !strings.Contains(moved.Value, "not compared") {
 		t.Errorf("crap(api) across a changed instrument = %+v, want new", moved)
 	}
 	// And an ungated run compares nothing at all, so it renders as context
 	// rather than as the green a gated run reports.
 	ungated, _ := crapRow(m, gitstate.CRAPBaseline{"api": {Above: 0, Producer: "go1.26.6"}}, false)
-	if ungated.Status != ui.StatusContext {
+	if ungated.Status != contract.StatusContext {
 		t.Errorf("crap(api) in an ungated run = %+v, want context", ungated)
 	}
 }
@@ -225,7 +225,7 @@ func TestAComponentWithNoLanguageIsContextAndAFailedScoreIsAmber(t *testing.T) {
 	// score.
 	docs := unmeasuredComponent(component.Component{Name: "docs", Dir: "docs", Command: []string{"make"}}, "the suite failed")
 	row, _ := crapRow(docs, nil, true)
-	if row.Status != ui.StatusContext {
+	if row.Status != contract.StatusContext {
 		t.Errorf("crap(docs) = %+v, want context — the metric has no source for it", row)
 	}
 	if !strings.Contains(row.Value, "unstated") || strings.Contains(row.Value, "the suite failed") {
@@ -234,7 +234,7 @@ func TestAComponentWithNoLanguageIsContextAndAFailedScoreIsAmber(t *testing.T) {
 
 	broken := measured("api", runner.Go, 9, 10)
 	broken.CRAPWhy = "parsing api/lib.go to score its functions: expected ';'"
-	if got, _ := crapRow(broken, nil, true); got.Status != ui.StatusUnmeasured || !strings.Contains(got.Value, "api/lib.go") {
+	if got, _ := crapRow(broken, nil, true); got.Status != contract.StatusUnmeasured || !strings.Contains(got.Value, "api/lib.go") {
 		t.Errorf("crap(api) = %+v, want an amber row naming what could not be read", got)
 	}
 
@@ -269,7 +269,7 @@ func TestTheSummaryCountsWhatCouldBeScored(t *testing.T) {
 	if !strings.Contains(row.Value, "worst 156.3") {
 		t.Errorf("crap = %q, want the worst across the repository", row.Value)
 	}
-	if row.Status != ui.StatusContext {
+	if row.Status != contract.StatusContext {
 		t.Errorf("crap = %+v, want context — every component's own row carries the gate", row)
 	}
 	// A run that carried nothing says nothing about carrying: "0 carried
@@ -287,7 +287,7 @@ func TestTheSummaryCountsWhatCouldBeScored(t *testing.T) {
 	// cleared nothing is: a gate that examined nothing must not read as one
 	// that did.
 	failed := unmeasuredComponent(component.Component{Name: "api", Dir: "api", Runner: runner.GoTest}, "the suite failed")
-	if row, ok := testmeasure.CRAPSummaryOf([]measurement{failed}, nil, nil); !ok || row.Status != ui.StatusUnmeasured {
+	if row, ok := testmeasure.CRAPSummaryOf([]measurement{failed}, nil, nil); !ok || row.Status != contract.StatusUnmeasured {
 		t.Errorf("crap = %+v (ok=%v), want an amber row", row, ok)
 	}
 }
@@ -368,7 +368,7 @@ func TestAScoreThatCouldNotBeTakenCarriesItsReason(t *testing.T) {
 	// And the row is amber: this is a gate that could not run, not a language
 	// the metric has no source for.
 	m.CRAPWhy = why
-	if got, _ := crapRow(m, nil, true); got.Status != ui.StatusUnmeasured {
+	if got, _ := crapRow(m, nil, true); got.Status != contract.StatusUnmeasured {
 		t.Errorf("crap(svc) = %+v, want amber", got)
 	}
 }
@@ -417,7 +417,7 @@ func TestARawCommandComponentSaysItsLanguageIsUnstated(t *testing.T) {
 	raw := unmeasurableComponent(component.Component{Name: "docs", Dir: "docs", Command: []string{"make"}},
 		"the component declares a raw command, which has no instrumented variant")
 	row, _ := crapRow(raw, nil, true)
-	if row.Status != ui.StatusContext {
+	if row.Status != contract.StatusContext {
 		t.Errorf("crap(docs) = %+v, want context — the metric has no source for it", row)
 	}
 	if !strings.Contains(row.Value, "declares a raw command") {
@@ -645,7 +645,7 @@ func TestRustAndTypeScriptComponentsAreScoredAndGated(t *testing.T) {
 			// nothing — the state every repository is in the first time it runs
 			// a lydite that scores this language.
 			fresh, findings := crapRow(m, nil, true)
-			if fresh.Status != ui.StatusNew || !strings.Contains(fresh.Value, "no baseline yet") {
+			if fresh.Status != contract.StatusNew || !strings.Contains(fresh.Value, "no baseline yet") {
 				t.Errorf("crap(%s) with no baseline = %+v, want new", c.name, fresh)
 			}
 			if !strings.Contains(fresh.Value, "1 function(s) above 30") {
@@ -658,7 +658,7 @@ func TestRustAndTypeScriptComponentsAreScoredAndGated(t *testing.T) {
 			// And above its baseline count it fails, naming the function to act
 			// on — the same claim a Go component makes.
 			row, findings := crapRow(m, gitstate.CRAPBaseline{c.name: {Above: 0}}, true)
-			if row.Status != ui.StatusFail || !strings.Contains(row.Value, "1 more") {
+			if row.Status != contract.StatusFail || !strings.Contains(row.Value, "1 more") {
 				t.Fatalf("crap(%s) = %+v, want a failure over the delta", c.name, row)
 			}
 			if len(findings) != 1 || findings[0].Site != "tangled" || findings[0].Path != c.file {
@@ -693,7 +693,7 @@ pub fn tangled(a: i64, b: i64) -> i64 {
 		t.Errorf("score = (%+v, %q), want the declared function counted and named", m.CRAP, m.CRAPWhy)
 	}
 	row, _ := crapRow(m, nil, true)
-	if row.Status != ui.StatusUnmeasured {
+	if row.Status != contract.StatusUnmeasured {
 		t.Errorf("crap(svc) = %+v, want amber — a gate that scored nothing must not read as one that passed", row)
 	}
 }
@@ -710,7 +710,7 @@ func TestATypeScriptComponentWithNoFunctionToScoreIsNotAPass(t *testing.T) {
 	if m.Scored() || !strings.Contains(m.CRAPWhy, "no function to score") {
 		t.Fatalf("score = (%+v, %q), want the report to say it describes no function", m.CRAP, m.CRAPWhy)
 	}
-	if row, _ := crapRow(m, nil, true); row.Status != ui.StatusUnmeasured {
+	if row, _ := crapRow(m, nil, true); row.Status != contract.StatusUnmeasured {
 		t.Errorf("crap(web) = %+v, want amber rather than a silent pass", row)
 	}
 }
@@ -748,7 +748,7 @@ func TestASkippedFileIsNamedRatherThanSilentlyDropped(t *testing.T) {
 	if all.Scored() || !strings.Contains(all.CRAPWhy, "could not be walked") {
 		t.Fatalf("score = (%+v, %q), want it to say every file could not be walked", all.CRAP, all.CRAPWhy)
 	}
-	if row, _ := crapRow(all, nil, true); row.Status != ui.StatusUnmeasured {
+	if row, _ := crapRow(all, nil, true); row.Status != contract.StatusUnmeasured {
 		t.Errorf("crap(web) = %+v, want amber rather than a silent pass", row)
 	}
 }

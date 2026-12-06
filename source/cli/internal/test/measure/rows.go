@@ -35,7 +35,7 @@ func UngatedComposedRow(label string, ms []Measurement, carried map[string]bool,
 	if !lines.Measured() {
 		return UnmeasuredRow(label, fmt.Sprintf("none of its %d component(s) produced a Measurement", total))
 	}
-	return ui.Row{Status: ui.StatusContext, Label: label, Value: composedValue(lines, measured, carriedN, total)}
+	return ui.Row{Status: contract.StatusContext, Label: label, Value: composedValue(lines, measured, carriedN, total)}
 }
 
 // CRAPRow reports one component's CRAP, and gates it against the baseline's
@@ -65,7 +65,7 @@ func CRAPRow(m Measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row,
 	// be noticed on it is what teaches a reader to skim past it. It is still a
 	// row, because a component silently absent reads as one that scored clean.
 	if !m.Scorable() {
-		return ui.Row{Status: ui.StatusContext, Label: label, Value: "not scored — " + noComplexitySource(m)}, nil
+		return ui.Row{Status: contract.StatusContext, Label: label, Value: "not scored — " + noComplexitySource(m)}, nil
 	}
 	if !m.Scored() {
 		row := UnmeasuredRow(label, m.CRAPWhy)
@@ -81,27 +81,27 @@ func CRAPRow(m Measurement, baseline gitstate.CRAPBaseline, gated bool) (ui.Row,
 	base, hasBase := baseline[m.Name]
 	switch {
 	case !gated:
-		return ui.Row{Status: ui.StatusContext, Label: label, Value: counts}, nil
+		return ui.Row{Status: contract.StatusContext, Label: label, Value: counts}, nil
 	case !hasBase:
-		return ui.Row{Status: ui.StatusNew, Label: label, Value: counts + ", no baseline yet"}, nil
+		return ui.Row{Status: contract.StatusNew, Label: label, Value: counts + ", no baseline yet"}, nil
 	case base.Producer != m.Producer:
 		// New, and never regressed, for the reason a coverage comparison
 		// refuses the same pair: the coverage half of every score was taken
 		// by a different instrument, so the difference is a change of
 		// definition rather than debt anybody added.
 		if reason, ok := scopeChangeReason(m.Producer, base.Producer); ok {
-			return ui.Row{Status: ui.StatusNew, Label: label, Value: counts + ", " + reason}, nil
+			return ui.Row{Status: contract.StatusNew, Label: label, Value: counts + ", " + reason}, nil
 		}
-		return ui.Row{Status: ui.StatusNew, Label: label,
+		return ui.Row{Status: contract.StatusNew, Label: label,
 			Value: fmt.Sprintf("%s, not compared — measured by %s, baseline by %s",
 				counts, producerName(m.Producer), producerName(base.Producer))}, nil
 	case m.CRAP.Above() > base.Above:
 		findings := crapFindings(label, m)
-		return ui.Row{Status: ui.StatusFail, Label: label,
+		return ui.Row{Status: contract.StatusFail, Label: label,
 			Value:  fmt.Sprintf("%s, baseline %d — %d more", counts, base.Above, m.CRAP.Above()-base.Above),
 			Detail: worstFunctions(findings, m.CRAP.Above())}, findings
 	default:
-		return ui.Row{Status: ui.StatusPass, Label: label,
+		return ui.Row{Status: contract.StatusPass, Label: label,
 			Value: fmt.Sprintf("%s, baseline %d", counts, base.Above)}, nil
 	}
 }
@@ -234,7 +234,7 @@ func CRAPSummaryRow(scorable int, scored, carried []contract.CRAPEntry) (ui.Row,
 	if len(carried) > 0 {
 		inherited = fmt.Sprintf(", %d carried forward", len(carried))
 	}
-	return ui.Row{Status: ui.StatusContext, Label: "crap",
+	return ui.Row{Status: contract.StatusContext, Label: "crap",
 		Value: fmt.Sprintf("%d function(s) above %d across %d of %d component(s)%s, worst %.1f",
 			above, crap.Threshold, len(scored)+len(carried), scorable, inherited, worst)}, true
 }
@@ -296,7 +296,7 @@ func ComponentRow(m Measurement, baseline gitstate.Baseline, tolerance float64) 
 	}
 	pct := m.Lines.Percent()
 	if !hasBase || !base.Measured() {
-		return ui.Row{Status: ui.StatusNew, Label: label,
+		return ui.Row{Status: contract.StatusNew, Label: label,
 			Value: LineValue(m.Lines) + ", no baseline yet"}
 	}
 	// New, and never regressed. The two sides were measured by different
@@ -306,17 +306,17 @@ func ComponentRow(m Measurement, baseline gitstate.Baseline, tolerance float64) 
 	// for every future change or to merge red.
 	if base.Producer != m.Producer {
 		if reason, ok := scopeChangeReason(m.Producer, base.Producer); ok {
-			return ui.Row{Status: ui.StatusNew, Label: label, Value: LineValue(m.Lines) + ", " + reason}
+			return ui.Row{Status: contract.StatusNew, Label: label, Value: LineValue(m.Lines) + ", " + reason}
 		}
-		return ui.Row{Status: ui.StatusNew, Label: label,
+		return ui.Row{Status: contract.StatusNew, Label: label,
 			Value: fmt.Sprintf("%s, not compared — measured by %s, baseline by %s",
 				LineValue(m.Lines), producerName(m.Producer), producerName(base.Producer))}
 	}
 	if regressedBeyond(pct, base.Percent(), tolerance) {
-		return ui.Row{Status: ui.StatusFail, Label: label,
+		return ui.Row{Status: contract.StatusFail, Label: label,
 			Value: fmt.Sprintf("%s, baseline %.1f%%, regressed %.1f%%", LineValue(m.Lines), base.Percent(), base.Percent()-pct)}
 	}
-	return ui.Row{Status: ui.StatusPass, Label: label,
+	return ui.Row{Status: contract.StatusPass, Label: label,
 		Value: fmt.Sprintf("%s, baseline %.1f%%", LineValue(m.Lines), base.Percent())}
 }
 
@@ -447,15 +447,15 @@ func ComposedRow(label string, current []Measurement, carried map[string]bool, b
 	// component declared by this very change — from a baseline that has been
 	// broken for months.
 	if covered != measured+carriedN {
-		return ui.Row{Status: ui.StatusNew, Label: label,
+		return ui.Row{Status: contract.StatusNew, Label: label,
 			Value: value + ", " + notCompared(missing, reinstrumented)}
 	}
 	pct, basePct := lines.Percent(), baseLines.Percent()
 	if regressedBeyond(pct, basePct, tolerance) {
-		return ui.Row{Status: ui.StatusFail, Label: label,
+		return ui.Row{Status: contract.StatusFail, Label: label,
 			Value: fmt.Sprintf("%s, baseline %.1f%%, regressed %.1f%%", value, basePct, basePct-pct)}
 	}
-	return ui.Row{Status: ui.StatusPass, Label: label,
+	return ui.Row{Status: contract.StatusPass, Label: label,
 		Value: fmt.Sprintf("%s, baseline %.1f%%", value, basePct)}
 }
 
@@ -479,7 +479,7 @@ func ComposedRow(label string, current []Measurement, carried map[string]bool, b
 // already gated on it, and dropping the claim to protect its identity would
 // hide a failure lydite found.
 func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]int) []contract.Finding {
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		return nil
 	}
 	var out []contract.Finding
@@ -580,15 +580,15 @@ func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row
 	pct := float64(hit) / float64(total) * 100
 	counts := fmt.Sprintf("%.1f%% (%d/%d new lines), %d component(s)", pct, hit, total, len(parts))
 	if len(missing) > 0 {
-		return ui.Row{Status: ui.StatusNew, Label: label,
+		return ui.Row{Status: contract.StatusNew, Label: label,
 			Value: fmt.Sprintf("%s, no baseline yet for %s", counts, strings.Join(missing, ", "))}
 	}
 	basePct := base.Percent()
 	if regressedBeyond(pct, basePct, tolerance) {
-		return ui.Row{Status: ui.StatusFail, Label: label,
+		return ui.Row{Status: contract.StatusFail, Label: label,
 			Value: fmt.Sprintf("%s, baseline %.1f%%, below it by %.1f%%", counts, basePct, basePct-pct)}
 	}
-	return ui.Row{Status: ui.StatusPass, Label: label,
+	return ui.Row{Status: contract.StatusPass, Label: label,
 		Value: fmt.Sprintf("%s, baseline %.1f%%", counts, basePct)}
 }
 
@@ -601,12 +601,12 @@ func PatchRow(label string, hit, total int, base contract.LineCount, tolerance f
 	counts := fmt.Sprintf("%.1f%% (%d/%d new lines)", pct, hit, total)
 	switch {
 	case !base.Measured():
-		return ui.Row{Status: ui.StatusNew, Label: label, Value: counts + ", no baseline yet"}
+		return ui.Row{Status: contract.StatusNew, Label: label, Value: counts + ", no baseline yet"}
 	case regressedBeyond(pct, base.Percent(), tolerance):
-		return ui.Row{Status: ui.StatusFail, Label: label,
+		return ui.Row{Status: contract.StatusFail, Label: label,
 			Value: fmt.Sprintf("%s, baseline %.1f%%", counts, base.Percent())}
 	default:
-		return ui.Row{Status: ui.StatusPass, Label: label,
+		return ui.Row{Status: contract.StatusPass, Label: label,
 			Value: fmt.Sprintf("%s, baseline %.1f%%", counts, base.Percent())}
 	}
 }
@@ -694,7 +694,7 @@ func FloorRows(ms []Measurement, floor float64, summary bool) []ui.Row {
 		if math.Round(m.Lines.Percent()*10) >= math.Round(floor*10) {
 			continue
 		}
-		rows = append(rows, ui.Row{Status: ui.StatusFail, Label: "floor(" + m.Name + ")",
+		rows = append(rows, ui.Row{Status: contract.StatusFail, Label: "floor(" + m.Name + ")",
 			Value: fmt.Sprintf("%s, floor %.1f%%", LineValue(m.Lines), floor)})
 	}
 	if !summary {
@@ -748,7 +748,7 @@ func FloorSummaryRow(ms []Measurement, floor float64) (ui.Row, bool) {
 	// "N of M" rather than a bare count: the two differ exactly when some
 	// component went ungated, so a partial run cannot read as a
 	// repository-wide pass.
-	return ui.Row{Status: ui.StatusPass, Label: "floor",
+	return ui.Row{Status: contract.StatusPass, Label: "floor",
 		Value: fmt.Sprintf("%d of %d component(s) at or above %.1f%%", cleared, gateable, floor)}, true
 }
 
@@ -842,5 +842,5 @@ func composedValue(lines contract.LineCount, measured, carried, total int) strin
 // UnmeasuredRow is the shape every "this did not run" row takes: amber, never
 // a vote, and carrying the reason rather than only the absence.
 func UnmeasuredRow(label, why string) ui.Row {
-	return ui.Row{Status: ui.StatusUnmeasured, Label: label, Value: "not measured — " + why}
+	return ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not measured — " + why}
 }

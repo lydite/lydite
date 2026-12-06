@@ -70,7 +70,7 @@ func writeComponentLog(t *testing.T, dir, name string, lines ...string) {
 
 // mutationRowOf is the row a shard writes for a component it mutated.
 func mutationRowOf(name string) ui.Row {
-	return ui.Row{Status: ui.StatusPass, Label: mutationLabel(name),
+	return ui.Row{Status: contract.StatusPass, Label: mutationLabel(name),
 		Value: "1 of 1 mutant(s) killed in 1s"}
 }
 
@@ -255,7 +255,7 @@ func TestTheFoldNamesWhatACancelledShardWasRunning(t *testing.T) {
 		t.Error("a shard with no report folded cleanly")
 	}
 	row := readRowOf(t, doc, died)
-	if row.Status != ui.StatusFail || row.Value != "no mutation report" {
+	if row.Status != contract.StatusFail || row.Value != "no mutation report" {
 		t.Errorf("read(%s) = %+v, want the failing row a shard with no report takes", died, row)
 	}
 	detail := strings.Join(row.Detail, "\n")
@@ -270,7 +270,7 @@ func TestTheFoldNamesWhatACancelledShardWasRunning(t *testing.T) {
 			t.Errorf("the detail names %q, which finished:\n%s", done, detail)
 		}
 	}
-	if shards, _ := rowNamed(doc, "shards"); shards.Status != ui.StatusFail {
+	if shards, _ := rowNamed(doc, "shards"); shards.Status != contract.StatusFail {
 		t.Errorf("shards = %+v, want a failure: b has no row", shards)
 	}
 }
@@ -288,13 +288,13 @@ func TestTheFoldSaysACancelledShardStoppedBeforeAnyMutantRan(t *testing.T) {
 		t.Error("a shard with no report folded cleanly")
 	}
 	row := readRowOf(t, doc, died)
-	if row.Status != ui.StatusFail {
+	if row.Status != contract.StatusFail {
 		t.Errorf("read(%s) = %+v, want a failure", died, row)
 	}
 	if !strings.Contains(strings.Join(row.Detail, "\n"), "the run stopped before any mutant ran") {
 		t.Errorf("the detail does not say no mutant ran: %v", row.Detail)
 	}
-	if shards, _ := rowNamed(doc, "shards"); shards.Status != ui.StatusFail {
+	if shards, _ := rowNamed(doc, "shards"); shards.Status != contract.StatusFail {
 		t.Errorf("shards = %+v, want a failure: b has no row", shards)
 	}
 }
@@ -329,7 +329,7 @@ func TestTheTestFoldReadsNothingBesideAShardWithNoReport(t *testing.T) {
 	if err := json.Unmarshal([]byte(after), &doc); err != nil {
 		t.Fatalf("the test fold emitted no document: %v\n%s", err, after)
 	}
-	want := ui.Row{Status: ui.StatusFail, Label: "read(" + died + ")", Value: "no test report",
+	want := ui.Row{Status: contract.StatusFail, Label: "read(" + died + ")", Value: "no test report",
 		Detail: []string{shardreport.Read(died, "test").Err.Error()}}
 	if got := readRowOf(t, doc, died); !reflect.DeepEqual(got, want) {
 		t.Errorf("read(%s) = %+v\nwant %+v", died, got, want)
@@ -349,7 +349,7 @@ func TestTheMutationFoldReportsANoSuiteComponentFromItsDeclaration(t *testing.T)
 	for _, dir := range []string{"moda", "scripts"} {
 		write(t, root, dir+"/.keep", "")
 	}
-	killed := ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"}
+	killed := ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "4 of 4 mutant(s) killed in 12s"}
 
 	doc, err := runMutationMerge(t, root, mutationShard(t, killed), mutationShard(t))
 	if err != nil {
@@ -359,14 +359,14 @@ func TestTheMutationFoldReportsANoSuiteComponentFromItsDeclaration(t *testing.T)
 	if !ok {
 		t.Fatal("the fold emitted no shards row")
 	}
-	if shards.Status != ui.StatusPass || strings.Contains(strings.Join(shards.Detail, " "), "scripts has no row") {
+	if shards.Status != contract.StatusPass || strings.Contains(strings.Join(shards.Detail, " "), "scripts has no row") {
 		t.Errorf("shards = %+v, want a pass: no shard was meant to run scripts", shards)
 	}
 	row, ok := rowNamed(doc, mutationLabel("scripts"))
 	if !ok {
 		t.Fatal("the component declaring no suite took no row")
 	}
-	if row.Status != ui.StatusUnmeasured || !strings.Contains(row.Value, "declares no suite") {
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, "declares no suite") {
 		t.Errorf("mutation(scripts) = %+v, want unmeasured, naming that it declares no suite", row)
 	}
 	if got, _ := rowNamed(doc, mutationLabel("a")); got.Status != killed.Status || got.Value != killed.Value {
@@ -389,10 +389,10 @@ func TestFindingsCrossShardsInReportsOrderNotDeclarationOrder(t *testing.T) {
 		Site: string(mutation.NegateConditional) + "\x1f<\x1f>="}
 
 	shardB := mutationShardWithFindings(t, []contract.Finding{bSurvivor},
-		ui.Row{Status: ui.StatusFail, Label: mutationLabel("b"), Value: "1 of 2 mutant(s) survived in 3s",
+		ui.Row{Status: contract.StatusFail, Label: mutationLabel("b"), Value: "1 of 2 mutant(s) survived in 3s",
 			Detail: []string{bSurvivor.Message}})
 	shardA := mutationShardWithFindings(t, []contract.Finding{aSurvivor},
-		ui.Row{Status: ui.StatusFail, Label: mutationLabel("a"), Value: "1 of 2 mutant(s) survived in 3s",
+		ui.Row{Status: contract.StatusFail, Label: mutationLabel("a"), Value: "1 of 2 mutant(s) survived in 3s",
 			Detail: []string{aSurvivor.Message}})
 
 	doc, err := runMutationMerge(t, root, shardB, shardA)
@@ -454,7 +454,7 @@ func completeShardB(t *testing.T) string {
 	t.Helper()
 	return countsShard(t,
 		contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"b": {Killed: 3, ElapsedSeconds: 30}}},
-		ui.Row{Status: ui.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"})
+		ui.Row{Status: contract.StatusPass, Label: mutationLabel("b"), Value: "3 of 3 mutant(s) killed in 30s"})
 }
 
 // Incomplete wins the fold. A component any shard left unfinished keeps the
@@ -474,37 +474,37 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 		name       string
 		shard      func(t *testing.T) string
 		wantExit   int
-		wantStatus ui.Status
+		wantStatus contract.Status
 		wantCut    bool
 	}{
 		{
 			name: "every shard complete",
 			shard: func(t *testing.T) string {
 				return countsShard(t, contract.Mutants{Tree: "abc", Components: map[string]contract.MutantCounts{"a": {Killed: 2, ElapsedSeconds: 7}}},
-					ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "2 of 2 mutant(s) killed in 7s"})
+					ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "2 of 2 mutant(s) killed in 7s"})
 			},
-			wantExit: ui.ExitPass, wantStatus: ui.StatusPass,
+			wantExit: ui.ExitPass, wantStatus: contract.StatusPass,
 		},
 		{
 			name: "an incomplete shard",
 			shard: func(t *testing.T) string {
 				return incompleteShard(t, incompleteCountsOf(clean, 2, 5), rowOf(clean, nil, false))
 			},
-			wantExit: ui.ExitIncomplete, wantStatus: ui.StatusUnmeasured, wantCut: true,
+			wantExit: ui.ExitIncomplete, wantStatus: contract.StatusUnmeasured, wantCut: true,
 		},
 		{
 			name: "an incomplete shard that found a survivor",
 			shard: func(t *testing.T) string {
 				return incompleteShard(t, incompleteCountsOf(survived, 2, 5), rowOf(survived, []mutation.Result{survivor}, false))
 			},
-			wantExit: ui.ExitFail, wantStatus: ui.StatusFail, wantCut: true,
+			wantExit: ui.ExitFail, wantStatus: contract.StatusFail, wantCut: true,
 		},
 		{
 			name: "an incomplete shard that found a survivor under --no-gate",
 			shard: func(t *testing.T) string {
 				return incompleteShard(t, incompleteCountsOf(survived, 2, 5), rowOf(survived, []mutation.Result{survivor}, true))
 			},
-			wantExit: ui.ExitIncomplete, wantStatus: ui.StatusContext, wantCut: true,
+			wantExit: ui.ExitIncomplete, wantStatus: contract.StatusContext, wantCut: true,
 		},
 		{
 			name: "a shard the deadline stopped before its baseline",
@@ -512,7 +512,7 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 				return incompleteShard(t, &contract.Mutants{Tree: "abc"}, unmeasuredRow(mutationLabel("a"),
 					"the run reached its deadline before this component's baseline suite ran, rerun to resume"))
 			},
-			wantExit: ui.ExitIncomplete, wantStatus: ui.StatusUnmeasured,
+			wantExit: ui.ExitIncomplete, wantStatus: contract.StatusUnmeasured,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -538,7 +538,7 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 					t.Errorf("summary = %+v, want %q and the incomplete component named as left out", summary, want)
 				}
 			}
-			if shards, _ := rowNamed(doc, "shards"); shards.Status != ui.StatusPass {
+			if shards, _ := rowNamed(doc, "shards"); shards.Status != contract.StatusPass {
 				t.Errorf("shards = %+v, want the incomplete shard folded in as one of the run", shards)
 			}
 		})
@@ -550,10 +550,10 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 // finished does not render as one that cleared.
 func TestAPassingRowOverIncompleteCountsFoldsUnmeasured(t *testing.T) {
 	shard := countsShard(t, *incompleteCountsOf(mutation.Summary{Killed: 2}, 2, 5),
-		ui.Row{Status: ui.StatusPass, Label: mutationLabel("a"), Value: "2 of 2 mutant(s) killed in 7s"})
+		ui.Row{Status: contract.StatusPass, Label: mutationLabel("a"), Value: "2 of 2 mutant(s) killed in 7s"})
 	doc, _ := runMutationMerge(t, mergeRepo(t), shard, completeShardB(t))
 	row, _ := rowNamed(doc, mutationLabel("a"))
-	if row.Status != ui.StatusUnmeasured || row.Value != "2 of 5 measured, rerun to resume" {
+	if row.Status != contract.StatusUnmeasured || row.Value != "2 of 5 measured, rerun to resume" {
 		t.Errorf("mutation(a) = %+v, want unmeasured, saying how far it got", row)
 	}
 	if doc.Exit != ui.ExitIncomplete {
@@ -561,7 +561,7 @@ func TestAPassingRowOverIncompleteCountsFoldsUnmeasured(t *testing.T) {
 	}
 	// The shard's own document is read as it was written, so the fold's
 	// replacement is its alone.
-	if b, _ := rowNamed(doc, mutationLabel("b")); b.Status != ui.StatusPass {
+	if b, _ := rowNamed(doc, mutationLabel("b")); b.Status != contract.StatusPass {
 		t.Errorf("mutation(b) = %+v, want its own passing row", b)
 	}
 }
@@ -678,7 +678,7 @@ func TestTheMutationFoldNamesTheRulesetOnlyWhereEveryShardAgrees(t *testing.T) {
 			if !reflect.DeepEqual(saved.Ruleset, c.want) {
 				t.Errorf("the saved document names %+v, want %+v", saved.Ruleset, c.want)
 			}
-			if row, ok := rowNamed(doc, "shards"); !ok || row.Status != ui.StatusPass {
+			if row, ok := rowNamed(doc, "shards"); !ok || row.Status != contract.StatusPass {
 				t.Errorf("shards = %+v, want the fold whole", row)
 			}
 		})

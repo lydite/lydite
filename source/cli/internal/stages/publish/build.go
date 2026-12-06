@@ -116,7 +116,7 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 	}
 	if len(missing) > 0 {
 		comment.Sections = append(comment.Sections, ui.CommentSection{
-			Status:  ui.StatusUnmeasured,
+			Status:  contract.StatusUnmeasured,
 			Title:   "missing reports",
 			Summary: fmt.Sprintf("%d input(s) produced nothing to read", len(missing)),
 			Items:   missing,
@@ -136,7 +136,7 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 // caller's bookkeeping and may never have existed to be named.
 func absentConcern(command, title string) ui.CommentSection {
 	return ui.CommentSection{
-		Status:  ui.StatusUnmeasured,
+		Status:  contract.StatusUnmeasured,
 		Title:   title,
 		Summary: "nothing reported",
 		Items: []string{fmt.Sprintf(
@@ -182,7 +182,7 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 	// it is actually reads it.
 	var quoted int
 	for _, row := range s.doc.Rows {
-		if row.Status != ui.StatusFail && row.Status != ui.StatusRefer {
+		if row.Status != contract.StatusFail && row.Status != contract.StatusRefer {
 			continue
 		}
 		quoted++
@@ -355,21 +355,21 @@ func failureLines(dir string, row ui.Row, readLog ReadLog) []string {
 // declined rows is a decision stated on purpose, not a gap. A real
 // StatusFail or StatusRefer elsewhere in the same section still outranks it,
 // exactly as either outranks StatusPass.
-func worst(rows []ui.Row) ui.Status {
-	status := ui.StatusUnmeasured
+func worst(rows []ui.Row) contract.Status {
+	status := contract.StatusUnmeasured
 	for _, row := range rows {
 		switch row.Status {
-		case ui.StatusFail:
-			return ui.StatusFail
-		case ui.StatusRefer:
-			status = ui.StatusRefer
-		case ui.StatusPass:
-			if status == ui.StatusUnmeasured {
-				status = ui.StatusPass
+		case contract.StatusFail:
+			return contract.StatusFail
+		case contract.StatusRefer:
+			status = contract.StatusRefer
+		case contract.StatusPass:
+			if status == contract.StatusUnmeasured {
+				status = contract.StatusPass
 			}
-		case ui.StatusDeclined:
-			if status == ui.StatusUnmeasured {
-				status = ui.StatusDeclined
+		case contract.StatusDeclined:
+			if status == contract.StatusUnmeasured {
+				status = contract.StatusDeclined
 			}
 		}
 	}
@@ -386,23 +386,23 @@ func worst(rows []ui.Row) ui.Status {
 // fully gated one identically. Naming them costs three words and keeps the
 // numbers adding up to the rows behind them.
 func counts(rows []ui.Row) string {
-	tally := map[ui.Status]int{}
+	tally := map[contract.Status]int{}
 	for _, row := range rows {
 		tally[row.Status]++
 	}
 	var parts []string
 	for _, s := range []struct {
-		status ui.Status
+		status contract.Status
 		word   string
 	}{
-		{ui.StatusFail, "failed"},
-		{ui.StatusRefer, "referred"},
-		{ui.StatusDeclined, "declined"},
-		{ui.StatusUnmeasured, "unmeasured"},
-		{ui.StatusPass, "passed"},
-		{ui.StatusNew, "new"},
-		{ui.StatusContext, "not gated"},
-		{ui.StatusDropped, "dropped"},
+		{contract.StatusFail, "failed"},
+		{contract.StatusRefer, "referred"},
+		{contract.StatusDeclined, "declined"},
+		{contract.StatusUnmeasured, "unmeasured"},
+		{contract.StatusPass, "passed"},
+		{contract.StatusNew, "new"},
+		{contract.StatusContext, "not gated"},
+		{contract.StatusDropped, "dropped"},
 	} {
 		if tally[s.status] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", tally[s.status], s.word))
@@ -420,14 +420,14 @@ func counts(rows []ui.Row) string {
 // It repeats the report verdict's precedence over a different collection
 // because that is the same question asked of a whole run: a comment covering a
 // failed suite and a passing scan says failed.
-func verdictOf(sections []ui.CommentSection) ui.Verdict {
-	verdict := ui.VerdictPass
+func verdictOf(sections []ui.CommentSection) contract.Verdict {
+	verdict := contract.VerdictPass
 	for _, s := range sections {
 		switch s.Status {
-		case ui.StatusFail:
-			return ui.VerdictFail
-		case ui.StatusRefer:
-			verdict = ui.VerdictRefer
+		case contract.StatusFail:
+			return contract.VerdictFail
+		case contract.StatusRefer:
+			verdict = contract.VerdictRefer
 		}
 	}
 	return verdict
@@ -445,15 +445,15 @@ func verdictOf(sections []ui.CommentSection) ui.Verdict {
 // concern the repository chose not to run has nothing missing to report, so
 // it falls through to "every check passed" alongside the sections that
 // genuinely did.
-func headline(sections []ui.CommentSection, verdict ui.Verdict) string {
+func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 	var failed, referred, unmeasured []string
 	for _, s := range sections {
 		switch s.Status {
-		case ui.StatusFail:
+		case contract.StatusFail:
 			failed = append(failed, s.Title)
-		case ui.StatusRefer:
+		case contract.StatusRefer:
 			referred = append(referred, s.Title)
-		case ui.StatusUnmeasured:
+		case contract.StatusUnmeasured:
 			unmeasured = append(unmeasured, s.Title)
 		}
 	}
@@ -462,7 +462,7 @@ func headline(sections []ui.CommentSection, verdict ui.Verdict) string {
 		return strings.Join(failed, " and ") + " did not pass"
 	case len(referred) > 0:
 		return strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"
-	case len(unmeasured) > 0 && verdict == ui.VerdictPass:
+	case len(unmeasured) > 0 && verdict == contract.VerdictPass:
 		return "everything that ran passed, but no verdict came from " + strings.Join(unmeasured, " or ")
 	default:
 		return "every check passed"

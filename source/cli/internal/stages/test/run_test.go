@@ -7,6 +7,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/runner"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/ui"
@@ -30,8 +31,8 @@ func TestRunWithNothingSelectedReportsTheSkippedRowsAlone(t *testing.T) {
 		{Name: "c", Dir: "c", Runner: runner.GoTest},
 	}
 	skipped := map[string]ui.Row{
-		"c": {Status: ui.StatusUnmeasured, Label: "test(c)", Value: "not affected"},
-		"a": {Status: ui.StatusUnmeasured, Label: "test(a)", Value: "not affected"},
+		"c": {Status: contract.StatusUnmeasured, Label: "test(c)", Value: "not affected"},
+		"a": {Status: contract.StatusUnmeasured, Label: "test(a)", Value: "not affected"},
 	}
 	gate := testrun.NewFlakyGate(context.Background(), t.TempDir(), "", false)
 
@@ -60,7 +61,7 @@ func TestRunOverNoDeclarationSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if len(out.Rows) != 1 || out.Rows[0].Label != "test" || out.Rows[0].Status != ui.StatusUnmeasured ||
+	if len(out.Rows) != 1 || out.Rows[0].Label != "test" || out.Rows[0].Status != contract.StatusUnmeasured ||
 		out.Rows[0].Value != "no components declared in "+component.FileName {
 		t.Errorf("rows = %+v, want the one row saying nothing is declared", out.Rows)
 	}
@@ -107,7 +108,7 @@ func TestRunWritesThroughTheLogsItIsGivenAndClosesThem(t *testing.T) {
 	if got.String() != "from the suite\n" {
 		t.Errorf("log = %q, want the suite's output", got.String())
 	}
-	if labels(out.Rows) != "schedule,test(a)" || out.Rows[1].Status != ui.StatusPass || out.Rows[1].Log != "reports/a/test.log" {
+	if labels(out.Rows) != "schedule,test(a)" || out.Rows[1].Status != contract.StatusPass || out.Rows[1].Log != "reports/a/test.log" {
 		t.Errorf("rows = %+v, want the schedule row and a passing test(a) naming its log", out.Rows)
 	}
 	if len(out.Measurements) != 1 || out.Measurements[0].Name != "a" {
