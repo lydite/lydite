@@ -1,17 +1,28 @@
-# `source/web` — the dashboard
+# `source/web` — the front-end workspace
 
-A React 19 + Vite + TypeScript app on pnpm 12 (`packageManager` and `engines.node` in
-`package.json`), declared as the `web` component in `.lydite/components.yml` with vitest and
-`coverage-v8`. It mounts through `<Vipengele>` from `@vipengele/react` (wrapper
-`src/theme/LyditeRoot.tsx`), builds on `@vipengele/react-ui`, and takes its dark-only tokens from
-`docs/design/tokens.md` (`src/theme/tokens.ts`, `theme.ts`). Geist and JetBrains Mono are
-self-hosted through `@fontsource-variable/*`. `src/ledger/` and `src/auth/` are reserved for the
-browser ledger reader.
+A pnpm 12 workspace (`packageManager` and `engines.node` in the root `package.json`) holding
+lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` and `packages/*`.
+
+- `report/` — `@lydite/report`, the Report app: React 19 + Vite + TypeScript. It mounts through
+  `<Vipengele>` from `@vipengele/react` (wrapper `report/src/theme/LyditeRoot.tsx`), builds on
+  `@vipengele/react-ui`, and takes its dark-only tokens from `docs/design/tokens.md`
+  (`report/src/theme/tokens.ts`, `theme.ts`). Geist and JetBrains Mono are self-hosted through
+  `@fontsource-variable/*`. `report/src/ledger/` and `report/src/auth/` are reserved for the
+  browser ledger reader. It is private and never published; its build is `report/dist/`.
+- `packages/` — libraries the Report renders through, one directory per package, each with its own
+  `package.json`, `src/` and suite. The directory holds none yet; a package added there joins the
+  workspace and the bundle guard's inputs without any list being edited. Whether a package is
+  published is its own `private` flag: a package that is not `private` is published, and one that
+  is stays internal to the workspace.
+
+Every member is declared as its own `component` in `.lydite/components.yml` (vitest with
+`coverage-v8`; `report` today), and installs once because they all resolve this workspace root
+through `nodedeps`.
 
 Read, before changing:
 
 - [`design.md`](../../agentic/references/design.md) — the brand and tokens the UI follows.
-- [`components.md`](../../agentic/references/components.md) — how the `web` component is declared,
+- [`components.md`](../../agentic/references/components.md) — how the workspace's components are declared,
   installed (through `nodedeps`) and gated.
 - [`quality-history.md`](../../agentic/references/quality-history.md) — the ledger the dashboard
   reads.
@@ -19,21 +30,23 @@ Read, before changing:
   provisions.
 - [`ci.md`](../../agentic/references/ci.md) — `web-bundle.yml`, which checks the committed bundle.
 
-The built bundle is committed at `dist/` and guarded by `scripts/bundle-hash.sh` and
-`bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
-`inputs <hex>` and `dist <hex>`. The inputs digest covers `src/**`, `index.html`, `pnpm-lock.yaml`
-and `vite.config.ts`, so any edit under `src/` — a test included — needs a rebuild and a
-re-record. The dist digest covers every file under `dist/`, so `dist/` changes only by rebuilding:
-a hand edit not re-recorded fails `--check`, and CI's `--check-against` also rejects a recorded
-dist digest that moved while the inputs digest did not. When the inputs changed too, nothing
-verifies that `dist/` is what they produce (that needs a rebuild, which ADR 0010 rules out), so
-the reviewer owns the `dist/` diff whenever it moves.
+The Report's built bundle is committed at `report/dist/` and guarded by `scripts/bundle-hash.sh`
+and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
+`inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
+`package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm -r ls` enumerates, its
+`package.json`, `src/**`, `index.html` and `vite.config.ts` where present — so an edit under any
+package's `src/`, a test included, needs a rebuild and a re-record. The dist digest covers every
+file under `report/dist/`, so `dist/` changes only by rebuilding: a hand edit not re-recorded fails
+`--check`, and CI's `--check-against` also rejects a recorded dist digest that moved while the
+inputs digest did not. When the inputs changed too, nothing verifies that `dist/` is what they
+produce (that needs a rebuild, which ADR 0010 rules out), so the reviewer owns the `dist/` diff
+whenever it moves.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm test                       # vitest run
-pnpm typecheck                  # tsc --noEmit
-pnpm build                      # writes dist/
+pnpm install --frozen-lockfile  # from source/web: one install for every package
+pnpm -r test                    # vitest run in each package
+pnpm -r typecheck               # tsc --noEmit in each package
+pnpm --filter @lydite/report build  # writes report/dist/
 scripts/bundle-hash.sh --write  # re-record both digests in bundle.sha256 after a build
 scripts/bundle-hash.sh --check  # fail unless both recorded digests match; CI on main
 scripts/bundle-hash.sh --check-against origin/main  # --check, then fail if dist moved alone; CI on a PR
