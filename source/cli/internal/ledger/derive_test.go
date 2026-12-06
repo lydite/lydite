@@ -184,7 +184,7 @@ func TestDerivations(t *testing.T) {
 			golden: "release-branch",
 			branch: "release/1.x",
 			series: []string{sha(1), sha(3)},
-			open: []string{fingerprint(1)},
+			open:   []string{fingerprint(1)},
 		},
 		{
 			name:   "no history is an empty answer",
@@ -412,5 +412,43 @@ func TestAgainstBase(t *testing.T) {
 				t.Errorf("AgainstBase = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRecordsTiedOnEveryKeyKeepFileOrder pins the order of records that agree on
+// timestamp, commit and kind: they stay as written, so two readers of the same
+// partition list them in the same order.
+func TestRecordsTiedOnEveryKeyKeepFileOrder(t *testing.T) {
+	at := time.Date(2026, time.September, 1, 9, 0, 0, 0, time.UTC)
+	root := t.TempDir()
+	writePartition(t, root, "2026-09.ndjson", []contract.Record{
+		entry(at, sha(1), sha(10), "main", 730),
+		entry(at, sha(1), sha(11), "main", 730),
+	})
+	got := readHistory(t, root, "main").Records
+	if len(got) != 2 || got[0].Parent != sha(10) || got[1].Parent != sha(11) {
+		t.Errorf("records = %+v, want the two tied records in file order", got)
+	}
+}
+
+// TestSeriesLeavesAnEmptyCountMapAbsent pins that a record carrying an empty
+// count map measured nothing there: the point has no such key, and a component
+// with nothing else measured has no entry.
+func TestSeriesLeavesAnEmptyCountMapAbsent(t *testing.T) {
+	h := ledger.History{Branch: "main", Records: []contract.Record{{
+		Kind: contract.KindEntry, At: time.Date(2026, time.September, 1, 9, 0, 0, 0, time.UTC),
+		Commit: sha(1), Parent: sha(0), Branch: "main",
+		Components:   map[string]contract.Component{"api": {Findings: map[string]int{}}},
+		RootFindings: map[string]int{},
+	}}}
+	got := h.Series()
+	if len(got) != 1 {
+		t.Fatalf("series has %d points, want 1", len(got))
+	}
+	if got[0].RootFindings != nil {
+		t.Errorf("root findings = %v, want absent", got[0].RootFindings)
+	}
+	if got[0].Components != nil {
+		t.Errorf("components = %v, want none", got[0].Components)
 	}
 }

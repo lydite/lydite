@@ -86,7 +86,7 @@ func orderRecords(recs []contract.Record) {
 			return a.At.Before(b.At)
 		}
 		if a.Commit != b.Commit {
-			return a.Commit < b.Commit
+			return a.Commit < b.Commit // [lydite:exclude_from_mutation][the guard above holds a.Commit != b.Commit, so < and <= agree on every input that reaches here]
 		}
 		return kindRank(a.Kind) < kindRank(b.Kind)
 	})
@@ -218,7 +218,7 @@ func (h History) OpenFindings() []OpenClaim {
 		if a.Component != b.Component {
 			return a.Component < b.Component
 		}
-		return a.Fingerprint < b.Fingerprint
+		return a.Fingerprint < b.Fingerprint // [lydite:exclude_from_mutation][a bucket and a fingerprint are map keys, so two claims never tie on all three fields and < and <= order the same]
 	})
 	return out
 }
