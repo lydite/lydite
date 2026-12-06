@@ -13,6 +13,12 @@ const (
 	KindGap Kind = "gap"
 )
 
+// Kinds is every kind a ledger line can be.
+var Kinds = []Kind{KindEntry, KindGap}
+
+// JSONSchemaEnum is the closed set the schema allows a kind to hold.
+func (Kind) JSONSchemaEnum() []Kind { return Kinds }
+
 // Record is one line of a ledger partition.
 type Record struct {
 	Kind Kind `json:"kind"`
@@ -102,6 +108,12 @@ const (
 	// recording's scan, for the same gate and component, does not.
 	FindingResolved FindingTransition = "resolved"
 )
+
+// FindingTransitions is every transition a finding event can carry.
+var FindingTransitions = []FindingTransition{FindingAppeared, FindingResolved}
+
+// JSONSchemaEnum is the closed set the schema allows a transition to hold.
+func (FindingTransition) JSONSchemaEnum() []FindingTransition { return FindingTransitions }
 
 // FindingEvent is one fingerprint's transition, carried on the record it
 // transitioned on.

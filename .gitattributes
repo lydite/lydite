@@ -1,0 +1,3 @@
+# The published schema is asserted byte for byte by a Go test, so a checkout
+# that rewrites its line endings fails that test on an unchanged schema.
+/source/cli/schema/**/*.json text eol=lf
