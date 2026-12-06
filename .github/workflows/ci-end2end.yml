@@ -729,6 +729,7 @@ jobs:
         with:
           pattern: proving-ground-reports-nested-${{ matrix.slug }}-*
           path: nested-reports
+          expected: 2
 
       # The artifact name becomes the downloaded directory's name, and
       # `publish` keys its flat-versus-nested choice on a `lydite-reports-*`
