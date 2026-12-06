@@ -1298,3 +1298,65 @@ func TestLicenceSetOnAPnpmMemberWithoutAManifestIsAnError(t *testing.T) {
 		t.Fatal("a member with no manifest is unmeasured, want an error")
 	}
 }
+
+// Each way the member's own inputs can be unreadable is an error, never a
+// set measured from less than the member declares.
+func TestLicenceSetOnAPnpmMemberWithUnreadableInputsIsAnError(t *testing.T) {
+	cases := map[string]func(t *testing.T, root, member string){
+		"no root node_modules": func(t *testing.T, root, _ string) {
+			if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no member node_modules": func(t *testing.T, _, member string) {
+			if err := os.RemoveAll(filepath.Join(member, "node_modules")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"malformed manifest": func(t *testing.T, _, member string) {
+			writeManifest(t, member, `{not json`)
+		},
+	}
+	for name, break_ := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, member := pnpmWorkspace(t, `{"name":"report"}`)
+			break_(t, root, member)
+			if _, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive)); err == nil {
+				t.Fatal("want an error")
+			}
+		})
+	}
+}
+
+// Bookkeeping entries are not packages, a sibling with no node_modules of its
+// own links nothing, and a broken link is read as an installed package whose
+// manifest cannot be read.
+func TestLicenceSetOnAPnpmMemberSkipsBookkeepingAndReadsABrokenLinkAsUnknown(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report"}`)
+	nm := filepath.Join(member, "node_modules")
+	if err := os.MkdirAll(filepath.Join(nm, ".bin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(root, "packages", "lib")
+	writeManifest(t, sibling, `{"name":"lib"}`)
+	if err := os.Symlink(sibling, filepath.Join(nm, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "gone"), filepath.Join(nm, "broken")); err != nil {
+		t.Fatal(err)
+	}
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	pairs := rejected(t, set)
+	if _, held := pairs["broken"]; !held {
+		t.Errorf("a broken link reads as Unknown, want it in the set, got %v", pairs)
+	}
+	for _, absent := range []string{".bin", "lib"} {
+		if _, held := pairs[absent]; held {
+			t.Errorf("%s is not an installed package, want it out of the set", absent)
+		}
+	}
+}
