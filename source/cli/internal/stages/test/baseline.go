@@ -200,14 +200,7 @@ func measureBaseTree(ctx context.Context, w io.Writer, dir, base string, concurr
 	// The worktree — and every log written into it — is removed on the way
 	// out, so the tail under a failing row is the only account of what went
 	// wrong that can outlive this function.
-	tails := map[string][]string{}
-	for _, row := range rows {
-		if name, ok := strings.CutPrefix(row.Label, "test("); ok && row.Status == contract.StatusFail {
-			tails[strings.TrimSuffix(name, ")")] = row.Detail
-		}
-	}
-
-	out := baseTreeBaseline(w, base, ms, tails)
+	out := baseTreeBaseline(w, base, ms, failureTails(rows))
 	// The same predicate a run applies to what it records, over the same two
 	// things: the measurements, and what came of them. Returned empty rather
 	// than partial, so the caller's refusal to gate against an empty baseline
@@ -223,6 +216,18 @@ func measureBaseTree(ctx context.Context, w io.Writer, dir, base string, concurr
 		return gitstate.Snapshot{}, nil
 	}
 	return gitstate.Snapshot{Coverage: out, CRAP: baseTreeCRAP(ms)}, nil
+}
+
+// failureTails maps each component whose test row failed to that row's detail.
+// A row that did not fail contributes nothing.
+func failureTails(rows []ui.Row) map[string][]string {
+	tails := map[string][]string{}
+	for _, row := range rows {
+		if name, ok := strings.CutPrefix(row.Label, "test("); ok && row.Status == contract.StatusFail {
+			tails[strings.TrimSuffix(name, ")")] = row.Detail
+		}
+	}
+	return tails
 }
 
 // baseTreeCRAP is what the base-tree run scored, for the components it scored.
