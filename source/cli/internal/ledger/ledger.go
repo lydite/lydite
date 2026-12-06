@@ -288,17 +288,21 @@ func Latest(root, branch string, at time.Time) (contract.Record, bool) {
 // attempts at one commit would otherwise parse a year of history as many as
 // six times, on a path that runs on every commit.
 //
-// It is the one implementation of the finding-events replay. Records are
-// applied in the order of their own timestamps and not their positions in the
-// files, because two recordings can land out of order and a resolution
-// applied ahead of the appearance it resolves would leave a finding open
-// forever. A bucket no event ever mentioned, and one whose every fingerprint
-// has resolved, is simply absent from open.
+// It orders and replays through orderRecords and replay, the functions
+// History's derivations use, so what the writer reads back and what a reader
+// derives are one answer. Records are applied in the order of their own
+// timestamps and not their positions in the files, because two recordings can
+// land out of order and a resolution applied ahead of the appearance it
+// resolves would leave a finding open forever. A bucket no event ever
+// mentioned, and one whose every fingerprint has resolved, is simply absent
+// from open.
 //
 // The two answers keep their own rules rather than share one. previous
 // tolerates a record at or before before, so a commit recorded in the same
 // second as an earlier one on this branch is still found as its previous —
-// the same tie Latest tolerates, for the same reason. The finding-events
+// the same tie Latest tolerates, for the same reason — and among records at
+// one instant it is the last in that order, the entry History.Breaks compares
+// the next parent against. The finding-events
 // replay excludes a record at exactly before, because before is the commit
 // about to be recorded and its own events, once appended, must never be read
 // back as history for themselves.
@@ -325,38 +329,22 @@ func BranchState(root, branch string, before time.Time) (open map[FindingBucket]
 		month = month.AddDate(0, -1, 0)
 	}
 
+	orderRecords(recs)
+	var history []contract.Record
 	for _, rec := range recs {
-		if rec.At.After(before) {
-			continue
-		}
-		if !hasPrevious || rec.At.After(previous.At) {
+		if !rec.At.After(before) {
 			previous, hasPrevious = rec, true
+		}
+		if rec.At.Before(before) {
+			history = append(history, rec)
 		}
 	}
 
-	replay := make([]contract.Record, 0, len(recs))
-	for _, rec := range recs {
-		if rec.At.Before(before) && len(rec.FindingEvents) > 0 {
-			replay = append(replay, rec)
-		}
-	}
-	sort.SliceStable(replay, func(i, j int) bool { return replay[i].At.Before(replay[j].At) })
 	open = map[FindingBucket]map[string]bool{}
-	for _, rec := range replay {
-		for _, ev := range rec.FindingEvents {
-			bucket := FindingBucket{Gate: ev.Gate, Component: ev.Component}
-			switch ev.Transition {
-			case contract.FindingAppeared:
-				if open[bucket] == nil {
-					open[bucket] = map[string]bool{}
-				}
-				open[bucket][ev.Fingerprint] = true
-			case contract.FindingResolved:
-				delete(open[bucket], ev.Fingerprint)
-				if len(open[bucket]) == 0 {
-					delete(open, bucket)
-				}
-			}
+	for bucket, fps := range replay(history) {
+		open[bucket] = make(map[string]bool, len(fps))
+		for fp := range fps {
+			open[bucket][fp] = true
 		}
 	}
 	return open, previous, hasPrevious
@@ -542,6 +530,12 @@ func writeRollup(path string, rows []contract.Rollup) error {
 // refusing the whole file over it would stop every later append to that month,
 // permanently, which is a much larger hole than the one line.
 func scan(path string, visit func(contract.Record) bool) (bool, error) {
+	return scanCounting(path, visit, nil)
+}
+
+// scanCounting is scan, adding every line it skips to *skipped when skipped is
+// not nil.
+func scanCounting(path string, visit func(contract.Record) bool, skipped *int) (bool, error) {
 	f, err := os.Open(path) // #nosec G304 -- a path this package composed under a caller-named root
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -564,6 +558,9 @@ func scan(path string, visit func(contract.Record) bool) (bool, error) {
 		}
 		var rec contract.Record
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			if skipped != nil {
+				*skipped++
+			}
 			continue
 		}
 		if visit(rec) {

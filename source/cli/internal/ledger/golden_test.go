@@ -17,59 +17,194 @@ import (
 	"lydite/lydite/internal/ledger"
 )
 
-// update rewrites testdata/golden from the writer's current output instead of
-// comparing against it: go test ./internal/ledger -run Golden -update.
-var update = flag.Bool("update", false, "rewrite testdata/golden from the ledger writer's output")
+// update rewrites testdata/golden and testdata/derived from the ledger's
+// current output instead of comparing against them:
+// go test ./internal/ledger -run Golden -update.
+var update = flag.Bool("update", false, "rewrite testdata/golden and testdata/derived from the ledger's output")
 
-const goldenDir = "testdata/golden"
+const (
+	goldenDir  = "testdata/golden"
+	derivedDir = "testdata/derived"
+)
 
 // TestGoldenLedgerTrees pins the bytes ledger.Append and
-// ledger.EncodeOpenFindings produce. Each subdirectory of testdata/golden is
-// one scenario, a complete worktree-shaped tree, and a reader in another
-// language reads these files as its fixtures, so they are the writer's own
-// output and never hand-written ledger lines. The one line not produced by
-// Append is the garbage line the unparseable-line scenario appends to a
-// partition Append wrote, since the writer cannot produce an unparseable line.
+// ledger.EncodeOpenFindings produce, and what the read side derives from them.
+// Each subdirectory of testdata/golden is one scenario, a complete
+// worktree-shaped tree, and testdata/derived/<scenario>.json is the answer
+// ledger.ReadHistory, Breaks, OpenFindings, Series and AgainstBase give over
+// it, with the run a scenario compares against its branch's latest entry.
+// `@lydite/sdk`, the TypeScript reader in the source/web workspace, reads
+// both as its fixtures and must reproduce every derived answer, so the trees
+// are the writer's own output and never hand-written ledger lines. The one line
+// not produced by Append is the garbage line the unparseable-line scenario
+// appends to a partition Append wrote, since the writer cannot produce an
+// unparseable line.
+//
+// The expectations live outside testdata/golden because -update deletes and
+// rewrites that whole tree, and a run's measurements travel inside its
+// scenario's expectation because a golden tree holds ledger files only —
+// internal/contract decodes every file in one as the ledger type it is. The
+// derived answers hold integers, booleans and strings only: a
+// ratio's float text differs between Go and JavaScript, so a reader computes
+// one from the counts rather than comparing it.
 //
 // Every input is fixed (UTC times, SHAs, fingerprints), so regenerating
-// changes nothing unless the writer's output did.
+// changes nothing unless the writer's or the reader's output did.
 func TestGoldenLedgerTrees(t *testing.T) {
 	built := t.TempDir()
+	trees := filepath.Join(built, "golden")
+	derived := filepath.Join(built, "derived")
+	if err := os.MkdirAll(derived, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	for _, sc := range goldenScenarios() {
-		root := filepath.Join(built, sc.name)
+		root := filepath.Join(trees, sc.name)
 		if err := os.MkdirAll(root, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		sc.build(t, root)
+		writeDerived(t, root, sc.run, filepath.Join(derived, sc.name+".json"))
 	}
 
 	if *update {
-		if err := os.RemoveAll(goldenDir); err != nil {
-			t.Fatal(err)
+		for _, dir := range []string{goldenDir, derivedDir} {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
 		}
-		copyTree(t, built, goldenDir)
+		copyTree(t, trees, goldenDir)
+		copyTree(t, derived, derivedDir)
 		return
 	}
-	compareTrees(t, goldenDir, built)
+	compareTrees(t, goldenDir, trees)
+	compareTrees(t, derivedDir, derived)
+}
+
+// derivedScenario is what testdata/derived/<scenario>.json holds.
+type derivedScenario struct {
+	// Skipped is how many partition lines would not parse, across every
+	// branch.
+	Skipped int `json:"skipped"`
+	// Branches is each branch the partitions name a record for.
+	Branches map[string]derivedBranch `json:"branches"`
+	// Measurements is the run the scenario compares with the latest entry of
+	// its only branch, and is absent when the scenario compares none. It is
+	// the input AgainstBase answers over, not an answer.
+	Measurements *contract.Measurements `json:"measurements,omitempty"`
+	// AgainstBase is that comparison, absent beside an absent Measurements.
+	AgainstBase map[string]ledger.Comparison `json:"against_base,omitempty"`
+}
+
+type derivedBranch struct {
+	Breaks       []ledger.Break     `json:"breaks"`
+	OpenFindings []ledger.OpenClaim `json:"open_findings"`
+	Series       []ledger.Point     `json:"series"`
+}
+
+// writeDerived derives every answer the read side gives over the tree at root,
+// and over run when there is one, and writes it to path.
+func writeDerived(t *testing.T, root string, run *contract.Measurements, path string) {
+	t.Helper()
+	doc := derivedScenario{Branches: map[string]derivedBranch{}}
+	var latest map[string]contract.Record
+	for _, branch := range recordedBranches(t, root) {
+		h, err := ledger.ReadHistory(root, branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc.Skipped = h.Skipped
+		breaks := h.Breaks()
+		if breaks == nil {
+			breaks = []ledger.Break{}
+		}
+		doc.Branches[branch] = derivedBranch{Breaks: breaks, OpenFindings: h.OpenFindings(), Series: h.Series()}
+		for i := len(h.Records) - 1; i >= 0; i-- {
+			if h.Records[i].Kind == contract.KindEntry {
+				if latest == nil {
+					latest = map[string]contract.Record{}
+				}
+				latest[branch] = h.Records[i]
+				break
+			}
+		}
+	}
+
+	if run != nil {
+		if len(latest) != 1 {
+			t.Fatalf("%s compares a run beside %d branches with an entry, want exactly 1", root, len(latest))
+		}
+		doc.Measurements = run
+		for _, base := range latest {
+			doc.AgainstBase = ledger.AgainstBase(*run, base)
+		}
+	}
+
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// recordedBranches is every branch a parseable partition line under root
+// names, sorted.
+func recordedBranches(t *testing.T, root string) []string {
+	t.Helper()
+	dir := filepath.Join(root, filepath.FromSlash(ledger.Dir))
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ndjson") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range bytes.Split(data, []byte("\n")) {
+			var rec struct {
+				Branch string `json:"branch"`
+			}
+			if json.Unmarshal(line, &rec) == nil && rec.Branch != "" {
+				seen[rec.Branch] = true
+			}
+		}
+	}
+	branches := make([]string, 0, len(seen))
+	for b := range seen {
+		branches = append(branches, b)
+	}
+	sort.Strings(branches)
+	return branches
 }
 
 type goldenScenario struct {
 	name  string
 	build func(t *testing.T, root string)
+	// run is the measurements the scenario compares with its branch's latest
+	// entry, nil for a scenario that compares none.
+	run *contract.Measurements
 }
 
 func goldenScenarios() []goldenScenario {
 	return []goldenScenario{
-		{"rolled-partition", buildRolledPartition},
-		{"unparseable-line", buildUnparseableLine},
-		{"out-of-order-resolve", buildOutOfOrderResolve},
-		{"gap-and-gap-only-day", buildGap},
-		{"release-branch", buildReleaseBranch},
-		{"snapshot-complete", buildSnapshotComplete},
-		{"snapshot-multipart", buildSnapshotMultipart},
-		{"snapshot-lagging", buildSnapshotLagging},
-		{"snapshot-identity-only", buildSnapshotIdentityOnly},
-		{"ruleset-identity", buildRulesetIdentity},
+		{name: "rolled-partition", build: buildRolledPartition},
+		{name: "unparseable-line", build: buildUnparseableLine},
+		{name: "out-of-order-resolve", build: buildOutOfOrderResolve},
+		{name: "gap-and-gap-only-day", build: buildGap},
+		{name: "release-branch", build: buildReleaseBranch},
+		{name: "snapshot-complete", build: buildSnapshotComplete},
+		{name: "snapshot-multipart", build: buildSnapshotMultipart},
+		{name: "snapshot-lagging", build: buildSnapshotLagging},
+		{name: "snapshot-identity-only", build: buildSnapshotIdentityOnly},
+		{name: "ruleset-identity", build: buildRulesetIdentity},
+		{name: "parent-mismatch", build: buildParentMismatch},
+		{name: "run-against-base", build: buildRunAgainstBase, run: runAgainstBase()},
 	}
 }
 
@@ -345,6 +480,59 @@ func buildRulesetIdentity(t *testing.T, root string) {
 	)
 }
 
+// buildParentMismatch records an entry whose parent is not the commit recorded
+// before it, with no gap record naming the break.
+func buildParentMismatch(t *testing.T, root string) {
+	appendAll(t, root,
+		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700, event(contract.FindingAppeared, 1)),
+		entry(day(time.September, 2, 9), sha(2), sha(1), "main", 710, event(contract.FindingAppeared, 2)),
+		entry(day(time.September, 4, 9), sha(5), sha(4), "main", 720, event(contract.FindingResolved, 1)),
+		entry(day(time.September, 5, 9), sha(6), sha(5), "main", 730),
+	)
+}
+
+// buildRunAgainstBase records a branch whose latest entry runAgainstBase is
+// compared with. The entry records a component the run does not measure.
+func buildRunAgainstBase(t *testing.T, root string) {
+	base := entry(day(time.September, 2, 9), sha(2), sha(1), "main", 720)
+	base.Components["cli"] = contract.Component{
+		Coverage: &contract.Lines{Covered: 90, Total: 100},
+		Producer: "go-test",
+	}
+	appendAll(t, root,
+		entry(day(time.September, 1, 9), sha(1), sha(0), "main", 700),
+		base,
+	)
+}
+
+// runAgainstBase is a run measuring a component on both sides with an anchored
+// dip, one whose report counted no line, and one the base never recorded. Every
+// CRAP worst score is integral, so its text is the same in Go and JavaScript.
+func runAgainstBase() *contract.Measurements {
+	return &contract.Measurements{
+		Tree: "t" + sha(3)[1:],
+		Components: map[string]contract.ComponentMeasurement{
+			"api": {
+				Entry:      contract.Entry{LineCount: contract.LineCount{Covered: 715, Total: 1000}, Producer: "go-test"},
+				Unanchored: &contract.LineCount{Covered: 712, Total: 1000},
+				CRAP:       &contract.CRAPEntry{Above: 3, Worst: 42, Producer: "go-test"},
+			},
+			"web": {
+				Entry: contract.Entry{Producer: "vitest"},
+			},
+			"worker": {
+				Entry: contract.Entry{LineCount: contract.LineCount{Covered: 50, Total: 80}, Producer: "go-test"},
+				CRAP:  &contract.CRAPEntry{Above: 0, Worst: 4, Producer: "go-test"},
+			},
+		},
+		Tests: map[string]contract.Counts{
+			"api":    {Total: 121, Failed: 1, Skipped: 3},
+			"web":    {Total: 40},
+			"worker": {Total: 9, Skipped: 1},
+		},
+	}
+}
+
 // listFiles returns every regular file under root, slash-separated and sorted.
 func listFiles(t *testing.T, root string) []string {
 	t.Helper()
@@ -398,12 +586,12 @@ func compareTrees(t *testing.T, want, got string) {
 	for _, f := range gotFiles {
 		gotSet[f] = true
 		if !wantSet[f] {
-			t.Errorf("the writer produced %s, which %s does not hold%s", f, want, hint)
+			t.Errorf("the ledger produced %s, which %s does not hold%s", f, want, hint)
 		}
 	}
 	for _, f := range wantFiles {
 		if !gotSet[f] {
-			t.Errorf("%s/%s is no longer produced by the writer%s", want, f, hint)
+			t.Errorf("%s/%s is no longer produced by the ledger%s", want, f, hint)
 			continue
 		}
 		a, err := os.ReadFile(filepath.Join(want, filepath.FromSlash(f)))
@@ -415,7 +603,7 @@ func compareTrees(t *testing.T, want, got string) {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(a, b) {
-			t.Errorf("%s differs from the writer's output: %s%s", f, firstDifference(a, b), hint)
+			t.Errorf("%s differs from the ledger's output: %s%s", f, firstDifference(a, b), hint)
 		}
 	}
 }

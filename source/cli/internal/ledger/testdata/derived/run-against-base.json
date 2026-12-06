@@ -1,0 +1,348 @@
+{
+  "skipped": 0,
+  "branches": {
+    "main": {
+      "breaks": [],
+      "open_findings": [],
+      "series": [
+        {
+          "at": "2026-09-01T09:00:00Z",
+          "commit": "0000000000000000000000000000000000001ef0",
+          "components": {
+            "api": {
+              "coverage": {
+                "covered": 700,
+                "total": 1000
+              },
+              "crap_above": 2,
+              "tests": {
+                "total": 120,
+                "failed": 0,
+                "skipped": 3
+              },
+              "findings": {
+                "gosec": 1,
+                "govulncheck": 0
+              }
+            },
+            "web": {
+              "coverage": {
+                "covered": 350,
+                "total": 400
+              },
+              "tests": {
+                "total": 40,
+                "failed": 0,
+                "skipped": 0
+              },
+              "findings": {
+                "biome": 2
+              }
+            }
+          },
+          "root_findings": {
+            "semgrep": 1
+          }
+        },
+        {
+          "at": "2026-09-02T09:00:00Z",
+          "commit": "0000000000000000000000000000000000003ddf",
+          "components": {
+            "api": {
+              "coverage": {
+                "covered": 720,
+                "total": 1000
+              },
+              "crap_above": 2,
+              "tests": {
+                "total": 120,
+                "failed": 0,
+                "skipped": 3
+              },
+              "findings": {
+                "gosec": 1,
+                "govulncheck": 0
+              }
+            },
+            "cli": {
+              "coverage": {
+                "covered": 90,
+                "total": 100
+              }
+            },
+            "web": {
+              "coverage": {
+                "covered": 360,
+                "total": 400
+              },
+              "tests": {
+                "total": 40,
+                "failed": 0,
+                "skipped": 0
+              },
+              "findings": {
+                "biome": 2
+              }
+            }
+          },
+          "root_findings": {
+            "semgrep": 1
+          }
+        }
+      ]
+    }
+  },
+  "measurements": {
+    "tree": "t000000000000000000000000000000000005cce",
+    "components": {
+      "api": {
+        "covered": 715,
+        "total": 1000,
+        "producer": "go-test",
+        "unanchored": {
+          "covered": 712,
+          "total": 1000
+        },
+        "crap": {
+          "above": 3,
+          "worst": 42,
+          "producer": "go-test"
+        }
+      },
+      "web": {
+        "covered": 0,
+        "total": 0,
+        "producer": "vitest"
+      },
+      "worker": {
+        "covered": 50,
+        "total": 80,
+        "producer": "go-test",
+        "crap": {
+          "above": 0,
+          "worst": 4,
+          "producer": "go-test"
+        }
+      }
+    },
+    "tests": {
+      "api": {
+        "total": 121,
+        "failed": 1,
+        "skipped": 3
+      },
+      "web": {
+        "total": 40,
+        "failed": 0,
+        "skipped": 0
+      },
+      "worker": {
+        "total": 9,
+        "failed": 0,
+        "skipped": 1
+      }
+    }
+  },
+  "against_base": {
+    "api": {
+      "coverage": {
+        "base": {
+          "present": true,
+          "counts": {
+            "covered": 720,
+            "total": 1000
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "covered": 712,
+            "total": 1000
+          }
+        }
+      },
+      "crap": {
+        "base": {
+          "present": true,
+          "counts": {
+            "above": 2
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "above": 3
+          }
+        }
+      },
+      "tests": {
+        "base": {
+          "present": true,
+          "counts": {
+            "total": 120,
+            "failed": 0,
+            "skipped": 3
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "total": 121,
+            "failed": 1,
+            "skipped": 3
+          }
+        }
+      }
+    },
+    "cli": {
+      "coverage": {
+        "base": {
+          "present": true,
+          "counts": {
+            "covered": 90,
+            "total": 100
+          }
+        },
+        "run": {
+          "present": false,
+          "counts": {
+            "covered": 0,
+            "total": 0
+          }
+        }
+      },
+      "crap": {
+        "base": {
+          "present": false,
+          "counts": {
+            "above": 0
+          }
+        },
+        "run": {
+          "present": false,
+          "counts": {
+            "above": 0
+          }
+        }
+      },
+      "tests": {
+        "base": {
+          "present": false,
+          "counts": {
+            "total": 0,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        "run": {
+          "present": false,
+          "counts": {
+            "total": 0,
+            "failed": 0,
+            "skipped": 0
+          }
+        }
+      }
+    },
+    "web": {
+      "coverage": {
+        "base": {
+          "present": true,
+          "counts": {
+            "covered": 360,
+            "total": 400
+          }
+        },
+        "run": {
+          "present": false,
+          "counts": {
+            "covered": 0,
+            "total": 0
+          }
+        }
+      },
+      "crap": {
+        "base": {
+          "present": false,
+          "counts": {
+            "above": 0
+          }
+        },
+        "run": {
+          "present": false,
+          "counts": {
+            "above": 0
+          }
+        }
+      },
+      "tests": {
+        "base": {
+          "present": true,
+          "counts": {
+            "total": 40,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "total": 40,
+            "failed": 0,
+            "skipped": 0
+          }
+        }
+      }
+    },
+    "worker": {
+      "coverage": {
+        "base": {
+          "present": false,
+          "counts": {
+            "covered": 0,
+            "total": 0
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "covered": 50,
+            "total": 80
+          }
+        }
+      },
+      "crap": {
+        "base": {
+          "present": false,
+          "counts": {
+            "above": 0
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "above": 0
+          }
+        }
+      },
+      "tests": {
+        "base": {
+          "present": false,
+          "counts": {
+            "total": 0,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        "run": {
+          "present": true,
+          "counts": {
+            "total": 9,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    }
+  }
+}

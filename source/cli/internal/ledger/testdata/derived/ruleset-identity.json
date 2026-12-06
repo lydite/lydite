@@ -1,0 +1,137 @@
+{
+  "skipped": 0,
+  "branches": {
+    "main": {
+      "breaks": [
+        {
+          "at": "2026-09-03T09:00:00Z",
+          "commit": "0000000000000000000000000000000000007bbd",
+          "previous": "0000000000000000000000000000000000001ef0",
+          "recorded": true,
+          "mismatch": true,
+          "reason": "2 commit(s) between the last recorded one and this one were never recorded"
+        }
+      ],
+      "open_findings": [],
+      "series": [
+        {
+          "at": "2026-09-01T09:00:00Z",
+          "commit": "0000000000000000000000000000000000001ef0",
+          "components": {
+            "api": {
+              "coverage": {
+                "covered": 700,
+                "total": 1000
+              },
+              "crap_above": 2,
+              "tests": {
+                "total": 120,
+                "failed": 0,
+                "skipped": 3
+              },
+              "findings": {
+                "gosec": 1,
+                "govulncheck": 0
+              }
+            },
+            "web": {
+              "coverage": {
+                "covered": 350,
+                "total": 400
+              },
+              "tests": {
+                "total": 40,
+                "failed": 0,
+                "skipped": 0
+              },
+              "findings": {
+                "biome": 2
+              }
+            }
+          },
+          "root_findings": {
+            "semgrep": 1
+          }
+        },
+        {
+          "at": "2026-09-03T09:00:00Z",
+          "commit": "0000000000000000000000000000000000007bbd",
+          "components": {
+            "api": {
+              "coverage": {
+                "covered": 710,
+                "total": 1000
+              },
+              "crap_above": 2,
+              "tests": {
+                "total": 120,
+                "failed": 0,
+                "skipped": 3
+              },
+              "findings": {
+                "gosec": 1,
+                "govulncheck": 0
+              }
+            },
+            "web": {
+              "coverage": {
+                "covered": 355,
+                "total": 400
+              },
+              "tests": {
+                "total": 40,
+                "failed": 0,
+                "skipped": 0
+              },
+              "findings": {
+                "biome": 2
+              }
+            }
+          },
+          "root_findings": {
+            "semgrep": 1
+          }
+        },
+        {
+          "at": "2026-09-04T09:00:00Z",
+          "commit": "0000000000000000000000000000000000009aac",
+          "components": {
+            "api": {
+              "coverage": {
+                "covered": 720,
+                "total": 1000
+              },
+              "crap_above": 2,
+              "tests": {
+                "total": 120,
+                "failed": 0,
+                "skipped": 3
+              },
+              "findings": {
+                "gosec": 1,
+                "govulncheck": 0
+              }
+            },
+            "web": {
+              "coverage": {
+                "covered": 360,
+                "total": 400
+              },
+              "tests": {
+                "total": 40,
+                "failed": 0,
+                "skipped": 0
+              },
+              "findings": {
+                "biome": 2
+              }
+            }
+          },
+          "root_findings": {
+            "semgrep": 1
+          }
+        }
+      ]
+    }
+  }
+}
