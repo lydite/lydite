@@ -12,12 +12,13 @@
 #                  where present
 #   dist <hex>     over every file under report/dist/, the bytes that ship
 #
-# The workspace's packages are the ones `pnpm -r ls --depth -1 --parseable`
-# enumerates, never a list kept here: a package added under a workspace glob is
-# an input the moment pnpm sees it, so a library the Report renders through
-# cannot change without moving the inputs digest. That makes pnpm a
-# requirement of every mode, and a pnpm that fails or lists a package outside
-# source/web fails the run rather than hashing a partial workspace.
+# The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
+# name, never a list kept here: a package added under a workspace glob is an
+# input the moment it holds a package.json, so a library the Report renders
+# through cannot change without moving the inputs digest. The globs are read
+# from the file itself and pnpm is never run, so no mode executes code the
+# repository configures; a glob form the guard does not read fails the run
+# rather than hashing a partial workspace.
 #
 # Each digest is computed the same way: every file is hashed on its own, the
 # "<digest>  <path>" lines are sorted bytewise with paths relative to
@@ -27,8 +28,7 @@
 #
 # --check fails when either recomputed digest differs from its recorded one: an
 # input changed without a rebuild and re-record, or dist/ changed without a
-# re-record. Neither needs Node beyond what pnpm itself runs on, and neither
-# depends on Vite producing
+# re-record. Neither needs Node, and neither depends on Vite producing
 # byte-identical output across machines — nothing here rebuilds the bundle.
 #
 # --check alone cannot catch a dist/ edited by hand and re-recorded, because the
@@ -82,30 +82,52 @@ digest() {
 }
 
 # packages prints every workspace package's directory relative to source/web,
-# one per line, with the workspace root as ".". pnpm resolves symlinks in what it
-# prints, so the prefix stripped is source/web's physical path.
+# one per line, with the workspace root as ".". The set is read from the
+# `packages:` globs in pnpm-workspace.yaml and a directory counts only when it
+# holds a package.json, which is pnpm's own rule. Nothing here runs pnpm, so the
+# guard executes no code the repository configures. A glob form this does not
+# read (a negation, a `**`, a `*` anywhere but a whole trailing segment) fails
+# the run rather than hashing a partial workspace.
 packages() {
-  local listing physical dir
-  if ! command -v pnpm >/dev/null 2>&1; then
-    echo "bundle-hash: pnpm is not on PATH, and it enumerates the workspace packages the bundle is built from" >&2
-    return 2
-  fi
-  if ! listing="$(pnpm -r ls --depth -1 --parseable)"; then
-    echo "bundle-hash: pnpm could not list the workspace's packages" >&2
-    return 2
-  fi
-  physical="$(pwd -P)"
-  while IFS= read -r dir; do
-    [ -n "$dir" ] || continue
-    case "$dir" in
-      "$physical") echo . ;;
-      "$physical"/*) echo "${dir#"$physical"/}" ;;
-      *)
-        echo "bundle-hash: pnpm lists $dir as a workspace package, outside source/web" >&2
+  local pattern base d
+  echo .
+  while IFS= read -r pattern; do
+    [ -n "$pattern" ] || continue
+    case "$pattern" in
+      /* | *..* | '!'* | *'**'* | *'?'* | *'['*)
+        echo "bundle-hash: pnpm-workspace.yaml lists \"$pattern\", a form this guard does not read" >&2
         return 2
         ;;
+      */\*)
+        base="${pattern%/\*}"
+        case "$base" in *'*'*)
+          echo "bundle-hash: pnpm-workspace.yaml lists \"$pattern\", a form this guard does not read" >&2
+          return 2
+          ;;
+        esac
+        for d in "$base"/*/; do
+          d="${d%/}"
+          if [ -f "$d/package.json" ]; then echo "$d"; fi
+        done
+        ;;
+      *'*'*)
+        echo "bundle-hash: pnpm-workspace.yaml lists \"$pattern\", a form this guard does not read" >&2
+        return 2
+        ;;
+      *)
+        if [ -f "$pattern/package.json" ]; then echo "${pattern%/}"; fi
+        ;;
     esac
-  done <<<"$listing"
+  done < <(awk '
+    /^packages:[[:space:]]*$/ { in_list = 1; next }
+    in_list && /^[^[:space:]-]/ { in_list = 0 }
+    in_list && /^[[:space:]]*-[[:space:]]+/ {
+      sub(/^[[:space:]]*-[[:space:]]+/, "")
+      sub(/[[:space:]]+#.*$/, "")
+      gsub(/^["\x27]|["\x27]$/, "")
+      print
+    }
+  ' pnpm-workspace.yaml)
 }
 
 compute_inputs() {

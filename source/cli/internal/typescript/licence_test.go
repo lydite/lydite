@@ -3,6 +3,7 @@ package typescript
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1203,5 +1204,97 @@ func TestLicenceSetWalksAnAliasedPnpmDependencyToItsScopedDependencies(t *testin
 		if _, held := pairs[want]; !held {
 			t.Errorf("%s is reached through the aliased dependency under a rejected licence, want it in the set", want)
 		}
+	}
+}
+
+// pnpmWorkspace lays out a workspace root with an empty .pnpm store and one
+// member holding a manifest and a node_modules directory, and returns both.
+func pnpmWorkspace(t *testing.T, manifest string) (root, member string) {
+	t.Helper()
+	root = t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "node_modules", ".pnpm"), 0o750); err != nil {
+		t.Fatalf("creating the store: %v", err)
+	}
+	member = filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	writeManifest(t, member, manifest)
+	return root, member
+}
+
+// Declared dependencies are checked in name order, so the one an error names
+// does not depend on map iteration.
+func TestLicenceSetOnAPnpmMemberNamesTheFirstMissingDependencyAlphabetically(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report","dependencies":{"zeta":"1.0.0","beta":"1.0.0"},"devDependencies":{"alpha":"1.0.0"}}`)
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "declares alpha ") {
+		t.Fatalf("want the error to name alpha, the first declared name, got %v", err)
+	}
+}
+
+// A node_modules directory that exists and cannot be read is an error: every
+// dependency linked only from it would otherwise drop out of the set.
+func TestLicenceSetOnAPnpmMemberWithAnUnreadableLinkDirectoryIsAnError(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report"}`)
+	scope := filepath.Join(member, "node_modules", "@scope")
+	if err := os.MkdirAll(scope, 0o750); err != nil {
+		t.Fatalf("creating the scope: %v", err)
+	}
+	if err := os.Chmod(scope, 0); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(scope, 0o750) })
+	if _, err := os.ReadDir(scope); err == nil {
+		t.Skip("the scope stays readable (running as root)")
+	}
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "@scope") {
+		t.Fatalf("an unreadable scope directory is unmeasured, want an error naming it, got %v", err)
+	}
+}
+
+// A link to a directory outside the workspace is not a workspace sibling: its
+// licence is read by nothing here, so the walk refuses rather than leaving it out.
+func TestLicenceSetOnAPnpmMemberLinkingOutsideTheWorkspaceIsAnError(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report","dependencies":{"elsewhere":"link:../x"}}`)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(member, "node_modules", "elsewhere")); err != nil {
+		t.Fatalf("linking: %v", err)
+	}
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "outside the workspace root") {
+		t.Fatalf("a link out of the workspace is unmeasured, want an error, got %v", err)
+	}
+}
+
+// A cancelled walk stops with the context's error rather than a partial set.
+func TestLicenceSetOnAPnpmMemberStopsWhenTheContextIsCancelled(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report"}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := LicenceSet(ctx, member, root, licence.NewPolicy(permissive))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want the context's error, got %v", err)
+	}
+}
+
+// A member with no readable manifest declares nothing to check its links
+// against, which is an error and not an empty set.
+func TestLicenceSetOnAPnpmMemberWithoutAManifestIsAnError(t *testing.T) {
+	root, member := pnpmWorkspace(t, `{"name":"report"}`)
+	if err := os.Remove(filepath.Join(member, "package.json")); err != nil {
+		t.Fatalf("removing the manifest: %v", err)
+	}
+
+	if _, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive)); err == nil {
+		t.Fatal("a member with no manifest is unmeasured, want an error")
 	}
 }

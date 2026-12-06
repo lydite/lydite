@@ -3,6 +3,7 @@ package typescript
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -418,80 +419,30 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 	if _, err := os.ReadDir(start); err != nil {
 		return nil, err
 	}
+	w := &pnpmWalk{
+		resolvedRoot: resolvedRoot,
+		workspace:    filepath.Dir(resolvedRoot),
+		seenDirs:     map[string]bool{},
+		seenPackages: map[string]bool{},
+		queue:        []string{start},
+	}
 	linked := map[string]bool{}
-	var out []licence.Dependency
-	seenDirs := map[string]bool{}
-	seenPackages := map[string]bool{}
-	queue := []string{start}
-	for len(queue) > 0 {
+	for len(w.queue) > 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		nm := queue[0]
-		queue = queue[1:]
-		entries, err := os.ReadDir(nm)
+		nm := w.queue[0]
+		w.queue = w.queue[1:]
+		names, err := linkNames(nm)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		for _, e := range entries {
-			if !installedPackage(e) {
-				continue
+		for _, name := range names {
+			if nm == start {
+				linked[name] = true
 			}
-			names := []string{e.Name()}
-			if strings.HasPrefix(e.Name(), "@") {
-				scoped, err := os.ReadDir(filepath.Join(nm, e.Name()))
-				if err != nil {
-					continue
-				}
-				names = names[:0]
-				for _, s := range scoped {
-					if installedPackage(s) {
-						names = append(names, e.Name()+"/"+s.Name())
-					}
-				}
-			}
-			for _, name := range names {
-				path := filepath.Join(nm, filepath.FromSlash(name))
-				if nm == start {
-					linked[name] = true
-				}
-				if workspaceLocal(resolvedRoot, path) {
-					// The sibling is left out of the output, but what it
-					// links is still reachable from this member.
-					if sibling, err := filepath.EvalSymlinks(path); err == nil {
-						if slices.Contains(strings.Split(filepath.ToSlash(sibling), "/"), nodeModulesDir) {
-							return nil, fmt.Errorf("%s links %s into %s, a node_modules outside %s, so the virtual store is not under the workspace root", nm, name, sibling, resolvedRoot)
-						}
-						own := filepath.Join(sibling, nodeModulesDir)
-						if !seenDirs[own] {
-							seenDirs[own] = true
-							queue = append(queue, own)
-						}
-					}
-					continue
-				}
-				resolved, err := filepath.EvalSymlinks(path)
-				if err != nil {
-					resolved = path
-				}
-				if seenPackages[resolved] {
-					continue
-				}
-				seenPackages[resolved] = true
-				out = append(out, installedDependency(nm, name))
-				// The directory holding the package's own links is the
-				// node_modules its resolved location sits in.
-				// The link name may be an alias for a package of another name,
-				// so the home is found by walking up, not by counting name
-				// segments.
-				home := resolved
-				for home != filepath.Dir(home) && filepath.Base(home) != nodeModulesDir {
-					home = filepath.Dir(home)
-				}
-				if !seenDirs[home] && filepath.Base(home) == nodeModulesDir {
-					seenDirs[home] = true
-					queue = append(queue, home)
-				}
+			if err := w.visit(nm, name); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -500,7 +451,100 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 			return nil, fmt.Errorf("%s declares %s and %s has no link for it", filepath.Join(dir, packageJSONFile), name, start)
 		}
 	}
-	return out, nil
+	return w.out, nil
+}
+
+// pnpmWalk is the state of one pnpmMemberDependencies walk: the directories
+// still to read, those already queued, and the packages collected so far.
+type pnpmWalk struct {
+	resolvedRoot string
+	workspace    string
+	seenDirs     map[string]bool
+	seenPackages map[string]bool
+	queue        []string
+	out          []licence.Dependency
+}
+
+// enqueue schedules a node_modules directory for reading once.
+func (w *pnpmWalk) enqueue(nm string) {
+	if !w.seenDirs[nm] {
+		w.seenDirs[nm] = true
+		w.queue = append(w.queue, nm)
+	}
+}
+
+// visit classifies one link in nm. A workspace sibling is left out of the
+// output but its own links are queued; anything else is an installed package,
+// collected once, whose own links are queued.
+//
+// A sibling must resolve inside the workspace root: a `link:` to a directory
+// elsewhere on the machine is a dependency whose licence nothing here reads,
+// and leaving it out would pass the gate over it, so it is an error.
+func (w *pnpmWalk) visit(nm, name string) error {
+	path := filepath.Join(nm, filepath.FromSlash(name))
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		resolved = path
+	} else if outsideStore(w.resolvedRoot, resolved) {
+		if outsideStore(w.workspace, resolved) {
+			return fmt.Errorf("%s links %s to %s, outside the workspace root %s, so its licence is not read", nm, name, resolved, w.workspace)
+		}
+		if slices.Contains(strings.Split(filepath.ToSlash(resolved), "/"), nodeModulesDir) {
+			return fmt.Errorf("%s links %s into %s, a node_modules outside %s, so the virtual store is not under the workspace root", nm, name, resolved, w.resolvedRoot)
+		}
+		w.enqueue(filepath.Join(resolved, nodeModulesDir))
+		return nil
+	}
+	if w.seenPackages[resolved] {
+		return nil
+	}
+	w.seenPackages[resolved] = true
+	w.out = append(w.out, installedDependency(nm, name))
+	// The link name may be an alias for a package of another name, so the
+	// directory holding the package's own links is found by walking up from
+	// where it resolved, not by counting name segments.
+	home := resolved
+	for home != filepath.Dir(home) && filepath.Base(home) != nodeModulesDir {
+		home = filepath.Dir(home)
+	}
+	if filepath.Base(home) == nodeModulesDir {
+		w.enqueue(home)
+	}
+	return nil
+}
+
+// linkNames is the package names linked in the node_modules directory nm,
+// `@scope/name` for a scoped one. A directory that does not exist links
+// nothing; one that exists and cannot be read is an error, because every
+// dependency linked only from it would otherwise drop out of the set.
+func linkNames(nm string) ([]string, error) {
+	entries, err := os.ReadDir(nm)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !installedPackage(e) {
+			continue
+		}
+		if !strings.HasPrefix(e.Name(), "@") {
+			names = append(names, e.Name())
+			continue
+		}
+		scoped, err := os.ReadDir(filepath.Join(nm, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range scoped {
+			if installedPackage(s) {
+				names = append(names, e.Name()+"/"+s.Name())
+			}
+		}
+	}
+	return names, nil
 }
 
 // declaredDependencies is the names dir's package.json declares under
@@ -558,6 +602,12 @@ func workspaceLocal(resolvedRoot, path string) bool {
 	if err != nil {
 		return false
 	}
+	return outsideStore(resolvedRoot, resolved)
+}
+
+// outsideStore reports whether resolved lies outside resolvedRoot, a path
+// that cannot be made relative to it counting as outside.
+func outsideStore(resolvedRoot, resolved string) bool {
 	rel, err := filepath.Rel(resolvedRoot, resolved)
 	if err != nil {
 		return true
