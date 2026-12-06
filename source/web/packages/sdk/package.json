@@ -1,0 +1,22 @@
+{
+  "name": "@lydite/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The TypeScript types of the documents lydite publishes, generated from the JSON Schema in source/cli/schema/v0.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "node scripts/generate-types.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@vitest/coverage-v8": "5.0.5",
+    "json-schema-to-typescript": "16.0.0",
+    "typescript": "7.0.2",
+    "vitest": "5.0.5"
+  }
+}
