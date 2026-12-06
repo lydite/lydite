@@ -560,9 +560,9 @@ func TestLicenceSetOnAMemberTheLockfileDoesNotNameIsAnError(t *testing.T) {
 	}
 }
 
-// yarn's and pnpm's source is an installed tree, which records no importer and
-// no edge to scope by, so a nested member under either is unmeasured rather
-// than a set carrying every sibling's dependencies.
+// yarn's installed tree records no importer and no edge to scope by, so a
+// nested yarn member is unmeasured rather than a set carrying every sibling's
+// dependencies.
 func TestLicenceSetOnANestedYarnMemberIsAnError(t *testing.T) {
 	root := fixture.Tree(t, filepath.Join("testdata", "yarnprobe"))
 	install(t, root, "lightningcss", `{"name":"lightningcss","version":"1.33.0","license":"MPL-2.0"}`)
@@ -574,6 +574,64 @@ func TestLicenceSetOnANestedYarnMemberIsAnError(t *testing.T) {
 	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
 	if err == nil || !strings.Contains(err.Error(), "per-member resolution") {
 		t.Fatalf("yarn records no per-member resolution, want an error naming that rather than the root's whole tree, got %v", err)
+	}
+}
+
+// A nested pnpm member's set is the closure over the links pnpm writes from the
+// member's own node_modules: its direct dependencies and each one's own
+// dependencies beside it in the store, and never a sibling member's.
+func TestLicenceSetScopesANestedPnpmMemberToItsOwnLinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	store := func(name string) string {
+		return filepath.Join(root, "node_modules", ".pnpm", name+"@1.0.0", "node_modules")
+	}
+	pkg := func(name, licenceName string) string {
+		dir := filepath.Join(store(name), name)
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatalf("creating %s in the store: %v", name, err)
+		}
+		manifest := `{"name":"` + name + `","version":"1.0.0","license":"` + licenceName + `"}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatalf("writing %s's manifest: %v", name, err)
+		}
+		return dir
+	}
+	linkInto := func(nm, name, target string) {
+		if err := os.MkdirAll(nm, 0o750); err != nil {
+			t.Fatalf("creating %s: %v", nm, err)
+		}
+		if err := os.Symlink(target, filepath.Join(nm, name)); err != nil {
+			t.Fatalf("linking %s: %v", name, err)
+		}
+	}
+	direct := pkg("direct", "MPL-2.0")
+	transitive := pkg("transitive", "GPL-3.0-only")
+	sibling := pkg("sibling-only", "AGPL-3.0-only")
+	ok := pkg("fine", "MIT")
+	linkInto(store("direct"), "transitive", transitive)
+	linkInto(store("direct"), "fine", ok)
+
+	member := filepath.Join(root, "report")
+	linkInto(filepath.Join(member, "node_modules"), "direct", direct)
+	linkInto(filepath.Join(root, "other", "node_modules"), "sibling-only", sibling)
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	pairs := rejected(t, set)
+	for _, want := range []string{"direct", "transitive"} {
+		if _, held := pairs[want]; !held {
+			t.Errorf("%s is in the member's closure under a licence the allow-list does not hold, want it in the set", want)
+		}
+	}
+	for _, not := range []string{"sibling-only", "fine"} {
+		if _, held := pairs[not]; held {
+			t.Errorf("%s is not a rejected dependency of this member, want it out of the set", not)
+		}
 	}
 }
 

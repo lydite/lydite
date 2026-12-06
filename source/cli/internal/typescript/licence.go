@@ -383,6 +383,88 @@ func installedDependencies(ctx context.Context, dir string) ([]licence.Dependenc
 	return out, nil
 }
 
+// pnpmMemberDependencies is the dependencies one pnpm workspace member
+// resolves, read out of the installed tree rather than the root's whole store.
+//
+// pnpm links each of a member's declared dependencies into the member's own
+// node_modules, pointing into the workspace root's `.pnpm` store, and links
+// each of a stored package's own dependencies beside it inside that store. The
+// member's set is therefore the closure over those links from the member's
+// node_modules, and a sibling member's dependencies, which no link from this
+// one reaches, are not in it.
+//
+// A link resolving outside the root's node_modules is a workspace member and
+// not a dependency, the same line workspaceLocal draws for the root.
+func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.Dependency, error) {
+	resolvedRoot, err := filepath.EvalSymlinks(filepath.Join(root, nodeModulesDir))
+	if err != nil {
+		return nil, err
+	}
+	start := filepath.Join(dir, nodeModulesDir)
+	if _, err := os.ReadDir(start); err != nil {
+		return nil, err
+	}
+	var out []licence.Dependency
+	seenDirs := map[string]bool{}
+	seenPackages := map[string]bool{}
+	queue := []string{start}
+	for len(queue) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		nm := queue[0]
+		queue = queue[1:]
+		entries, err := os.ReadDir(nm)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !installedPackage(e) {
+				continue
+			}
+			names := []string{e.Name()}
+			if strings.HasPrefix(e.Name(), "@") {
+				scoped, err := os.ReadDir(filepath.Join(nm, e.Name()))
+				if err != nil {
+					continue
+				}
+				names = names[:0]
+				for _, s := range scoped {
+					if installedPackage(s) {
+						names = append(names, e.Name()+"/"+s.Name())
+					}
+				}
+			}
+			for _, name := range names {
+				path := filepath.Join(nm, filepath.FromSlash(name))
+				if workspaceLocal(resolvedRoot, path) {
+					continue
+				}
+				resolved, err := filepath.EvalSymlinks(path)
+				if err != nil {
+					resolved = path
+				}
+				if seenPackages[resolved] {
+					continue
+				}
+				seenPackages[resolved] = true
+				out = append(out, installedDependency(nm, name))
+				// The directory holding the package's own links is the
+				// node_modules its resolved location sits in.
+				home := resolved
+				for range strings.Split(name, "/") {
+					home = filepath.Dir(home)
+				}
+				if !seenDirs[home] && filepath.Base(home) == nodeModulesDir {
+					seenDirs[home] = true
+					queue = append(queue, home)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // installedPackage reports whether an entry of a node_modules directory is a
 // package to consider at all: a real directory or a symlink to one, and never
 // a dotted name — `.bin`, `.package-lock.json`, `.pnpm` — which is the
@@ -457,10 +539,11 @@ func installedDependency(root, name string) licence.Dependency {
 // holds the structure that separates a member's dependencies from its
 // siblings' — see memberClosure — so a nested npm component's set is its own
 // closure. yarn and pnpm are read out of an installed `node_modules`, which
-// records no importer and no edge, and scoping one there needs either an
-// install or a structure neither manager writes: a nested member under those
-// two is the error the row reports as `unmeasured`, rather than a set carrying
-// every sibling's dependencies. A component whose own directory holds the
+// records no importer and no edge. A nested pnpm member is scoped by the links
+// pnpm writes from the member's own node_modules — see pnpmMemberDependencies —
+// and a nested yarn member has no such structure: it is the error the row
+// reports as `unmeasured`, rather than a set carrying every sibling's
+// dependencies. A component whose own directory holds the
 // lockfile is the workspace root and is read whole, under all three.
 //
 // No install is run, for either manager and on either side of the comparison.
@@ -484,6 +567,13 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 		deps, err := lockfileDependencies(root, member)
 		if err != nil {
 			return licence.Set{}, err
+		}
+		return policy.Reject(deps), nil
+	}
+	if member != "" && manager == "pnpm" {
+		deps, err := pnpmMemberDependencies(ctx, root, dir)
+		if err != nil {
+			return licence.Set{}, fmt.Errorf("pnpm states no dependency licence and the %s of the member %s in %s is unreadable, and this scan runs no install to produce one: %w", nodeModulesDir, member, root, err)
 		}
 		return policy.Reject(deps), nil
 	}
