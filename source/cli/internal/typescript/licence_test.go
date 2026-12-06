@@ -616,6 +616,7 @@ func TestLicenceSetScopesANestedPnpmMemberToItsOwnLinks(t *testing.T) {
 
 	member := filepath.Join(root, "report")
 	linkInto(filepath.Join(member, "node_modules"), "direct", direct)
+	writeManifest(t, member, `{"name":"report","dependencies":{"direct":"1.0.0"}}`)
 	linkInto(filepath.Join(root, "other", "node_modules"), "sibling-only", sibling)
 
 	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
@@ -632,6 +633,90 @@ func TestLicenceSetScopesANestedPnpmMemberToItsOwnLinks(t *testing.T) {
 		if _, held := pairs[not]; held {
 			t.Errorf("%s is not a rejected dependency of this member, want it out of the set", not)
 		}
+	}
+}
+
+func writeManifest(t *testing.T, dir, content string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatalf("creating %s: %v", dir, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(content), 0o600); err != nil {
+		t.Fatalf("writing the manifest in %s: %v", dir, err)
+	}
+}
+
+// A dependency the member declares and pnpm did not link into its
+// node_modules (dedupe-direct-deps, a partial install) is an error, never a
+// set missing that dependency.
+func TestLicenceSetOnAPnpmMemberMissingADeclaredDependencyIsAnError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "node_modules", ".pnpm"), 0o750); err != nil {
+		t.Fatalf("creating the store: %v", err)
+	}
+	member := filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	writeManifest(t, member, `{"name":"report","dependencies":{"absent":"1.0.0"}}`)
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "absent") {
+		t.Fatalf("a declared dependency with no link is unmeasured, want an error naming it, got %v", err)
+	}
+}
+
+// A root with no .pnpm store is not pnpm's isolated layout (node-linker=hoisted),
+// and its member's node_modules says nothing complete.
+func TestLicenceSetOnAPnpmMemberWithoutAStoreIsAnError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	member := filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(root, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating node_modules: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	writeManifest(t, member, `{"name":"report"}`)
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "isolated default") {
+		t.Fatalf("a root with no .pnpm store is not measurable, want an error naming the layout, got %v", err)
+	}
+}
+
+// A link into a node_modules outside the root's is a registry package in a
+// virtual store elsewhere, not a workspace member.
+func TestLicenceSetOnAPnpmMemberLinkingAVirtualStoreOutsideTheRootIsAnError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "node_modules", ".pnpm"), 0o750); err != nil {
+		t.Fatalf("creating the store: %v", err)
+	}
+	target := filepath.Join(root, ".store", "dep@1.0.0", "node_modules", "dep")
+	if err := os.MkdirAll(target, 0o750); err != nil {
+		t.Fatalf("creating the package: %v", err)
+	}
+	member := filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	if err := os.Symlink(target, filepath.Join(member, "node_modules", "dep")); err != nil {
+		t.Fatalf("linking: %v", err)
+	}
+	writeManifest(t, member, `{"name":"report","dependencies":{"dep":"1.0.0"}}`)
+
+	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err == nil || !strings.Contains(err.Error(), "virtual store") {
+		t.Fatalf("a link into a store outside the root is unmeasurable, want an error, got %v", err)
 	}
 }
 
@@ -662,6 +747,7 @@ func TestLicenceSetReachesADependencyThroughAWorkspaceLocalSibling(t *testing.T)
 	link(filepath.Join(sibling, "node_modules"), "viral", gplDir)
 	member := filepath.Join(root, "packages", "app")
 	link(filepath.Join(member, "node_modules"), "lib", sibling)
+	writeManifest(t, member, `{"name":"app","dependencies":{"lib":"workspace:*"}}`)
 
 	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
 	if err != nil {

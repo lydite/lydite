@@ -395,8 +395,22 @@ func installedDependencies(ctx context.Context, dir string) ([]licence.Dependenc
 //
 // A link resolving outside the root's node_modules is a workspace member and
 // not a dependency, the same line workspaceLocal draws for the root.
+//
+// The walk only measures pnpm's isolated default layout, and every way it can
+// be unable to is an error, never a smaller set: a missing `.pnpm` store
+// (node-linker=hoisted), a link into a `node_modules` outside the root's (a
+// virtualStoreDir elsewhere, which would read registry packages as workspace
+// members), and a dependency the member's package.json declares with no link
+// in its node_modules (dedupe-direct-deps, a partial install).
 func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.Dependency, error) {
 	resolvedRoot, err := filepath.EvalSymlinks(filepath.Join(root, nodeModulesDir))
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(filepath.Join(resolvedRoot, ".pnpm")); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%s holds no .pnpm store, so the layout is not pnpm's isolated default", resolvedRoot)
+	}
+	declared, err := declaredDependencies(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -404,6 +418,7 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 	if _, err := os.ReadDir(start); err != nil {
 		return nil, err
 	}
+	linked := map[string]bool{}
 	var out []licence.Dependency
 	seenDirs := map[string]bool{}
 	seenPackages := map[string]bool{}
@@ -437,10 +452,16 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 			}
 			for _, name := range names {
 				path := filepath.Join(nm, filepath.FromSlash(name))
+				if nm == start {
+					linked[name] = true
+				}
 				if workspaceLocal(resolvedRoot, path) {
 					// The sibling is left out of the output, but what it
 					// links is still reachable from this member.
 					if sibling, err := filepath.EvalSymlinks(path); err == nil {
+						if slices.Contains(strings.Split(filepath.ToSlash(sibling), "/"), nodeModulesDir) {
+							return nil, fmt.Errorf("%s links %s into %s, a node_modules outside %s, so the virtual store is not under the workspace root", nm, name, sibling, resolvedRoot)
+						}
 						own := filepath.Join(sibling, nodeModulesDir)
 						if !seenDirs[own] {
 							seenDirs[own] = true
@@ -471,7 +492,39 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 			}
 		}
 	}
+	for _, name := range declared {
+		if !linked[name] {
+			return nil, fmt.Errorf("%s declares %s and %s has no link for it", filepath.Join(dir, packageJSONFile), name, start)
+		}
+	}
 	return out, nil
+}
+
+// declaredDependencies is the names dir's package.json declares under
+// dependencies and devDependencies, which pnpm links into the member's own
+// node_modules. A manifest that cannot be read is an error: with no declared
+// set there is nothing to check the installed links against.
+func declaredDependencies(dir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, packageJSONFile)) // #nosec G304 -- dir is a declared component's directory
+	if err != nil {
+		return nil, err
+	}
+	var manifest struct {
+		Dependencies    map[string]json.RawMessage `json:"dependencies"`
+		DevDependencies map[string]json.RawMessage `json:"devDependencies"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, packageJSONFile), err)
+	}
+	var names []string
+	for n := range manifest.Dependencies {
+		names = append(names, n)
+	}
+	for n := range manifest.DevDependencies {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 // installedPackage reports whether an entry of a node_modules directory is a
