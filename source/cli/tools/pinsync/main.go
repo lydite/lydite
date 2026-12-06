@@ -37,9 +37,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// -files is what lets a caller assemble the tree pinsync needs without
-	// restating which files that is. dependabot-pins.yml fetches exactly
-	// these from a pull request, so a mirror added to internal/pins needs no
-	// edit there.
+	// restating which files that is, so a mirror added to internal/pins needs
+	// no edit in the caller.
 	if *files {
 		for _, path := range pins.Files() {
 			_, _ = fmt.Fprintln(stdout, path)

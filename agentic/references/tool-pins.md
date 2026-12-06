@@ -86,41 +86,13 @@ so `go.mod` require-line parsing existed twice and would have existed three time
 anything else needed it — and the copy that drifts is the one nobody is looking at. A new pin read
 from its own manifest at run time has no mirror and belongs to no entry.
 
-`.github/workflows/dependabot-pins.yml` runs `Write` on a Dependabot pull request, so the bump
-carries its own mirror instead of a human pushing the fix. Two things about it are load-bearing.
-It is `pull_request_target`, because a `pull_request` run from Dependabot holds a read-only token
-and no secrets — so, as with `lydite-clearance.yml`, the rule executed is always the default
-branch's. And **it never compiles the pull request's source**: pinsync is built from the base
-checkout and reads the head checkout as data. Collapsing the two checkouts, or running `go run`
-inside the head tree, would compile a branch's code in a job that can push.
-
-**It pushes as `lydite-cicd-bot`, a GitHub App**, from `vars.LYDITE_CICD_APP_ID` and
-`secrets.LYDITE_CICD_APP_PRIVATE_KEY`; with the variable unset the job says what to run and
-stops. The App ID is a variable and not a secret because it is not one — it is printed on the
-App's own page, and a secret nobody can check a workflow against is a secret that hides a typo.
-An identity is needed at all because **a push made with `GITHUB_TOKEN` starts no workflow run** —
-the pull request would carry the fix and keep the red checks that fix answers.
-
-An App rather than a personal access token, for what it is not: a PAT carries one person's whole
-account, outlives their involvement, and expires on a schedule nobody is watching. An installation
-token is minted per run, lives an hour, belongs to nobody, and is bounded by what the App declares,
-on the repositories it is installed on. `lydite-cicd-bot` is the identity lydite's own automation
-writes under generally — commits a job produces, tags it cuts, state it records between runs — so
-what it may do is stated on the App and not restated here, where a second copy would go stale the
-first time a different job needs something. Writing a pin mirror needs `contents: write` and
-nothing else.
-
-It is deliberately **not** the relay's App. That one holds `pull_requests: write` and has no
-endpoint that commits; widening it to write contents would undo the separation
-[ADR 0022](../../docs/adr/0022-a-vendor-operated-app-and-an-oidc-relay.md) exists to keep. Two Apps for
-two audiences is the ADR's own shape: one writes to lydite's repositories, the other comments on
-somebody else's.
-
-The App's key is still a secret in this repository, so this is a credential in CI. What makes that
-acceptable is the same thing that makes `lydite-clearance.yml` acceptable: the job holding it runs
-no repository code. It must never become the identity that records a coverage baseline — that job
-does run the repository's code, and handing it this key is exactly
-[#49](https://github.com/lydite/lydite/issues/49) with a nicer name.
+No workflow writes the mirror for a Dependabot pull request: the one that did needed
+`pull_request_target`, which GitHub restricts on public repositories, and a failing check there blocks
+`agtk pr wait` on every pull request. A bump therefore arrives with the mirror stating the old version,
+`TestNoDrift` fails, and the fix is `go run ./tools/pinsync` in `source/cli`, pushed to the branch.
+Whatever replaces that step must not use `pull_request_target`, must not compile the pull request's
+source in a job that can push, and must push under an identity whose pushes start workflow runs —
+a `GITHUB_TOKEN` push starts none (tracked in [#468](https://github.com/lydite/lydite/issues/468)).
 
 **Each cargo tool gets its own manifest, and that is not tidiness.** cargo-audit and cargo-deny
 cannot resolve in a shared dependency graph — cargo-deny's `krates` pins `petgraph =0.8.1` while
