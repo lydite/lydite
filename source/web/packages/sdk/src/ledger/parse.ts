@@ -14,14 +14,118 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Shape describes the primitive type of a decoded field the way Go's
+// json.Unmarshal checks it: a string, an integer, a float, a nested object, a
+// map of one value shape, or an array of one element shape. A JSON null is
+// accepted anywhere, since Go leaves the field at its zero value.
+type Shape =
+  | "string"
+  | "int"
+  | "float"
+  | { fields: { [key: string]: Shape } }
+  | { map: Shape }
+  | { array: Shape };
+
+const counts: Shape = { map: "int" };
+const identity: Shape = { fields: { version: "string", hash: "string" } };
+const lines: Shape = { fields: { covered: "int", total: "int" } };
+const component: Shape = {
+  fields: {
+    coverage: lines,
+    crap: { fields: { above: "int", worst: "float" } },
+    tests: { fields: { total: "int", failed: "int", skipped: "int" } },
+    findings: counts,
+    mutation: {
+      fields: {
+        killed: "int",
+        timed_out: "int",
+        out_of_memory: "int",
+        survived: "int",
+        unviable: "int",
+        acknowledged: "int",
+        elapsed_seconds: "float",
+      },
+    },
+    producer: "string",
+  },
+};
+
+const recordShape: Shape = {
+  fields: {
+    kind: "string",
+    at: "string",
+    commit: "string",
+    parent: "string",
+    tree: "string",
+    branch: "string",
+    ruleset: identity,
+    components: { map: component },
+    root_findings: counts,
+    finding_events: {
+      array: {
+        fields: {
+          transition: "string",
+          fingerprint: "string",
+          gate: "string",
+          component: "string",
+          path: "string",
+          rule: "string",
+        },
+      },
+    },
+    gap: { fields: { from: "string", missing: "int", reason: "string" } },
+  },
+};
+
+const rollupShape: Shape = {
+  fields: {
+    day: "string",
+    branch: "string",
+    at: "string",
+    commit: "string",
+    components: { map: component },
+    root_findings: counts,
+    entries: "int",
+    gaps: "int",
+  },
+};
+
+// conforms reports whether a decoded JSON value could be unmarshalled into the
+// Go type the shape describes. A key the shape does not name is ignored, as Go
+// ignores an unknown field.
+function conforms(value: unknown, shape: Shape): boolean {
+  if (value === null) {
+    return true;
+  }
+  if (shape === "string") {
+    return typeof value === "string";
+  }
+  if (shape === "int") {
+    return typeof value === "number" && Number.isInteger(value);
+  }
+  if (shape === "float") {
+    return typeof value === "number";
+  }
+  if ("array" in shape) {
+    return Array.isArray(value) && value.every((v) => conforms(v, shape.array));
+  }
+  if (!isObject(value)) {
+    return false;
+  }
+  if ("map" in shape) {
+    return Object.values(value).every((v) => conforms(v, shape.map));
+  }
+  return Object.entries(shape.fields).every(([key, sub]) => !(key in value) || conforms(value[key], sub));
+}
+
 // parseLines reads NDJSON the way the Go ledger reads a partition: a blank
 // line, whitespace included, is no line at all, and a line that does not parse
-// as a JSON object is skipped and counted, except a bare null, which Go reads as
+// as a JSON object is skipped and counted, as is one whose typed fields hold the wrong type, except a bare null, which Go reads as
 // a zero record and which is therefore neither a value nor skipped rather than failing the read. A
 // partition is append-only, so an unparseable line is one a future version
 // wrote or one somebody hand-edited, and refusing the whole file over it would
 // hide every record around it.
-function parseLines<T>(text: string): Parsed<T> {
+function parseLines<T>(text: string, shape: Shape): Parsed<T> {
   const values: T[] = [];
   let skipped = 0;
   for (const raw of text.split("\n")) {
@@ -42,7 +146,7 @@ function parseLines<T>(text: string): Parsed<T> {
       // nothing to a derivation.
       continue;
     }
-    if (!isObject(value)) {
+    if (!isObject(value) || !conforms(value, shape)) {
       skipped++;
       continue;
     }
@@ -55,7 +159,7 @@ function parseLines<T>(text: string): Parsed<T> {
 // (history/v1/<yyyy-mm>[.<n>].ndjson), one Record per line. Its skipped count
 // is the one the derivations report.
 export function parseRecords(text: string): Parsed<LedgerRecord> {
-  return parseLines<LedgerRecord>(text);
+  return parseLines<LedgerRecord>(text, recordShape);
 }
 
 // parseRollups reads a daily projection
@@ -63,7 +167,7 @@ export function parseRecords(text: string): Parsed<LedgerRecord> {
 // is derived from the records, so a line skipped here is rebuilt from them and
 // nothing is lost.
 export function parseRollups(text: string): Parsed<Rollup> {
-  return parseLines<Rollup>(text);
+  return parseLines<Rollup>(text, rollupShape);
 }
 
 // parseSnapshot reads one part of an open-findings snapshot

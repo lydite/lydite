@@ -23,6 +23,18 @@ describe("parseRecords", () => {
     expect(skipped).toBe(3);
   });
 
+  it("skips and counts a line whose typed field holds the wrong type", () => {
+    const wrong = [
+      '{"kind":"entry","at":"2026-09-01T09:00:00Z","commit":5,"branch":"main"}',
+      '{"kind":7,"at":"2026-09-01T09:00:00Z","commit":"a","branch":"main"}',
+      '{"kind":"entry","at":"x","commit":"a","branch":"main","parent":1}',
+      '{"kind":"entry","at":"x","commit":"a","branch":"main","components":{"c":{"coverage":{"covered":"1"}}}}',
+    ];
+    const { values, skipped } = parseRecords(`${wrong.join("\n")}\n${entry}\n`);
+    expect(values.map((r) => r.commit)).toEqual(["a"]);
+    expect(skipped).toBe(4);
+  });
+
   it("reads a bare null line as neither a record nor a skipped line", () => {
     const { values, skipped } = parseRecords(`null\n${entry}\n`);
     expect(values).toHaveLength(1);
