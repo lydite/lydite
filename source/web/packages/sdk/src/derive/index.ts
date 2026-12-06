@@ -35,15 +35,15 @@ export interface History {
 //
 // A record whose `at` is not a timestamp is counted as skipped, beside the
 // lines that did not parse at all, because Go's reader refuses to decode it and
-// skips the line. A record with no `at` is read at the zero instant, as Go
-// decodes it. Every part of every month is read: a record not read is one a
+// skips the line. A record with no `at`, or a literal `null`, is read at the zero
+// instant, as Go decodes it. Every part of every month is read: a record not read is one a
 // reader would report as absent.
 export function history(partitions: readonly Parsed<LedgerRecord>[], branch: string): History {
   const h: History = { branch, records: [], skipped: 0 };
   for (const part of partitions) {
     h.skipped += part.skipped;
     for (const record of part.values) {
-      const at = record.at === undefined ? zeroInstant : parseInstant(record.at);
+      const at = record.at == null ? zeroInstant : parseInstant(record.at);
       if (at === undefined) {
         h.skipped++;
         continue;
