@@ -1096,3 +1096,112 @@ func TestResolveEntryClimbsThroughEveryAncestor(t *testing.T) {
 		}
 	}
 }
+
+// A scoped dependency is linked as node_modules/@scope/name, one directory
+// deeper than an unscoped one, both from the member and from beside another
+// package in the store; each is still detected and its own dependencies are
+// still walked.
+func TestLicenceSetWalksScopedPnpmLinksFromTheMemberAndTheStore(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	store := func(dirName string) string {
+		return filepath.Join(root, "node_modules", ".pnpm", dirName, "node_modules")
+	}
+	pkg := func(dirName, name, licenceName string) string {
+		dir := filepath.Join(store(dirName), filepath.FromSlash(name))
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatalf("creating %s in the store: %v", name, err)
+		}
+		manifest := `{"name":"` + name + `","version":"1.0.0","license":"` + licenceName + `"}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatalf("writing %s's manifest: %v", name, err)
+		}
+		return dir
+	}
+	linkInto := func(nm, name, target string) {
+		link := filepath.Join(nm, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
+			t.Fatalf("creating %s: %v", filepath.Dir(link), err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatalf("linking %s: %v", name, err)
+		}
+	}
+	direct := pkg("@scope+direct@1.0.0", "@scope/direct", "MPL-2.0")
+	inner := pkg("@scope+inner@1.0.0", "@scope/inner", "GPL-3.0-only")
+	plain := pkg("plain@1.0.0", "plain", "AGPL-3.0-only")
+	fine := pkg("fine@1.0.0", "fine", "MIT")
+	linkInto(store("@scope+direct@1.0.0"), "@scope/inner", inner)
+	linkInto(store("@scope+direct@1.0.0"), "fine", fine)
+	linkInto(store("@scope+inner@1.0.0"), "plain", plain)
+
+	member := filepath.Join(root, "report")
+	linkInto(filepath.Join(member, "node_modules"), "@scope/direct", direct)
+	writeManifest(t, member, `{"name":"report","dependencies":{"@scope/direct":"1.0.0"}}`)
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	pairs := rejected(t, set)
+	for _, want := range []string{"@scope/direct", "@scope/inner", "plain"} {
+		if _, held := pairs[want]; !held {
+			t.Errorf("%s is in the member's closure under a licence the allow-list does not hold, want it in the set", want)
+		}
+	}
+	if _, held := pairs["fine"]; held {
+		t.Errorf("fine is permitted, want it out of the set")
+	}
+}
+
+// An aliased dependency is detected under the name it is linked as, and the
+// dependencies beside its store directory are walked, including scoped ones.
+func TestLicenceSetWalksAnAliasedPnpmDependencyToItsScopedDependencies(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	writePkg := func(dir, name, licenceName string) {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatalf("creating %s: %v", dir, err)
+		}
+		manifest := `{"name":"` + name + `","version":"1.0.0","license":"` + licenceName + `"}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatalf("writing %s's manifest: %v", name, err)
+		}
+	}
+	pnpm := filepath.Join(root, "node_modules", ".pnpm")
+	realStore := filepath.Join(pnpm, "real@1.0.0", "node_modules")
+	realDir := filepath.Join(realStore, "real")
+	writePkg(realDir, "real", "MPL-2.0")
+	scoped := filepath.Join(pnpm, "@scope+deep@1.0.0", "node_modules", "@scope", "deep")
+	writePkg(scoped, "@scope/deep", "GPL-3.0-only")
+	if err := os.MkdirAll(filepath.Join(realStore, "@scope"), 0o750); err != nil {
+		t.Fatalf("creating the scope directory: %v", err)
+	}
+	if err := os.Symlink(scoped, filepath.Join(realStore, "@scope", "deep")); err != nil {
+		t.Fatalf("linking @scope/deep: %v", err)
+	}
+
+	member := filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	if err := os.Symlink(realDir, filepath.Join(member, "node_modules", "alias")); err != nil {
+		t.Fatalf("linking the alias: %v", err)
+	}
+	writeManifest(t, member, `{"name":"report","dependencies":{"alias":"npm:real@1.0.0"}}`)
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	pairs := rejected(t, set)
+	for _, want := range []string{"alias", "@scope/deep"} {
+		if _, held := pairs[want]; !held {
+			t.Errorf("%s is reached through the aliased dependency under a rejected licence, want it in the set", want)
+		}
+	}
+}
