@@ -481,8 +481,11 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 				out = append(out, installedDependency(nm, name))
 				// The directory holding the package's own links is the
 				// node_modules its resolved location sits in.
+				// The link name may be an alias for a package of another name,
+				// so the home is found by walking up, not by counting name
+				// segments.
 				home := resolved
-				for range strings.Split(name, "/") {
+				for home != filepath.Dir(home) && filepath.Base(home) != nodeModulesDir {
 					home = filepath.Dir(home)
 				}
 				if !seenDirs[home] && filepath.Base(home) == nodeModulesDir {

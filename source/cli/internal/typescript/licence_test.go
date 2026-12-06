@@ -636,6 +636,49 @@ func TestLicenceSetScopesANestedPnpmMemberToItsOwnLinks(t *testing.T) {
 	}
 }
 
+// A dependency linked under an alias of another name still has its own
+// dependencies read from the store directory its real package sits in.
+func TestLicenceSetFollowsAnAliasedPnpmDependencyIntoItsOwnLinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	writePkg := func(dir, name, licenceName string) {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatalf("creating %s: %v", dir, err)
+		}
+		manifest := `{"name":"` + name + `","version":"1.0.0","license":"` + licenceName + `"}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatalf("writing %s's manifest: %v", name, err)
+		}
+	}
+	store := filepath.Join(root, "node_modules", ".pnpm", "@scope+bar@1.0.0", "node_modules")
+	bar := filepath.Join(store, "@scope", "bar")
+	writePkg(bar, "@scope/bar", "MIT")
+	deep := filepath.Join(root, "node_modules", ".pnpm", "deep@1.0.0", "node_modules", "deep")
+	writePkg(deep, "deep", "GPL-3.0-only")
+	if err := os.Symlink(deep, filepath.Join(store, "deep")); err != nil {
+		t.Fatalf("linking deep: %v", err)
+	}
+
+	member := filepath.Join(root, "report")
+	if err := os.MkdirAll(filepath.Join(member, "node_modules"), 0o750); err != nil {
+		t.Fatalf("creating the member's node_modules: %v", err)
+	}
+	if err := os.Symlink(bar, filepath.Join(member, "node_modules", "foo")); err != nil {
+		t.Fatalf("linking the alias: %v", err)
+	}
+	writeManifest(t, member, `{"name":"report","dependencies":{"foo":"npm:@scope/bar@1.0.0"}}`)
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	if _, held := rejected(t, set)["deep"]; !held {
+		t.Errorf("deep is a dependency of the aliased package under a rejected licence, want it in the set")
+	}
+}
+
 func writeManifest(t *testing.T, dir, content string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
