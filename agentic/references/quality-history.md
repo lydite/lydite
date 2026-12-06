@@ -23,6 +23,10 @@ snapshot/v1/main/findings.json     the open findings per branch, in parts (findi
 in the same commit as the record and recomputable from the ledger plus a rerun. See
 [ADR 0081](../../docs/adr/0081-record-writes-the-open-findings-snapshot.md).
 
+The shape of every record and snapshot document is the JSON Schema in `source/cli/schema/v0/`,
+generated from `internal/contract`'s `Contract` (see its
+[README](../../source/cli/schema/README.md)).
+
 **One writer and one commit, over two policies.** `gitstate.Write` takes a snapshot and the
 records together, so the single call site stays the one place anything reaches the branch.
 A second *writer* is what that invariant forbids; a second *commit* is not the same thing
