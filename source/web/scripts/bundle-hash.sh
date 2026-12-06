@@ -6,8 +6,18 @@
 #
 # bundle.sha256 records two digests, one per line, each "<name> <hex>":
 #
-#   inputs <hex>   over src/**, index.html, pnpm-lock.yaml and vite.config.ts
-#   dist <hex>     over every file under dist/, the bytes that ship
+#   inputs <hex>   over the workspace's pnpm-workspace.yaml, root package.json
+#                  and pnpm-lock.yaml, and, for every package in the workspace,
+#                  its package.json, src/**, index.html and vite.config.ts
+#                  where present
+#   dist <hex>     over every file under report/dist/, the bytes that ship
+#
+# The workspace's packages are the ones `pnpm -r ls --depth -1 --parseable`
+# enumerates, never a list kept here: a package added under a workspace glob is
+# an input the moment pnpm sees it, so a library the Report renders through
+# cannot change without moving the inputs digest. That makes pnpm a
+# requirement of every mode, and a pnpm that fails or lists a package outside
+# source/web fails the run rather than hashing a partial workspace.
 #
 # Each digest is computed the same way: every file is hashed on its own, the
 # "<digest>  <path>" lines are sorted bytewise with paths relative to
@@ -17,7 +27,8 @@
 #
 # --check fails when either recomputed digest differs from its recorded one: an
 # input changed without a rebuild and re-record, or dist/ changed without a
-# re-record. Neither needs Node, and neither depends on Vite producing
+# re-record. Neither needs Node beyond what pnpm itself runs on, and neither
+# depends on Vite producing
 # byte-identical output across machines — nothing here rebuilds the bundle.
 #
 # --check alone cannot catch a dist/ edited by hand and re-recorded, because the
@@ -26,7 +37,8 @@
 # digest moved while the recorded inputs digest did not, so a bundle that changed
 # while nothing it is built from did is rejected. It does not verify dist/ when
 # the inputs digest moved too: a hand edit to dist/ alongside any input change
-# (a comment in src/, a lockfile bump), re-recorded with --write, passes. Only a
+# (a comment in any package's src/, a lockfile bump), re-recorded with --write,
+# passes. Only a
 # rebuild could show that dist/ is what the inputs produce, which ADR 0010 rules
 # out, so whenever dist/ moves its diff is the reviewer's to own. When
 # <ref> records no dist digest — no bundle.sha256 there yet, or one recording
@@ -46,8 +58,10 @@ web="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$web"
 
 recorded=bundle.sha256
-inputs=(index.html pnpm-lock.yaml vite.config.ts)
-rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm build && scripts/bundle-hash.sh --write"
+workspace_inputs=(pnpm-workspace.yaml package.json pnpm-lock.yaml)
+package_inputs=(package.json index.html vite.config.ts)
+dist=report/dist
+rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write"
 
 if command -v sha256sum >/dev/null 2>&1; then
   sha256() { sha256sum | cut -d' ' -f1; }
@@ -59,39 +73,69 @@ else
 fi
 
 # digest reads NUL-separated paths on stdin and prints the hash of their sorted
-# "<digest>  <path>" listing.
+# "<digest>  <path>" listing. A path named twice is hashed once.
 digest() {
   local f
-  sort -z | while IFS= read -r -d '' f; do
+  sort -zu | while IFS= read -r -d '' f; do
     printf '%s  %s\n' "$(sha256 <"$f")" "$f"
   done | sha256
 }
 
+# packages prints every workspace package's directory relative to source/web,
+# one per line, with the workspace root as ".". pnpm resolves symlinks in what it
+# prints, so the prefix stripped is source/web's physical path.
+packages() {
+  local listing physical dir
+  if ! command -v pnpm >/dev/null 2>&1; then
+    echo "bundle-hash: pnpm is not on PATH, and it enumerates the workspace packages the bundle is built from" >&2
+    return 2
+  fi
+  if ! listing="$(pnpm -r ls --depth -1 --parseable)"; then
+    echo "bundle-hash: pnpm could not list the workspace's packages" >&2
+    return 2
+  fi
+  physical="$(pwd -P)"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    case "$dir" in
+      "$physical") echo . ;;
+      "$physical"/*) echo "${dir#"$physical"/}" ;;
+      *)
+        echo "bundle-hash: pnpm lists $dir as a workspace package, outside source/web" >&2
+        return 2
+        ;;
+    esac
+  done <<<"$listing"
+}
+
 compute_inputs() {
-  local f
-  for f in "${inputs[@]}"; do
+  local f pkg prefix list
+  for f in "${workspace_inputs[@]}"; do
     if [ ! -f "$f" ]; then
       echo "bundle-hash: source/web/$f is missing, and it is one of the bundle's inputs" >&2
       return 2
     fi
   done
-  if [ ! -d src ]; then
-    echo "bundle-hash: source/web/src is missing, and it is one of the bundle's inputs" >&2
-    return 2
-  fi
+  list="$(packages)" || return 2
   {
-    for f in "${inputs[@]}"; do printf '%s\0' "$f"; done
-    find src -type f -print0
+    for f in "${workspace_inputs[@]}"; do printf '%s\0' "$f"; done
+    while IFS= read -r pkg; do
+      if [ "$pkg" = . ]; then prefix=""; else prefix="$pkg/"; fi
+      for f in "${package_inputs[@]}"; do
+        if [ -f "$prefix$f" ]; then printf '%s\0' "$prefix$f"; fi
+      done
+      if [ -d "${prefix}src" ]; then find "${prefix}src" -type f -print0; fi
+    done <<<"$list"
   } | digest
 }
 
 compute_dist() {
-  if [ ! -f dist/index.html ]; then
-    echo "bundle-hash: source/web/dist/index.html is missing, so there is no committed bundle to embed; rebuild it:" >&2
+  if [ ! -f "$dist/index.html" ]; then
+    echo "bundle-hash: source/web/$dist/index.html is missing, so there is no committed bundle to embed; rebuild it:" >&2
     echo "$rebuild" >&2
     return 1
   fi
-  find dist -type f -print0 | digest
+  find "$dist" -type f -print0 | digest
 }
 
 # field prints the hex recorded under name in the bundle.sha256 text on stdin,
@@ -123,14 +167,14 @@ check() {
     failed=1
   fi
   if [ "$dist_now" != "$dist_want" ]; then
-    echo "bundle-hash: the committed bundle under source/web/dist does not match the dist digest recorded for it." >&2
+    echo "bundle-hash: the committed bundle under source/web/$dist does not match the dist digest recorded for it." >&2
     echo "  dist recorded in source/web/$recorded: $dist_want" >&2
     echo "  dist computed from the current tree:   $dist_now" >&2
-    echo "  dist/ is build output: change it only by rebuilding, never by hand." >&2
+    echo "  $dist/ is build output: change it only by rebuilding, never by hand." >&2
     failed=1
   fi
   if [ "$failed" -ne 0 ]; then
-    echo "Rebuild the bundle, record its digests, and commit both dist/ and $recorded:" >&2
+    echo "Rebuild the bundle, record its digests, and commit both $dist/ and $recorded:" >&2
     echo "$rebuild" >&2
     return 1
   fi
@@ -163,8 +207,9 @@ check_against() {
     echo "  inputs, recorded identically at $ref and now: $head_inputs" >&2
     echo "  dist recorded at $ref: $base_dist" >&2
     echo "  dist recorded now:     $head_dist" >&2
-    echo "A rebuild follows a change to src/**, index.html, pnpm-lock.yaml or vite.config.ts;" >&2
-    echo "a bundle that changed on its own was not produced by a rebuild. Restore dist/ and $recorded from $ref." >&2
+    echo "A rebuild follows a change to the workspace's manifests or lockfile, or to a package's" >&2
+    echo "package.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
+    echo "was not produced by a rebuild. Restore $dist/ and $recorded from $ref." >&2
     return 1
   fi
   echo "bundle-hash: the bundle has not changed without its inputs changing since $ref"
