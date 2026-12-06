@@ -49,11 +49,15 @@ describe("parseInstant", () => {
       "2026-09-01T09:60:00Z",
       "2026-09-01T09:00:60Z",
       "2026-09-01T09:00:00.Z",
-      "2026-09-01T09:00:00+24:00",
+      "2026-09-01T09:00:00+25:00",
+      "2026-09-01T09:00:00+05:61",
     ]) {
       expect(parseInstant(text), text).toBeUndefined();
     }
     expect(parseInstant("2028-02-29T09:00:00Z")).toBeDefined();
+    // Go accepts an offset up to +-24:00 and a minute part up to 60.
+    expect(parseInstant("2026-09-01T09:00:00+24:00")).toBeDefined();
+    expect(parseInstant("2026-09-01T09:00:00+05:60")).toBeDefined();
   });
 });
 

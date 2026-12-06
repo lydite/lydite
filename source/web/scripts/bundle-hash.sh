@@ -119,7 +119,14 @@ packages() {
         ;;
     esac
   done < <(awk '
-    /^packages:[[:space:]]*$/ { in_list = 1; next }
+    /^packages:/ {
+      rest = $0
+      sub(/^packages:[[:space:]]*/, "", rest)
+      sub(/[[:space:]]*#.*$/, "", rest)
+      if (rest != "") { print rest; next }
+      in_list = 1
+      next
+    }
     in_list && /^[^[:space:]-]/ { in_list = 0 }
     in_list && /^[[:space:]]*-[[:space:]]+/ {
       sub(/^[[:space:]]*-[[:space:]]+/, "")

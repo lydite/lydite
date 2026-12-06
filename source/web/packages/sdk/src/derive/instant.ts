@@ -66,9 +66,10 @@ export function parseInstant(text: string): Instant | undefined {
   }
   let offsetMinutes = 0;
   if (zone !== "Z") {
+    // Go's RFC 3339 parser bounds a numeric offset at 24 hours and 60 minutes.
     const oh = Number(zone.slice(1, 3));
     const om = Number(zone.slice(4, 6));
-    if (oh > 23 || om > 59) {
+    if (oh > 24 || om > 60) {
       return undefined;
     }
     offsetMinutes = (zone[0] === "-" ? -1 : 1) * (oh * 60 + om);
