@@ -6,7 +6,7 @@ any of these four is erased by the next sync. The `ci-*` stage workflows
 (`ci-preflight.yml`, `ci-build.yml`, `ci-test.yml`, `ci-end2end.yml`) are scaffolded once by
 gt and then hand-maintained: gt creates each file the first time a stage is declared and never
 touches it again, so this repository owns their content the same way it owns
-`dependabot-pins.yml`, `release.yml` and everything under `actions/`. The lydite stage — the
+`release.yml` and everything under `actions/`. The lydite stage — the
 referral, the scan, the gated suites and the standing comment — is `ci-orchestration.yml`'s
 `lydite` job, calling `lydite/actions`' reusable workflow through gt, so this repository runs
 the same pipeline every consumer runs (ADR 0051).
