@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -208,7 +209,7 @@ func TestJSONCarriesStatusNamesNotGlyphs(t *testing.T) {
 	if strings.ContainsAny(buf.String(), "✓!✗→") {
 		t.Errorf("the machine report must not carry glyphs: %s", buf.String())
 	}
-	var got jsonReport
+	var got contract.RunDocument
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
@@ -237,9 +238,6 @@ func TestDetailLinesCannotForgeAStatusRow(t *testing.T) {
 	}
 }
 
-// The JSON document is what anything automated reads, so its keys are a
-// published contract rather than an incidental encoding of whatever the
-// renderer happens to hold.
 // A row that ran no command has no log, and a key carrying an empty string
 // would have a consumer link nowhere.
 func TestJSONOmitsAnEmptyLog(t *testing.T) {
@@ -290,44 +288,68 @@ func TestRulesetDecidedFollowsSetRuleset(t *testing.T) {
 	}
 }
 
-func TestJSONKeysArePartOfTheContract(t *testing.T) {
-	var buf bytes.Buffer
+// The document a run writes is read by older and newer binaries alike, so its
+// bytes are pinned whole for a report carrying every part: a row with and
+// without its optional keys, a finding, a crash and a ruleset. Only the
+// duration is masked, because it is the wall clock.
+func TestWriteJSONBytes(t *testing.T) {
 	rep := NewReport("scan")
 	rep.Add(Row{Status: contract.StatusFail, Label: "biome(.)", Value: "failed", Detail: []string{"a finding"}, Log: ".lydite-reports/cli/test.log"})
+	rep.Add(Row{Status: contract.StatusContext, Label: "note"})
+	rep.AddFindings(contract.Finding{Gate: "biome", Component: "web", Path: "a.ts", Line: 3, Rule: "noVar", Message: "use let", Site: "var x"})
+	rep.AddCrashed(contract.Crash{Gate: "gosec", Component: "cli"})
 	rep.SetRuleset(&contract.Identity{Version: "v1.2.3", Hash: "sha256:abc"})
+	var buf bytes.Buffer
 	if err := rep.WriteJSON(&buf); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	for _, key := range []string{"command", "verdict", "exit", "duration_ms", "rows", "ruleset"} {
-		if _, ok := doc[key]; !ok {
-			t.Errorf("the report is missing the %q key: %s", key, buf.String())
-		}
-	}
-	id, ok := doc["ruleset"].(map[string]any)
-	if !ok {
-		t.Fatalf("expected a ruleset object, got %v", doc["ruleset"])
-	}
-	for _, key := range []string{"version", "hash"} {
-		if _, ok := id[key]; !ok {
-			t.Errorf("the ruleset is missing the %q key: %s", key, buf.String())
-		}
-	}
-	rows, ok := doc["rows"].([]any)
-	if !ok || len(rows) != 1 {
-		t.Fatalf("expected one row, got %v", doc["rows"])
-	}
-	row, ok := rows[0].(map[string]any)
-	if !ok {
-		t.Fatalf("expected a row object, got %v", rows[0])
-	}
-	for _, key := range []string{"status", "label", "value", "detail", "log"} {
-		if _, ok := row[key]; !ok {
-			t.Errorf("the row is missing the %q key: %s", key, buf.String())
-		}
+	got := regexp.MustCompile(`"duration_ms": -?\d+`).ReplaceAllString(buf.String(), `"duration_ms": 0`)
+	want := `{
+  "command": "scan",
+  "verdict": "fail",
+  "exit": 1,
+  "duration_ms": 0,
+  "rows": [
+    {
+      "status": "fail",
+      "label": "biome(.)",
+      "value": "failed",
+      "detail": [
+        "a finding"
+      ],
+      "log": ".lydite-reports/cli/test.log"
+    },
+    {
+      "status": "context",
+      "label": "note"
+    }
+  ],
+  "findings": [
+    {
+      "gate": "biome",
+      "component": "web",
+      "path": "a.ts",
+      "line": 3,
+      "rule": "noVar",
+      "message": "use let",
+      "site": "var x",
+      "ordinal": 0
+    }
+  ],
+  "crashed": [
+    {
+      "gate": "gosec",
+      "component": "cli"
+    }
+  ],
+  "ruleset": {
+    "version": "v1.2.3",
+    "hash": "sha256:abc"
+  }
+}
+`
+	if got != want {
+		t.Errorf("WriteJSON wrote\n%s\nwant\n%s", got, want)
 	}
 }
 

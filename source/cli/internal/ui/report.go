@@ -204,47 +204,8 @@ func (r *Report) WriteText(w io.Writer, color bool) error {
 	return err
 }
 
-// jsonRow is the wire shape of a row. Statuses travel as their own names
-// rather than as glyphs: a consumer that has to map "!" back onto three
-// different meanings is doing the work this document exists to save it.
-//
-// It is a separate type from Row even though the two currently agree field
-// for field, because they answer to different pressures — Row follows what
-// the terminal needs, and this follows what a consumer has been promised.
-// TestJSONKeysArePartOfTheContract pins the keys, so a field added to Row for
-// rendering reasons cannot quietly become part of the published document.
-type jsonRow struct {
-	Status contract.Status `json:"status"`
-	Label  string          `json:"label"`
-	Value  string          `json:"value,omitempty"`
-	Detail []string        `json:"detail,omitempty"`
-	// Log is the path to everything this row's work printed. A consumer
-	// linking it is the whole reason it travels here and not only in the
-	// prose a human reads.
-	Log string `json:"log,omitempty"`
-}
-
-type jsonReport struct {
-	Command    string           `json:"command"`
-	Verdict    contract.Verdict `json:"verdict"`
-	Exit       int              `json:"exit"`
-	DurationMS int64            `json:"duration_ms"`
-	Rows       []jsonRow        `json:"rows"`
-	// Findings are the located claims this run made, keyed to nothing in
-	// Rows. A consumer anchoring one to a line reads these; a human reads the
-	// rows, which say the same thing in prose.
-	Findings []contract.Finding `json:"findings,omitempty"`
-	// Crashed are the gates whose findings are not a complete answer, so a
-	// consumer comparing Findings against an earlier run's leaves each one's
-	// bucket alone.
-	Crashed []contract.Crash `json:"crashed,omitempty"`
-	// Ruleset names the rules the run was measured under, and is absent when
-	// the run recorded none.
-	Ruleset *contract.Identity `json:"ruleset,omitempty"`
-}
-
-// Document is a report read back — the published shape of WriteJSON, and the
-// only supported way into one.
+// Document is a report read back — contract.RunDocument with its rows in the
+// renderer's own shape, and the only supported way into one.
 //
 // It exists because a run and the thing that renders its pull-request comment
 // are different processes, on different machines: the comment is assembled
@@ -274,7 +235,7 @@ type Document struct {
 // A missing command or verdict is still an error: that is not a newer shape,
 // it is not a report.
 func ReadDocument(r io.Reader) (Document, error) {
-	var doc jsonReport
+	var doc contract.RunDocument
 	if err := json.NewDecoder(r).Decode(&doc); err != nil {
 		return Document{}, fmt.Errorf("read report document: %w", err)
 	}
@@ -303,13 +264,13 @@ func ReadDocument(r io.Reader) (Document, error) {
 // consumer to a rendering that is free to change, which costs that consumer a
 // synchronised release for every refinement to the terminal output.
 func (r *Report) WriteJSON(w io.Writer) error {
-	rows := make([]jsonRow, 0, len(r.rows))
+	rows := make([]contract.RunRow, 0, len(r.rows))
 	for _, row := range r.rows {
-		rows = append(rows, jsonRow(row))
+		rows = append(rows, contract.RunRow(row))
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(jsonReport{
+	return enc.Encode(contract.RunDocument{
 		Command:    r.command,
 		Verdict:    r.Verdict(),
 		Exit:       r.ExitCode(),
