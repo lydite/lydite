@@ -438,6 +438,15 @@ func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.De
 			for _, name := range names {
 				path := filepath.Join(nm, filepath.FromSlash(name))
 				if workspaceLocal(resolvedRoot, path) {
+					// The sibling is left out of the output, but what it
+					// links is still reachable from this member.
+					if sibling, err := filepath.EvalSymlinks(path); err == nil {
+						own := filepath.Join(sibling, nodeModulesDir)
+						if !seenDirs[own] {
+							seenDirs[own] = true
+							queue = append(queue, own)
+						}
+					}
 					continue
 				}
 				resolved, err := filepath.EvalSymlinks(path)

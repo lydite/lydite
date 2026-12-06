@@ -635,6 +635,47 @@ func TestLicenceSetScopesANestedPnpmMemberToItsOwnLinks(t *testing.T) {
 	}
 }
 
+// A workspace sibling a member links is left out of the set, but the
+// dependencies the sibling itself links are the member's own.
+func TestLicenceSetReachesADependencyThroughAWorkspaceLocalSibling(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o600); err != nil {
+		t.Fatalf("writing the lockfile: %v", err)
+	}
+	gplDir := filepath.Join(root, "node_modules", ".pnpm", "viral@1.0.0", "node_modules", "viral")
+	if err := os.MkdirAll(gplDir, 0o750); err != nil {
+		t.Fatalf("creating the store package: %v", err)
+	}
+	manifest := `{"name":"viral","version":"1.0.0","license":"GPL-3.0-only"}`
+	if err := os.WriteFile(filepath.Join(gplDir, "package.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatalf("writing the manifest: %v", err)
+	}
+	link := func(nm, name, target string) {
+		if err := os.MkdirAll(nm, 0o750); err != nil {
+			t.Fatalf("creating %s: %v", nm, err)
+		}
+		if err := os.Symlink(target, filepath.Join(nm, name)); err != nil {
+			t.Fatalf("linking %s: %v", name, err)
+		}
+	}
+	sibling := filepath.Join(root, "packages", "lib")
+	link(filepath.Join(sibling, "node_modules"), "viral", gplDir)
+	member := filepath.Join(root, "packages", "app")
+	link(filepath.Join(member, "node_modules"), "lib", sibling)
+
+	set, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
+	if err != nil {
+		t.Fatalf("LicenceSet: %v", err)
+	}
+	pairs := rejected(t, set)
+	if _, held := pairs["viral"]; !held {
+		t.Errorf("viral is reached only through a workspace-local sibling, want it in the set")
+	}
+	if _, held := pairs["lib"]; held {
+		t.Errorf("lib is a workspace member, want it out of the set")
+	}
+}
+
 // A component under no lockfile at all, its own or any ancestor's up to the
 // scan root, is the error that renders `unmeasured` — never the empty set that
 // reads as every dependency conforming to a policy nothing was measured
