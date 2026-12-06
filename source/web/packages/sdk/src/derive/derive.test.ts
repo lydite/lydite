@@ -73,6 +73,21 @@ describe("openFindings", () => {
     );
     expect(openFindings(h)).toEqual([]);
   });
+
+  it("opens and resolves a root-scoped finding with no component key", () => {
+    const ev = { fingerprint: "f1", gate: "gitleaks", path: "a.env" };
+    const opened = read(entry("2026-09-01T09:00:00Z", "a", "0", { finding_events: [{ ...ev, transition: "appeared" }] }));
+    const claims = openFindings(opened);
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).not.toHaveProperty("component");
+    expect(claims[0]).toMatchObject({ gate: "gitleaks", fingerprint: "f1", path: "a.env" });
+
+    const resolved = read(
+      entry("2026-09-01T09:00:00Z", "a", "0", { finding_events: [{ ...ev, transition: "appeared" }] }),
+      entry("2026-09-01T09:01:00Z", "b", "a", { finding_events: [{ ...ev, transition: "resolved" }] }),
+    );
+    expect(openFindings(resolved)).toEqual([]);
+  });
 });
 
 describe("series", () => {
