@@ -1,0 +1,945 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Contract",
+  "$defs": {
+    "Anchor": {
+      "type": "string",
+      "enum": [
+        "",
+        "file",
+        "line"
+      ]
+    },
+    "CRAP": {
+      "type": "object",
+      "properties": {
+        "above": {
+          "type": "integer"
+        },
+        "worst": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "above",
+        "worst"
+      ]
+    },
+    "CRAPEntry": {
+      "type": "object",
+      "properties": {
+        "above": {
+          "type": "integer"
+        },
+        "worst": {
+          "type": "number"
+        },
+        "producer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "above",
+        "worst"
+      ]
+    },
+    "Component": {
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/Lines"
+        },
+        "crap": {
+          "$ref": "#/$defs/CRAP"
+        },
+        "tests": {
+          "$ref": "#/$defs/Counts"
+        },
+        "findings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "mutation": {
+          "$ref": "#/$defs/Mutation"
+        },
+        "producer": {
+          "type": "string"
+        }
+      }
+    },
+    "ComponentMeasurement": {
+      "type": "object",
+      "properties": {
+        "covered": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "producer": {
+          "type": "string"
+        },
+        "unanchored": {
+          "$ref": "#/$defs/LineCount"
+        },
+        "carried": {
+          "type": "boolean"
+        },
+        "patch": {
+          "$ref": "#/$defs/PatchCount"
+        },
+        "base": {
+          "$ref": "#/$defs/Entry"
+        },
+        "crap": {
+          "$ref": "#/$defs/CRAPEntry"
+        }
+      },
+      "required": [
+        "covered",
+        "total"
+      ]
+    },
+    "Contract": {
+      "type": "object",
+      "properties": {
+        "record": {
+          "$ref": "#/$defs/Record"
+        },
+        "rollup": {
+          "$ref": "#/$defs/Rollup"
+        },
+        "open_findings": {
+          "$ref": "#/$defs/OpenDocument"
+        },
+        "run": {
+          "$ref": "#/$defs/RunDocument"
+        },
+        "measurements": {
+          "$ref": "#/$defs/Measurements"
+        },
+        "mutants": {
+          "$ref": "#/$defs/Mutants"
+        },
+        "thread_ops": {
+          "$ref": "#/$defs/ThreadOps"
+        },
+        "surfaces": {
+          "$ref": "#/$defs/SurfaceDocument"
+        }
+      },
+      "required": [
+        "record",
+        "rollup",
+        "open_findings",
+        "run",
+        "measurements",
+        "mutants",
+        "thread_ops",
+        "surfaces"
+      ]
+    },
+    "Counts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "failed",
+        "skipped"
+      ]
+    },
+    "Crash": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate"
+      ]
+    },
+    "Entry": {
+      "type": "object",
+      "properties": {
+        "covered": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "producer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "covered",
+        "total"
+      ]
+    },
+    "Finding": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "site": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer"
+        },
+        "row": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/Anchor"
+        }
+      },
+      "required": [
+        "gate",
+        "path",
+        "line",
+        "message",
+        "site",
+        "ordinal"
+      ]
+    },
+    "FindingEvent": {
+      "type": "object",
+      "properties": {
+        "transition": {
+          "$ref": "#/$defs/FindingTransition"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "gate": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "transition",
+        "fingerprint",
+        "gate",
+        "path"
+      ]
+    },
+    "FindingTransition": {
+      "type": "string",
+      "enum": [
+        "appeared",
+        "resolved"
+      ]
+    },
+    "Gap": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "Identity": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "hash"
+      ]
+    },
+    "IncompleteCounts": {
+      "type": "object",
+      "properties": {
+        "measured": {
+          "type": "integer"
+        },
+        "wanted": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "measured",
+        "wanted"
+      ]
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "entry",
+        "gap"
+      ]
+    },
+    "LineCount": {
+      "type": "object",
+      "properties": {
+        "covered": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "covered",
+        "total"
+      ]
+    },
+    "Lines": {
+      "type": "object",
+      "properties": {
+        "covered": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "covered",
+        "total"
+      ]
+    },
+    "Measurements": {
+      "type": "object",
+      "properties": {
+        "tree": {
+          "type": "string"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ComponentMeasurement"
+          }
+        },
+        "gated": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "tests": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Counts"
+          }
+        },
+        "ruleset": {
+          "$ref": "#/$defs/Identity"
+        }
+      },
+      "required": [
+        "tree"
+      ]
+    },
+    "MutantCounts": {
+      "type": "object",
+      "properties": {
+        "killed": {
+          "type": "integer"
+        },
+        "timed_out": {
+          "type": "integer"
+        },
+        "out_of_memory": {
+          "type": "integer"
+        },
+        "survived": {
+          "type": "integer"
+        },
+        "unviable": {
+          "type": "integer"
+        },
+        "acknowledged": {
+          "type": "integer"
+        },
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "reused": {
+          "type": "integer"
+        },
+        "incomplete": {
+          "$ref": "#/$defs/IncompleteCounts"
+        }
+      },
+      "required": [
+        "killed",
+        "timed_out",
+        "out_of_memory",
+        "survived",
+        "unviable",
+        "acknowledged"
+      ]
+    },
+    "Mutants": {
+      "type": "object",
+      "properties": {
+        "tree": {
+          "type": "string"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MutantCounts"
+          }
+        },
+        "incomplete_components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MutantCounts"
+          }
+        },
+        "ruleset": {
+          "$ref": "#/$defs/Identity"
+        }
+      },
+      "required": [
+        "tree"
+      ]
+    },
+    "Mutation": {
+      "type": "object",
+      "properties": {
+        "killed": {
+          "type": "integer"
+        },
+        "timed_out": {
+          "type": "integer"
+        },
+        "out_of_memory": {
+          "type": "integer"
+        },
+        "survived": {
+          "type": "integer"
+        },
+        "unviable": {
+          "type": "integer"
+        },
+        "acknowledged": {
+          "type": "integer"
+        },
+        "elapsed_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "killed",
+        "timed_out",
+        "out_of_memory",
+        "survived",
+        "unviable",
+        "acknowledged"
+      ]
+    },
+    "OpenDocument": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "part": {
+          "type": "integer"
+        },
+        "parts": {
+          "type": "integer"
+        },
+        "findings": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/OpenFinding"
+          }
+        }
+      },
+      "required": [
+        "branch",
+        "commit",
+        "at",
+        "part",
+        "parts",
+        "findings"
+      ]
+    },
+    "OpenFinding": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate",
+        "component",
+        "fingerprint"
+      ]
+    },
+    "PatchCount": {
+      "type": "object",
+      "properties": {
+        "hit": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hit",
+        "total"
+      ]
+    },
+    "Record": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "tree": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "ruleset": {
+          "$ref": "#/$defs/Identity"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Component"
+          }
+        },
+        "root_findings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "finding_events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingEvent"
+          }
+        },
+        "gap": {
+          "$ref": "#/$defs/Gap"
+        }
+      },
+      "required": [
+        "kind",
+        "at",
+        "commit",
+        "branch"
+      ]
+    },
+    "Rollup": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Component"
+          }
+        },
+        "root_findings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "gaps": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "day",
+        "branch",
+        "at",
+        "entries"
+      ]
+    },
+    "RunDocument": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        },
+        "rows": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RunRow"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          }
+        },
+        "crashed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Crash"
+          }
+        },
+        "ruleset": {
+          "$ref": "#/$defs/Identity"
+        }
+      },
+      "required": [
+        "command",
+        "verdict",
+        "exit",
+        "duration_ms",
+        "rows"
+      ]
+    },
+    "RunRow": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "log": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "label"
+      ]
+    },
+    "Status": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "refer",
+        "unmeasured",
+        "dropped",
+        "new",
+        "context",
+        "declined"
+      ]
+    },
+    "SurfaceComparison": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          }
+        },
+        "uncomputable": {
+          "type": "string"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "component",
+        "dir"
+      ]
+    },
+    "SurfaceDocument": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "results": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/SurfaceComparison"
+          }
+        }
+      },
+      "required": [
+        "base",
+        "results"
+      ]
+    },
+    "ThreadCreate": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "path",
+        "subject",
+        "body"
+      ]
+    },
+    "ThreadDelete": {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        },
+        "refused": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "comment",
+        "refused"
+      ]
+    },
+    "ThreadOps": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "pull_request": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        },
+        "create": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadCreate"
+          }
+        },
+        "reply": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadReply"
+          }
+        },
+        "delete": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadDelete"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "pull_request",
+        "head"
+      ]
+    },
+    "ThreadReply": {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "comment",
+        "body"
+      ]
+    },
+    "Verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "refer",
+        "incomplete"
+      ]
+    }
+  }
+}
