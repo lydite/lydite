@@ -1,0 +1,3 @@
+packages:
+  - report
+  - packages/*

@@ -1,13 +1,19 @@
 # What lydite builds, tests, scans and gates in its own repository.
 #
 # A component is the unit its build tool treats as a whole: the Go module at
-# source/cli/ is what `go test` treats as one, source/cloud-services/ is one npm
-# workspace, and source/web/ is one pnpm project. The Workers and the library they
-# share are three packages in that workspace and deliberately not three
-# components — declared separately, npm would install and build the workspace
-# three times, and each copy would provision everything the suite needs again.
+# source/cli/ is what `go test` treats as one, and source/cloud-services/ is one npm
+# workspace. The Workers and the library they share are three packages in that
+# workspace and deliberately not three components — declared separately, npm
+# would install and build the workspace three times, and each copy would
+# provision everything the suite needs again.
 #
-# The *-pin directories under it hold real manifests — a go.mod, a
+# source/web/ is a pnpm workspace too, and there each package is its own
+# component: the vitest runner runs `npx vitest run` in the component's own
+# directory, so a package carries its own vitest and its own suite. Declared
+# separately they still install once, because every package resolves the same
+# workspace root and nodedeps coalesces their installs there.
+#
+# The *-pin directories under source/cli/ hold real manifests — a go.mod, a
 # package.json, a Cargo.toml — and are deliberately not components: they exist
 # so Dependabot can see the tool versions lydite pins, and nothing in them is
 # ever built or tested. Being undeclared is the whole of what keeps them out of
@@ -33,8 +39,8 @@ components:
     # filter, so it would select no test file and the component would fail with
     # "No test files found".
 
-  - name: web
-    dir: source/web
+  - name: report
+    dir: source/web/report
     runner: vitest
     # No args, for the reason cloud-services declares none. The coverage scope
     # (src/**/*.{ts,tsx}) is named in vitest.config.ts, so the committed bundle
@@ -66,7 +72,7 @@ components:
 # CI step rather than a suite). Each is exercised by the workflow that invokes
 # it, not by a suite.
 #
-# The last two belong to the dashboard: dist/ is its committed, minified build
+# The last two belong to the Report: dist/ is its committed, minified build
 # output, whose digest web-bundle.yml verifies against bundle.sha256 without
 # rebuilding it, and scripts/bundle-hash.sh is the bash that computes those
 # digests, run by the same workflow rather than a suite. The installer that ships with every release is
@@ -76,5 +82,5 @@ excludes:
   - "source/cli/internal/mutation/testdata/**"
   - ".github/assert-proving-ground.py"
   - ".github/assert-no-lydite-reports-collision.py"
-  - "source/web/dist/**"
+  - "source/web/report/dist/**"
   - "source/web/scripts/bundle-hash.sh"
