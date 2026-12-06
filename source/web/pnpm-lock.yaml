@@ -164,7 +164,9 @@ settings:
 
 importers:
 
-  .:
+  .: {}
+
+  report:
     dependencies:
       '@fontsource-variable/geist':
         specifier: 5.3.0

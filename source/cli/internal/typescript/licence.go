@@ -3,6 +3,7 @@ package typescript
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -383,6 +384,196 @@ func installedDependencies(ctx context.Context, dir string) ([]licence.Dependenc
 	return out, nil
 }
 
+// pnpmMemberDependencies is the dependencies one pnpm workspace member
+// resolves, read out of the installed tree rather than the root's whole store.
+//
+// pnpm links each of a member's declared dependencies into the member's own
+// node_modules, pointing into the workspace root's `.pnpm` store, and links
+// each of a stored package's own dependencies beside it inside that store. The
+// member's set is therefore the closure over those links from the member's
+// node_modules, and a sibling member's dependencies, which no link from this
+// one reaches, are not in it.
+//
+// A link resolving outside the root's node_modules is a workspace member and
+// not a dependency, the same line workspaceLocal draws for the root.
+//
+// The walk only measures pnpm's isolated default layout, and every way it can
+// be unable to is an error, never a smaller set: a missing `.pnpm` store
+// (node-linker=hoisted), a link into a `node_modules` outside the root's (a
+// virtualStoreDir elsewhere, which would read registry packages as workspace
+// members), and a dependency the member's package.json declares with no link
+// in its node_modules (dedupe-direct-deps, a partial install).
+func pnpmMemberDependencies(ctx context.Context, root, dir string) ([]licence.Dependency, error) {
+	resolvedRoot, err := filepath.EvalSymlinks(filepath.Join(root, nodeModulesDir))
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(filepath.Join(resolvedRoot, ".pnpm")); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%s holds no .pnpm store, so the layout is not pnpm's isolated default", resolvedRoot)
+	}
+	declared, err := declaredDependencies(dir)
+	if err != nil {
+		return nil, err
+	}
+	start := filepath.Join(dir, nodeModulesDir)
+	if _, err := os.ReadDir(start); err != nil {
+		return nil, err
+	}
+	w := &pnpmWalk{
+		resolvedRoot: resolvedRoot,
+		workspace:    filepath.Dir(resolvedRoot),
+		seenDirs:     map[string]bool{},
+		seenPackages: map[string]bool{},
+		queue:        []string{start},
+	}
+	linked := map[string]bool{}
+	for len(w.queue) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		nm := w.queue[0]
+		w.queue = w.queue[1:]
+		names, err := linkNames(nm)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if nm == start {
+				linked[name] = true
+			}
+			if err := w.visit(nm, name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, name := range declared {
+		if !linked[name] {
+			return nil, fmt.Errorf("%s declares %s and %s has no link for it", filepath.Join(dir, packageJSONFile), name, start)
+		}
+	}
+	return w.out, nil
+}
+
+// pnpmWalk is the state of one pnpmMemberDependencies walk: the directories
+// still to read, those already queued, and the packages collected so far.
+type pnpmWalk struct {
+	resolvedRoot string
+	workspace    string
+	seenDirs     map[string]bool
+	seenPackages map[string]bool
+	queue        []string
+	out          []licence.Dependency
+}
+
+// enqueue schedules a node_modules directory for reading once.
+func (w *pnpmWalk) enqueue(nm string) {
+	if !w.seenDirs[nm] {
+		w.seenDirs[nm] = true
+		w.queue = append(w.queue, nm)
+	}
+}
+
+// visit classifies one link in nm. A workspace sibling is left out of the
+// output but its own links are queued; anything else is an installed package,
+// collected once, whose own links are queued.
+//
+// A sibling must resolve inside the workspace root: a `link:` to a directory
+// elsewhere on the machine is a dependency whose licence nothing here reads,
+// and leaving it out would pass the gate over it, so it is an error.
+func (w *pnpmWalk) visit(nm, name string) error {
+	path := filepath.Join(nm, filepath.FromSlash(name))
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		resolved = path
+	} else if outsideStore(w.resolvedRoot, resolved) {
+		if outsideStore(w.workspace, resolved) {
+			return fmt.Errorf("%s links %s to %s, outside the workspace root %s, so its licence is not read", nm, name, resolved, w.workspace)
+		}
+		if slices.Contains(strings.Split(filepath.ToSlash(resolved), "/"), nodeModulesDir) {
+			return fmt.Errorf("%s links %s into %s, a node_modules outside %s, so the virtual store is not under the workspace root", nm, name, resolved, w.resolvedRoot)
+		}
+		w.enqueue(filepath.Join(resolved, nodeModulesDir))
+		return nil
+	}
+	if w.seenPackages[resolved] {
+		return nil
+	}
+	w.seenPackages[resolved] = true
+	w.out = append(w.out, installedDependency(nm, name))
+	// The link name may be an alias for a package of another name, so the
+	// directory holding the package's own links is found by walking up from
+	// where it resolved, not by counting name segments.
+	home := resolved
+	for home != filepath.Dir(home) && filepath.Base(home) != nodeModulesDir {
+		home = filepath.Dir(home)
+	}
+	if filepath.Base(home) == nodeModulesDir {
+		w.enqueue(home)
+	}
+	return nil
+}
+
+// linkNames is the package names linked in the node_modules directory nm,
+// `@scope/name` for a scoped one. A directory that does not exist links
+// nothing; one that exists and cannot be read is an error, because every
+// dependency linked only from it would otherwise drop out of the set.
+func linkNames(nm string) ([]string, error) {
+	entries, err := os.ReadDir(nm)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !installedPackage(e) {
+			continue
+		}
+		if !strings.HasPrefix(e.Name(), "@") {
+			names = append(names, e.Name())
+			continue
+		}
+		scoped, err := os.ReadDir(filepath.Join(nm, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range scoped {
+			if installedPackage(s) {
+				names = append(names, e.Name()+"/"+s.Name())
+			}
+		}
+	}
+	return names, nil
+}
+
+// declaredDependencies is the names dir's package.json declares under
+// dependencies and devDependencies, which pnpm links into the member's own
+// node_modules. A manifest that cannot be read is an error: with no declared
+// set there is nothing to check the installed links against.
+func declaredDependencies(dir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, packageJSONFile)) // #nosec G304 -- dir is a declared component's directory
+	if err != nil {
+		return nil, err
+	}
+	var manifest struct {
+		Dependencies    map[string]json.RawMessage `json:"dependencies"`
+		DevDependencies map[string]json.RawMessage `json:"devDependencies"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, packageJSONFile), err)
+	}
+	var names []string
+	for n := range manifest.Dependencies {
+		names = append(names, n)
+	}
+	for n := range manifest.DevDependencies {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // installedPackage reports whether an entry of a node_modules directory is a
 // package to consider at all: a real directory or a symlink to one, and never
 // a dotted name — `.bin`, `.package-lock.json`, `.pnpm` — which is the
@@ -411,6 +602,12 @@ func workspaceLocal(resolvedRoot, path string) bool {
 	if err != nil {
 		return false
 	}
+	return outsideStore(resolvedRoot, resolved)
+}
+
+// outsideStore reports whether resolved lies outside resolvedRoot, a path
+// that cannot be made relative to it counting as outside.
+func outsideStore(resolvedRoot, resolved string) bool {
 	rel, err := filepath.Rel(resolvedRoot, resolved)
 	if err != nil {
 		return true
@@ -457,10 +654,11 @@ func installedDependency(root, name string) licence.Dependency {
 // holds the structure that separates a member's dependencies from its
 // siblings' — see memberClosure — so a nested npm component's set is its own
 // closure. yarn and pnpm are read out of an installed `node_modules`, which
-// records no importer and no edge, and scoping one there needs either an
-// install or a structure neither manager writes: a nested member under those
-// two is the error the row reports as `unmeasured`, rather than a set carrying
-// every sibling's dependencies. A component whose own directory holds the
+// records no importer and no edge. A nested pnpm member is scoped by the links
+// pnpm writes from the member's own node_modules — see pnpmMemberDependencies —
+// and a nested yarn member has no such structure: it is the error the row
+// reports as `unmeasured`, rather than a set carrying every sibling's
+// dependencies. A component whose own directory holds the
 // lockfile is the workspace root and is read whole, under all three.
 //
 // No install is run, for either manager and on either side of the comparison.
@@ -484,6 +682,13 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 		deps, err := lockfileDependencies(root, member)
 		if err != nil {
 			return licence.Set{}, err
+		}
+		return policy.Reject(deps), nil
+	}
+	if member != "" && manager == "pnpm" {
+		deps, err := pnpmMemberDependencies(ctx, root, dir)
+		if err != nil {
+			return licence.Set{}, fmt.Errorf("pnpm states no dependency licence and the %s of the member %s in %s is unreadable, and this scan runs no install to produce one: %w", nodeModulesDir, member, root, err)
 		}
 		return policy.Reject(deps), nil
 	}
