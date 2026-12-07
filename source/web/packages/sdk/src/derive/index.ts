@@ -73,7 +73,7 @@ export function orderRecords(records: Recorded[]): void {
       return byInstant;
     }
     if (a.record.commit !== b.record.commit) {
-      return a.record.commit < b.record.commit ? -1 : 1;
+      return a.record.commit < b.record.commit ? -1 : 1; // [lydite:exclude_from_mutation][the guard above holds the commits unequal, so < and <= order every pair that reaches here the same]
     }
     return kindRank(a.record) - kindRank(b.record);
   });

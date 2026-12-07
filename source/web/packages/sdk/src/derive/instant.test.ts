@@ -74,3 +74,21 @@ describe("compareInstants", () => {
     expect(compareInstants(half, half)).toBe(0);
   });
 });
+
+describe("parseInstant calendar and clock bounds", () => {
+  it("places February and March of a leap year on the right days", () => {
+    expect(nanos("2024-02-29T00:00:00Z")).toBe(1_709_164_800_000_000_000n);
+    expect(nanos("2024-03-01T00:00:00Z")).toBe(1_709_251_200_000_000_000n);
+  });
+
+  it("applies the century rules of the Gregorian leap year", () => {
+    expect(parseInstant("1900-02-29T00:00:00Z")).toBeUndefined();
+    expect(parseInstant("2000-02-29T00:00:00Z")).toBeDefined();
+    expect(parseInstant("2100-02-29T00:00:00Z")).toBeUndefined();
+  });
+
+  it("accepts the last minute and the last second of an hour", () => {
+    expect(nanos("1970-01-01T00:59:00Z")).toBe(3_540_000_000_000n);
+    expect(nanos("1970-01-01T00:00:59Z")).toBe(59_000_000_000n);
+  });
+});

@@ -135,3 +135,15 @@ describe("a record whose at is null", () => {
     expect(h.records.map(({ record }) => record.commit)).toEqual(["a"]);
   });
 });
+
+describe("parseSnapshot reads a null where Go leaves a zero value", () => {
+  it("zeroes a null string and a null integer of a finding, and of the document", () => {
+    const doc = parseSnapshot(
+      '{"branch":null,"commit":"a","at":"2026-09-01T09:00:00Z","part":null,"parts":1,"findings":[{"gate":"semgrep","path":null,"line":null}]}',
+    );
+    expect(doc?.branch).toBe("");
+    expect(doc?.part).toBe(0);
+    expect(doc?.findings?.[0]?.path).toBe("");
+    expect(doc?.findings?.[0]?.line).toBe(0);
+  });
+});

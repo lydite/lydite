@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Record as LedgerRecord, Measurements } from "../generated/types.ts";
+import { replay } from "./findings.ts";
 import { againstBase, breaks, history, openFindings, series } from "./index.ts";
 
 function entry(at: string, commit: string, parent: string, extra: Partial<LedgerRecord> = {}): LedgerRecord {
@@ -156,5 +157,40 @@ describe("againstBase", () => {
     };
     const c = againstBase(run, entry("2026-09-01T09:00:00Z", "a", "0")).api;
     expect(c?.coverage.run).toEqual({ present: true, counts: { covered: 75, total: 100 } });
+  });
+});
+
+describe("series leaves an empty map absent", () => {
+  it("omits root_findings, a component's findings and components when each is empty", () => {
+    const [point] = series(
+      read(
+        entry("2026-09-01T09:00:00Z", "a", "0", {
+          root_findings: {},
+          components: { api: { findings: {} } },
+        }),
+        entry("2026-09-02T09:00:00Z", "b", "a"),
+      ),
+    );
+    expect(point).toEqual({ at: "2026-09-01T09:00:00Z", commit: "a" });
+    expect(Object.keys(point ?? {})).toEqual(["at", "commit"]);
+  });
+
+  it("omits components for an entry that names none", () => {
+    const [point] = series(read(entry("2026-09-01T09:00:00Z", "a", "0")));
+    expect(point).toBeDefined();
+    expect("components" in (point ?? {})).toBe(false);
+  });
+});
+
+describe("replay", () => {
+  it("drops a bucket whose every fingerprint has resolved", () => {
+    const events = (transition: "appeared" | "resolved") => ({
+      finding_events: [{ transition, fingerprint: "f1", gate: "semgrep", path: "a.go" }],
+    });
+    const h = read(
+      entry("2026-09-01T09:00:00Z", "a", "0", events("appeared")),
+      entry("2026-09-02T09:00:00Z", "b", "a", events("resolved")),
+    );
+    expect(replay(h.records).size).toBe(0);
   });
 });
