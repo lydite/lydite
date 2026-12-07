@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import type { Record as LedgerRecord, OpenDocument, Rollup } from "../generated/types.ts";
+import { type ElementHost, type InlineData, InlineElementId, inlineSource } from "./inline.ts";
+import { fakeSource } from "./fake.ts";
+import type { DataSource, Failure, Result } from "./types.ts";
+
+const asOf = "2026-12-01T10:00:00Z";
+
+// failures is one of every Failure kind. Adding a kind without a case in
+// describeFailure fails to typecheck, so this list and that switch move
+// together.
+const failures: Failure[] = [
+  { kind: "no-history" },
+  { kind: "no-access" },
+  { kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" },
+  { kind: "unavailable", detail: "host down" },
+];
+
+// describeFailure is a widget's whole error handling: a switch over kind that
+// ends in a never check, so a Failure kind added to the union is a compile
+// error here until it is handled.
+function describeFailure(failure: Failure): string {
+  switch (failure.kind) {
+    case "no-history":
+      return "nothing recorded";
+    case "no-access":
+      return "no access";
+    case "rate-limited":
+      return `retry at ${failure.retryAt}`;
+    case "unavailable":
+      return `unavailable${failure.detail === undefined ? "" : `: ${failure.detail}`}`;
+    default: {
+      const unhandled: never = failure;
+      return unhandled;
+    }
+  }
+}
+
+const entry: LedgerRecord = { kind: "entry", at: "2026-11-30T09:00:00Z", commit: "aaa", branch: "main" };
+const rollup: Rollup = { day: "2026-11-30", branch: "main", at: "2026-11-30T09:00:00Z", entries: 1 };
+const snapshot: OpenDocument = { branch: "main", commit: "aaa", at: "2026-11-30T09:00:00Z", part: 0, parts: 1, findings: [] };
+
+async function every(source: DataSource, branch: string): Promise<Result<unknown>[]> {
+  return Promise.all([source.ledger(branch), source.projection(branch), source.findings(branch), source.run()]);
+}
+
+function host(text: string | null): ElementHost {
+  return {
+    getElementById: (id) => (id === InlineElementId && text !== null ? { textContent: text } : null),
+  };
+}
+
+describe("describeFailure", () => {
+  it("names every failure kind", () => {
+    expect(failures.map(describeFailure)).toEqual([
+      "nothing recorded",
+      "no access",
+      "retry at 2026-12-01T11:00:00Z",
+      "unavailable: host down",
+    ]);
+  });
+});
+
+describe("fakeSource", () => {
+  for (const failure of failures) {
+    it(`answers ${failure.kind} from every read when given it`, async () => {
+      const source = fakeSource({ failure, asOf, data: { run: {} } });
+      for (const result of await every(source, "main")) {
+        expect(result).toEqual({ ok: false, failure });
+      }
+    });
+  }
+
+  it("answers its data with the asOf it was given", async () => {
+    const history = { branch: "main", records: [], skipped: 0 };
+    const source = fakeSource({
+      asOf,
+      data: { ledger: { main: history }, projection: { main: [rollup] }, findings: { main: snapshot }, run: { commit: "aaa" } },
+    });
+    expect(await source.ledger("main")).toEqual({ ok: true, data: history, asOf });
+    expect(await source.projection("main")).toEqual({ ok: true, data: [rollup], asOf });
+    expect(await source.findings("main")).toEqual({ ok: true, data: snapshot, asOf });
+    expect(await source.run()).toEqual({ ok: true, data: { commit: "aaa" }, asOf });
+  });
+
+  it("answers no-history for data it was not given", async () => {
+    const source = fakeSource({ asOf, data: { projection: { main: [rollup] } } });
+    expect(await source.projection("other")).toEqual({ ok: false, failure: { kind: "no-history" } });
+    expect(await source.run()).toEqual({ ok: false, failure: { kind: "no-history" } });
+  });
+});
+
+describe("inlineSource", () => {
+  const data: InlineData = {
+    at: asOf,
+    run: { commit: "bbb" },
+    branches: { main: { ledger: [entry], skipped: 2, projection: [rollup], findings: snapshot } },
+  };
+
+  it("answers every read with asOf the run's own time", async () => {
+    const source = inlineSource(data);
+    const ledger = await source.ledger("main");
+    expect(ledger.ok && ledger.asOf).toBe(asOf);
+    expect(ledger.ok && ledger.data.records.map((r) => r.record)).toEqual([entry]);
+    expect(ledger.ok && ledger.data.skipped).toBe(2);
+    expect(await source.projection("main")).toEqual({ ok: true, data: [rollup], asOf });
+    expect(await source.findings("main")).toEqual({ ok: true, data: snapshot, asOf });
+    expect(await source.run()).toEqual({ ok: true, data: { commit: "bbb" }, asOf });
+  });
+
+  it("reads the same data out of the lydite-data element", async () => {
+    const source = inlineSource(host(JSON.stringify(data)));
+    expect(await source.run()).toEqual({ ok: true, data: { commit: "bbb" }, asOf });
+    expect(await source.projection("main")).toEqual({ ok: true, data: [rollup], asOf });
+  });
+
+  it("answers no-history for a branch, a section or a run it does not carry", async () => {
+    const source = inlineSource({ at: asOf, branches: { main: { projection: [rollup] } } });
+    const none = { ok: false, failure: { kind: "no-history" } };
+    expect(await source.ledger("other")).toEqual(none);
+    expect(await source.ledger("constructor")).toEqual(none);
+    expect(await source.findings("main")).toEqual(none);
+    expect(await source.run()).toEqual(none);
+  });
+
+  it("answers no-history from every read when the page has no data element", async () => {
+    for (const result of await every(inlineSource(host(null)), "main")) {
+      expect(result).toEqual({ ok: false, failure: { kind: "no-history" } });
+    }
+  });
+
+  for (const failure of failures) {
+    it(`answers ${failure.kind} for a branch the report recorded it for`, async () => {
+      const source = inlineSource(host(JSON.stringify({ at: asOf, run: {}, branches: { main: { failure, projection: [rollup] } } })));
+      expect(await source.ledger("main")).toEqual({ ok: false, failure });
+      expect(await source.projection("main")).toEqual({ ok: false, failure });
+      expect(await source.findings("main")).toEqual({ ok: false, failure });
+      expect(await source.run()).toEqual({ ok: true, data: {}, asOf });
+    });
+  }
+
+  it("answers unavailable for a recorded failure kind it does not know", async () => {
+    const source = inlineSource(host(JSON.stringify({ at: asOf, branches: { main: { failure: { kind: "gone" } } } })));
+    const result = await source.ledger("main");
+    expect(result.ok === false && result.failure.kind).toBe("unavailable");
+  });
+
+  it("answers unavailable for a rate limit that names no retry time", async () => {
+    const source = inlineSource(host(JSON.stringify({ at: asOf, branches: { main: { failure: { kind: "rate-limited" } } } })));
+    const result = await source.ledger("main");
+    expect(result.ok === false && result.failure.kind).toBe("unavailable");
+  });
+
+  it("answers unavailable from every read when the element is not JSON", async () => {
+    for (const result of await every(inlineSource(host("{not json")), "main")) {
+      expect(result.ok === false && result.failure.kind).toBe("unavailable");
+    }
+  });
+
+  it("answers unavailable when the data carries no valid at", async () => {
+    for (const text of [JSON.stringify({ run: {} }), JSON.stringify({ at: "yesterday" }), "[]"]) {
+      const result = await inlineSource(host(text)).run();
+      expect(result.ok === false && result.failure.kind).toBe("unavailable");
+    }
+  });
+});

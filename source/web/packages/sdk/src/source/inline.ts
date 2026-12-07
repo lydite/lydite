@@ -1,0 +1,140 @@
+import type { Record as LedgerRecord, OpenDocument, Rollup } from "../generated/types.ts";
+import { history, parseInstant } from "../derive/index.ts";
+import type { DataSource, Failure, Result, Run } from "./types.ts";
+
+// InlineElementId is the id of the <script type="application/json"> element
+// `lydite report` writes its data into.
+export const InlineElementId = "lydite-data";
+
+// InlineData is the document `lydite report` inlines: one run and the history
+// of the branches it is read against.
+export interface InlineData {
+  // at is the run's own time, an RFC 3339 timestamp, and the asOf of every
+  // read: everything inlined was read when the report was written.
+  at: string;
+  run?: Run;
+  branches?: { [branch: string]: InlineBranch };
+}
+
+// InlineBranch is one branch's history as the report read it. A section
+// absent is a history the report carries none of. failure, when set, is why
+// the report could not read the branch, and answers every read of it.
+export interface InlineBranch {
+  ledger?: LedgerRecord[];
+  // skipped is how many ledger lines would not parse when the report read them.
+  skipped?: number;
+  projection?: Rollup[];
+  findings?: OpenDocument;
+  failure?: Failure;
+}
+
+// ElementHost is the part of a Document the inline source reads, so the
+// source is usable wherever something can look an element up by id.
+export interface ElementHost {
+  getElementById(id: string): { textContent: string | null } | null;
+}
+
+function isObject(value: unknown): value is { [key: string]: unknown } {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isHost(from: InlineData | ElementHost): from is ElementHost {
+  return typeof (from as Partial<ElementHost>).getElementById === "function";
+}
+
+// read answers the inlined document, or why there is none. No element is a
+// report written with no data, which is no history; an element whose text is
+// not a document with a valid `at` is one the source cannot read.
+function read(from: InlineData | ElementHost): { data: InlineData } | { failure: Failure } {
+  let value: unknown = from;
+  if (isHost(from)) {
+    const text = from.getElementById(InlineElementId)?.textContent;
+    if (text === undefined || text === null || text.trim() === "") {
+      return { failure: { kind: "no-history" } };
+    }
+    try {
+      value = JSON.parse(text);
+    } catch (err) {
+      return { failure: { kind: "unavailable", detail: `#${InlineElementId} is not JSON: ${String(err)}` } };
+    }
+  }
+  if (!isObject(value) || typeof value.at !== "string" || parseInstant(value.at) === undefined) {
+    return { failure: { kind: "unavailable", detail: `#${InlineElementId} carries no valid "at"` } };
+  }
+  return { data: value as unknown as InlineData };
+}
+
+// validFailure answers a failure the report recorded when it is one this
+// package knows, and unavailable otherwise, so a widget's switch over kind
+// never meets a kind it was not compiled against.
+function validFailure(failure: unknown): Failure {
+  if (isObject(failure)) {
+    switch (failure.kind) {
+      case "no-history":
+      case "no-access":
+        return { kind: failure.kind };
+      case "rate-limited":
+        if (typeof failure.retryAt === "string") {
+          return { kind: "rate-limited", retryAt: failure.retryAt };
+        }
+        break;
+      case "unavailable":
+        return typeof failure.detail === "string" ? { kind: "unavailable", detail: failure.detail } : { kind: "unavailable" };
+    }
+  }
+  return { kind: "unavailable", detail: "the report recorded a failure this reader does not know" };
+}
+
+// FailureBox carries a recorded failure through a section read, so it cannot
+// be mistaken for the section's own data.
+class FailureBox {
+  constructor(readonly failure: Failure) {}
+}
+
+// inlineSource reads the data `lydite report` inlined: from the element with
+// id InlineElementId in from, or from an InlineData passed directly. The data
+// is read once, and every read answers from it with asOf the run's own time.
+export function inlineSource(from: InlineData | ElementHost): DataSource {
+  const parsed = read(from);
+  const answer = <T>(pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
+    if ("failure" in parsed) {
+      return Promise.resolve({ ok: false, failure: parsed.failure });
+    }
+    const value = pick(parsed.data);
+    if (value === undefined) {
+      return Promise.resolve({ ok: false, failure: { kind: "no-history" } });
+    }
+    if (value instanceof FailureBox) {
+      return Promise.resolve({ ok: false, failure: value.failure });
+    }
+    return Promise.resolve({ ok: true, data: value, asOf: parsed.data.at });
+  };
+  // branch answers a branch's section, its recorded failure, or undefined. A
+  // branch is read by own property only, so a name like "constructor" is a
+  // branch the report does not carry rather than a prototype member.
+  const branch = <T>(data: InlineData, name: string, section: (b: InlineBranch) => T | undefined): T | FailureBox | undefined => {
+    const branches = data.branches;
+    if (!isObject(branches) || !Object.hasOwn(branches, name)) {
+      return undefined;
+    }
+    const b = branches[name];
+    if (!isObject(b)) {
+      return undefined;
+    }
+    if (b.failure !== undefined) {
+      return new FailureBox(validFailure(b.failure));
+    }
+    return section(b as InlineBranch);
+  };
+  return {
+    ledger: (name) =>
+      answer((data) =>
+        branch(data, name, (b) =>
+          b.ledger === undefined ? undefined : history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name),
+        ),
+      ),
+    projection: (name) => answer((data) => branch(data, name, (b) => b.projection)),
+    findings: (name) => answer((data) => branch(data, name, (b) => b.findings)),
+    run: () => answer((data) => data.run),
+  };
+}

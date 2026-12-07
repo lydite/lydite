@@ -46,6 +46,13 @@ components:
     # (src/**/*.{ts,tsx}) is named in vitest.config.ts, so the committed bundle
     # under dist/ is never part of the denominator.
 
+  - name: sdk
+    dir: source/web/packages/sdk
+    runner: vitest
+    # The suite reads the ledger's golden documents and the published JSON
+    # Schema, which live outside dir; a change to either invalidates it.
+    watch: ["source/cli/internal/ledger/testdata/**", "source/cli/schema/**"]
+
   - name: scripts
     dir: scripts
     lang: shell
