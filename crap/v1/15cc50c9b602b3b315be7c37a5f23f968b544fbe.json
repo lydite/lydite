@@ -1,0 +1,16 @@
+{
+  "cli": {
+    "above": 0,
+    "worst": 24,
+    "producer": "go 1.27.4"
+  },
+  "cloud-services": {
+    "above": 1,
+    "worst": 38.004209912536446,
+    "producer": "vitest 5.1.2, @vitest/coverage-v8 5.1.2"
+  },
+  "report": {
+    "above": 0,
+    "worst": 1
+  }
+}
