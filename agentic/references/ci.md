@@ -190,7 +190,9 @@ of several downloads those and succeeds, and one that holds it can still fail th
 the composite retries a failed, empty or short download twice before failing the step or leaving
 the fold's own emptiness check to fail. A caller that knows how many artifacts its pattern names
 passes `expected`, and a download of two or more holding fewer subdirectories than that counts as
-short; the nested-layout download is the one that does. And the fold with one
+short; the nested-layout download is the one that does. Each retry empties `path` first, because a
+lone artifact extracts flat and several nest, so what a partial attempt left would otherwise sit
+beside the next attempt's layout and count as one more artifact. And the fold with one
 shard's directory omitted — how a dead runner is exercised without one dying — belongs to the
 four-component leg: omitting the only shard is a fold of nothing, which the other leg's own
 emptiness check already covers. The assertions in `.github/assert-proving-ground.py` name the four

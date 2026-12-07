@@ -15,6 +15,9 @@
 # comes from `actions/download-artifact` itself — a lone match extracted
 # straight into `path`, several each into a subdirectory.
 #
+# Each retry first empties `path` (never the workspace root itself), so a layout
+# a partial attempt left is not read alongside the next one.
+#
 # Incomplete means `path` holds no file or, when `expected` is two or more,
 # fewer than `expected` subdirectories: only a download of several artifacts
 # nests them, so a count of one is never checkable by directories and is left to
@@ -71,8 +74,18 @@ runs:
       shell: bash
       env:
         PATTERN: ${{ inputs.pattern }}
+        DIR: ${{ inputs.path }}
       run: |
         echo "::warning::$PATTERN was not completely downloadable straight after the upload; retrying in 15s"
+        # A lone artifact extracts straight into path and several each into a
+        # subdirectory, so what a partial attempt left would sit beside the next
+        # attempt's layout and be read as one more artifact. The
+        # workspace root itself is never emptied.
+        resolved="$(cd "$DIR" 2>/dev/null && pwd -P || true)"
+        workspace="$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+        if [ -n "$resolved" ] && [ "$resolved" != "$workspace" ] && [ "$resolved" != "/" ]; then
+          find "$resolved" -mindepth 1 -delete
+        fi
         sleep 15
 
     - id: second
@@ -102,8 +115,18 @@ runs:
       shell: bash
       env:
         PATTERN: ${{ inputs.pattern }}
+        DIR: ${{ inputs.path }}
       run: |
         echo "::warning::$PATTERN was still not completely downloadable; retrying in 45s"
+        # A lone artifact extracts straight into path and several each into a
+        # subdirectory, so what a partial attempt left would sit beside the next
+        # attempt's layout and be read as one more artifact. The
+        # workspace root itself is never emptied.
+        resolved="$(cd "$DIR" 2>/dev/null && pwd -P || true)"
+        workspace="$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+        if [ -n "$resolved" ] && [ "$resolved" != "$workspace" ] && [ "$resolved" != "/" ]; then
+          find "$resolved" -mindepth 1 -delete
+        fi
         sleep 45
 
     - id: third
