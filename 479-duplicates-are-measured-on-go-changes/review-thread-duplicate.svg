@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="720" viewBox="0 0 920 720" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="920" height="720" fill="#f6f8fa"/>
+  <text x="24" y="32" font-size="13" fill="#57606a">Screen 2 of 2 — the inline review thread on the new function. Two cases. Copy is proposed.</text>
+
+  <!-- Case 1: against existing code -->
+  <text x="24" y="62" font-size="12" font-weight="600" fill="#8250df">1 · the new function resembles code that was already in the repository</text>
+  <rect x="24" y="72" width="872" height="290" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="24" y="72" width="872" height="30" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="40" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1f2328">internal/mutation/names.go</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+    <rect x="25" y="104" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="119" fill="#1a7f37">+ func sortedNames(m map[string][]string) []string {</text>
+    <rect x="25" y="124" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="139" fill="#1a7f37">+     out := make([]string, 0, len(m))</text>
+    <rect x="25" y="144" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="159" fill="#1a7f37">+     for name := range m {</text>
+    <rect x="25" y="164" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="179" fill="#1a7f37">+         if len(m[name]) > 0 { out = append(out, name) }</text>
+    <rect x="25" y="184" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="199" fill="#1a7f37">+     }  …</text>
+  </g>
+  <!-- thread -->
+  <rect x="40" y="214" width="840" height="136" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+  <circle cx="64" cy="238" r="12" fill="#8250df"/>
+  <text x="84" y="236" font-weight="600" fill="#1f2328">lydite</text>
+  <text x="130" y="236" fill="#57606a" font-size="12">bot · duplication</text>
+  <text x="60" y="266" fill="#1f2328"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">sortedNames</tspan> resembles <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">sortedKeys</tspan> in</text>
+  <text x="60" y="286" fill="#1f2328"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">internal/mutation/counts.go</tspan> (87% similar).</text>
+  <text x="60" y="306" fill="#57606a">Reusing it keeps one copy to change. If the resemblance is deliberate, resolve this conversation.</text>
+  <rect x="60" y="316" width="120" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="78" y="333" font-size="12" fill="#1f2328">Reply…</text>
+  <rect x="190" y="316" width="190" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="206" y="333" font-size="12" fill="#1f2328">Resolve conversation</text>
+
+  <!-- Case 2: within the change -->
+  <text x="24" y="398" font-size="12" font-weight="600" fill="#8250df">2 · two functions this change adds resemble each other — one thread, on the later one</text>
+  <rect x="24" y="408" width="872" height="290" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="24" y="408" width="872" height="30" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="40" y="428" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1f2328">internal/report/render.go</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+    <rect x="25" y="440" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="455" fill="#1a7f37">+ func renderReport(doc scanDoc) string {</text>
+    <rect x="25" y="460" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="475" fill="#1a7f37">+     var b strings.Builder  …</text>
+    <rect x="25" y="480" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="495" fill="#1a7f37">+ func renderTestReport(doc testDoc) string {</text>
+    <rect x="25" y="500" width="870" height="20" fill="#dafbe1"/>
+    <text x="40" y="515" fill="#1a7f37">+     var b strings.Builder  …</text>
+  </g>
+  <rect x="40" y="530" width="840" height="136" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+  <circle cx="64" cy="554" r="12" fill="#8250df"/>
+  <text x="84" y="552" font-weight="600" fill="#1f2328">lydite</text>
+  <text x="130" y="552" fill="#57606a" font-size="12">bot · duplication</text>
+  <text x="60" y="582" fill="#1f2328"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">renderTestReport</tspan> resembles <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">renderReport</tspan>, which this change</text>
+  <text x="60" y="602" fill="#1f2328">also adds in <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">internal/report/render.go</tspan> (84% similar).</text>
+  <text x="60" y="622" fill="#57606a">One of the two could take the other's job. If the resemblance is deliberate, resolve this conversation.</text>
+  <rect x="60" y="632" width="120" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="78" y="649" font-size="12" fill="#1f2328">Reply…</text>
+  <rect x="190" y="632" width="190" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="206" y="649" font-size="12" fill="#1f2328">Resolve conversation</text>
+</svg>

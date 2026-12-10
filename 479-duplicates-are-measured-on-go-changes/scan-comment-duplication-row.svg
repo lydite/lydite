@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="640" viewBox="0 0 920 640" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="920" height="640" fill="#f6f8fa"/>
+  <text x="24" y="32" font-size="13" fill="#57606a">Screen 1 of 2 — the standing pull-request comment, Scan section: the duplication row in each state it can take. Copy is proposed.</text>
+
+  <!-- comment card -->
+  <rect x="24" y="48" width="872" height="568" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="24" y="48" width="872" height="40" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="44" y="73" font-weight="600" fill="#1f2328">lydite</text>
+  <text x="96" y="73" fill="#57606a">commented · results for this change</text>
+
+  <text x="44" y="116" font-size="13" fill="#1f2328">▾  <tspan font-weight="600">Scan</tspan></text>
+
+  <!-- column headers -->
+  <text x="64" y="144" font-size="12" fill="#57606a">STATUS</text>
+  <text x="140" y="144" font-size="12" fill="#57606a">CHECK</text>
+  <text x="330" y="144" font-size="12" fill="#57606a">VALUE</text>
+  <line x1="44" y1="152" x2="876" y2="152" stroke="#d0d7de"/>
+
+  <!-- unchanged neighbours for context -->
+  <text x="68" y="178" fill="#1a7f37" font-size="16">✓</text>
+  <text x="140" y="178" fill="#1f2328">gosec (cli)</text>
+  <text x="330" y="178" fill="#57606a">no findings</text>
+  <line x1="44" y1="190" x2="876" y2="190" stroke="#eaeef2"/>
+
+  <!-- A: measured, found -->
+  <rect x="44" y="198" width="832" height="86" fill="#f6f8fa"/>
+  <text x="52" y="216" font-size="11" fill="#8250df">A · measured, resemblances found</text>
+  <text x="68" y="246" fill="#57606a" font-size="16">○</text>
+  <text x="140" y="246" fill="#1f2328">duplication (cli)</text>
+  <text x="330" y="246" fill="#1f2328">2 duplicates · see the review threads</text>
+  <text x="330" y="268" font-size="12" fill="#57606a">context — votes on nothing, never refers. Each duplicate is a thread on the new function.</text>
+  <line x1="44" y1="290" x2="876" y2="290" stroke="#eaeef2"/>
+
+  <!-- B: measured, none -->
+  <rect x="44" y="296" width="832" height="64" fill="#f6f8fa"/>
+  <text x="52" y="314" font-size="11" fill="#8250df">B · measured, nothing resembles</text>
+  <text x="68" y="342" fill="#57606a" font-size="16">○</text>
+  <text x="140" y="342" fill="#1f2328">duplication (cli)</text>
+  <text x="330" y="342" fill="#1f2328">no duplicates</text>
+  <line x1="44" y1="366" x2="876" y2="366" stroke="#eaeef2"/>
+
+  <!-- C: unmeasured no base -->
+  <rect x="44" y="372" width="832" height="64" fill="#f6f8fa"/>
+  <text x="52" y="390" font-size="11" fill="#8250df">C · unmeasured — no diff base (the normal case on a bare local scan and on a default-branch scan)</text>
+  <text x="68" y="418" fill="#bf8700" font-size="16" font-weight="700">!</text>
+  <text x="140" y="418" fill="#1f2328">duplication (cli)</text>
+  <text x="330" y="418" fill="#1f2328">unmeasured — needs a diff base: pass <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">--diff-base</tspan></text>
+  <line x1="44" y1="442" x2="876" y2="442" stroke="#eaeef2"/>
+
+  <!-- D: unmeasured language -->
+  <rect x="44" y="448" width="832" height="64" fill="#f6f8fa"/>
+  <text x="52" y="466" font-size="11" fill="#8250df">D · unmeasured — a component whose language has no duplication front end yet</text>
+  <text x="68" y="494" fill="#bf8700" font-size="16" font-weight="700">!</text>
+  <text x="140" y="494" fill="#1f2328">duplication (cloud-services)</text>
+  <text x="330" y="494" fill="#1f2328">unmeasured — no duplication check for TypeScript yet</text>
+  <line x1="44" y1="518" x2="876" y2="518" stroke="#eaeef2"/>
+
+  <!-- E: thread lost -->
+  <rect x="44" y="524" width="832" height="84" fill="#f6f8fa"/>
+  <text x="52" y="542" font-size="11" fill="#8250df">E · measured, but a thread could not be posted — the comment still says so</text>
+  <text x="68" y="570" fill="#57606a" font-size="16">○</text>
+  <text x="140" y="570" fill="#1f2328">duplication (cli)</text>
+  <text x="330" y="570" fill="#1f2328">2 duplicates · 1 review thread could not be posted</text>
+  <text x="330" y="592" font-size="12" fill="#57606a">A row with a skipped file also notes it: “1 file not parsed: internal/x/y.go”.</text>
+</svg>
