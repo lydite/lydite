@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" viewBox="0 0 1200 660" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="1200" height="660" fill="#0d0e11"/>
+  <text x="24" y="28" font-size="12" fill="#9aa0aa">Screen: the Report's Findings tab with a duplicate selected. Copy and numbers are illustrative; the shell follows the existing Findings mockup.</text>
+
+  <!-- tabs -->
+  <text x="32" y="64" fill="#9aa0aa">Overview</text>
+  <text x="120" y="64" fill="#f2f3f5" font-weight="600">Findings</text><rect x="184" y="50" width="26" height="18" rx="9" fill="#23262d"/><text x="190" y="63" font-size="11" fill="#c9ccd3">13</text>
+  <rect x="112" y="76" width="106" height="2" fill="#a371f7"/>
+  <text x="248" y="64" fill="#9aa0aa">Components</text>
+  <line x1="24" y1="80" x2="1176" y2="80" stroke="#23262d"/>
+
+  <!-- list card -->
+  <rect x="24" y="96" width="690" height="540" rx="12" fill="#14161a" stroke="#23262d"/>
+  <rect x="40" y="112" width="86" height="30" rx="15" fill="none" stroke="#a371f7"/><text x="56" y="132" fill="#f2f3f5">Open 13</text>
+  <rect x="136" y="112" width="96" height="30" rx="15" fill="none" stroke="#2f333b"/><text x="152" y="132" fill="#c9ccd3">Resolved 6</text>
+  <rect x="246" y="112" width="104" height="30" rx="15" fill="none" stroke="#2f333b"/><text x="262" y="132" fill="#c9ccd3">Gate: all ▾</text>
+  <rect x="360" y="112" width="118" height="30" rx="15" fill="none" stroke="#2f333b"/><text x="376" y="132" fill="#c9ccd3">New in this run</text>
+  <text x="40" y="176" font-size="11" fill="#9aa0aa" letter-spacing="1">SEVERITY</text>
+  <text x="140" y="176" font-size="11" fill="#9aa0aa" letter-spacing="1">FINDING</text>
+  <text x="420" y="176" font-size="11" fill="#9aa0aa" letter-spacing="1">GATE</text>
+  <text x="520" y="176" font-size="11" fill="#9aa0aa" letter-spacing="1">COMPONENT</text>
+  <text x="630" y="176" font-size="11" fill="#9aa0aa" letter-spacing="1">OPEN FOR</text>
+  <line x1="40" y1="186" x2="698" y2="186" stroke="#23262d"/>
+
+  <!-- selected row -->
+  <rect x="40" y="190" width="658" height="58" fill="#1c1a2b"/><rect x="40" y="190" width="3" height="58" fill="#a371f7"/>
+  <rect x="52" y="208" width="72" height="22" rx="11" fill="none" stroke="#7d8590"/><text x="62" y="224" font-size="11" fill="#c9ccd3" font-weight="600">ADVISORY</text>
+  <text x="140" y="214" fill="#f2f3f5">sortedNames resembles sortedKeys</text>
+  <text x="140" y="234" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#9aa0aa">internal/mutation/names.go</text>
+  <text x="420" y="218" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">duplication</text>
+  <text x="520" y="218" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">cli</text>
+  <rect x="630" y="208" width="44" height="22" rx="11" fill="none" stroke="#a371f7"/><text x="640" y="224" font-size="11" fill="#c4a8ff" font-weight="600">NEW</text>
+
+  <!-- other rows -->
+  <line x1="40" y1="248" x2="698" y2="248" stroke="#23262d"/>
+  <rect x="52" y="266" width="64" height="22" rx="11" fill="none" stroke="#e5534b"/><text x="62" y="282" font-size="11" fill="#f0883e" font-weight="600">HIGH</text>
+  <text x="140" y="272" fill="#f2f3f5">Subprocess launched with variable</text>
+  <text x="140" y="292" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#9aa0aa">internal/toolchain/provision.go:212</text>
+  <text x="420" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">gosec</text>
+  <text x="520" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">cli</text>
+  <text x="630" y="276" fill="#c4a8ff" font-size="12" font-weight="600">NEW</text>
+  <line x1="40" y1="306" x2="698" y2="306" stroke="#23262d"/>
+  <rect x="52" y="324" width="86" height="22" rx="11" fill="none" stroke="#d4a72c"/><text x="62" y="340" font-size="11" fill="#e3b341" font-weight="600">MEDIUM</text>
+  <text x="140" y="330" fill="#f2f3f5">Function complexity 41 with 38% coverage</text>
+  <text x="140" y="350" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#9aa0aa">internal/stages/scan/checks.go:301</text>
+  <text x="420" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">crap</text>
+  <text x="520" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">cli</text>
+  <text x="630" y="334" fill="#c9ccd3" font-size="13">31 days</text>
+  <line x1="40" y1="364" x2="698" y2="364" stroke="#23262d"/>
+  <text x="40" y="620" font-size="12" fill="#9aa0aa">Duplicates are shown for this run only; they are not kept in the history. Filters live in the URL.</text>
+
+  <!-- detail panel -->
+  <rect x="730" y="96" width="446" height="540" rx="12" fill="#14161a" stroke="#23262d"/>
+  <rect x="748" y="114" width="84" height="22" rx="11" fill="none" stroke="#7d8590"/><text x="758" y="130" font-size="11" fill="#c9ccd3" font-weight="600">ADVISORY</text>
+  <rect x="840" y="114" width="124" height="22" rx="11" fill="none" stroke="#a371f7"/><text x="850" y="130" font-size="11" fill="#c4a8ff" font-weight="600">NEW IN THIS RUN</text>
+  <text x="748" y="168" font-size="18" font-weight="600" fill="#f2f3f5">sortedNames resembles sortedKeys</text>
+  <text x="748" y="192" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#9aa0aa">internal/mutation/names.go:12 · <tspan fill="#c4a8ff">view at head ↗</tspan></text>
+
+  <text x="748" y="226" font-size="11" fill="#9aa0aa" letter-spacing="1">REUSE CANDIDATE</text>
+  <rect x="748" y="236" width="410" height="108" rx="8" fill="#1c1a2b" stroke="#3a3556"/>
+  <text x="764" y="262" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">sortedKeys</text>
+  <text x="764" y="284" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#9aa0aa">internal/mutation/counts.go:41 · <tspan fill="#c4a8ff">view at head ↗</tspan></text>
+  <text x="764" y="308" fill="#c9ccd3">87% similar · shares callees <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">sort.Strings</tspan>, <tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">len</tspan></text>
+  <text x="764" y="328" fill="#c9ccd3">and the same signature shape.</text>
+
+  <text x="748" y="372" font-size="11" fill="#9aa0aa" letter-spacing="1">HOW TO CLEAR IT</text>
+  <rect x="748" y="382" width="410" height="82" rx="8" fill="none" stroke="#2f333b"/>
+  <text x="764" y="406" fill="#f2f3f5">Reuse the candidate and remove the new function.</text>
+  <text x="764" y="428" fill="#c9ccd3">If the resemblance is deliberate, resolve the review</text>
+  <text x="764" y="448" fill="#c9ccd3">thread on the pull request.</text>
+
+  <text x="748" y="492" font-size="11" fill="#9aa0aa" letter-spacing="1">DETAILS</text>
+  <text x="748" y="516" fill="#9aa0aa" font-size="13">Gate</text><text x="860" y="516" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">duplication</text>
+  <text x="748" y="540" fill="#9aa0aa" font-size="13">Component</text><text x="860" y="540" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">cli</text>
+  <text x="748" y="564" fill="#9aa0aa" font-size="13">Fingerprint</text><text x="860" y="564" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" fill="#f2f3f5">v1:3d90a1c7e2b4f885</text>
+  <text x="748" y="588" fill="#9aa0aa" font-size="13">History</text><text x="860" y="588" fill="#f2f3f5" font-size="13">this run only</text>
+</svg>
