@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@vipengele/react": "^1.0.0",
     "@vipengele/react-telemetry": "^1.0.0",
