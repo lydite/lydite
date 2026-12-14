@@ -1544,10 +1544,10 @@ func TestReviewDoesNotReferARemovedDependency(t *testing.T) {
 func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	dir, base := reviewRepo(t,
 		map[string]string{
-			referral.FileName: dependencyExemption("yarn.lock"),
-			"yarn.lock":       "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.0\"\n",
+			referral.FileName: dependencyExemption("poetry.lock"),
+			"poetry.lock":     "[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
 		},
-		map[string]string{"yarn.lock": "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.1\"\n"},
+		map[string]string{"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.4\"\n"},
 	)
 
 	out, err := runReview(t, dir, base)
@@ -1557,7 +1557,7 @@ func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	if !strings.Contains(out, referral.DisqualificationDependencyDeltaUnmeasured) {
 		t.Errorf("expected the unmeasured-delta veto, got:\n%s", out)
 	}
-	if !strings.Contains(out, "yarn") {
+	if !strings.Contains(out, "pip") {
 		t.Errorf("the veto must name the ecosystem that went unread, got:\n%s", out)
 	}
 }

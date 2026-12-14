@@ -15,13 +15,13 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Three ecosystems have readers, and the rest are named rather than ignored.
-// Detect says which manifest a path is and Manifest.Readable says whether a
-// reader exists for it, so a caller can tell a yarn lockfile nothing here can
-// parse from a path that is no manifest at all. The two must reach different
-// verdicts: a set this could not build says nothing about whether the change
-// added a dependency, and reporting that as "it added none" is the one failure
-// direction the whole comparison exists to avoid.
+// Go, Cargo, npm, yarn and pnpm have readers, and pip is named rather than
+// ignored. Detect says which manifest a path is and Manifest.Readable says
+// whether a reader exists for it, so a caller can tell a pip lockfile nothing
+// here can parse from a path that is no manifest at all. The two must reach
+// different verdicts: a set this could not build says nothing about whether
+// the change added a dependency, and reporting that as "it added none" is the
+// one failure direction the whole comparison exists to avoid.
 package depdelta
 
 import (
@@ -56,9 +56,9 @@ func NewSet(versions map[string][]string) Set {
 }
 
 // NewSetWithOrigins is NewSet, additionally recording the origin — Cargo's
-// `source`, npm's `resolved`, a go.sum content hash — each (name, version)
-// pin names. A pair origins has nothing for is the empty string, the same
-// answer NewSet gives every pair.
+// `source`, npm's and yarn's `resolved`, pnpm's `resolution`, a go.sum
+// content hash — each (name, version) pin names. A pair origins has nothing
+// for is the empty string, the same answer NewSet gives every pair.
 func NewSetWithOrigins(versions map[string][]string, origins map[[2]string]string) Set {
 	s := Set{versions: make(map[string][]string, len(versions)), origins: map[[2]string]string{}}
 	for name, vs := range versions {
@@ -127,14 +127,25 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		versions, origins := rust.LockDependencies(content)
 		return NewSetWithOrigins(versions, origins), nil
 	case ManifestNPMLock:
-		versions, origins, err := typescript.LockDependencies(content)
-		if err != nil {
-			return Set{}, fmt.Errorf("%s: %w", source, err)
-		}
-		return NewSetWithOrigins(versions, origins), nil
+		return withOrigins(source)(typescript.LockDependencies(content))
+	case ManifestYarnLock:
+		return withOrigins(source)(typescript.YarnLockDependencies(content))
+	case ManifestPnpmLock:
+		return withOrigins(source)(typescript.PnpmLockDependencies(content))
 	}
 	if m == ManifestNone {
 		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)
 	}
 	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m.Ecosystem())
+}
+
+// withOrigins builds the set a reader returning origins answered, labelling
+// its error with source.
+func withOrigins(source string) func(map[string][]string, map[[2]string]string, error) (Set, error) {
+	return func(versions map[string][]string, origins map[[2]string]string, err error) (Set, error) {
+		if err != nil {
+			return Set{}, fmt.Errorf("%s: %w", source, err)
+		}
+		return NewSetWithOrigins(versions, origins), nil
+	}
 }

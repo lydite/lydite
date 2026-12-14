@@ -63,14 +63,11 @@ func TestDetectReadsTheBaseName(t *testing.T) {
 	}
 }
 
-// A yarn, pnpm or pip manifest is a named gap and not a silent one. It has no
-// reader, and the error says which ecosystem went unread, because an ecosystem
-// quietly outside the check is indistinguishable from one that had nothing to
-// say.
+// A pip manifest is a named gap and not a silent one. It has no reader, and
+// the error says which ecosystem went unread, because an ecosystem quietly
+// outside the check is indistinguishable from one that had nothing to say.
 func TestAnUnreadableManifestNamesItsEcosystem(t *testing.T) {
 	for path, want := range map[string]Ecosystem{
-		"yarn.lock":        EcosystemYarn,
-		"pnpm-lock.yaml":   EcosystemPnpm,
 		"requirements.txt": EcosystemPip,
 		"poetry.lock":      EcosystemPip,
 		"Pipfile.lock":     EcosystemPip,
@@ -97,6 +94,105 @@ func TestUnparseableContentIsAnErrorAndNotAnEmptySet(t *testing.T) {
 	}
 	if _, err := Extract(ManifestGoSum, []byte("github.com/example/pkg v1.2.3\n"), "go.sum"); err == nil {
 		t.Error("a go.sum line missing its hash extracted a set")
+	}
+	for name, content := range map[string]string{
+		"pnpm-lock.yaml":                      "lockfileVersion: '9.0'\npackages: [\n",
+		"pnpm-lock.yaml at lockfileVersion 6": "lockfileVersion: '6.0'\npackages:\n  /left-pad@1.3.0:\n    resolution: {integrity: sha512-x}\n",
+		"pnpm-lock.yaml with no version":      "packages:\n  left-pad@1.3.0:\n    resolution: {integrity: sha512-x}\n",
+		"yarn.lock (classic)":                 "# yarn lockfile v1\n\nleft-pad@^1.3.0\n  version \"1.3.0\"\n",
+		"yarn.lock (berry)":                   "__metadata:\n  version: 8\n\"left-pad@npm:^1.3.0\": [\n",
+		"yarn.lock at berry version 3":        "__metadata:\n  version: 3\n\"left-pad@npm:^1.3.0\":\n  version: 1.3.0\n  resolution: \"left-pad@npm:1.3.0\"\n",
+		"yarn.lock in neither format":         "left-pad: 1.3.0\n",
+	} {
+		m := Detect(strings.Fields(name)[0])
+		if set, err := Extract(m, []byte(content), name); err == nil {
+			t.Errorf("%s extracted %v", name, set.Names())
+		}
+	}
+}
+
+// yarn and pnpm lockfiles have readers, under the ecosystem each belongs to.
+func TestYarnAndPnpmLockfilesAreReadable(t *testing.T) {
+	for path, want := range map[string]Ecosystem{"yarn.lock": EcosystemYarn, "pnpm-lock.yaml": EcosystemPnpm} {
+		m := Detect(path)
+		if !m.Readable() {
+			t.Errorf("%s reads as unreadable", path)
+		}
+		if got := m.Ecosystem(); got != want {
+			t.Errorf("Detect(%q).Ecosystem() = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// Each yarn and pnpm format separates an addition from the version moves
+// beside it, and judges each move on its own: a patch and a minor are routine
+// maintenance, a major is not. A workspace member is the repository's own
+// code and never a dependency.
+func TestAYarnOrPnpmDeltaClassifiesEachMove(t *testing.T) {
+	for dir, manifest := range map[string]string{
+		"pnpm":         "pnpm-lock.yaml",
+		"yarn-classic": "yarn.lock",
+		"yarn-berry":   "yarn.lock",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			d := compare(t, dir, manifest)
+			if want := []string{"is-odd"}; !slices.Equal(d.Added, want) {
+				t.Fatalf("added = %v, want %v", d.Added, want)
+			}
+			if len(d.Removed) != 0 {
+				t.Fatalf("removed = %v, want none", d.Removed)
+			}
+			eligible := map[string]bool{
+				"@scope/util 2.1.0 -> 2.2.0": true,
+				"left-pad 1.3.0 -> 1.3.1":    true,
+				"react 17.0.2 -> 18.2.0":     false,
+			}
+			if dir == "pnpm" {
+				eligible["react-dom 17.0.2 -> 18.2.0"] = false
+			}
+			got := changed(d)
+			if len(got) != len(eligible) {
+				t.Fatalf("changed = %v, want %d moves", got, len(eligible))
+			}
+			for i, c := range d.Changed {
+				want, ok := eligible[got[i]]
+				if !ok {
+					t.Fatalf("changed = %v, unexpected %q", got, got[i])
+				}
+				if c.PatchOrMinorEligible() != want {
+					t.Errorf("%s eligible = %v, want %v", got[i], !want, want)
+				}
+			}
+			if d.PatchOrMinorEligible() {
+				t.Error("a delta carrying a major is eligible")
+			}
+			if extract(t, filepath.Join(dir, "head"), manifest).Has("app") {
+				t.Error("a workspace member is read as a dependency")
+			}
+		})
+	}
+}
+
+// A yarn or pnpm pin keeping its name and version while it moves from the
+// registry to an arbitrary tarball reads as a change, and not a routine one.
+func TestAYarnOrPnpmOriginSwapAtTheSameVersionIsNotEligible(t *testing.T) {
+	for dir, manifest := range map[string]string{
+		"pnpm-swap":         "pnpm-lock.yaml",
+		"yarn-classic-swap": "yarn.lock",
+		"yarn-berry-swap":   "yarn.lock",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			d := compare(t, dir, manifest)
+			if len(d.Added) != 0 || len(d.Removed) != 0 {
+				t.Fatalf("added = %v, removed = %v, want neither", d.Added, d.Removed)
+			}
+			if len(d.Changed) != 1 || d.Changed[0].Name != "left-pad" {
+				t.Fatalf("changed = %v, want one entry for left-pad", changed(d))
+			}
+			if d.PatchOrMinorEligible() {
+				t.Error("a same-version origin swap is eligible")
+			}
+		})
 	}
 }
 

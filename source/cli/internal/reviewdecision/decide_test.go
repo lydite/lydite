@@ -223,12 +223,12 @@ func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 	}
 	dir, base := repo(t,
 		map[string]string{
-			"go.sum":    goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"}),
-			"yarn.lock": "# yarn lockfile v1\n",
+			"go.sum":      goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"}),
+			"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
 		},
 		map[string]string{
-			"go.sum":    goSum(added),
-			"yarn.lock": "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.1\"\n",
+			"go.sum":      goSum(added),
+			"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.4\"\n",
 		})
 
 	got, err := Decide(context.Background(), Input{Dir: dir, Base: base})
@@ -247,8 +247,8 @@ func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 		t.Errorf("added = %+v, want go.sum's additions, capped", add)
 	}
 	unread, ok := byKind[referral.DisqualificationDependencyDeltaUnmeasured]
-	if !ok || unread.Path != "yarn.lock" || !strings.Contains(unread.Evidence, "yarn") {
-		t.Errorf("unmeasured = %+v, want yarn.lock named with its ecosystem", unread)
+	if !ok || unread.Path != "poetry.lock" || !strings.Contains(unread.Evidence, "pip") {
+		t.Errorf("unmeasured = %+v, want poetry.lock named with its ecosystem", unread)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestDecideMeetsAVersionConditionOnlyWithScanEvidence(t *testing.T) {
 // versionsPatchAndMinor fails for a manifest nothing could measure, because
 // lydite cannot say how far a version moved in a file it could not read.
 func TestVersionsPatchAndMinorFailsAnUnmeasuredManifest(t *testing.T) {
-	if versionsPatchAndMinor([]ManifestDelta{{Path: "yarn.lock", Unmeasured: "no reader"}}) {
+	if versionsPatchAndMinor([]ManifestDelta{{Path: "poetry.lock", Unmeasured: "no reader"}}) {
 		t.Error("an unmeasured manifest passed the version condition")
 	}
 	if !versionsPatchAndMinor([]ManifestDelta{{Path: "go.sum", Delta: depdelta.Delta{}}}) {

@@ -16,11 +16,10 @@ const (
 	EcosystemCargo Ecosystem = "cargo"
 	// EcosystemNPM is `package-lock.json`.
 	EcosystemNPM Ecosystem = "npm"
-	// EcosystemYarn is `yarn.lock`, which has two incompatible formats and no
-	// reader here.
+	// EcosystemYarn is `yarn.lock`, in either of its two incompatible
+	// formats: yarn 1's own line format and berry's YAML.
 	EcosystemYarn Ecosystem = "yarn"
-	// EcosystemPnpm is `pnpm-lock.yaml`, which encodes pnpm's own store
-	// layout and has no reader here.
+	// EcosystemPnpm is `pnpm-lock.yaml`, read at lockfile version 9.
 	EcosystemPnpm Ecosystem = "pnpm"
 	// EcosystemPip is `requirements.txt`, `poetry.lock` and `Pipfile.lock`,
 	// none of which has a reader here.
@@ -29,11 +28,11 @@ const (
 
 // Manifest is the kind of dependency manifest a path names.
 //
-// The named-but-unreadable kinds exist so that a yarn, pnpm or pip manifest is
-// a gap this can say out loud. A reader written by guessing at one of those
-// formats fails in the one direction that matters — it reports no additions
-// from a file it half-understood — so the format is named and not read, and a
-// caller reports which manifest it could not measure.
+// The named-but-unreadable kinds exist so that a pip manifest is a gap this
+// can say out loud. A reader written by guessing at one of those formats
+// fails in the one direction that matters — it reports no additions from a
+// file it half-understood — so the format is named and not read, and a caller
+// reports which manifest it could not measure.
 type Manifest string
 
 const (
@@ -97,7 +96,7 @@ func (m Manifest) Ecosystem() Ecosystem {
 // over, never one with nothing to say.
 func (m Manifest) Readable() bool {
 	switch m {
-	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock:
+	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock:
 		return true
 	}
 	return false
