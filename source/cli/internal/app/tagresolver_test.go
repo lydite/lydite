@@ -140,11 +140,36 @@ func TestATagIsResolvedWithoutInheritedCommandScopeConfiguration(t *testing.T) {
 	}
 }
 
+// A TMPDIR that is itself a checkout is never read as the repository git runs
+// in: its configuration redirects the server's URL to a place with no tags,
+// and the resolution is unaffected.
+func TestATagIsResolvedOutsideARepositoryHoldingTheTemporaryDirectory(t *testing.T) {
+	server, commit, _ := tagServer(t)
+	nowhere := "file://" + t.TempDir() + "/"
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "config", "url."+nowhere+".insteadOf", server+"/").CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	t.Setenv("TMPDIR", repo)
+
+	sha, err := newTagResolver(server).ResolveTag(context.Background(), "o/r", "v1.0.0")
+	if err != nil || sha != commit {
+		t.Errorf("resolved %q, %v; want %s with the temporary directory's repository unread", sha, err, commit)
+	}
+}
+
 // The child's environment holds PATH and the lookup's own settings, never a
 // variable this process holds, and its HOME is the directory it is given — so
-// a .netrc under this process's HOME is never one libcurl reads.
+// a .netrc under this process's HOME is never one libcurl reads. Its PATH holds
+// only absolute entries, since the child resolves a relative or empty one
+// against its own working directory, and its ceiling is home's parent, so
+// discovery stops at home.
 func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "rel:/usr/bin::/bin")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader'='Authorization: x'")
 	t.Setenv("GITHUB_TOKEN", "leaked-if-this-test-fails")
 	home := t.TempDir()
@@ -155,7 +180,15 @@ func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
 			if value != home {
 				t.Errorf("%s = %q, want the given %q", key, value, home)
 			}
-		case "PATH", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CEILING_DIRECTORIES":
+		case "PATH":
+			if value != "/usr/bin:/bin" {
+				t.Errorf("PATH = %q, want only the absolute entries /usr/bin:/bin", value)
+			}
+		case "GIT_CEILING_DIRECTORIES":
+			if value != filepath.Dir(home) {
+				t.Errorf("GIT_CEILING_DIRECTORIES = %q, want home's parent %q", value, filepath.Dir(home))
+			}
+		case "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT":
 		default:
 			t.Errorf("the child's environment carries %s", kv)
 		}

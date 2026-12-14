@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -66,26 +68,35 @@ func (r *gitTagResolver) ResolveTag(ctx context.Context, repository, tag string)
 	return a.sha, a.err
 }
 
-// lsRemoteEnv is the whole of an ls-remote child's environment: this
-// process's PATH and nothing else it holds. No credential of any kind is
-// offered. git runs in a directory that is no repository, with the system and
-// global configuration switched off, so a header or helper the checkout
+// lsRemoteEnv is the whole of an ls-remote child's environment: the absolute
+// entries of this process's PATH and nothing else it holds. An empty or
+// relative entry is dropped, because a child resolves it against its own
+// working directory, where a planted `git` would run in place of the real one.
+// No credential of any kind is offered. git runs in home, an empty directory
+// the caller made, with home's parent as its ceiling, so repository discovery
+// checks home alone and never ascends into a checkout above it. The system and
+// global configuration are switched off, so a header or helper the checkout
 // persisted (actions/checkout writes an http.extraheader carrying the job's
 // token) is never read; a helper and an extra header are also cleared on the
 // command line, and nothing can prompt, so a private repository fails rather
 // than waiting on an answer nobody gives. Nothing is inherited, so neither
 // GIT_CONFIG_PARAMETERS — command-scope settings a parent git exported, a url
 // rewrite or a url-scoped header among them — nor a credential variable
-// reaches the child. HOME and XDG_CONFIG_HOME name home, an empty directory
-// the caller made, because libcurl reads $HOME/.netrc whatever git's own
-// credential configuration says.
+// reaches the child. HOME and XDG_CONFIG_HOME name home too, because libcurl
+// reads $HOME/.netrc whatever git's own credential configuration says.
 func lsRemoteEnv(home string) []string {
+	var path []string
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.IsAbs(entry) {
+			path = append(path, entry)
+		}
+	}
 	return []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + strings.Join(path, string(os.PathListSeparator)),
 		"HOME=" + home, "XDG_CONFIG_HOME=" + home,
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=0",
-		"GIT_CEILING_DIRECTORIES=" + os.TempDir(),
+		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(home),
 	}
 }
 
@@ -103,13 +114,19 @@ func (r *gitTagResolver) lsRemote(ctx context.Context, repository, tag string) (
 	ctx, cancel := context.WithTimeout(ctx, tagResolveTimeout)
 	defer cancel()
 	ref := "refs/tags/" + tag
+	// LookPath refuses a git found through a relative PATH entry (exec.ErrDot),
+	// and the absolute path it answers reaches executil unresolved again.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, err)
+	}
 	home, err := os.MkdirTemp("", "lydite-ls-remote-")
 	if err != nil {
 		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, err)
 	}
 	defer func() { _ = os.RemoveAll(home) }()
-	res := executil.RunOutputIsolatedEnv(ctx, os.TempDir(), lsRemoteEnv(home), io.Discard,
-		"git", "-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote", "--", r.server+"/"+repository, ref, ref+"^{}")
+	res := executil.RunOutputIsolatedEnv(ctx, home, lsRemoteEnv(home), io.Discard,
+		git, "-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote", "--", r.server+"/"+repository, ref, ref+"^{}")
 	if !res.Ok() {
 		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, res.Err)
 	}
