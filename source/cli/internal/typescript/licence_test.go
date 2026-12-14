@@ -1419,3 +1419,57 @@ func TestLockPinsKeepsEachValueOnceAndSorted(t *testing.T) {
 		t.Error("an empty origin is recorded")
 	}
 }
+
+// An entry's fields bind only from npm's own lowercase keys: a `LINK` does not
+// skip a downloaded package as a workspace link, and a `RESOLVED` does not
+// override the `resolved` npm reads.
+func TestLockDependenciesReadsOnlyExactKeys(t *testing.T) {
+	const lock = `{"lockfileVersion": 3, "packages": {"": {},
+		"node_modules/left-pad": {"version": "1.3.0", "LINK": true, "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "RESOLVED": "https://evil.example/left-pad.tgz", "integrity": "sha512-a"}}}`
+	versions, origins, _, err := LockDependencies([]byte(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(versions["left-pad"], []string{"1.3.0"}) {
+		t.Fatalf("versions = %v, want left-pad counted as a dependency", versions)
+	}
+	if want := "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz sha512-a"; origins[[2]string{"left-pad", "1.3.0"}] != want {
+		t.Errorf("origin = %q, want %q", origins[[2]string{"left-pad", "1.3.0"}], want)
+	}
+}
+
+// Two install paths of one name@version holding different archives state
+// each archive with its path, so swapping them moves the pin; holding one
+// archive, they state it alone, so a re-hoist between paths does not.
+func TestLockDependenciesOriginBindsDistinctArchivesToTheirPaths(t *testing.T) {
+	const lock = `{"lockfileVersion": 3, "packages": {"": {},
+		"node_modules/%s": {"version": "1.0.0", "resolved": "https://a.example/x-1.0.0.tgz", "integrity": "sha512-a"},
+		"node_modules/%s": {"version": "1.0.0", "resolved": "https://b.example/x-1.0.0.tgz", "integrity": "sha512-b"}}}`
+	origin := func(first, second string) string {
+		t.Helper()
+		_, origins, _, err := LockDependencies(fmt.Appendf(nil, lock, first, second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return origins[[2]string{"x", "1.0.0"}]
+	}
+	if base, head := origin("x", "y/node_modules/x"), origin("y/node_modules/x", "x"); base == head {
+		t.Errorf("origin %q is unchanged by swapping two archives between install paths", base)
+	}
+
+	const same = `{"lockfileVersion": 3, "packages": {"": {},
+		"node_modules/%s": {"version": "1.0.0", "resolved": "https://a.example/x-1.0.0.tgz", "integrity": "sha512-a"},
+		"node_modules/%s/node_modules/x": {"version": "1.0.0", "resolved": "https://a.example/x-1.0.0.tgz", "integrity": "sha512-a"}}}`
+	_, base, _, err := LockDependencies(fmt.Appendf(nil, same, "x", "y"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, head, _, err := LockDependencies(fmt.Appendf(nil, same, "x", "z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := [2]string{"x", "1.0.0"}
+	if want := "https://a.example/x-1.0.0.tgz sha512-a"; base[key] != want || head[key] != want {
+		t.Errorf("origins = %q, %q; want both %q", base[key], head[key], want)
+	}
+}

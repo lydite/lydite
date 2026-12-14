@@ -73,6 +73,42 @@ type npmPackage struct {
 	PeerDependencies     map[string]string `json:"peerDependencies"`
 }
 
+// UnmarshalJSON binds each field from its exact key only. encoding/json's own
+// struct decoding matches keys case-insensitively, so `"LINK": true` would
+// skip a downloaded package as a workspace link and a `RESOLVED` would
+// override `resolved` — keys npm itself never reads.
+func (p *npmPackage) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*p = npmPackage{}
+	for _, f := range []struct {
+		key string
+		dst any
+	}{
+		{"version", &p.Version},
+		{"license", &p.License},
+		{"licenses", &p.Licenses},
+		{"link", &p.Link},
+		{"resolved", &p.Resolved},
+		{"integrity", &p.Integrity},
+		{"dependencies", &p.Dependencies},
+		{"devDependencies", &p.DevDependencies},
+		{"optionalDependencies", &p.OptionalDependencies},
+		{"peerDependencies", &p.PeerDependencies},
+	} {
+		raw, ok := fields[f.key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, f.dst); err != nil {
+			return fmt.Errorf("%s: %w", f.key, err)
+		}
+	}
+	return nil
+}
+
 // requires is every package name an entry depends on, sorted. Development
 // edges are included only when dev is set: they are what building the
 // component itself needs, and a package that depends on a workspace member
@@ -308,13 +344,30 @@ func LockDependencies(content []byte) (map[string][]string, map[[2]string]string
 	if lock.Packages == nil {
 		return nil, nil, nil, fmt.Errorf("%s states no packages map: lockfileVersion 1, whose top-level dependencies alone name its packages, is not read", npmLockFile)
 	}
-	pins := newLockPins()
+	type install struct{ path, origin, provenance string }
+	installs := map[[2]string][]install{}
 	for path, p := range lock.Packages {
 		name, ok := packageName(path)
 		if !ok || p.Link {
 			continue
 		}
-		pins.add(name, p.Version, strings.TrimSpace(p.Resolved+" "+p.Integrity), fetchProvenance(p.Resolved, name, p.Version))
+		key := [2]string{name, p.Version}
+		installs[key] = append(installs[key], install{path, strings.TrimSpace(p.Resolved + " " + p.Integrity), fetchProvenance(p.Resolved, name, p.Version)})
+	}
+	pins := newLockPins()
+	for key, entries := range installs {
+		// One origin across every install path is stated alone, so a re-hoist
+		// moving a copy between paths reads as no move. Two or more are each
+		// stated with their path, or swapping which path holds which archive
+		// would leave the set of origins, and so the pin, unchanged.
+		shared := !slices.ContainsFunc(entries, func(e install) bool { return e.origin != entries[0].origin })
+		for _, e := range entries {
+			origin := e.origin
+			if !shared {
+				origin = strings.TrimSpace(e.path + " " + e.origin)
+			}
+			pins.add(key[0], key[1], origin, e.provenance)
+		}
 	}
 	versions, origins, provenance := pins.result()
 	return versions, origins, provenance, nil
