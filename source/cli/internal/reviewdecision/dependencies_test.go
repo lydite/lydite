@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"lydite/lydite/internal/referral"
 )
@@ -346,5 +347,40 @@ func TestDecideAddsNothingForAReleaseManifestEdit(t *testing.T) {
 	}
 	if referral.Fingerprint(got.Decision.Uncovered, got.Decision.Disqualifications) != referral.Fingerprint(unread.Uncovered, unread.Disqualifications) {
 		t.Error("the release manifest edit moved the fingerprint")
+	}
+}
+
+// blockingTags answers only once its context is done, as a server that never
+// replies does.
+type blockingTags struct{ asked int }
+
+func (b *blockingTags) ResolveTag(ctx context.Context, _, _ string) (string, error) {
+	b.asked++
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// Every tag resolution in one call shares a single budget: once it is spent a
+// later pair fails at once and its pin is unmeasured.
+func TestMeasureDependenciesBoundsAllTagResolutionsByOneBudget(t *testing.T) {
+	old := tagResolutionBudget
+	tagResolutionBudget = time.Second
+	t.Cleanup(func() { tagResolutionBudget = old })
+
+	dir, baseSHA := repo(t,
+		map[string]string{".github/workflows/ci.yml": ciWorkflow(pinnedA+" # v5.0.0", "make")},
+		map[string]string{".github/workflows/ci.yml": ciWorkflow(pinnedB+" # v5.0.1", "make")})
+	tags := &blockingTags{}
+
+	start := time.Now()
+	got := measureDependencies(context.Background(), dir, baseSHA, []string{".github/workflows/ci.yml"}, tags)
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("took %v, want the budget to end it", elapsed)
+	}
+	if len(got) != 1 || got[0].Unmeasured == "" || got[0].UsesOnly {
+		t.Errorf("measureDependencies = %+v, want an unmeasured pin", got)
+	}
+	if tags.asked < 1 {
+		t.Errorf("resolver asked %d times, want at least once", tags.asked)
 	}
 }

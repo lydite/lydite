@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/executil"
@@ -45,6 +46,12 @@ type ManifestDelta struct {
 	NotVersionOnly string
 }
 
+// tagResolutionBudget bounds every tag resolution one measureDependencies call
+// makes, together. Each lookup is bounded on its own, but the files resolve one
+// after another, so a server that answers slowly would otherwise cost the per-call
+// bound once per distinct (repository, tag) pair. A var so a test can shrink it.
+var tagResolutionBudget = 2 * time.Minute
+
 // measureDependencies compares the packages every dependency manifest the
 // change touches pins at the merge-base against the ones it pins at HEAD.
 //
@@ -59,8 +66,11 @@ type ManifestDelta struct {
 // one question.
 //
 // tags resolves the tag a SHA-pinned action's comment names, and is nil where
-// nothing can: every such pin is then unmeasured.
+// nothing can: every such pin is then unmeasured. Once tagResolutionBudget is
+// spent every later lookup fails, so its pin is unmeasured too.
 func measureDependencies(ctx context.Context, dir, base string, paths []string, tags TagResolver) []ManifestDelta {
+	ctx, cancel := context.WithTimeout(ctx, tagResolutionBudget)
+	defer cancel()
 	resolve := tagResolver(ctx, tags)
 	var out []ManifestDelta
 	var declaring []int
