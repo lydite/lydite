@@ -68,8 +68,18 @@ func (r *gitTagResolver) ResolveTag(ctx context.Context, repository, tag string)
 	return a.sha, a.err
 }
 
+// inheritedNetworkEnv names the only variables an ls-remote child takes from
+// this process besides PATH: the proxy and certificate-authority settings a
+// runner behind an egress proxy or a private CA needs for any lookup to reach
+// the host at all. None of them carries a credential the server accepts.
+var inheritedNetworkEnv = []string{
+	"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "CURL_CA_BUNDLE",
+}
+
 // lsRemoteEnv is the whole of an ls-remote child's environment: the absolute
-// entries of this process's PATH and nothing else it holds. An empty or
+// entries of this process's PATH, the proxy and CA settings
+// inheritedNetworkEnv names when set and non-empty, and nothing else it holds. An empty or
 // relative entry is dropped, because a child resolves it against its own
 // working directory, where a planted `git` would run in place of the real one.
 // No credential of any kind is offered. git runs in home, an empty directory
@@ -79,7 +89,7 @@ func (r *gitTagResolver) ResolveTag(ctx context.Context, repository, tag string)
 // persisted (actions/checkout writes an http.extraheader carrying the job's
 // token) is never read; a helper and an extra header are also cleared on the
 // command line, and nothing can prompt, so a private repository fails rather
-// than waiting on an answer nobody gives. Nothing is inherited, so neither
+// than waiting on an answer nobody gives. Nothing else is inherited, so neither
 // GIT_CONFIG_PARAMETERS — command-scope settings a parent git exported, a url
 // rewrite or a url-scoped header among them — nor a credential variable
 // reaches the child. HOME and XDG_CONFIG_HOME name home too, because libcurl
@@ -91,13 +101,19 @@ func lsRemoteEnv(home string) []string {
 			path = append(path, entry)
 		}
 	}
-	return []string{
+	env := []string{
 		"PATH=" + strings.Join(path, string(os.PathListSeparator)),
 		"HOME=" + home, "XDG_CONFIG_HOME=" + home,
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=0",
 		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(home),
 	}
+	for _, name := range inheritedNetworkEnv {
+		if value := os.Getenv(name); value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
 }
 
 // lsRemote asks the host for the tag and its peeled form. An annotated tag's

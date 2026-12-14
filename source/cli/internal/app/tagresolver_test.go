@@ -161,8 +161,10 @@ func TestATagIsResolvedOutsideARepositoryHoldingTheTemporaryDirectory(t *testing
 	}
 }
 
-// The child's environment holds PATH and the lookup's own settings, never a
-// variable this process holds, and its HOME is the directory it is given — so
+// The child's environment holds PATH, the proxy and CA settings this process
+// holds, unchanged, and the lookup's own settings — never any other variable
+// this process holds, a token or a parent git's command-scope configuration
+// among them — and its HOME is the directory it is given — so
 // a .netrc under this process's HOME is never one libcurl reads. Its PATH holds
 // only absolute entries, since the child resolves a relative or empty one
 // against its own working directory, and its ceiling is home's parent, so
@@ -172,10 +174,21 @@ func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
 	t.Setenv("PATH", "rel:/usr/bin::/bin")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader'='Authorization: x'")
 	t.Setenv("GITHUB_TOKEN", "leaked-if-this-test-fails")
+	for _, name := range inheritedNetworkEnv {
+		t.Setenv(name, "")
+	}
+	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/private-ca.pem")
 	home := t.TempDir()
+	inherited := map[string]bool{}
 	for _, kv := range lsRemoteEnv(home) {
 		key, value, _ := strings.Cut(kv, "=")
 		switch key {
+		case "HTTPS_PROXY", "SSL_CERT_FILE":
+			if want := os.Getenv(key); value != want {
+				t.Errorf("%s = %q, want this process's %q", key, value, want)
+			}
+			inherited[key] = true
 		case "HOME", "XDG_CONFIG_HOME":
 			if value != home {
 				t.Errorf("%s = %q, want the given %q", key, value, home)
@@ -192,5 +205,8 @@ func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
 		default:
 			t.Errorf("the child's environment carries %s", kv)
 		}
+	}
+	if !inherited["HTTPS_PROXY"] || !inherited["SSL_CERT_FILE"] {
+		t.Errorf("inherited = %v, want HTTPS_PROXY and SSL_CERT_FILE", inherited)
 	}
 }
