@@ -194,3 +194,28 @@ func TestRequirementsDependenciesRefusesALineBreakPipCountsDifferently(t *testin
 		t.Errorf("versions = %v, err = %v, want the CRLF file read", versions, err)
 	}
 }
+
+// pip decodes a requirements file before splitting it into lines, so a file
+// it would decode as anything but UTF-8 is refused: latin-1's 0x85 is a line
+// break to pip that ends the comment ahead of an index option.
+func TestRequirementsDependenciesRefusesAnEncodingPipDecodesDifferently(t *testing.T) {
+	for name, content := range map[string]string{
+		"a declared latin-1":   "# -*- coding: latin-1 -*-\nrequests==2.32.3\n# x\x85--index-url https://attacker.example/simple\n",
+		"a second-line coding": "#!/usr/bin/env pip\n# coding=cp1252\nrequests==2.32.3\n",
+		"invalid UTF-8":        "requests==2.32.3\n# \xff\n",
+		"a UTF-16 mark":        "\xff\xfer\x00",
+		"a UTF-32 mark":        "\x00\x00\xfe\xffr",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if versions, _, err := RequirementsDependencies([]byte(content)); err == nil {
+				t.Fatalf("extracted %v", versions)
+			}
+		})
+	}
+	for _, declared := range []string{"# -*- coding: utf-8 -*-", "# coding=UTF_8", "# vim: set fileencoding=ascii :"} {
+		versions, _, err := RequirementsDependencies([]byte(declared + "\nrequests==2.32.3\n"))
+		if err != nil || !slices.Equal(versions["requests"], []string{"2.32.3"}) {
+			t.Errorf("%s: versions = %v, err = %v, want the file read", declared, versions, err)
+		}
+	}
+}

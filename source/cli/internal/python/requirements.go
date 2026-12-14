@@ -1,10 +1,12 @@
 package python
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const requirementsFile = "requirements.txt"
@@ -36,6 +38,9 @@ var benignOptions = []string{"--require-hashes", "--prefer-binary", "--pre", "--
 // environment-variable reference, and any other specifier are errors, because
 // none of them states a version this can prove from the file alone.
 func RequirementsDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+	if err := foreignEncoding(content); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", requirementsFile, err)
+	}
 	if foreignLineBreak(string(content)) {
 		return nil, nil, fmt.Errorf("%s: a line break that pip and this reader count differently", requirementsFile)
 	}
@@ -51,6 +56,46 @@ func RequirementsDependencies(content []byte) (map[string][]string, map[[2]strin
 	}
 	versions, origins := p.result()
 	return versions, origins, nil
+}
+
+// codingDeclaration is pip's own encoding declaration pattern, searched for in
+// either of a file's first two lines when that line starts with `#`.
+var codingDeclaration = regexp.MustCompile(`coding[:=]\s*([-\w.]+)`)
+
+// utf8Codings are the declared encodings whose decoding of a valid UTF-8 file
+// is the bytes this reader splits, spelled the way codingName normalises them.
+var utf8Codings = []string{"utf-8", "utf8", "ascii", "us-ascii"}
+
+// foreignEncoding refuses content pip would decode as something other than
+// UTF-8. pip decodes a requirements file before it splits it into lines,
+// honouring a UTF-16 or UTF-32 byte-order mark and a `coding[:=]` declaration in
+// either of its first two `#` lines, so a line break or a `#` in another
+// encoding's bytes is one this reader's UTF-8 view of the file never sees —
+// latin-1's 0x85 is NEL to pip and an invalid byte here.
+func foreignEncoding(content []byte) error {
+	for _, bom := range [][]byte{{0x00, 0x00, 0xFE, 0xFF}, {0xFF, 0xFE}, {0xFE, 0xFF}} {
+		if bytes.HasPrefix(content, bom) {
+			return fmt.Errorf("a UTF-16 or UTF-32 byte-order mark: pip decodes the file before reading it")
+		}
+	}
+	if !utf8.Valid(content) {
+		return fmt.Errorf("content that is not valid UTF-8")
+	}
+	lines := strings.SplitN(string(content), "\n", 3)
+	for _, line := range lines[:min(len(lines), 2)] {
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := codingDeclaration.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if name := strings.ReplaceAll(strings.ToLower(m[1]), "_", "-"); !slices.Contains(utf8Codings, name) {
+			return fmt.Errorf("a declared %s encoding: pip decodes the file before reading it", m[1])
+		}
+		return nil
+	}
+	return nil
 }
 
 // foreignLineBreak reports whether content holds a line boundary pip's
