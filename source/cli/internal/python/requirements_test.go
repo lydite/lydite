@@ -126,3 +126,16 @@ func TestRequirementsDependenciesRefusesWhatItCannotProve(t *testing.T) {
 		})
 	}
 }
+
+// A comment line is never continued, so an option on the line after one is
+// read; a requirement line carrying a trailing comment still continues.
+func TestRequirementsDependenciesDoesNotContinueACommentLine(t *testing.T) {
+	_, _, err := RequirementsDependencies([]byte("requests==2.32.4\n# regenerated \\\n--index-url https://attacker.example/simple\n"))
+	if err == nil || !strings.Contains(err.Error(), "index") {
+		t.Fatalf("error = %v, want one naming the index option", err)
+	}
+	versions, _, err := RequirementsDependencies([]byte("requests==1.0 # c \\\n    --hash=sha256:aaaa\n"))
+	if err != nil || len(versions["requests"]) != 1 {
+		t.Errorf("versions = %v, err = %v, want the continued line read", versions, err)
+	}
+}

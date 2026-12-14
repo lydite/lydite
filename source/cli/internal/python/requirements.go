@@ -54,7 +54,9 @@ type logicalLine struct {
 }
 
 // logicalLines is content with every `\`-continued line joined onto the one
-// it continues, each numbered by the physical line it starts on.
+// it continues, each numbered by the physical line it starts on. A line whose
+// first non-blank character is `#` is a comment pip never continues, so it
+// ends the logical line whether or not it ends in `\`.
 func logicalLines(content string) []logicalLine {
 	var out []logicalLine
 	var cur strings.Builder
@@ -64,7 +66,7 @@ func logicalLines(content string) []logicalLine {
 		if cur.Len() == 0 {
 			start = i + 1
 		}
-		if strings.HasSuffix(line, `\`) {
+		if strings.HasSuffix(line, `\`) && !strings.HasPrefix(strings.TrimSpace(line), "#") {
 			cur.WriteString(strings.TrimSuffix(line, `\`) + " ")
 			continue
 		}
