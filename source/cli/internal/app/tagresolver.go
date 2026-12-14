@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -79,11 +80,19 @@ func (r *gitTagResolver) lsRemote(ctx context.Context, repository, tag string) (
 	ctx, cancel := context.WithTimeout(ctx, tagResolveTimeout)
 	defer cancel()
 	ref := "refs/tags/" + tag
-	// No credential of any kind is offered: a helper is switched off and
-	// nothing can prompt for one, so a private repository fails rather than
-	// waiting on an answer nobody gives.
-	res := executil.RunOutputBounded(ctx, "", []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="}, io.Discard, 0,
-		"git", "-c", "credential.helper=", "ls-remote", "--", r.server+"/"+repository, ref, ref+"^{}")
+	// No credential of any kind is offered. git runs in a directory that is no
+	// repository, with the system and global configuration switched off, so a
+	// header or helper the checkout persisted (actions/checkout writes an
+	// http.extraheader carrying the job's token) is never read; a helper and
+	// an extra header are also cleared outright, and nothing can prompt, so a
+	// private repository fails rather than waiting on an answer nobody gives.
+	env := []string{
+		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=0",
+		"GIT_DIR=", "GIT_CEILING_DIRECTORIES=" + os.TempDir(),
+	}
+	res := executil.RunOutputBounded(ctx, os.TempDir(), env, io.Discard, 0,
+		"git", "-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote", "--", r.server+"/"+repository, ref, ref+"^{}")
 	if !res.Ok() {
 		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, res.Err)
 	}

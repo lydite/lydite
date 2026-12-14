@@ -95,3 +95,30 @@ func TestAnEmptyServerIsGitHub(t *testing.T) {
 		t.Errorf("server = %q", got)
 	}
 }
+
+// Neither the working directory's repository configuration nor the global
+// configuration is read: both redirect the server's URL to a place with no
+// tags, and the resolution is unaffected.
+func TestATagIsResolvedWithoutReadingAnyGitConfiguration(t *testing.T) {
+	server, commit, _ := tagServer(t)
+	nowhere := "file://" + t.TempDir() + "/"
+
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "config", "url."+nowhere+".insteadOf", server+"/").CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[url \""+nowhere+"\"]\n\tinsteadOf = "+server+"/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Chdir(repo)
+
+	sha, err := newTagResolver(server).ResolveTag(context.Background(), "o/r", "v1.0.0")
+	if err != nil || sha != commit {
+		t.Errorf("resolved %q, %v; want %s with no git configuration read", sha, err, commit)
+	}
+}
