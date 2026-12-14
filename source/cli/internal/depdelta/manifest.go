@@ -12,9 +12,10 @@ const (
 	EcosystemNone Ecosystem = ""
 	// EcosystemGo is `go.mod` and `go.sum`.
 	EcosystemGo Ecosystem = "go"
-	// EcosystemCargo is `Cargo.lock`.
+	// EcosystemCargo is `Cargo.lock` and `Cargo.toml`.
 	EcosystemCargo Ecosystem = "cargo"
-	// EcosystemNPM is `package-lock.json`.
+	// EcosystemNPM is `package-lock.json` and `package.json`, whose
+	// requirements any of the npm, pnpm and yarn lockfiles may resolve.
 	EcosystemNPM Ecosystem = "npm"
 	// EcosystemYarn is `yarn.lock`, in either of its two incompatible
 	// formats: yarn 1's own line format and berry's YAML.
@@ -22,7 +23,8 @@ const (
 	// EcosystemPnpm is `pnpm-lock.yaml`, read at lockfile version 9.
 	EcosystemPnpm Ecosystem = "pnpm"
 	// EcosystemPip is Python's: `requirements.txt` read for its exact `==`
-	// pins, and the `poetry.lock`, `uv.lock` and `Pipfile.lock` lockfiles.
+	// pins, the `poetry.lock`, `uv.lock` and `Pipfile.lock` lockfiles, and
+	// the requirements `pyproject.toml` declares.
 	EcosystemPip Ecosystem = "pip"
 	// EcosystemActions is GitHub Actions: the `uses:` references a workflow
 	// or an action's own metadata file names.
@@ -51,6 +53,12 @@ const (
 	ManifestPoetryLock   Manifest = "poetry.lock"
 	ManifestUvLock       Manifest = "uv.lock"
 	ManifestPipfileLock  Manifest = "Pipfile.lock"
+	// ManifestPackageJSON, ManifestCargoToml and ManifestPyproject declare
+	// requirements rather than pin versions, and are compared by
+	// CompareDeclared (see Declares).
+	ManifestPackageJSON Manifest = "package.json"
+	ManifestCargoToml   Manifest = "Cargo.toml"
+	ManifestPyproject   Manifest = "pyproject.toml"
 	// ManifestActions is a workflow directly under `.github/workflows/`, or an
 	// `action.yml`/`action.yaml` anywhere in the tree. It is the one kind
 	// recognised by more than its base name, because a workflow's file name
@@ -76,6 +84,9 @@ var manifests = map[string]Manifest{
 	string(ManifestPoetryLock):   ManifestPoetryLock,
 	string(ManifestUvLock):       ManifestUvLock,
 	string(ManifestPipfileLock):  ManifestPipfileLock,
+	string(ManifestPackageJSON):  ManifestPackageJSON,
+	string(ManifestCargoToml):    ManifestCargoToml,
+	string(ManifestPyproject):    ManifestPyproject,
 }
 
 // Detect is the manifest a repository-root-relative path names, and
@@ -101,15 +112,15 @@ func (m Manifest) Ecosystem() Ecosystem {
 	switch m {
 	case ManifestGoMod, ManifestGoSum:
 		return EcosystemGo
-	case ManifestCargoLock:
+	case ManifestCargoLock, ManifestCargoToml:
 		return EcosystemCargo
-	case ManifestNPMLock:
+	case ManifestNPMLock, ManifestPackageJSON:
 		return EcosystemNPM
 	case ManifestYarnLock:
 		return EcosystemYarn
 	case ManifestPnpmLock:
 		return EcosystemPnpm
-	case ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock:
+	case ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestPyproject:
 		return EcosystemPip
 	case ManifestActions:
 		return EcosystemActions
@@ -125,10 +136,24 @@ func (m Manifest) Ecosystem() Ecosystem {
 // extracted sets: a reference's version is not readable off its own text alone
 // when it is a commit pin, and the lines the change touches decide whether the
 // file moved versions only.
+//
+// A manifest that Declares is not readable either: a requirement is not a
+// pinned version, so it has no set to extract.
 func (m Manifest) Readable() bool {
 	switch m {
 	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock,
 		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestActions:
+		return true
+	}
+	return false
+}
+
+// Declares reports whether this manifest states the requirements its
+// dependencies must meet rather than the versions they resolved to. Such a
+// manifest is compared by CompareDeclared, never by Extract.
+func (m Manifest) Declares() bool {
+	switch m {
+	case ManifestPackageJSON, ManifestCargoToml, ManifestPyproject:
 		return true
 	}
 	return false

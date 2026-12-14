@@ -3,6 +3,7 @@ package reviewdecision
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -117,5 +118,233 @@ func TestMeasureDependenciesDiffsAWorkflowFromASubdirectory(t *testing.T) {
 	got := measureDependencies(context.Background(), dir+"/source", base, []string{".github/workflows/ci.yml"}, nil)
 	if len(got) != 1 || got[0].Unmeasured != "" || !got[0].UsesOnly {
 		t.Errorf("measureDependencies = %+v, want a uses-only minor bump", got)
+	}
+}
+
+// ecosystem is one declaring manifest, the lockfile resolving it, and how
+// each spells a dependency pinned at a version.
+type ecosystem struct {
+	manifest, lockfile string
+	declare            func(name, requirement string) string
+	lock               func(pins map[string]string) string
+	name, other        string
+}
+
+var ecosystems = []ecosystem{
+	{
+		manifest: "package.json", lockfile: "package-lock.json",
+		declare: func(name, requirement string) string {
+			return `{"name": "web", "version": "1.0.0", "dependencies": {"` + name + `": "` + requirement + `"}}`
+		},
+		lock: func(pins map[string]string) string {
+			var entries []string
+			for name, v := range pins {
+				entries = append(entries, `"node_modules/`+name+`": {"version": "`+v+`", "resolved": "https://registry.npmjs.org/`+name+`/-/`+name+`-`+v+`.tgz"}`)
+			}
+			return `{"name": "web", "lockfileVersion": 3, "packages": {"": {"name": "web"}, ` + strings.Join(entries, ", ") + `}}`
+		},
+		name: "left-pad", other: "react",
+	},
+	{
+		manifest: "Cargo.toml", lockfile: "Cargo.lock",
+		declare: func(name, requirement string) string {
+			return "[package]\nname = \"probe\"\nversion = \"0.1.0\"\n\n[dependencies]\n" + name + " = \"" + requirement + "\"\n"
+		},
+		lock: func(pins map[string]string) string {
+			b := "version = 4\n"
+			for name, v := range pins {
+				b += "\n[[package]]\nname = \"" + name + "\"\nversion = \"" + v + "\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+			}
+			return b
+		},
+		name: "serde", other: "libc",
+	},
+	{
+		manifest: "pyproject.toml", lockfile: "poetry.lock",
+		declare: func(name, requirement string) string {
+			return "[project]\nname = \"probe\"\nversion = \"0.1.0\"\ndependencies = [\"" + name + requirement + "\"]\n"
+		},
+		lock: func(pins map[string]string) string {
+			var b string
+			for name, v := range pins {
+				b += "[[package]]\nname = \"" + name + "\"\nversion = \"" + v + "\"\ndescription = \"\"\noptional = false\npython-versions = \">=3.8\"\nfiles = []\n\n"
+			}
+			return b + "[metadata]\nlock-version = \"2.1\"\npython-versions = \"^3.12\"\ncontent-hash = \"0000\"\n"
+		},
+		name: "requests", other: "urllib3",
+	},
+}
+
+// requirement is the ecosystem's own spelling of a requirement on version.
+func (e ecosystem) requirement(op, version string) string {
+	if e.manifest == "pyproject.toml" && op == "" {
+		op = "=="
+	}
+	return op + version
+}
+
+// declaredOutcome decides a change and returns the declaring manifest's own
+// measurement, failing the test on any disqualification it carries.
+func declaredOutcome(t *testing.T, e ecosystem, manifest string, base, head map[string]string, exempt ...string) (Result, ManifestDelta) {
+	t.Helper()
+	base[referral.FileName] = bumpExemption(exempt...)
+	dir, sha := repo(t, base, head)
+	got, err := Decide(context.Background(), Input{Dir: dir, Base: sha, ScanEvidence: func() bool { return true }})
+	if err != nil {
+		t.Fatalf("%s: Decide: %v", e.manifest, err)
+	}
+	for _, dq := range got.Decision.Disqualifications {
+		if dq.Path == manifest {
+			t.Errorf("%s: disqualified %+v, want the manifest to add none", e.manifest, dq)
+		}
+	}
+	for _, m := range got.Dependencies {
+		if m.Path == manifest {
+			return got, m
+		}
+	}
+	t.Fatalf("%s: dependencies = %+v, want %s measured", e.manifest, got.Dependencies, manifest)
+	return got, ManifestDelta{}
+}
+
+// A Dependabot-shaped bump — the manifest's requirement and the lockfile's
+// pin moving together — clears a versions exemption covering both.
+func TestDecideClearsAVersionOnlyManifestBumpBesideItsLockfile(t *testing.T) {
+	for _, e := range ecosystems {
+		op := "^"
+		if e.manifest == "pyproject.toml" {
+			op = "=="
+		}
+		got, m := declaredOutcome(t, e, e.manifest,
+			map[string]string{e.manifest: e.declare(e.name, e.requirement(op, "1.2.0")), e.lockfile: e.lock(map[string]string{e.name: "1.2.0", e.other: "2.0.0"})},
+			map[string]string{e.manifest: e.declare(e.name, e.requirement(op, "1.3.0")), e.lockfile: e.lock(map[string]string{e.name: "1.3.0", e.other: "2.0.0"})},
+			e.manifest, e.lockfile)
+		if m.NotVersionOnly != "" || len(m.Delta.Changed) != 1 || m.Delta.Changed[0].Name != e.name {
+			t.Errorf("%s: measured %+v, want %s moved and version-only", e.manifest, m, e.name)
+		}
+		if got.Decision.Referred || got.Decision.Exemption != "dependency-bump" {
+			t.Errorf("%s: decision = %+v, want exempt under dependency-bump", e.manifest, got.Decision)
+		}
+	}
+}
+
+// A manifest edit that cannot be shown version-only leaves the versions
+// condition unmet and adds no disqualification: a range widening, a downgrade,
+// a requirement moving with a base lockfile the change does not edit, and a
+// lockfile that moves another package instead.
+func TestDecideHoldsAManifestEditThatIsNotVersionOnly(t *testing.T) {
+	for _, e := range ecosystems {
+		op := "~"
+		if e.manifest == "pyproject.toml" {
+			op = "=="
+		}
+		before := e.declare(e.name, e.requirement(op, "1.2.0"))
+		lock := e.lock(map[string]string{e.name: "1.2.0", e.other: "2.0.0"})
+		for name, c := range map[string]struct {
+			head map[string]string
+			want string
+		}{
+			"widening":  {map[string]string{e.manifest: e.declare(e.name, e.requirement(">=", "1.2.1"))}, "not one comparator"},
+			"downgrade": {map[string]string{e.manifest: e.declare(e.name, e.requirement(op, "1.1.0"))}, "moves down"},
+			"unedited lockfile": {map[string]string{e.manifest: e.declare(e.name, e.requirement(op, "1.2.1"))},
+				e.lockfile + " resolves it and the change does not edit it"},
+			"another package moved": {map[string]string{
+				e.manifest: e.declare(e.name, e.requirement(op, "1.2.1")),
+				e.lockfile: e.lock(map[string]string{e.name: "1.2.0", e.other: "2.0.1"}),
+			}, "does not move " + e.name},
+		} {
+			got, m := declaredOutcome(t, e, e.manifest, map[string]string{e.manifest: before, e.lockfile: lock}, c.head, e.manifest, e.lockfile)
+			if !strings.Contains(m.NotVersionOnly, c.want) {
+				t.Errorf("%s %s: not version-only = %q, want %q", e.manifest, name, m.NotVersionOnly, c.want)
+			}
+			if !got.Decision.Referred || len(got.Decision.Unsatisfied) != 1 {
+				t.Errorf("%s %s: decision = %+v, want the versions condition unmet", e.manifest, name, got.Decision)
+			}
+			for _, o := range got.Outcomes {
+				if o.Kind == KindDependencies && o.Manifest.Path == e.manifest {
+					t.Errorf("%s %s: rendered %+v, want no dependencies outcome", e.manifest, name, o)
+				}
+			}
+		}
+	}
+}
+
+// With no lockfile of its ecosystem at the base, a version-only manifest edit
+// is measured on its own requirements and clears.
+func TestDecideClearsAManifestBumpWithNoLockfile(t *testing.T) {
+	for _, e := range ecosystems {
+		got, m := declaredOutcome(t, e, e.manifest,
+			map[string]string{e.manifest: e.declare(e.name, e.requirement("", "1.2.0"))},
+			map[string]string{e.manifest: e.declare(e.name, e.requirement("", "1.2.1"))},
+			e.manifest)
+		if m.NotVersionOnly != "" || got.Decision.Referred {
+			t.Errorf("%s: measured %+v, decision %+v, want exempt", e.manifest, m, got.Decision)
+		}
+	}
+}
+
+// A workspace member's manifest is resolved by the lockfile at the nearest
+// ancestor holding one, which the change must edit too.
+func TestDecideResolvesAWorkspaceMemberAgainstItsRootLockfile(t *testing.T) {
+	e := ecosystems[0]
+	const member = "packages/api/package.json"
+	base := map[string]string{
+		"package.json": `{"name": "root", "workspaces": ["packages/*"]}`,
+		member:         e.declare(e.name, "^1.2.0"),
+		e.lockfile:     e.lock(map[string]string{e.name: "1.2.0"}),
+	}
+
+	_, m := declaredOutcome(t, e, member, base, map[string]string{member: e.declare(e.name, "^1.2.1")}, member)
+	if !strings.Contains(m.NotVersionOnly, e.lockfile+" resolves it") {
+		t.Errorf("root lockfile untouched: measured %+v, want it held to %s", m, e.lockfile)
+	}
+
+	got, m := declaredOutcome(t, e, member, base,
+		map[string]string{member: e.declare(e.name, "^1.2.1"), e.lockfile: e.lock(map[string]string{e.name: "1.2.1"})},
+		member, e.lockfile)
+	if m.NotVersionOnly != "" || got.Decision.Referred {
+		t.Errorf("root lockfile moved: measured %+v, decision %+v, want exempt", m, got.Decision)
+	}
+}
+
+// A release editing a package.json for something other than its dependencies
+// fails the versions condition and nothing else: its disqualifications and its
+// fingerprint are the ones the same change reaches with the manifest unread.
+func TestDecideAddsNothingForAReleaseManifestEdit(t *testing.T) {
+	e := ecosystems[0]
+	dir, base := repo(t,
+		map[string]string{e.manifest: e.declare(e.name, "^1.2.0"), e.lockfile: e.lock(map[string]string{e.name: "1.2.0"}), "go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"})},
+		map[string]string{e.manifest: strings.Replace(e.declare(e.name, "^1.2.0"), `"1.0.0"`, `"1.1.0"`, 1), "CHANGELOG.md": "1.1.0",
+			"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1", "example.com/new": "v1.0.0"})})
+	ctx := context.Background()
+	got, err := Decide(ctx, Input{Dir: dir, Base: base})
+	if err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	var others []ManifestDelta
+	for _, m := range got.Dependencies {
+		if m.Path == e.manifest {
+			if !strings.Contains(m.NotVersionOnly, "changes more") {
+				t.Errorf("measured %+v, want the release edit not version-only", m)
+			}
+			continue
+		}
+		others = append(others, m)
+	}
+	if versionsPatchAndMinor(got.Dependencies) {
+		t.Error("a release manifest edit met the versions condition")
+	}
+
+	file, change, err := read(ctx, dir, base)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	unread := referral.Decide(change, file, referral.Evidence{PatchAndMinor: true})
+	referDependencies(&unread, others)
+	if fmt.Sprint(got.Decision.Disqualifications) != fmt.Sprint(unread.Disqualifications) {
+		t.Errorf("disqualifications = %+v, want %+v", got.Decision.Disqualifications, unread.Disqualifications)
+	}
+	if referral.Fingerprint(got.Decision.Uncovered, got.Decision.Disqualifications) != referral.Fingerprint(unread.Uncovered, unread.Disqualifications) {
+		t.Error("the release manifest edit moved the fingerprint")
 	}
 }

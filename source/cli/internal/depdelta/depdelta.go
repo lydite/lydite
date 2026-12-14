@@ -15,7 +15,10 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Go, Cargo, npm, yarn, pnpm, pip and GitHub Actions have readers. Detect says
+// Go, Cargo, npm, yarn, pnpm, pip and GitHub Actions have readers. A
+// `package.json`, `Cargo.toml` or `pyproject.toml` declares requirements rather
+// than pins, and CompareDeclared answers only whether an edit to one moved the
+// versions of dependencies it already declares and nothing else. Detect says
 // which manifest a path is and Manifest.Readable says whether a reader exists
 // for it, so a caller can tell a manifest nothing here can parse from a path
 // that is no manifest at all. The two must reach different verdicts: a set
@@ -155,6 +158,9 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 	}
 	if m == ManifestNone {
 		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)
+	}
+	if m.Declares() {
+		return Set{}, fmt.Errorf("%s: %s declares requirements, not pins, and is compared by CompareDeclared", source, m)
 	}
 	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m)
 }

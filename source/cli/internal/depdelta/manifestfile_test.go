@@ -1,0 +1,134 @@
+package depdelta
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+const (
+	packageJSONBase = `{
+  "name": "web",
+  "version": "1.0.0",
+  "scripts": {"test": "vitest"},
+  "dependencies": {"left-pad": "^1.2.0", "react": "~18.2.0"},
+  "devDependencies": {"vitest": "1.6.0"},
+  "overrides": {"semver": "7.5.0"}
+}`
+	cargoTomlBase = `[package]
+name = "probe"
+version = "0.1.0"
+
+[dependencies]
+serde = "1.0.200"
+tokio = { version = "~1.37.0", features = ["rt"] }
+renamed = { package = "rand", version = "=1.8.5" }
+local = { path = "../local" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "^0.2.150"
+
+[workspace.dependencies]
+anyhow = "1.0.80"
+`
+	pyprojectBase = `[project]
+name = "probe"
+version = "0.1.0"
+dependencies = ["Requests[socks]==2.32.3 ; python_version >= '3.9'", "rich~=13.7"]
+
+[project.optional-dependencies]
+dev = ["pytest==8.2.0"]
+
+[tool.poetry.dependencies]
+python = "^3.9"
+Flask = "^3.0.0"
+click = { version = "8.1.7", optional = true }
+`
+)
+
+// declaredDelta is CompareDeclared over base and base with each pair of
+// replacements applied.
+func declaredDelta(m Manifest, base string, replacements ...string) (Delta, error) {
+	return CompareDeclared(m, []byte(base), []byte(strings.NewReplacer(replacements...).Replace(base)))
+}
+
+// A version-only edit moves each requirement it touches, by the name its
+// lockfile records, with the operator stripped.
+func TestCompareDeclaredMeasuresAVersionOnlyEdit(t *testing.T) {
+	for name, c := range map[string]struct {
+		m            Manifest
+		base         string
+		replacements []string
+		want         []string
+	}{
+		"package.json": {ManifestPackageJSON, packageJSONBase,
+			[]string{`"^1.2.0"`, `"^1.3.0"`, `"1.6.0"`, `"1.6.1"`},
+			[]string{"left-pad 1.2.0 -> 1.3.0", "vitest 1.6.0 -> 1.6.1"}},
+		"Cargo.toml": {ManifestCargoToml, cargoTomlBase,
+			[]string{`"1.0.200"`, `"^1.0.201"`, `"=1.8.5"`, `"=1.8.6"`, `"~1.37.0"`, `"~1.37.1"`, `"1.0.80"`, `"1.0.81"`},
+			[]string{"anyhow 1.0.80 -> 1.0.81", "rand 1.8.5 -> 1.8.6", "serde 1.0.200 -> 1.0.201", "tokio 1.37.0 -> 1.37.1"}},
+		"pyproject.toml": {ManifestPyproject, pyprojectBase,
+			[]string{"==2.32.3", "==2.32.4", "^3.0.0", "^3.0.3", `"8.1.7"`, `"8.1.8"`},
+			[]string{"click 8.1.7 -> 8.1.8", "flask 3.0.0 -> 3.0.3", "requests 2.32.3 -> 2.32.4"}},
+		"reformatted": {ManifestPackageJSON, packageJSONBase,
+			[]string{"\n  ", " "}, nil},
+	} {
+		d, err := declaredDelta(c.m, c.base, c.replacements...)
+		if err != nil {
+			t.Errorf("%s: CompareDeclared: %v", name, err)
+			continue
+		}
+		if got := changed(d); fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%s: changed = %v, want %v", name, got, c.want)
+		}
+		if len(d.Added) > 0 || len(d.Removed) > 0 {
+			t.Errorf("%s: delta = %+v, want no additions or removals", name, d)
+		}
+	}
+}
+
+// Anything but a single-comparator version moving up within one operator is
+// not version-only: a widening, a downgrade, a loose or compound requirement,
+// an operator change, and any other edit to the file.
+func TestCompareDeclaredRefusesAnythingButAVersionOnlyEdit(t *testing.T) {
+	for name, c := range map[string]struct {
+		m            Manifest
+		base         string
+		replacements []string
+		want         string
+	}{
+		"npm widening":          {ManifestPackageJSON, packageJSONBase, []string{`"^1.2.0"`, `">=1.2.1"`}, "not one comparator"},
+		"npm downgrade":         {ManifestPackageJSON, packageJSONBase, []string{`"~18.2.0"`, `"~18.1.0"`}, "moves down"},
+		"npm operator":          {ManifestPackageJSON, packageJSONBase, []string{`"~18.2.0"`, `"^18.2.1"`}, "different operator"},
+		"npm compound":          {ManifestPackageJSON, packageJSONBase, []string{`"^1.2.0"`, `"^1.2.0 || ^2.0.0"`}, "not one comparator"},
+		"npm wildcard":          {ManifestPackageJSON, packageJSONBase, []string{`"^1.2.0"`, `"1.x"`}, "not one comparator"},
+		"npm tag":               {ManifestPackageJSON, packageJSONBase, []string{`"^1.2.0"`, `"latest"`}, "not one comparator"},
+		"npm workspace":         {ManifestPackageJSON, packageJSONBase, []string{`"^1.2.0"`, `"workspace:^1.2.1"`}, "not one comparator"},
+		"npm script":            {ManifestPackageJSON, packageJSONBase, []string{`"vitest"}`, `"vitest run"}`}, "changes more"},
+		"npm new key":           {ManifestPackageJSON, packageJSONBase, []string{`"name": "web",`, `"name": "web", "private": true,`}, "changes more"},
+		"npm own version":       {ManifestPackageJSON, packageJSONBase, []string{`"version": "1.0.0"`, `"version": "1.0.1"`}, "changes more"},
+		"npm added dependency":  {ManifestPackageJSON, packageJSONBase, []string{`"react"`, `"lodash": "^4.0.0", "react"`}, "changes more"},
+		"npm moved table":       {ManifestPackageJSON, packageJSONBase, []string{`"devDependencies"`, `"peerDependencies"`}, "changes more"},
+		"npm override":          {ManifestPackageJSON, packageJSONBase, []string{`"7.5.0"`, `"7.5.1"`}, "changes more"},
+		"cargo widening":        {ManifestCargoToml, cargoTomlBase, []string{`"1.0.200"`, `">=1.0.201"`}, "not one comparator"},
+		"cargo comma set":       {ManifestCargoToml, cargoTomlBase, []string{`"1.0.200"`, `"1.0.201, <2"`}, "not one comparator"},
+		"cargo downgrade":       {ManifestCargoToml, cargoTomlBase, []string{`"^0.2.150"`, `"^0.2.149"`}, "moves down"},
+		"cargo feature":         {ManifestCargoToml, cargoTomlBase, []string{`["rt"]`, `["rt", "net"]`}, "changes more"},
+		"cargo git":             {ManifestCargoToml, cargoTomlBase, []string{`path = "../local"`, `git = "https://example.com/local"`}, "changes more"},
+		"cargo own version":     {ManifestCargoToml, cargoTomlBase, []string{`version = "0.1.0"`, `version = "0.2.0"`}, "changes more"},
+		"pip widening":          {ManifestPyproject, pyprojectBase, []string{"==8.2.0", ">=8.2.1"}, "not one comparator"},
+		"pip compound":          {ManifestPyproject, pyprojectBase, []string{"~=13.7", "~=13.8,<14"}, "not one comparator"},
+		"pip pep440":            {ManifestPyproject, pyprojectBase, []string{"==8.2.0", "==8.2.1rc1"}, "not one comparator"},
+		"pip marker":            {ManifestPyproject, pyprojectBase, []string{"'3.9'", "'3.10'"}, "changes more"},
+		"pip extras":            {ManifestPyproject, pyprojectBase, []string{"[socks]", "[socks,security]"}, "changes more"},
+		"pip downgrade":         {ManifestPyproject, pyprojectBase, []string{"^3.0.0", "^2.9.0"}, "moves down"},
+		"poetry python":         {ManifestPyproject, pyprojectBase, []string{`"^3.9"`, `"^3.10"`}, "changes more"},
+		"pip added requirement": {ManifestPyproject, pyprojectBase, []string{`"rich~=13.7"`, `"rich~=13.7", "httpx==0.27.0"`}, "changes more"},
+		"pip unparseable":       {ManifestPyproject, pyprojectBase, []string{"[project]", "[project"}, "at HEAD"},
+	} {
+		d, err := declaredDelta(c.m, c.base, c.replacements...)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: CompareDeclared = %v, %v, want an error containing %q", name, changed(d), err, c.want)
+		}
+	}
+}

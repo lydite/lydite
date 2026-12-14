@@ -49,7 +49,9 @@ const (
 	KindAPISurface Kind = "api-surface"
 	// KindDependencies is one manifest that was compared and added nothing;
 	// its data is Manifest and Base. A manifest that added a package, or could
-	// not be measured, is a disqualification instead.
+	// not be measured, is a disqualification instead, and a declaring manifest
+	// whose edit is not version-only is no outcome at all: nothing compared
+	// what it added.
 	KindDependencies Kind = "dependencies"
 	// KindBundling is the exemptions file changed alongside other paths; its
 	// data is Bundled.
@@ -113,7 +115,7 @@ func outcomes(base, declared string, surfaces []contract.SurfaceComparison, delt
 		out = append(out, Outcome{Kind: KindAPISurface, Status: status, Base: base, Surface: res})
 	}
 	for _, m := range deltas {
-		if m.Unmeasured != "" || len(m.Delta.Added) > 0 {
+		if m.Unmeasured != "" || m.NotVersionOnly != "" || len(m.Delta.Added) > 0 {
 			continue
 		}
 		out = append(out, Outcome{Kind: KindDependencies, Status: StatusPass, Base: base, Manifest: m})

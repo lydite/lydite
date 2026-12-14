@@ -3,6 +3,7 @@ package reviewdecision
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 
 	"lydite/lydite/internal/depdelta"
@@ -34,6 +35,14 @@ type ManifestDelta struct {
 	// version that moved by a patch or a minor. False for every other
 	// manifest.
 	UsesOnly bool
+	// NotVersionOnly is why an edit to a `package.json`, `Cargo.toml` or
+	// `pyproject.toml` is not provably version-only, and empty when it is and
+	// for every other manifest. It fails the versions condition and nothing
+	// else: it is no disqualification and no fingerprint input, so a change
+	// editing one for any other reason — the package's own version, a script —
+	// is referred or exempted on everything else it does, as though the
+	// manifest had not been read.
+	NotVersionOnly string
 }
 
 // measureDependencies compares the packages every dependency manifest the
@@ -54,6 +63,7 @@ type ManifestDelta struct {
 func measureDependencies(ctx context.Context, dir, base string, paths []string, tags TagResolver) []ManifestDelta {
 	resolve := tagResolver(ctx, tags)
 	var out []ManifestDelta
+	var declaring []int
 	seen := map[string]bool{}
 	for _, p := range paths {
 		m := depdelta.Detect(p)
@@ -68,6 +78,13 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string, 
 			out = append(out, measureActions(ctx, dir, base, p, resolve))
 			continue
 		}
+		// A declaring manifest is measured once every lockfile is, since its
+		// moves are checked against what those lockfiles measured.
+		if m.Declares() {
+			declaring = append(declaring, len(out))
+			out = append(out, ManifestDelta{Path: p})
+			continue
+		}
 		baseSet, err := dependenciesAt(ctx, dir, base, p, m, short(base))
 		if err != nil {
 			out = append(out, ManifestDelta{Path: p, Unmeasured: err.Error()})
@@ -80,7 +97,96 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string, 
 		}
 		out = append(out, ManifestDelta{Path: p, Delta: depdelta.Compare(baseSet, headSet)})
 	}
+	for _, i := range declaring {
+		out[i] = measureDeclared(ctx, dir, base, out[i].Path, out)
+	}
 	return out
+}
+
+// lockfilesFor is every lockfile that resolves the requirements a declaring
+// manifest states.
+var lockfilesFor = map[depdelta.Manifest][]depdelta.Manifest{
+	depdelta.ManifestPackageJSON: {depdelta.ManifestNPMLock, depdelta.ManifestPnpmLock, depdelta.ManifestYarnLock},
+	depdelta.ManifestCargoToml:   {depdelta.ManifestCargoLock},
+	depdelta.ManifestPyproject:   {depdelta.ManifestPoetryLock, depdelta.ManifestUvLock},
+}
+
+// measureDeclared compares the requirements one `package.json`, `Cargo.toml`
+// or `pyproject.toml` declares at the merge-base against the ones it declares
+// at HEAD, given every lockfile measured already.
+//
+// A version-only edit is held to the lockfile that resolves it, when the base
+// has one: the nearest directory, from the manifest's own up to the
+// repository root, holding a lockfile of its ecosystem at the base, and every
+// such lockfile there. Each must be edited by the change, measured, and move
+// every package whose requirement moved. A requirement moving with no
+// resolution moving beside it says nothing about what installs, and the
+// versions condition is about what installs.
+func measureDeclared(ctx context.Context, dir, base, p string, measured []ManifestDelta) ManifestDelta {
+	var sides [2][]byte
+	for i, rev := range []string{base, "HEAD"} {
+		content, present, err := showAtRevision(ctx, dir, rev, p)
+		if err != nil {
+			return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+		}
+		if !present {
+			return ManifestDelta{Path: p, NotVersionOnly: "is not present at both sides"}
+		}
+		sides[i] = content
+	}
+	m := depdelta.Detect(p)
+	delta, err := depdelta.CompareDeclared(m, sides[0], sides[1])
+	if err != nil {
+		return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+	}
+	if len(delta.Changed) == 0 {
+		return ManifestDelta{Path: p, Delta: delta}
+	}
+	for d := path.Dir(p); ; d = path.Dir(d) {
+		var found bool
+		for _, lock := range lockfilesFor[m] {
+			lp := path.Join(d, string(lock))
+			_, present, err := showAtRevision(ctx, dir, base, lp)
+			if err != nil {
+				return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+			}
+			if !present {
+				continue
+			}
+			found = true
+			if reason := resolvedBy(delta, lp, measured); reason != "" {
+				return ManifestDelta{Path: p, NotVersionOnly: reason}
+			}
+		}
+		if found || d == "." {
+			break
+		}
+	}
+	return ManifestDelta{Path: p, Delta: delta}
+}
+
+// resolvedBy is why the lockfile at lp does not account for every package
+// delta moved, and empty when it does.
+func resolvedBy(delta depdelta.Delta, lp string, measured []ManifestDelta) string {
+	for _, l := range measured {
+		if l.Path != lp {
+			continue
+		}
+		if l.Unmeasured != "" {
+			return lp + " resolves it and was not measured"
+		}
+		moved := map[string]bool{}
+		for _, c := range l.Delta.Changed {
+			moved[c.Name] = true
+		}
+		for _, c := range delta.Changed {
+			if !moved[c.Name] {
+				return lp + " resolves it and does not move " + c.Name
+			}
+		}
+		return ""
+	}
+	return lp + " resolves it and the change does not edit it"
 }
 
 // measureActions compares the actions one workflow or action metadata file
@@ -174,12 +280,13 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 //
 // A manifest that could not be measured fails it, for the reason it also
 // disqualifies: lydite cannot say how far a version moved in a file it could
-// not read, so it does not say it moved a little. A change touching no
+// not read, so it does not say it moved a little. A declaring manifest edited
+// for anything but its dependencies' versions fails it too. A change touching no
 // manifest at all has no pair to disqualify it and passes this half, leaving
 // the licence and SCA evidence to decide.
 func versionsPatchAndMinor(deltas []ManifestDelta) bool {
 	for _, m := range deltas {
-		if m.Unmeasured != "" || !m.Delta.PatchOrMinorEligible() {
+		if m.Unmeasured != "" || m.NotVersionOnly != "" || !m.Delta.PatchOrMinorEligible() {
 			return false
 		}
 	}

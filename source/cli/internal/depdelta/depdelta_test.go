@@ -54,8 +54,10 @@ func TestDetectReadsTheBaseName(t *testing.T) {
 		"tools/poetry.lock":                             ManifestPoetryLock,
 		"services/api/uv.lock":                          ManifestUvLock,
 		"Pipfile.lock":                                  ManifestPipfileLock,
-		"source/cli/internal/rust/deny-pin/Cargo.toml":  ManifestNone,
-		"source/cloud-services/pr-relay/package.json":   ManifestNone,
+		"source/cli/internal/rust/deny-pin/Cargo.toml":  ManifestCargoToml,
+		"source/cloud-services/pr-relay/package.json":   ManifestPackageJSON,
+		"tools/pyproject.toml":                          ManifestPyproject,
+		"setup.py":                                      ManifestNone,
 		"source/cli/internal/depdelta/depdelta_test.go": ManifestNone,
 	} {
 		if got := Detect(path); got != want {
@@ -64,13 +66,19 @@ func TestDetectReadsTheBaseName(t *testing.T) {
 	}
 }
 
-// Every manifest Detect names has a reader, and a Manifest value nothing
-// detects is an error rather than an empty set: a kind with no reader is a gap
-// a caller reports, never one that reads as having nothing to say.
+// Every manifest Detect names has a reader or is compared as a declaration,
+// and a Manifest value nothing detects is an error rather than an empty set: a
+// kind with no reader is a gap a caller reports, never one that reads as having
+// nothing to say.
 func TestEveryDetectedManifestIsReadableAndAnUnknownOneIsAnError(t *testing.T) {
 	for name, m := range manifests {
-		if !m.Readable() {
-			t.Errorf("%s reads as unreadable", name)
+		if m.Readable() == m.Declares() {
+			t.Errorf("%s: Readable() = %v and Declares() = %v, want exactly one", name, m.Readable(), m.Declares())
+		}
+		if m.Declares() {
+			if _, err := Extract(m, []byte("{}"), name); err == nil || !strings.Contains(err.Error(), "CompareDeclared") {
+				t.Errorf("Extract(%s) error = %v, want one naming CompareDeclared", name, err)
+			}
 		}
 	}
 	if _, err := Extract(ManifestNone, []byte("x"), "README.md"); err == nil || !strings.Contains(err.Error(), "names no dependency manifest") {
