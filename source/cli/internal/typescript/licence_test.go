@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1358,5 +1359,63 @@ func TestLicenceSetOnAPnpmMemberSkipsBookkeepingAndReadsABrokenLinkAsUnknown(t *
 		if _, held := pairs[absent]; held {
 			t.Errorf("%s is not an installed package, want it out of the set", absent)
 		}
+	}
+}
+
+// A lockfile naming its packages only under top-level `dependencies` is
+// refused rather than read as having none, while an empty `packages` map is
+// an empty set.
+func TestLockDependenciesRefusesALockfileWithNoPackagesMap(t *testing.T) {
+	v1 := `{"lockfileVersion": 1, "dependencies": {"left-pad": {"version": "1.3.0"}}}`
+	if _, _, _, err := LockDependencies([]byte(v1)); err == nil || !strings.Contains(err.Error(), "lockfileVersion 1") {
+		t.Errorf("err = %v, want one naming lockfileVersion 1", err)
+	}
+	versions, _, _, err := LockDependencies([]byte(`{"lockfileVersion": 3, "packages": {}}`))
+	if err != nil || len(versions) != 0 {
+		t.Errorf("empty packages = %v, %v; want an empty set", versions, err)
+	}
+}
+
+// A pin whose integrity moves at an unchanged version and URL is a different
+// archive, so its origin moves.
+func TestLockDependenciesOriginCarriesTheIntegrity(t *testing.T) {
+	const lock = `{"lockfileVersion": 3, "packages": {"": {}, "node_modules/left-pad": {"version": "1.3.0", "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "integrity": "%s"}}}`
+	key := [2]string{"left-pad", "1.3.0"}
+	_, base, _, err := LockDependencies(fmt.Appendf(nil, lock, "sha512-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, head, _, err := LockDependencies(fmt.Appendf(nil, lock, "sha512-b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base[key] == head[key] {
+		t.Errorf("origin %q is unchanged by an integrity move", base[key])
+	}
+	if want := "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz sha512-a"; base[key] != want {
+		t.Errorf("origin = %q, want %q", base[key], want)
+	}
+}
+
+// A pin stated many times keeps each origin, provenance and version once,
+// sorted, however often and in whatever order it repeats.
+func TestLockPinsKeepsEachValueOnceAndSorted(t *testing.T) {
+	pins := newLockPins()
+	for range 3 {
+		for _, o := range []string{"c", "a", "b"} {
+			pins.add("x", "2.0.0", o, "p-"+o)
+			pins.add("x", "1.0.0", "", "")
+		}
+	}
+	versions, origins, provenance := pins.result()
+	if !slices.Equal(versions["x"], []string{"1.0.0", "2.0.0"}) {
+		t.Errorf("versions = %v", versions["x"])
+	}
+	key := [2]string{"x", "2.0.0"}
+	if origins[key] != "a\nb\nc" || provenance[key] != "p-a\np-b\np-c" {
+		t.Errorf("origins = %q, provenance = %q", origins[key], provenance[key])
+	}
+	if _, ok := origins[[2]string{"x", "1.0.0"}]; ok {
+		t.Error("an empty origin is recorded")
 	}
 }

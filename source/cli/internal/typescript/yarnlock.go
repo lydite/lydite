@@ -135,7 +135,7 @@ func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string
 		if version == "" {
 			return nil, nil, nil, fmt.Errorf("%s:%d: %s states no version", yarnLockFile, e.line, name)
 		}
-		pins.add(name, version, e.fields["resolved"], fetchProvenance(e.fields["resolved"]))
+		pins.add(name, version, e.fields["resolved"], fetchProvenance(e.fields["resolved"], name, version))
 	}
 	versions, origins, provenance := pins.result()
 	return versions, origins, provenance, nil
@@ -308,7 +308,7 @@ func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]s
 		if e.Checksum != "" {
 			origin += " " + e.Checksum
 		}
-		pins.add(name, e.Version, origin, berryProvenance(reference))
+		pins.add(name, e.Version, origin, berryProvenance(name, e.Version, reference))
 	}
 	versions, origins, provenance := pins.result()
 	return versions, origins, provenance, nil
@@ -316,30 +316,62 @@ func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]s
 
 // berryProvenance is where a berry locator's reference fetches the package
 // from, stated so that a version bump leaves it alone: `npm:` for the
-// configured registry, a URL's fetchProvenance, a `patch:` as `patch:` and the
-// provenance of the locator it patches, and any other protocol — `github:`,
-// `file:`, `link:` — as the reference without its `#` fragment. A reference
-// naming no protocol keeps its whole text.
-func berryProvenance(reference string) string {
-	protocol, rest, ok := strings.Cut(reference, ":")
-	if !ok {
-		return "unparsed " + reference
-	}
-	switch {
-	case protocol == "npm":
-		return "npm:"
-	case protocol == "patch":
-		inner, _, _ := strings.Cut(rest, "#")
-		if unescaped, err := url.PathUnescape(inner); err == nil {
-			inner = unescaped
+// configured registry, or `npm:` and the archive's fetchProvenance when an
+// `__archiveUrl` parameter names the archive fetched instead; a URL's
+// fetchProvenance; a `patch:` as `patch:`, the provenance of the locator it
+// patches, `#` and the patch source it applies, without the `::` parameters
+// that restate the version; and any other protocol — `github:`, `file:`,
+// `link:` — as the reference without its `#` fragment. A reference naming no
+// protocol, an `npm:` parameter this does not know, and patches nested deeper
+// than berryPatchDepth keep their whole text, so any change to them still
+// reads as a move.
+func berryProvenance(name, version, reference string) string {
+	prefix, suffix := "", ""
+	current := reference
+	for range berryPatchDepth {
+		protocol, rest, ok := strings.Cut(current, ":")
+		if !ok {
+			return "unparsed " + reference
 		}
-		if _, ref, ok := splitDescriptor(inner); ok {
-			return "patch:" + berryProvenance(ref)
+		switch {
+		case protocol == "npm":
+			_, params, ok := strings.Cut(rest, "::")
+			if !ok {
+				return prefix + "npm:" + suffix
+			}
+			values, err := url.ParseQuery(params)
+			archive := values.Get("__archiveUrl")
+			if err != nil || len(values) != 1 || len(values["__archiveUrl"]) != 1 || archive == "" {
+				return prefix + current + suffix
+			}
+			return prefix + "npm:" + fetchProvenance(archive, name, version) + suffix
+		case protocol == "patch":
+			inner, fragment, _ := strings.Cut(rest, "#")
+			source, _, _ := strings.Cut(fragment, "::")
+			var err error
+			if inner, err = url.PathUnescape(inner); err != nil {
+				return "unparsed " + reference
+			}
+			if source, err = url.PathUnescape(source); err != nil {
+				return "unparsed " + reference
+			}
+			var ok bool
+			if name, current, ok = splitDescriptor(inner); !ok {
+				return "unparsed " + reference
+			}
+			prefix += "patch:"
+			suffix = "#" + source + suffix
+			continue
+		case strings.HasPrefix(rest, "//"):
+			return prefix + fetchProvenance(current, name, version) + suffix
 		}
-		return "unparsed " + reference
-	case strings.HasPrefix(rest, "//"):
-		return fetchProvenance(reference)
+		trimmed, _, _ := strings.Cut(current, "#")
+		return prefix + trimmed + suffix
 	}
-	trimmed, _, _ := strings.Cut(reference, "#")
-	return trimmed
+	return "unparsed " + reference
 }
+
+// berryPatchDepth bounds how many locators berryProvenance unwraps: a patch
+// of a patch is already rare, and a lockfile nesting them past this is read
+// as unparsed rather than walked one level at a time.
+const berryPatchDepth = 4

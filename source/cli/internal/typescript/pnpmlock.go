@@ -72,7 +72,7 @@ func PnpmLockDependencies(content []byte) (map[string][]string, map[[2]string]st
 		if len(p.Resolution) == 0 {
 			return nil, nil, nil, fmt.Errorf("%s: package %q has no resolution", pnpmLockFile, key)
 		}
-		pins.add(name, version, pnpmOrigin(p.Resolution), pnpmProvenance(p.Resolution))
+		pins.add(name, version, pnpmOrigin(p.Resolution), pnpmProvenance(name, version, p.Resolution))
 	}
 	for key := range lock.Snapshots {
 		if _, ok := lock.Packages[stripPeers(key)]; !ok {
@@ -110,9 +110,9 @@ func pnpmOrigin(resolution map[string]string) string {
 // is a package from the configured registry, `registry`; a `tarball` is that
 // URL's fetchProvenance; anything else — a git `repo`, a local `directory` —
 // is the mapping without the `integrity` and `commit` that pin one version.
-func pnpmProvenance(resolution map[string]string) string {
+func pnpmProvenance(name, version string, resolution map[string]string) string {
 	if tarball := resolution["tarball"]; tarball != "" {
-		return fetchProvenance(tarball)
+		return fetchProvenance(tarball, name, version)
 	}
 	if len(resolution) == 1 && resolution["integrity"] != "" {
 		return "registry"

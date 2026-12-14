@@ -1,6 +1,7 @@
 package typescript
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -119,8 +120,9 @@ func TestPnpmLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 	}
 }
 
-// A tarball's provenance is its host, a git URL's its remote, and a
-// resolution holding only an integrity is the configured registry.
+// A registry-layout tarball's provenance is its directory, any other
+// tarball's its whole URL, a git URL's its remote, and a resolution holding
+// only an integrity is the configured registry.
 func TestPnpmProvenanceStatesWhereAPackageIsFetchedFrom(t *testing.T) {
 	for _, tc := range []struct {
 		resolution map[string]string
@@ -131,20 +133,69 @@ func TestPnpmProvenanceStatesWhereAPackageIsFetchedFrom(t *testing.T) {
 		{map[string]string{"type": "git", "repo": "https://github.com/example/x.git", "commit": "abc"}, "repo=https://github.com/example/x.git,type=git"},
 		{map[string]string{"type": "directory", "directory": "../x"}, "directory=../x,type=directory"},
 	} {
-		if got := pnpmProvenance(tc.resolution); got != tc.want {
+		if got := pnpmProvenance("x", "1.0.0", tc.resolution); got != tc.want {
 			t.Errorf("pnpmProvenance(%v) = %q, want %q", tc.resolution, got, tc.want)
 		}
 	}
-	for resolved, want := range map[string]string{
-		"": "",
-		"https://registry.npmjs.org/x/-/x-1.0.0.tgz":        "https://registry.npmjs.org",
-		"https://registry.yarnpkg.com/x/-/x-1.0.0.tgz#sha1": "https://registry.yarnpkg.com",
-		"git+ssh://git@github.com/example/x.git#abc":        "git+ssh://git@github.com/example/x.git",
-		"https://github.com/example/x.git#commit=abc":       "https://github.com/example/x.git",
-		"file:../x-1.0.0.tgz":                               "unparsed file:../x-1.0.0.tgz",
+	for _, tc := range []struct{ resolved, name, version, want string }{
+		{"", "x", "1.0.0", ""},
+		{"https://registry.npmjs.org/x/-/x-1.0.0.tgz", "x", "1.0.0", "https://registry.npmjs.org/x/-"},
+		{"https://registry.npmjs.org/@scope/x/-/x-1.0.0.tgz", "@scope/x", "1.0.0", "https://registry.npmjs.org/@scope/x/-"},
+		{"https://registry.yarnpkg.com/x/-/x-1.0.0.tgz#sha1", "x", "1.0.0", "https://registry.yarnpkg.com/x/-"},
+		{"https://registry.npmjs.org/y/-/y-1.0.0.tgz", "x", "1.0.0", "https://registry.npmjs.org/y/-/y-1.0.0.tgz"},
+		{"https://files.example.com/x/download?v=1.0.0#sha1", "x", "1.0.0", "https://files.example.com/x/download?v=1.0.0"},
+		{"git+ssh://git@github.com/example/x.git#abc", "x", "1.0.0", "git+ssh://git@github.com/example/x.git"},
+		{"https://github.com/example/x.git#commit=abc", "x", "1.0.0", "https://github.com/example/x.git"},
+		{"file:../x-1.0.0.tgz", "x", "1.0.0", "unparsed file:../x-1.0.0.tgz"},
 	} {
-		if got := fetchProvenance(resolved); got != want {
-			t.Errorf("fetchProvenance(%q) = %q, want %q", resolved, got, want)
+		if got := fetchProvenance(tc.resolved, tc.name, tc.version); got != tc.want {
+			t.Errorf("fetchProvenance(%q, %q, %q) = %q, want %q", tc.resolved, tc.name, tc.version, got, tc.want)
+		}
+	}
+}
+
+// A patch bump on the registry layout keeps its provenance, while an archive
+// of another package or from another directory on the same host moves it,
+// whichever lockfile states the URL.
+func TestATarballProvenanceMovesWithTheArchivesLocation(t *testing.T) {
+	const (
+		npmLock  = `{"lockfileVersion": 3, "packages": {"": {}, "node_modules/left-pad": {"version": "%s", "resolved": "%s"}}}`
+		pnpmLock = "lockfileVersion: '9.0'\npackages:\n  left-pad@%s:\n    resolution: {tarball: '%s'}\n"
+		yarnLock = "# yarn lockfile v1\n\nleft-pad@^1.3.0:\n  version \"%s\"\n  resolved \"%s\"\n"
+	)
+	readers := map[string]struct {
+		format string
+		read   func([]byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error)
+	}{
+		"npm":  {npmLock, LockDependencies},
+		"pnpm": {pnpmLock, PnpmLockDependencies},
+		"yarn": {yarnLock, YarnLockDependencies},
+	}
+	for _, tc := range []struct {
+		name       string
+		base, head string
+		holds      bool
+	}{
+		{"registry bump", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.1.tgz", true},
+		{"another package's archive", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "https://registry.npmjs.org/evil-pad/-/evil-pad-1.3.1.tgz", false},
+		{"another package's directory", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "https://registry.npmjs.org/evil-pad/-/left-pad-1.3.1.tgz", false},
+		{"another path on a shared host", "https://files.example.com/alice/left-pad-1.3.0.tgz", "https://files.example.com/mallory/left-pad-1.3.1.tgz", false},
+	} {
+		for reader, r := range readers {
+			t.Run(tc.name+"/"+reader, func(t *testing.T) {
+				_, _, base, err := r.read([]byte(fmt.Sprintf(r.format, "1.3.0", tc.base)))
+				if err != nil {
+					t.Fatalf("base: %v", err)
+				}
+				_, _, head, err := r.read([]byte(fmt.Sprintf(r.format, "1.3.1", tc.head)))
+				if err != nil {
+					t.Fatalf("head: %v", err)
+				}
+				b, h := base[[2]string{"left-pad", "1.3.0"}], head[[2]string{"left-pad", "1.3.1"}]
+				if b == "" || (b == h) != tc.holds {
+					t.Errorf("provenance %q -> %q, want held = %v", b, h, tc.holds)
+				}
+			})
 		}
 	}
 }

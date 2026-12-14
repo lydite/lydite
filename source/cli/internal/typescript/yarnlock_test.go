@@ -163,14 +163,52 @@ func TestYarnLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 func TestBerryProvenanceStatesWhereAPackageIsFetchedFrom(t *testing.T) {
 	for reference, want := range map[string]string{
 		"npm:1.3.0": "npm:",
-		"patch:left-pad@npm%3A1.3.0#~/.yarn/patches/left-pad.patch::version=1.3.0": "patch:npm:",
-		"https://github.com/example/x.git#commit=abc":                              "https://github.com/example/x.git",
-		"https://evil.example.com/x-1.3.0.tgz":                                     "https://evil.example.com",
-		"github:example/x#commit=abc":                                              "github:example/x",
-		"1.3.0":                                                                    "unparsed 1.3.0",
+		"npm:1.3.0::__archiveUrl=https%3A%2F%2Fregistry.example.com%2Fx%2F-%2Fx-1.3.0.tgz":     "npm:https://registry.example.com/x/-",
+		"npm:1.3.0::__archiveUrl=https%3A%2F%2Fregistry.example.com%2Fx%2F-%2Fx-1.3.0.tgz&a=b": "npm:1.3.0::__archiveUrl=https%3A%2F%2Fregistry.example.com%2Fx%2F-%2Fx-1.3.0.tgz&a=b",
+		"npm:1.3.0::other=x": "npm:1.3.0::other=x",
+		"patch:x@npm%3A1.3.0#~/.yarn/patches/x.patch::version=1.3.0&hash=abc":                                   "patch:npm:#~/.yarn/patches/x.patch",
+		"patch:x@patch%3Ax%40npm%253A1.3.0%23~%2Finner.patch%3A%3Aversion%3D1.3.0#~/outer.patch::version=1.3.0": "patch:patch:npm:#~/inner.patch#~/outer.patch",
+		"https://github.com/example/x.git#commit=abc":                                                           "https://github.com/example/x.git",
+		"https://evil.example.com/x-1.3.0.tgz":                                                                  "https://evil.example.com",
+		"https://evil.example.com/y-1.3.0.tgz":                                                                  "https://evil.example.com/y-1.3.0.tgz",
+		"github:example/x#commit=abc":                                                                           "github:example/x",
+		"1.3.0":                                                                                                 "unparsed 1.3.0",
 	} {
-		if got := berryProvenance(reference); got != want {
+		if got := berryProvenance("x", "1.3.0", reference); got != want {
 			t.Errorf("berryProvenance(%q) = %q, want %q", reference, got, want)
 		}
+	}
+}
+
+// A berry patch bump keeps its provenance while it fetches from the
+// configured registry or the same archive directory and applies the same
+// patch, and moves it the moment the archive or the patch is another.
+func TestABerryProvenanceMovesWithTheArchiveAndThePatch(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		base, head string
+		holds      bool
+	}{
+		{"registry bump", "npm:1.3.0", "npm:1.3.1", true},
+		{"archive on another host", "npm:1.3.0", "npm:1.3.1::__archiveUrl=https%3A%2F%2Fevil.example.com%2Fx%2F-%2Fx-1.3.1.tgz", false},
+		{"archive in the same directory", "npm:1.3.0::__archiveUrl=https%3A%2F%2Fnpm.example.com%2Fx%2F-%2Fx-1.3.0.tgz", "npm:1.3.1::__archiveUrl=https%3A%2F%2Fnpm.example.com%2Fx%2F-%2Fx-1.3.1.tgz", true},
+		{"unchanged patch", "patch:x@npm%3A1.3.0#~/.yarn/patches/x.patch::version=1.3.0&hash=aaa&locator=root%40workspace%3A.", "patch:x@npm%3A1.3.1#~/.yarn/patches/x.patch::version=1.3.1&hash=bbb&locator=root%40workspace%3A.", true},
+		{"another patch file", "patch:x@npm%3A1.3.0#~/.yarn/patches/x.patch::version=1.3.0&hash=aaa", "patch:x@npm%3A1.3.1#~/.yarn/patches/evil.patch::version=1.3.1&hash=bbb", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, h := berryProvenance("x", "1.3.0", tc.base), berryProvenance("x", "1.3.1", tc.head)
+			if (b == h) != tc.holds {
+				t.Errorf("provenance %q -> %q, want held = %v", b, h, tc.holds)
+			}
+		})
+	}
+}
+
+// A patch nested past berryPatchDepth is read as unparsed, its whole text
+// kept, without unwrapping it level by level.
+func TestBerryProvenanceRefusesADeeplyNestedPatch(t *testing.T) {
+	reference := strings.Repeat("patch:x@", 10_000) + "npm:1.3.0" + strings.Repeat("#p.patch", 10_000)
+	if got := berryProvenance("x", "1.3.0", reference); got != "unparsed "+reference {
+		t.Errorf("berryProvenance of a deep nest = %.80q, want it unparsed", got)
 	}
 }

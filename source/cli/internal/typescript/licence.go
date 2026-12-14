@@ -61,6 +61,9 @@ type npmPackage struct {
 	// On a `link: true` entry it is instead the workspace member's own
 	// directory, which is the `packages` key holding that member's own edges.
 	Resolved string `json:"resolved"`
+	// Integrity is the digest npm verifies the fetched bytes against, so an
+	// archive replaced at an unchanged URL moves it.
+	Integrity string `json:"integrity"`
 	// The edges resolution walks from this entry. Peers are among them because
 	// npm installs a peer dependency into the tree like any other, and a
 	// package whose peer resolves is a package that requires it at runtime.
@@ -280,7 +283,10 @@ func resolveEntry(packages map[string]npmPackage, from, name string) (string, bo
 
 // LockDependencies is every package a `package-lock.json`'s content resolved,
 // mapped to the versions resolved for it, and the tarball or git origin each
-// (name, version) pin was fetched from.
+// (name, version) pin was fetched from with the integrity it was verified
+// against. A lockfile with no `packages` map is an error rather than an empty
+// set: lockfileVersion 1 names its packages only under `dependencies`, and
+// reading none there would miss every package it adds.
 //
 // It skips exactly what lockfileDependencies skips, and for the same reason:
 // the root entry and a workspace member are the repository's own code rather
@@ -299,13 +305,16 @@ func LockDependencies(content []byte) (map[string][]string, map[[2]string]string
 	if err := json.Unmarshal(content, &lock); err != nil {
 		return nil, nil, nil, fmt.Errorf("parsing %s: %w", npmLockFile, err)
 	}
+	if lock.Packages == nil {
+		return nil, nil, nil, fmt.Errorf("%s states no packages map: lockfileVersion 1, whose top-level dependencies alone name its packages, is not read", npmLockFile)
+	}
 	pins := newLockPins()
 	for path, p := range lock.Packages {
 		name, ok := packageName(path)
 		if !ok || p.Link {
 			continue
 		}
-		pins.add(name, p.Version, p.Resolved, fetchProvenance(p.Resolved))
+		pins.add(name, p.Version, strings.TrimSpace(p.Resolved+" "+p.Integrity), fetchProvenance(p.Resolved, name, p.Version))
 	}
 	versions, origins, provenance := pins.result()
 	return versions, origins, provenance, nil
