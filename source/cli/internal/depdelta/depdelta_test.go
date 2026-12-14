@@ -52,6 +52,7 @@ func TestDetectReadsTheBaseName(t *testing.T) {
 		"pnpm-lock.yaml":                                ManifestPnpmLock,
 		".github/scripts/requirements.txt":              ManifestRequirements,
 		"tools/poetry.lock":                             ManifestPoetryLock,
+		"services/api/uv.lock":                          ManifestUvLock,
 		"Pipfile.lock":                                  ManifestPipfileLock,
 		"source/cli/internal/rust/deny-pin/Cargo.toml":  ManifestNone,
 		"source/cloud-services/pr-relay/package.json":   ManifestNone,
@@ -63,25 +64,24 @@ func TestDetectReadsTheBaseName(t *testing.T) {
 	}
 }
 
-// A pip manifest is a named gap and not a silent one. It has no reader, and
-// the error says which ecosystem went unread, because an ecosystem quietly
-// outside the check is indistinguishable from one that had nothing to say.
-func TestAnUnreadableManifestNamesItsEcosystem(t *testing.T) {
-	for path, want := range map[string]Ecosystem{
-		"requirements.txt": EcosystemPip,
-		"poetry.lock":      EcosystemPip,
-		"Pipfile.lock":     EcosystemPip,
-	} {
-		m := Detect(path)
-		if m.Readable() {
-			t.Errorf("%s reads as readable", path)
+// Every manifest Detect names has a reader, and a Manifest value nothing
+// detects is an error rather than an empty set: a kind with no reader is a gap
+// a caller reports, never one that reads as having nothing to say.
+func TestEveryDetectedManifestIsReadableAndAnUnknownOneIsAnError(t *testing.T) {
+	for name, m := range manifests {
+		if !m.Readable() {
+			t.Errorf("%s reads as unreadable", name)
 		}
-		if got := m.Ecosystem(); got != want {
-			t.Errorf("Detect(%q).Ecosystem() = %q, want %q", path, got, want)
-		}
-		if _, err := Extract(m, nil, path); err == nil || !strings.Contains(err.Error(), string(want)) {
-			t.Errorf("Extract(%q) error = %v, want one naming %q", path, err, want)
-		}
+	}
+	if _, err := Extract(ManifestNone, []byte("x"), "README.md"); err == nil || !strings.Contains(err.Error(), "names no dependency manifest") {
+		t.Errorf("Extract(ManifestNone) error = %v, want one saying it names no manifest", err)
+	}
+	unknown := Manifest("setup.py")
+	if unknown.Readable() {
+		t.Error("a manifest nothing detects reads as readable")
+	}
+	if _, err := Extract(unknown, []byte("x"), "setup.py"); err == nil || !strings.Contains(err.Error(), "no dependency reader for setup.py") {
+		t.Errorf("Extract(setup.py) error = %v, want one naming the manifest with no reader", err)
 	}
 }
 
@@ -103,6 +103,16 @@ func TestUnparseableContentIsAnErrorAndNotAnEmptySet(t *testing.T) {
 		"yarn.lock (berry)":                   "__metadata:\n  version: 8\n\"left-pad@npm:^1.3.0\": [\n",
 		"yarn.lock at berry version 3":        "__metadata:\n  version: 3\n\"left-pad@npm:^1.3.0\":\n  version: 1.3.0\n  resolution: \"left-pad@npm:1.3.0\"\n",
 		"yarn.lock in neither format":         "left-pad: 1.3.0\n",
+		"requirements.txt with a range":       "requests>=2.32\n",
+		"requirements.txt with a URL":         "requests @ https://example.com/requests-2.32.3.tar.gz\n",
+		"poetry.lock":                         "[[package]]\nname = \"requests\"\nversion = [\n",
+		"poetry.lock with no lock-version":    "[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
+		"uv.lock":                             "version = 1\n[[package]\n",
+		"uv.lock at version 2":                "version = 2\n[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\nsource = { registry = \"https://pypi.org/simple\" }\n",
+		"uv.lock with no source":              "version = 1\n[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
+		"Pipfile.lock":                        "{ \"default\": ",
+		"Pipfile.lock with no _meta":          `{"default": {"requests": {"version": "==2.32.3"}}}`,
+		"Pipfile.lock with a range":           `{"_meta": {"pipfile-spec": 6}, "default": {"requests": {"version": ">=2.32"}}}`,
 	} {
 		m := Detect(strings.Fields(name)[0])
 		if set, err := Extract(m, []byte(content), name); err == nil {
@@ -111,9 +121,17 @@ func TestUnparseableContentIsAnErrorAndNotAnEmptySet(t *testing.T) {
 	}
 }
 
-// yarn and pnpm lockfiles have readers, under the ecosystem each belongs to.
-func TestYarnAndPnpmLockfilesAreReadable(t *testing.T) {
-	for path, want := range map[string]Ecosystem{"yarn.lock": EcosystemYarn, "pnpm-lock.yaml": EcosystemPnpm} {
+// yarn, pnpm and pip manifests have readers, under the ecosystem each
+// belongs to.
+func TestYarnPnpmAndPipManifestsAreReadable(t *testing.T) {
+	for path, want := range map[string]Ecosystem{
+		"yarn.lock":        EcosystemYarn,
+		"pnpm-lock.yaml":   EcosystemPnpm,
+		"requirements.txt": EcosystemPip,
+		"poetry.lock":      EcosystemPip,
+		"uv.lock":          EcosystemPip,
+		"Pipfile.lock":     EcosystemPip,
+	} {
 		m := Detect(path)
 		if !m.Readable() {
 			t.Errorf("%s reads as unreadable", path)
@@ -193,6 +211,84 @@ func TestAYarnOrPnpmOriginSwapAtTheSameVersionIsNotEligible(t *testing.T) {
 				t.Error("a same-version origin swap is eligible")
 			}
 		})
+	}
+}
+
+// Each pip format separates an addition from the version moves beside it, and
+// judges each move on its own: a patch and a minor are routine maintenance, a
+// major is not. A name is compared as PEP 503 normalises it, and the
+// project's own editable entry sits at both sides, so it is never an addition.
+func TestAPipDeltaClassifiesEachMove(t *testing.T) {
+	for dir, manifest := range map[string]string{
+		"requirements": "requirements.txt",
+		"poetry":       "poetry.lock",
+		"uv":           "uv.lock",
+		"pipfile":      "Pipfile.lock",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			d := compare(t, dir, manifest)
+			if want := []string{"six"}; !slices.Equal(d.Added, want) {
+				t.Fatalf("added = %v, want %v", d.Added, want)
+			}
+			if len(d.Removed) != 0 {
+				t.Fatalf("removed = %v, want none", d.Removed)
+			}
+			eligible := map[string]bool{
+				"requests 2.32.3 -> 2.32.4": true,
+				"urllib3 2.2.1 -> 2.3.0":    true,
+				"django 4.2.0 -> 5.0.0":     false,
+			}
+			got := changed(d)
+			if len(got) != len(eligible) {
+				t.Fatalf("changed = %v, want %d moves", got, len(eligible))
+			}
+			for i, c := range d.Changed {
+				want, ok := eligible[got[i]]
+				if !ok {
+					t.Fatalf("changed = %v, unexpected %q", got, got[i])
+				}
+				if c.PatchOrMinorEligible() != want {
+					t.Errorf("%s eligible = %v, want %v", got[i], !want, want)
+				}
+			}
+			if d.PatchOrMinorEligible() {
+				t.Error("a delta carrying a major is eligible")
+			}
+		})
+	}
+}
+
+// A pip pin keeping its name and version while it moves from the registry to
+// a git remote, or while the index it names moves to another URL, reads as a
+// change, and not a routine one.
+func TestAPipOriginSwapAtTheSameVersionIsNotEligible(t *testing.T) {
+	for dir, manifest := range map[string]string{
+		"poetry-swap":  "poetry.lock",
+		"uv-swap":      "uv.lock",
+		"pipfile-swap": "Pipfile.lock",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			d := compare(t, dir, manifest)
+			if len(d.Added) != 0 || len(d.Removed) != 0 {
+				t.Fatalf("added = %v, removed = %v, want neither", d.Added, d.Removed)
+			}
+			if len(d.Changed) != 1 || d.Changed[0].Name != "requests" {
+				t.Fatalf("changed = %v, want one entry for requests", changed(d))
+			}
+			if d.PatchOrMinorEligible() {
+				t.Error("a same-version origin swap is eligible")
+			}
+		})
+	}
+}
+
+// A PEP 440 pre-release, post-release or epoch is not a version semver reads,
+// so a move to or from one is not comparable and never eligible.
+func TestAPEP440VersionSemverCannotReadIsNotEligible(t *testing.T) {
+	for _, head := range []string{"2.32.4rc1", "2.32.3.post1", "1!2.32.3", "2.32.4.dev0"} {
+		if got := Classify("2.32.3", head); got != LevelNotComparable {
+			t.Errorf("Classify(2.32.3, %s) = %s, want %s", head, got, LevelNotComparable)
+		}
 	}
 }
 

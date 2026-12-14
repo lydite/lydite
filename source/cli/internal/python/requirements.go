@@ -1,0 +1,136 @@
+package python
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const requirementsFile = "requirements.txt"
+
+// comment is pip's own comment rule: a `#` at the start of a line or after
+// whitespace, to the end of the line.
+var comment = regexp.MustCompile(`(^|\s+)#.*$`)
+
+// requirement is one PEP 508 name, its optional extras, and what follows them.
+var requirement = regexp.MustCompile(`^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*(.*)$`)
+
+// exactPin is a specifier pinning exactly one version, and nothing else.
+var exactPin = regexp.MustCompile(`^==\s*([^=\s,*]+)$`)
+
+// benignOptions are the option lines that change which artifact of a pinned
+// version is installed and never which version or from where.
+var benignOptions = []string{"--require-hashes", "--prefer-binary", "--pre", "--no-binary", "--only-binary"}
+
+// RequirementsDependencies is every package a `requirements.txt`'s content
+// pins, mapped to the versions pinned for it. It records no origin: an
+// origin in this format is spelled as an index option or a URL, VCS or path
+// requirement, and every one of those is an error rather than a pin.
+//
+// Only an exact `==` pin is read. Comments, environment markers, extras and
+// `--hash` options are dropped; an include (`-r`, `-c`), an index or
+// find-links option, an editable, URL, VCS or path requirement, an
+// environment-variable reference, and any other specifier are errors, because
+// none of them states a version this can prove from the file alone.
+func RequirementsDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+	p := newPins()
+	for _, l := range logicalLines(string(content)) {
+		text := strings.TrimSpace(comment.ReplaceAllString(l.text, ""))
+		if text == "" {
+			continue
+		}
+		if err := requirementLine(p, text); err != nil {
+			return nil, nil, fmt.Errorf("%s: line %d: %w", requirementsFile, l.number, err)
+		}
+	}
+	versions, origins := p.result()
+	return versions, origins, nil
+}
+
+type logicalLine struct {
+	number int
+	text   string
+}
+
+// logicalLines is content with every `\`-continued line joined onto the one
+// it continues, each numbered by the physical line it starts on.
+func logicalLines(content string) []logicalLine {
+	var out []logicalLine
+	var cur strings.Builder
+	start := 0
+	for i, line := range strings.Split(content, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if cur.Len() == 0 {
+			start = i + 1
+		}
+		if strings.HasSuffix(line, `\`) {
+			cur.WriteString(strings.TrimSuffix(line, `\`) + " ")
+			continue
+		}
+		cur.WriteString(line)
+		out = append(out, logicalLine{number: start, text: cur.String()})
+		cur.Reset()
+	}
+	if cur.Len() > 0 {
+		out = append(out, logicalLine{number: start, text: cur.String()})
+	}
+	return out
+}
+
+// requirementLine reads one logical line into p. pip splits a line at its
+// first token starting with `-`: what precedes it is the requirement, and the
+// rest is that requirement's own options.
+func requirementLine(p *pins, text string) error {
+	if strings.Contains(text, "${") {
+		return fmt.Errorf("an environment variable reference cannot be resolved here")
+	}
+	tokens := strings.Fields(text)
+	split := slices.IndexFunc(tokens, func(t string) bool { return strings.HasPrefix(t, "-") })
+	if split == 0 {
+		flag, _, _ := strings.Cut(tokens[0], "=")
+		if slices.Contains(benignOptions, flag) {
+			return nil
+		}
+		return fmt.Errorf("option %s pins nothing this can prove", flag)
+	}
+	if split < 0 {
+		split = len(tokens)
+	}
+	if err := requirementOptions(tokens[split:]); err != nil {
+		return err
+	}
+	spec, _, _ := strings.Cut(strings.Join(tokens[:split], " "), ";")
+	spec = strings.TrimSpace(spec)
+	if strings.ContainsAny(spec, "@/:") || strings.HasPrefix(spec, ".") {
+		return fmt.Errorf("%q is a URL, VCS or path requirement", spec)
+	}
+	m := requirement.FindStringSubmatch(spec)
+	if m == nil {
+		return fmt.Errorf("%q names no package", spec)
+	}
+	pin := exactPin.FindStringSubmatch(strings.TrimSpace(m[2]))
+	if pin == nil {
+		return fmt.Errorf("%q is not an exact == pin", spec)
+	}
+	if err := checkVersion(pin[1]); err != nil {
+		return fmt.Errorf("%s %w", m[1], err)
+	}
+	p.add(m[1], pin[1], "")
+	return nil
+}
+
+// requirementOptions accepts a requirement's own `--hash` options and refuses
+// every other per-requirement option.
+func requirementOptions(opts []string) error {
+	for i := 0; i < len(opts); i++ {
+		switch {
+		case strings.HasPrefix(opts[i], "--hash="):
+		case opts[i] == "--hash" && i+1 < len(opts):
+			i++
+		default:
+			return fmt.Errorf("option %s pins nothing this can prove", opts[i])
+		}
+	}
+	return nil
+}

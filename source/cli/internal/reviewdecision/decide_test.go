@@ -214,8 +214,9 @@ func TestDecideRefersOnlyASurfaceThatCouldNotBeCompared(t *testing.T) {
 }
 
 // A package the merge-base did not pin refers, capped in its evidence, and a
-// manifest nothing can read refers under its own kind; the delta each carries
-// is returned for the caller to render.
+// manifest nothing can read — here a poetry.lock with no lock-version the
+// reader knows — refers under its own kind; the delta each carries is
+// returned for the caller to render.
 func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 	added := map[string]string{"github.com/spf13/cobra": "v1.10.1"}
 	for i := 0; i < ListCap+2; i++ {
@@ -247,8 +248,8 @@ func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 		t.Errorf("added = %+v, want go.sum's additions, capped", add)
 	}
 	unread, ok := byKind[referral.DisqualificationDependencyDeltaUnmeasured]
-	if !ok || unread.Path != "poetry.lock" || !strings.Contains(unread.Evidence, "pip") {
-		t.Errorf("unmeasured = %+v, want poetry.lock named with its ecosystem", unread)
+	if !ok || unread.Path != "poetry.lock" || !strings.Contains(unread.Evidence, "lock-version") {
+		t.Errorf("unmeasured = %+v, want poetry.lock named with why it went unread", unread)
 	}
 }
 

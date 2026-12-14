@@ -1538,9 +1538,10 @@ func TestReviewDoesNotReferARemovedDependency(t *testing.T) {
 	}
 }
 
-// An ecosystem with no reader is a gap the report says out loud. "lydite does
-// not know whether this change added a dependency" must not reach the verdict
-// "it did not".
+// A manifest that cannot be read — here a poetry.lock with no lock-version the
+// reader knows — is a gap the report says out loud. "lydite does not know
+// whether this change added a dependency" must not reach the verdict "it did
+// not".
 func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	dir, base := reviewRepo(t,
 		map[string]string{
@@ -1557,8 +1558,8 @@ func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	if !strings.Contains(out, referral.DisqualificationDependencyDeltaUnmeasured) {
 		t.Errorf("expected the unmeasured-delta veto, got:\n%s", out)
 	}
-	if !strings.Contains(out, "pip") {
-		t.Errorf("the veto must name the ecosystem that went unread, got:\n%s", out)
+	if !strings.Contains(out, "lock-version") {
+		t.Errorf("the veto must say why the manifest went unread, got:\n%s", out)
 	}
 }
 

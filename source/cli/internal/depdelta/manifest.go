@@ -21,18 +21,18 @@ const (
 	EcosystemYarn Ecosystem = "yarn"
 	// EcosystemPnpm is `pnpm-lock.yaml`, read at lockfile version 9.
 	EcosystemPnpm Ecosystem = "pnpm"
-	// EcosystemPip is `requirements.txt`, `poetry.lock` and `Pipfile.lock`,
-	// none of which has a reader here.
+	// EcosystemPip is Python's: `requirements.txt` read for its exact `==`
+	// pins, and the `poetry.lock`, `uv.lock` and `Pipfile.lock` lockfiles.
 	EcosystemPip Ecosystem = "pip"
 )
 
 // Manifest is the kind of dependency manifest a path names.
 //
-// The named-but-unreadable kinds exist so that a pip manifest is a gap this
-// can say out loud. A reader written by guessing at one of those formats
-// fails in the one direction that matters — it reports no additions from a
-// file it half-understood — so the format is named and not read, and a caller
-// reports which manifest it could not measure.
+// Detection and reading are separate questions, answered by Detect and
+// Readable. A kind detected with no reader of its own is a gap a caller
+// reports by name: a reader written by guessing at a format fails in the one
+// direction that matters — it reports no additions from a file it
+// half-understood — so a format is named before it is read.
 type Manifest string
 
 const (
@@ -46,6 +46,7 @@ const (
 	ManifestPnpmLock     Manifest = "pnpm-lock.yaml"
 	ManifestRequirements Manifest = "requirements.txt"
 	ManifestPoetryLock   Manifest = "poetry.lock"
+	ManifestUvLock       Manifest = "uv.lock"
 	ManifestPipfileLock  Manifest = "Pipfile.lock"
 )
 
@@ -65,6 +66,7 @@ var manifests = map[string]Manifest{
 	string(ManifestPnpmLock):     ManifestPnpmLock,
 	string(ManifestRequirements): ManifestRequirements,
 	string(ManifestPoetryLock):   ManifestPoetryLock,
+	string(ManifestUvLock):       ManifestUvLock,
 	string(ManifestPipfileLock):  ManifestPipfileLock,
 }
 
@@ -85,7 +87,7 @@ func (m Manifest) Ecosystem() Ecosystem {
 		return EcosystemYarn
 	case ManifestPnpmLock:
 		return EcosystemPnpm
-	case ManifestRequirements, ManifestPoetryLock, ManifestPipfileLock:
+	case ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock:
 		return EcosystemPip
 	}
 	return EcosystemNone
@@ -96,7 +98,8 @@ func (m Manifest) Ecosystem() Ecosystem {
 // over, never one with nothing to say.
 func (m Manifest) Readable() bool {
 	switch m {
-	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock:
+	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock,
+		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock:
 		return true
 	}
 	return false

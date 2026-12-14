@@ -15,13 +15,13 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Go, Cargo, npm, yarn and pnpm have readers, and pip is named rather than
-// ignored. Detect says which manifest a path is and Manifest.Readable says
-// whether a reader exists for it, so a caller can tell a pip lockfile nothing
-// here can parse from a path that is no manifest at all. The two must reach
-// different verdicts: a set this could not build says nothing about whether
-// the change added a dependency, and reporting that as "it added none" is the
-// one failure direction the whole comparison exists to avoid.
+// Go, Cargo, npm, yarn, pnpm and pip have readers. Detect says which manifest
+// a path is and Manifest.Readable says whether a reader exists for it, so a
+// caller can tell a manifest nothing here can parse from a path that is no
+// manifest at all. The two must reach different verdicts: a set this could
+// not build says nothing about whether the change added a dependency, and
+// reporting that as "it added none" is the one failure direction the whole
+// comparison exists to avoid.
 package depdelta
 
 import (
@@ -29,6 +29,7 @@ import (
 	"slices"
 
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/python"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/typescript"
 )
@@ -57,8 +58,9 @@ func NewSet(versions map[string][]string) Set {
 
 // NewSetWithOrigins is NewSet, additionally recording the origin — Cargo's
 // `source`, npm's and yarn's `resolved`, pnpm's `resolution`, a go.sum
-// content hash — each (name, version) pin names. A pair origins has nothing
-// for is the empty string, the same answer NewSet gives every pair.
+// content hash, a Python lockfile's source — each (name, version) pin names.
+// A pair origins has nothing for is the empty string, the same answer NewSet
+// gives every pair.
 func NewSetWithOrigins(versions map[string][]string, origins map[[2]string]string) Set {
 	s := Set{versions: make(map[string][]string, len(versions)), origins: map[[2]string]string{}}
 	for name, vs := range versions {
@@ -132,11 +134,19 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		return withOrigins(source)(typescript.YarnLockDependencies(content))
 	case ManifestPnpmLock:
 		return withOrigins(source)(typescript.PnpmLockDependencies(content))
+	case ManifestRequirements:
+		return withOrigins(source)(python.RequirementsDependencies(content))
+	case ManifestPoetryLock:
+		return withOrigins(source)(python.PoetryLockDependencies(content))
+	case ManifestUvLock:
+		return withOrigins(source)(python.UvLockDependencies(content))
+	case ManifestPipfileLock:
+		return withOrigins(source)(python.PipfileLockDependencies(content))
 	}
 	if m == ManifestNone {
 		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)
 	}
-	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m.Ecosystem())
+	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m)
 }
 
 // withOrigins builds the set a reader returning origins answered, labelling
