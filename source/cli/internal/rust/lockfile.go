@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -151,8 +152,12 @@ func tomlValue(line string) (string, bool) {
 func (l *cargoLock) Line(name, version string) int { return l.lines[[2]string{name, version}] }
 
 // LockDependencies is every crate a `Cargo.lock`'s content pins, mapped to the
-// versions pinned for it, the `source` field recorded for each (name,
-// version) pin, and that source's provenance (sourceProvenance).
+// versions pinned for it, the `source` fields recorded for each (name,
+// version) pin, and those sources' provenance (sourceProvenance). A pin cargo
+// resolves from more than one source — two stanzas of one name and version
+// from two git remotes — states every distinct source, and every distinct
+// non-empty provenance, sorted and joined by newlines: recording only the
+// first would let the second stanza's source move unmeasured.
 //
 // The versions are a list because a lockfile legitimately pins two of one
 // crate — a graph resolving `rand` at both 0.8 and 0.9 writes two stanzas —
@@ -180,8 +185,7 @@ func LockDependencies(content []byte) (map[string][]string, map[[2]string]string
 		return nil, nil, nil, err
 	}
 	out := map[string][]string{}
-	origins := map[[2]string]string{}
-	provenance := map[[2]string]string{}
+	sources := map[[2]string][]string{}
 	for i, pkg := range packages {
 		name, nameOK := pkg["name"].(string)
 		version, versionOK := pkg["version"].(string)
@@ -197,13 +201,25 @@ func LockDependencies(content []byte) (map[string][]string, map[[2]string]string
 			source = s
 		}
 		key := [2]string{name, version}
-		if _, seen := origins[key]; seen {
-			continue
+		if _, seen := sources[key]; !seen {
+			out[name] = append(out[name], version)
 		}
-		origins[key] = source
-		out[name] = append(out[name], version)
-		if p := sourceProvenance(source); p != "" {
-			provenance[key] = p
+		sources[key] = append(sources[key], source)
+	}
+	origins := map[[2]string]string{}
+	provenance := map[[2]string]string{}
+	for key, all := range sources {
+		slices.Sort(all)
+		origins[key] = strings.Join(slices.Compact(all), "\n")
+		var provs []string
+		for _, source := range all {
+			if p := sourceProvenance(source); p != "" {
+				provs = append(provs, p)
+			}
+		}
+		if len(provs) > 0 {
+			slices.Sort(provs)
+			provenance[key] = strings.Join(slices.Compact(provs), "\n")
 		}
 	}
 	return out, origins, provenance, nil

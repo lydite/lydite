@@ -1,6 +1,9 @@
 package rust
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestTomlString(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -163,5 +166,41 @@ version = "0.1.0"
 	}
 	if _, ok := provenance[[2]string{"app", "0.1.0"}]; ok {
 		t.Errorf("provenance = %v, want none for a workspace member", provenance)
+	}
+}
+
+// Two stanzas of one name and version from two sources state both, so the
+// second stanza's source moving changes the pin's origin and provenance.
+func TestLockDependenciesRecordsEverySourceOfOnePin(t *testing.T) {
+	const lock = `[[package]]
+name = "foo"
+version = "1.0.0"
+source = "git+https://github.com/a/foo?rev=1#1"
+
+[[package]]
+name = "foo"
+version = "1.0.0"
+source = "%s"
+`
+	key := [2]string{"foo", "1.0.0"}
+	baseVersions, baseOrigins, baseProvenance, err := LockDependencies(fmt.Appendf(nil, lock, "git+https://github.com/b/foo?rev=2#2"))
+	if err != nil {
+		t.Fatalf("LockDependencies: %v", err)
+	}
+	if got := baseVersions["foo"]; len(got) != 1 || got[0] != "1.0.0" {
+		t.Errorf("versions[foo] = %v, want 1.0.0 once", got)
+	}
+	if want := "git+https://github.com/a/foo\ngit+https://github.com/b/foo"; baseProvenance[key] != want {
+		t.Errorf("provenance = %q, want %q", baseProvenance[key], want)
+	}
+	_, headOrigins, headProvenance, err := LockDependencies(fmt.Appendf(nil, lock, "git+https://evil.example/foo?rev=2#2"))
+	if err != nil {
+		t.Fatalf("LockDependencies: %v", err)
+	}
+	if baseOrigins[key] == headOrigins[key] {
+		t.Errorf("origin %q is unchanged by the second stanza's source moving", baseOrigins[key])
+	}
+	if baseProvenance[key] == headProvenance[key] {
+		t.Errorf("provenance %q is unchanged by the second stanza's source moving", baseProvenance[key])
 	}
 }
