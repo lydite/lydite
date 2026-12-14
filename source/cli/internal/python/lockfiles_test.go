@@ -416,7 +416,7 @@ func TestAUvWheelSwapBetweenTwoHostsMovesProvenance(t *testing.T) {
 	wheels := func(version string, spec ...[3]string) string {
 		var b strings.Builder
 		for _, s := range spec {
-			b.WriteString(fmt.Sprintf(wheel, s[0], version, s[1], s[2]))
+			fmt.Fprintf(&b, wheel, s[0], version, s[1], s[2])
 		}
 		return fmt.Sprintf(pkg, version, b.String())
 	}
