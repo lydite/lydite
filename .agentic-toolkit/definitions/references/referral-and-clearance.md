@@ -49,8 +49,9 @@ Five properties are load-bearing and easy to weaken by accident:
   suppression annotation, a newly skipped or `.only`-focused test, a removed test — deleted,
   gutted, or renamed out of a test path, since `git mv foo_test.go foo_disabled.go` takes it
   out of the runner's view leaving nothing deleted and no hunk to read — an edit to
-  any file under `.lydite/`, an edit to `.github/workflows/`, and an edit to
-  `.gitattributes`. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
+  any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
+  line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
+  edit to `.gitattributes`. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
   matched by base name rather than a repository-root path since the scan root referral runs
   over is not always the repository root: neither file is a token any one line can be checked
   against, so the file itself is the veto. A `.gitleaks.toml` that itself extends another file
@@ -186,19 +187,45 @@ nothing here that could fail to run.
 `internal/reviewdecision`'s `measureDependencies` compares, for every dependency manifest the
 change touches, the packages the merge-base pins against the ones HEAD pins — both sides read
 with `git show <rev>:<path>`, never off the working tree or a worktree, since
-`internal/depdelta`'s readers only need a manifest's bytes. `referDependencies` folds that
+`internal/depdelta`'s readers only need a manifest's bytes. A GitHub Actions SHA pin has a third
+input beside the two trees: the tag its trailing comment names, resolved on both sides (below).
+Readers exist for `go.mod`/`go.sum`, `Cargo.lock`, `package-lock.json`, `pnpm-lock.yaml` (v9),
+`yarn.lock` (classic and berry), `requirements.txt` (exact `==` pins only), `poetry.lock`,
+`uv.lock`, `Pipfile.lock`, and the `uses:` references of workflows and `action.yml` files. `referDependencies` folds that
 comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRows`
 (`review_depdelta.go`) only turns the same comparison into rows:
 
 - a package present at HEAD and absent at the base is `referral.DisqualificationDependencyAdded`,
   direct or transitive alike — a version move on a name already present is not an addition, and
   a removal never disqualifies on its own;
-- a manifest whose set could not be built at either side — an ecosystem with no reader (yarn,
-  pnpm, pip are named and not read) or content that did not parse — is
+- a manifest whose set could not be built at either side — content that did not parse or was
+  ambiguous (a `requirements.txt` line that is not an exact `==` pin, an unknown lockfile
+  version) — is
   `referral.DisqualificationDependencyDeltaUnmeasured`, because "lydite does not know whether
   this added a dependency" and "it did not" must not read as the same verdict;
 - a manifest compared and found to add nothing gets its own `dependencies(<path>)` pass row, so a
   manifest the report is silent about is never confused with one nothing was measured over.
+
+**GitHub Actions `uses:` references** are measured in `.github/workflows/*.yml|yaml` and any
+`action.yml|yaml`. A tag ref compares by version arithmetic; a floating major (`@v4`) is
+unmeasured; local `./` references are ignored. A SHA ref is verified by resolving the tag named
+in its trailing comment on both sides with an unauthenticated `git ls-remote` against the
+action's own repository: the peeled `^{}` line wins, the answer is cached per (repository, tag),
+and a private, unreachable or unknown tag is unmeasured. The resolver is bound by the flow
+(`internal/app`'s `tagresolver.go`); a nil resolver leaves every SHA pin unmeasured. A changed
+`owner/repo`, a tag-to-SHA switch, a `docker://` reference, and an added or removed `uses:` line
+are unmeasured or an added dependency, and a file with any changed line other than a `uses:`
+reference is unmeasured as a whole.
+
+**`package.json`, `Cargo.toml` and `pyproject.toml` are declaring manifests**, compared by
+`depdelta.CompareDeclared` under a strict version-only rule: the two files must be equal once
+every dependency version is replaced by a placeholder; each moved requirement keeps one
+comparator and its operator and moves by a patch or minor, not lower; compound or loose
+specifiers are excluded. The edit must also be resolved: the base tree's lockfile of the same
+ecosystem in the manifest's directory, or the nearest ancestor holding one, must itself be
+edited, measured, and contain every moved package by name. An edit that is not version-only is a
+third outcome, neither measured nor unmeasured: the `versions` condition is false, nothing is
+disqualified, and nothing joins the fingerprint.
 
 Which paths are manifests is sniffed from the diff by `depdelta.Detect`, never from a
 component's declared lockfile: the question is "does this path name a manifest, and of what
@@ -210,8 +237,7 @@ covered from the day this shipped. See
 
 `measureDependencies` runs once per `Decide` call and its result, `[]ManifestDelta`, feeds
 both the rows above and the `versions: patch-and-minor` condition below — one comparison
-answering two questions, so a manifest is never read off two trees twice for two different
-callers.
+answering two questions, so a manifest is never read twice for two different callers.
 
 ## A version bump is exempt only on a condition
 
@@ -620,6 +646,10 @@ and goes back to a person. That gap is unchanged by ADR 0057 and is the referral
 to close, not `clearedDecision`'s. This does not affect an *unreferred* entry (a fully exempt
 change) — `queueOutcome` in the relay publishes `success` for those directly, since a clearance is
 only ever given against a referral and there is none to carry forward or wait on.
+
+The workflow veto's yield follows the same rule: `DecideFromDiff`'s empty evidence never yields,
+so a PR cleared because its workflow edit was a measured `uses:` bump does not carry forward in
+the queue and is referred again there (ADR 0053). The yield adds no fingerprint input.
 
 **The merge-queue batching caveat — closed.** A queue ref that groups more than one pull request
 into one entry only names the *last* `pr-N-sha` segment (`QueueEntry` in
