@@ -52,3 +52,50 @@ func TestSourceProvenance(t *testing.T) {
 		}
 	}
 }
+
+// A basic string may be followed by a TOML comment, and an escaped quote
+// does not close it; anything else after the closing quote is no value.
+func TestTomlStringReadsAValueFollowedByAComment(t *testing.T) {
+	for in, want := range map[string]string{
+		`version = "1.2.3" # pinned`:          "1.2.3",
+		`version = "1.2.3"#pinned`:            "1.2.3",
+		`source = "registry+https://x"   # c`: "registry+https://x",
+		`name = "a\"b" # c`:                   `a"b`,
+		`version = "1.2.3" trailing`:          "",
+	} {
+		if got := tomlString(in); got != want {
+			t.Errorf("tomlString(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLockDependenciesReadsAStanzaWhoseValuesCarryComments(t *testing.T) {
+	content := "[[package]]\nname = \"serde\" # c\nversion = \"1.0.200\" # c\nsource = \"registry+https://github.com/rust-lang/crates.io-index\" # c\n"
+	versions, origins, _, err := LockDependencies([]byte(content))
+	if err != nil {
+		t.Fatalf("LockDependencies: %v", err)
+	}
+	if len(versions["serde"]) != 1 || versions["serde"][0] != "1.0.200" {
+		t.Errorf("versions = %v, want serde at 1.0.200", versions)
+	}
+	if origins[[2]string{"serde", "1.0.200"}] != "registry+https://github.com/rust-lang/crates.io-index" {
+		t.Errorf("origins = %v, want the registry source", origins)
+	}
+}
+
+// A stanza naming a package lydite cannot read in full is an error, never a
+// stanza dropped from the measured set.
+func TestLockDependenciesRefusesAStanzaItCannotRead(t *testing.T) {
+	for name, content := range map[string]string{
+		"unreadable version": "[[package]]\nname = \"serde\"\nversion = 1.0.200\n",
+		"missing version":    "[[package]]\nname = \"serde\"\n\n[[package]]\nname = \"time\"\nversion = \"0.3.0\"\n",
+		"unreadable name":    "[[package]]\nname = serde\nversion = \"1.0.200\"\n",
+		"unreadable source":  "[[package]]\nname = \"serde\"\nversion = \"1.0.200\"\nsource = \"registry+x\" junk\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if versions, _, _, err := LockDependencies([]byte(content)); err == nil {
+				t.Errorf("LockDependencies = %v, want an error", versions)
+			}
+		})
+	}
+}

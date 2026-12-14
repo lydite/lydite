@@ -434,3 +434,21 @@ func TestShowAtRevisionTellsAnAbsentPathFromAFailedRead(t *testing.T) {
 		t.Errorf("cancelled context = (%v, %v), want an error", present, err)
 	}
 }
+
+// existsAtRevision answers presence alone, under the same rule: absent only
+// when git names the path as missing, and an error for anything else.
+func TestExistsAtRevisionTellsAnAbsentPathFromAFailedCheck(t *testing.T) {
+	dir, base := repo(t, map[string]string{"a/present": "x"}, map[string]string{"a/present": "y"})
+	ctx := context.Background()
+	if present, err := existsAtRevision(ctx, dir, base, "a/missing"); err != nil || present {
+		t.Errorf("a/missing = (%v, %v), want absent", present, err)
+	}
+	if present, err := existsAtRevision(ctx, dir, base, "a/present"); err != nil || !present {
+		t.Errorf("a/present = (%v, %v), want present", present, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if present, err := existsAtRevision(cancelled, dir, base, "a/present"); err == nil || present {
+		t.Errorf("cancelled context = (%v, %v), want an error", present, err)
+	}
+}

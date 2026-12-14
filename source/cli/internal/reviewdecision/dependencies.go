@@ -160,7 +160,7 @@ func measureDeclared(ctx context.Context, dir, base, p string, measured []Manife
 		var found bool
 		for _, lock := range lockfilesFor[m] {
 			lp := path.Join(d, string(lock))
-			_, present, err := showAtRevision(ctx, dir, base, lp)
+			present, err := existsAtRevision(ctx, dir, base, lp)
 			if err != nil {
 				return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
 			}

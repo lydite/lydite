@@ -155,8 +155,7 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		}
 		return NewSetWithOrigins(versions, origins), nil
 	case ManifestCargoLock:
-		versions, origins, provenance := rust.LockDependencies(content)
-		return NewSetWithProvenance(versions, origins, provenance), nil
+		return withProvenance(source)(rust.LockDependencies(content))
 	case ManifestNPMLock:
 		return withProvenance(source)(typescript.LockDependencies(content))
 	case ManifestYarnLock:

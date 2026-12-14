@@ -1,9 +1,11 @@
 package rust
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -31,6 +33,10 @@ type cargoLock struct {
 	// — a registry, a git remote, or empty for a workspace member, which the
 	// format leaves the key out of entirely.
 	sources map[[2]string]string
+	// unreadable is the first stanza that names a package and whose name,
+	// version or source value could not be read, and nil when every one could.
+	// The advisory lookups ignore it; LockDependencies refuses on it.
+	unreadable error
 }
 
 // readCargoLock reads dir's lockfile, answering an empty one when it cannot.
@@ -59,7 +65,15 @@ func parseCargoLock(data []byte) *cargoLock {
 	l := &cargoLock{lines: map[[2]string]int{}, sources: map[[2]string]string{}}
 	var name, version, source string
 	var nameLine int
+	unreadable := func(n int, field string) {
+		if l.unreadable == nil {
+			l.unreadable = fmt.Errorf("line %d: a package's %s is not a value lydite reads", n, field)
+		}
+	}
 	commit := func() {
+		if nameLine != 0 && version == "" {
+			unreadable(nameLine, "version")
+		}
 		if name == "" || version == "" {
 			return
 		}
@@ -79,40 +93,71 @@ func parseCargoLock(data []byte) *cargoLock {
 			// The name's line and not the version's: it is the line a reader
 			// recognises the crate on, and the one a diff against a bump
 			// shows the stanza changing at.
-			name, nameLine = tomlString(line), n+1
-		case strings.HasPrefix(line, "version = ") && name != "":
-			version = tomlString(line)
-		case strings.HasPrefix(line, "source = ") && name != "":
-			source = tomlString(line)
+			var ok bool
+			name, ok = tomlValue(line)
+			nameLine = n + 1
+			if !ok || name == "" {
+				unreadable(n+1, "name")
+			}
+		case strings.HasPrefix(line, "version = ") && nameLine != 0:
+			var ok bool
+			if version, ok = tomlValue(line); !ok || version == "" {
+				unreadable(n+1, "version")
+			}
+		case strings.HasPrefix(line, "source = ") && nameLine != 0:
+			var ok bool
+			if source, ok = tomlValue(line); !ok {
+				unreadable(n+1, "source")
+			}
 		}
 	}
 	commit()
 	return l
 }
 
-// tomlString is the quoted value of a `key = "value"` line.
-//
-// It answers empty for anything else, which is what keeps a lockfile entry
-// lydite does not understand from being recorded under a name it does not
-// have.
+// tomlString is the quoted value of a `key = "value"` line, and empty for
+// anything else, which keeps a lockfile entry lydite does not understand from
+// being recorded under a name it does not have.
 func tomlString(line string) string {
+	value, _ := tomlValue(line)
+	return value
+}
+
+// tomlValue is the basic string a `key = "value"` line holds, and whether the
+// line holds one. The string may be followed by whitespace and a `# comment`
+// and nothing else; its escapes are honoured both in finding where it closes
+// and in the value answered.
+func tomlValue(line string) (string, bool) {
 	_, value, ok := strings.Cut(line, "=")
 	if !ok {
-		return ""
+		return "", false
 	}
-	// Cut both quotes rather than measure the string. A length check would
-	// carry a boundary that says nothing: a two-character `""` is an empty
-	// value either way, so no test can tell `< 2` from `<= 2`, and a
-	// comparison nothing can distinguish is one nobody can reason about.
-	value, ok = strings.CutPrefix(strings.TrimSpace(value), `"`)
-	if !ok {
-		return ""
+	value = strings.TrimSpace(value)
+	if !strings.HasPrefix(value, `"`) {
+		return "", false
 	}
-	value, ok = strings.CutSuffix(value, `"`)
-	if !ok {
-		return ""
+	end := -1
+	for i := 1; i < len(value); i++ {
+		if value[i] == '\\' {
+			i++
+			continue
+		}
+		if value[i] == '"' {
+			end = i
+			break
+		}
 	}
-	return value
+	if end < 0 {
+		return "", false
+	}
+	if rest := strings.TrimSpace(value[end+1:]); rest != "" && !strings.HasPrefix(rest, "#") {
+		return "", false
+	}
+	unquoted, err := strconv.Unquote(value[:end+1])
+	if err != nil {
+		return "", false
+	}
+	return unquoted, true
 }
 
 // Line is the lockfile line naming the crate at that version, or zero when the
@@ -135,8 +180,15 @@ func (l *cargoLock) Line(name, version string) int { return l.lines[[2]string{na
 // moves to a different registry or git remote is a different crate wearing
 // the same label — a comparison keyed on name and version alone would call
 // that no change at all.
-func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string) {
+//
+// A stanza naming a package whose name, version or source cannot be read is
+// an error rather than a stanza skipped: skipping it measures a partial set,
+// and a crate cargo resolves would be missing from the comparison.
+func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	l := parseCargoLock(content)
+	if l.unreadable != nil {
+		return nil, nil, nil, l.unreadable
+	}
 	out := map[string][]string{}
 	provenance := map[[2]string]string{}
 	for key := range l.lines {
@@ -148,7 +200,7 @@ func LockDependencies(content []byte) (map[string][]string, map[[2]string]string
 			provenance[key] = p
 		}
 	}
-	return out, l.sources, provenance
+	return out, l.sources, provenance, nil
 }
 
 // sourceProvenance is a `source` field without what pins it to one commit:

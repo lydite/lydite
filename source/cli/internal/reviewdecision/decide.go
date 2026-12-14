@@ -349,25 +349,35 @@ func exemptionsAt(ctx context.Context, dir, base string) (referral.File, error) 
 // because reading it as absent would measure a lockfile as pinning nothing
 // and an exemptions file as declaring nothing, on evidence nobody read.
 func showAtRevision(ctx context.Context, dir, rev, repoPath string) ([]byte, bool, error) {
-	spec := rev + ":" + repoPath
-	if r := executil.RunQuietEnv(ctx, dir, []string{"LC_ALL=C"}, "git", "cat-file", "-e", spec); !r.Ok() {
-		if status, exited := r.ExitStatus(); ctx.Err() == nil && exited && status == 128 && pathMissing(r.Stderr) {
-			// git answers a full-length hex revision naming no object with the
-			// same missing-path message, so the revision is checked on its own.
-			if c := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", rev+"^{commit}"); !c.Ok() {
-				return nil, false, fmt.Errorf("%s is not a commit: %w: %s", short(rev), c.Err, strings.TrimSpace(c.Stderr))
-			}
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("checking %s at %s: %w: %s",
-			repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
+	if present, err := existsAtRevision(ctx, dir, rev, repoPath); err != nil || !present {
+		return nil, false, err
 	}
-	r := executil.RunQuiet(ctx, dir, "git", "show", spec)
+	r := executil.RunQuiet(ctx, dir, "git", "show", rev+":"+repoPath)
 	if !r.Ok() {
 		return nil, true, fmt.Errorf("reading %s at %s: %w: %s",
 			repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
 	}
 	return []byte(r.Output), true, nil
+}
+
+// existsAtRevision is showAtRevision's "is it there" half, for a caller that
+// needs nothing of the content: absent only when git names the path as not
+// in a revision that is a commit, and an error for every other failure.
+func existsAtRevision(ctx context.Context, dir, rev, repoPath string) (bool, error) {
+	r := executil.RunQuietEnv(ctx, dir, []string{"LC_ALL=C"}, "git", "cat-file", "-e", rev+":"+repoPath)
+	if r.Ok() {
+		return true, nil
+	}
+	if status, exited := r.ExitStatus(); ctx.Err() == nil && exited && status == 128 && pathMissing(r.Stderr) {
+		// git answers a full-length hex revision naming no object with the
+		// same missing-path message, so the revision is checked on its own.
+		if c := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", rev+"^{commit}"); !c.Ok() {
+			return false, fmt.Errorf("%s is not a commit: %w: %s", short(rev), c.Err, strings.TrimSpace(c.Stderr))
+		}
+		return false, nil
+	}
+	return false, fmt.Errorf("checking %s at %s: %w: %s",
+		repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
 }
 
 // pathMissing reports whether `git cat-file -e`'s stderr, under LC_ALL=C, is

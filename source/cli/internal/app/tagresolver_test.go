@@ -122,3 +122,42 @@ func TestATagIsResolvedWithoutReadingAnyGitConfiguration(t *testing.T) {
 		t.Errorf("resolved %q, %v; want %s with no git configuration read", sha, err, commit)
 	}
 }
+
+// Command-scope configuration a parent git exported is not inherited: it
+// redirects the server's URL to a place with no tags, and the resolution is
+// unaffected.
+func TestATagIsResolvedWithoutInheritedCommandScopeConfiguration(t *testing.T) {
+	server, commit, _ := tagServer(t)
+	nowhere := "file://" + t.TempDir() + "/"
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'url."+nowhere+".insteadOf'='"+server+"/'")
+	if out, err := exec.Command("git", "ls-remote", "--", server+"/o/r").CombinedOutput(); err == nil {
+		t.Fatalf("an inheriting git still reached the server, so the fixture proves nothing:\n%s", out)
+	}
+
+	sha, err := newTagResolver(server).ResolveTag(context.Background(), "o/r", "v1.0.0")
+	if err != nil || sha != commit {
+		t.Errorf("resolved %q, %v; want %s with no inherited configuration applied", sha, err, commit)
+	}
+}
+
+// The child's environment holds PATH and the lookup's own settings, never a
+// variable this process holds, and its HOME is the directory it is given — so
+// a .netrc under this process's HOME is never one libcurl reads.
+func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader'='Authorization: x'")
+	t.Setenv("GITHUB_TOKEN", "leaked-if-this-test-fails")
+	home := t.TempDir()
+	for _, kv := range lsRemoteEnv(home) {
+		key, value, _ := strings.Cut(kv, "=")
+		switch key {
+		case "HOME", "XDG_CONFIG_HOME":
+			if value != home {
+				t.Errorf("%s = %q, want the given %q", key, value, home)
+			}
+		case "PATH", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CEILING_DIRECTORIES":
+		default:
+			t.Errorf("the child's environment carries %s", kv)
+		}
+	}
+}

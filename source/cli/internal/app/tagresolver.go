@@ -66,6 +66,29 @@ func (r *gitTagResolver) ResolveTag(ctx context.Context, repository, tag string)
 	return a.sha, a.err
 }
 
+// lsRemoteEnv is the whole of an ls-remote child's environment: this
+// process's PATH and nothing else it holds. No credential of any kind is
+// offered. git runs in a directory that is no repository, with the system and
+// global configuration switched off, so a header or helper the checkout
+// persisted (actions/checkout writes an http.extraheader carrying the job's
+// token) is never read; a helper and an extra header are also cleared on the
+// command line, and nothing can prompt, so a private repository fails rather
+// than waiting on an answer nobody gives. Nothing is inherited, so neither
+// GIT_CONFIG_PARAMETERS — command-scope settings a parent git exported, a url
+// rewrite or a url-scoped header among them — nor a credential variable
+// reaches the child. HOME and XDG_CONFIG_HOME name home, an empty directory
+// the caller made, because libcurl reads $HOME/.netrc whatever git's own
+// credential configuration says.
+func lsRemoteEnv(home string) []string {
+	return []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home, "XDG_CONFIG_HOME=" + home,
+		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=0",
+		"GIT_CEILING_DIRECTORIES=" + os.TempDir(),
+	}
+}
+
 // lsRemote asks the host for the tag and its peeled form. An annotated tag's
 // `^{}` line names the commit it finally points at, through any nesting of
 // tag objects, so it wins over the tag object's own line; a lightweight tag
@@ -80,18 +103,12 @@ func (r *gitTagResolver) lsRemote(ctx context.Context, repository, tag string) (
 	ctx, cancel := context.WithTimeout(ctx, tagResolveTimeout)
 	defer cancel()
 	ref := "refs/tags/" + tag
-	// No credential of any kind is offered. git runs in a directory that is no
-	// repository, with the system and global configuration switched off, so a
-	// header or helper the checkout persisted (actions/checkout writes an
-	// http.extraheader carrying the job's token) is never read; a helper and
-	// an extra header are also cleared outright, and nothing can prompt, so a
-	// private repository fails rather than waiting on an answer nobody gives.
-	env := []string{
-		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=0",
-		"GIT_DIR=", "GIT_CEILING_DIRECTORIES=" + os.TempDir(),
+	home, err := os.MkdirTemp("", "lydite-ls-remote-")
+	if err != nil {
+		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, err)
 	}
-	res := executil.RunOutputBounded(ctx, os.TempDir(), env, io.Discard, 0,
+	defer func() { _ = os.RemoveAll(home) }()
+	res := executil.RunOutputIsolatedEnv(ctx, os.TempDir(), lsRemoteEnv(home), io.Discard,
 		"git", "-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote", "--", r.server+"/"+repository, ref, ref+"^{}")
 	if !res.Ok() {
 		return "", fmt.Errorf("resolving %s@%s: %w", repository, tag, res.Err)
