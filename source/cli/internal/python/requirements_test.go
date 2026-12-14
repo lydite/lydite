@@ -22,10 +22,10 @@ ruamel.yaml.clib==0.2.12
 ruamel-yaml-clib==0.2.8
 `
 
-// Every exact pin is read under its PEP 503 name, with its comment, marker,
-// extras and hashes dropped; one package pinned twice keeps both versions, and
-// a pre-release semver cannot read is kept verbatim for the comparison to
-// judge.
+// Every exact pin is read under its PEP 503 name, with its comment, marker
+// and extras dropped and its hashes, sorted, as its origin; a pin with no
+// hash has none. One package pinned twice keeps both versions, and a
+// pre-release semver cannot read is kept verbatim for the comparison to judge.
 func TestRequirementsDependenciesReadsEveryExactPin(t *testing.T) {
 	versions, origins, err := RequirementsDependencies([]byte(requirements))
 	if err != nil {
@@ -49,8 +49,35 @@ func TestRequirementsDependenciesReadsEveryExactPin(t *testing.T) {
 			t.Errorf("%s = %v, want %v", name, got, vs)
 		}
 	}
-	if len(origins) != 0 {
-		t.Errorf("origins = %v, want none", origins)
+	if got := origins[[2]string{"django", "4.2.0"}]; len(origins) != 1 || got != "hashes=sha256:aaaa sha256:bbbb" {
+		t.Errorf("origins = %v, want only django's two hashes", origins)
+	}
+}
+
+// A pin's hashes name the artifacts pip accepts at its version, so replacing
+// one at an unchanged version is an origin move, whichever way each `--hash`
+// is written; listing the same hashes in another order is not.
+func TestRequirementsDependenciesRecordsHashesAsTheOrigin(t *testing.T) {
+	origin := func(content string) string {
+		t.Helper()
+		_, origins, err := RequirementsDependencies([]byte(content))
+		if err != nil {
+			t.Fatalf("RequirementsDependencies(%q): %v", content, err)
+		}
+		return origins[[2]string{"requests", "2.32.3"}]
+	}
+	base := origin("requests==2.32.3 --hash=sha256:aaaa --hash sha256:bbbb\n")
+	if base != "hashes=sha256:aaaa sha256:bbbb" {
+		t.Fatalf("origin = %q, want both hashes, sorted", base)
+	}
+	if got := origin("requests==2.32.3 --hash sha256:bbbb --hash=sha256:aaaa\n"); got != base {
+		t.Errorf("reordered hashes: origin = %q, want %q", got, base)
+	}
+	if got := origin("requests==2.32.3 --hash=sha256:aaaa --hash=sha256:cccc\n"); got == base {
+		t.Error("a replaced hash at an unchanged version reads as the same origin")
+	}
+	if got := origin("requests==2.32.3\n"); got != "" {
+		t.Errorf("no hashes: origin = %q, want none", got)
 	}
 }
 

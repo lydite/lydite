@@ -147,7 +147,12 @@ func withArtifacts(origin string, artifacts []string) string {
 // sorted and deduplicated: `sdist=<host>`, and `<tags>=<host>` for a wheel,
 // its tags being its file name without the `name-version-` prefix. Each host
 // is keyed by its artifact, so swapping which artifact comes from which host
-// is a move too.
+// is a move too. An artifact whose file name does not state the package's own
+// name and version is recorded at its whole URL or path instead of its host,
+// so a bump onto another project's file on the same host is a move. A host
+// serving several publishers under different paths is not told apart by this:
+// one publisher's file named for the package reads as fetched from the same
+// place as another's.
 func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 	all := slices.Clone(pkg.Wheels)
 	if len(pkg.Sdist) > 0 {
@@ -157,33 +162,83 @@ func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 		u, _ := a["url"].(string)
 		path, _ := a["path"].(string)
 		hash, _ := a["hash"].(string)
+		wheel := i < len(pkg.Wheels)
 		key := "sdist"
-		if i < len(pkg.Wheels) {
+		if wheel {
 			key = wheelTags(u + path)
 		}
+		where := "path"
 		switch {
 		case u != "":
 			artifacts = append(artifacts, u+" "+hash)
-			hosts = append(hosts, key+"="+hostOf(u))
+			where = hostOf(u)
 		case path != "":
 			artifacts = append(artifacts, "path="+path+" "+hash)
-			hosts = append(hosts, key+"=path")
 		default:
 			artifacts = append(artifacts, "hash="+hash)
+			continue
 		}
+		if !ownArtifact(pkg, u+path, wheel) {
+			where = "unowned " + u + path
+		}
+		hosts = append(hosts, key+"="+where)
 	}
 	slices.Sort(artifacts)
 	slices.Sort(hosts)
 	return artifacts, slices.Compact(hosts)
 }
 
+// sdistExtensions are the archive suffixes an sdist's file name ends in.
+var sdistExtensions = []string{".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tar", ".zip"}
+
+// ownArtifact reports whether an artifact's file name states pkg's own name,
+// as PEP 503 normalises it, and pkg's own version. A wheel's name and version
+// are its first two `-` fields; an sdist's are its name without the archive
+// suffix, cut at the last `-`. A file name neither reads as is not pkg's.
+func ownArtifact(pkg lockPackage, location string, wheel bool) bool {
+	file := fileName(location)
+	var name, version string
+	if wheel {
+		fields := strings.Split(strings.TrimSuffix(file, ".whl"), "-")
+		if len(fields) < 5 {
+			return false
+		}
+		name, version = fields[0], fields[1]
+	} else {
+		i := slices.IndexFunc(sdistExtensions, func(ext string) bool { return strings.HasSuffix(file, ext) })
+		if i < 0 {
+			return false
+		}
+		var ok bool
+		if name, version, ok = cutLast(strings.TrimSuffix(file, sdistExtensions[i]), "-"); !ok {
+			return false
+		}
+	}
+	return normalise(name) == normalise(pkg.Name) && strings.EqualFold(version, pkg.Version)
+}
+
+// cutLast is strings.Cut at the last occurrence of sep.
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(sep):], true
+}
+
+// fileName is the last path segment of a URL or path, without its query or
+// fragment.
+func fileName(location string) string {
+	location, _, _ = strings.Cut(location, "#")
+	location, _, _ = strings.Cut(location, "?")
+	return location[strings.LastIndex(location, "/")+1:]
+}
+
 // wheelTags is a wheel's file name, read off its URL or path, without the
 // `name-version-` prefix: its optional build tag and its python, ABI and
 // platform tags. A file name with fewer fields than a wheel's is kept whole.
 func wheelTags(location string) string {
-	location, _, _ = strings.Cut(location, "#")
-	location, _, _ = strings.Cut(location, "?")
-	file := location[strings.LastIndex(location, "/")+1:]
+	file := fileName(location)
 	fields := strings.Split(strings.TrimSuffix(file, ".whl"), "-")
 	if len(fields) < 5 {
 		return file

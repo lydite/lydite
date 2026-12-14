@@ -24,12 +24,14 @@ var exactPin = regexp.MustCompile(`^==\s*([^=\s,*]+)$`)
 var benignOptions = []string{"--require-hashes", "--prefer-binary", "--pre", "--no-binary", "--only-binary"}
 
 // RequirementsDependencies is every package a `requirements.txt`'s content
-// pins, mapped to the versions pinned for it. It records no origin: an
-// origin in this format is spelled as an index option or a URL, VCS or path
-// requirement, and every one of those is an error rather than a pin.
+// pins, mapped to the versions pinned for it, and the origin of each pin: its
+// `--hash` values, sorted, as `hashes=<hash> <hash>`, since those name the
+// artifacts pip accepts at that version. A pin with no hash has no origin. A
+// source is never part of one: it is spelled as an index option or a URL, VCS
+// or path requirement, and every one of those is an error rather than a pin.
 //
-// Only an exact `==` pin is read. Comments, environment markers, extras and
-// `--hash` options are dropped; an include (`-r`, `-c`), an index or
+// Only an exact `==` pin is read. Comments, environment markers and extras
+// are dropped; an include (`-r`, `-c`), an index or
 // find-links option, an editable, URL, VCS or path requirement, an
 // environment-variable reference, and any other specifier are errors, because
 // none of them states a version this can prove from the file alone.
@@ -108,7 +110,8 @@ func requirementLine(p *pins, text string) error {
 	if split < 0 {
 		split = len(tokens)
 	}
-	if err := requirementOptions(tokens[split:]); err != nil {
+	hashes, err := requirementOptions(tokens[split:])
+	if err != nil {
 		return err
 	}
 	spec, _, _ := strings.Cut(strings.Join(tokens[:split], " "), ";")
@@ -127,7 +130,12 @@ func requirementLine(p *pins, text string) error {
 	if err := checkVersion(pin[1]); err != nil {
 		return fmt.Errorf("%s %w", m[1], err)
 	}
-	p.add(m[1], pin[1], "")
+	origin := ""
+	if len(hashes) > 0 {
+		slices.Sort(hashes)
+		origin = "hashes=" + strings.Join(hashes, " ")
+	}
+	p.add(m[1], pin[1], origin)
 	return nil
 }
 
@@ -153,17 +161,21 @@ func benignOptionLine(tokens []string) error {
 	return nil
 }
 
-// requirementOptions accepts a requirement's own `--hash` options and refuses
-// every other per-requirement option.
-func requirementOptions(opts []string) error {
+// requirementOptions is the values of a requirement's own `--hash` options,
+// written `--hash=<value>` or `--hash <value>`, and refuses every other
+// per-requirement option.
+func requirementOptions(opts []string) ([]string, error) {
+	var hashes []string
 	for i := 0; i < len(opts); i++ {
 		switch {
 		case strings.HasPrefix(opts[i], "--hash="):
+			hashes = append(hashes, strings.TrimPrefix(opts[i], "--hash="))
 		case opts[i] == "--hash" && i+1 < len(opts):
 			i++
+			hashes = append(hashes, opts[i])
 		default:
-			return fmt.Errorf("option %s pins nothing this can prove", opts[i])
+			return nil, fmt.Errorf("option %s pins nothing this can prove", opts[i])
 		}
 	}
-	return nil
+	return hashes, nil
 }

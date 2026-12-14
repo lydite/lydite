@@ -360,6 +360,29 @@ func TestAUvArtifactHostSwapIsNotEligible(t *testing.T) {
 	}
 }
 
+// An artifact is only recorded at its host when its file name states the
+// package's own name and version, so a bump onto another project's file with
+// the same tags on the same host moves the provenance, and a bump onto the
+// package's own files does not. A file name spelling the name with another
+// PEP 503 separator or case is still the package's own.
+func TestAUvBumpOntoAnotherProjectsArtifactIsNotEligible(t *testing.T) {
+	const uv = "version = 1\n[[package]]\nname = \"requests\"\nversion = \"%[1]s\"\nsource = { registry = \"https://pypi.org/simple\" }\nsdist = { url = \"https://files.pythonhosted.org/%[2]s-%[1]s.tar.gz\", hash = \"sha256:a1\" }\nwheels = [{ url = \"https://files.pythonhosted.org/%[3]s-py3-none-any.whl\", hash = \"sha256:a2\" }]\n"
+	base := fmt.Sprintf(uv, "2.32.3", "requests", "requests-2.32.3")
+	for name, tc := range map[string]struct {
+		head     string
+		eligible bool
+	}{
+		"the package's own files":    {fmt.Sprintf(uv, "2.32.4", "Requests", "requests-2.32.4"), true},
+		"another project's wheel":    {fmt.Sprintf(uv, "2.32.4", "requests", "evil_requests-2.32.4"), false},
+		"a wheel at another version": {fmt.Sprintf(uv, "2.32.4", "requests", "requests-9.9.9"), false},
+		"another project's sdist":    {fmt.Sprintf(uv, "2.32.4", "evil-requests", "requests-2.32.4"), false},
+	} {
+		if eligible, _ := readMove(t, UvLockDependencies, "requests", base, tc.head); eligible != tc.eligible {
+			t.Errorf("%s: eligible = %v, want %v", name, eligible, tc.eligible)
+		}
+	}
+}
+
 // A wheel's tags are its file name past its name and version, whether it is
 // read off a URL or a path, and a name too short to be a wheel's is kept.
 func TestWheelTagsCutsTheNameAndVersion(t *testing.T) {
