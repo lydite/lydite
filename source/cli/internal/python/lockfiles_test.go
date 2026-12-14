@@ -3,6 +3,7 @@ package python
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -399,6 +400,52 @@ func TestAUvWheelSetChangeKeepsProvenanceAndANewHostMovesIt(t *testing.T) {
 	moved := fmt.Sprintf(pkg, "2.1.1", fmt.Sprintf(wheel, "mirror.example.com", "2.1.1", "cp312"))
 	if eligible, _ := readMove(t, UvLockDependencies, "numpy", base, moved); eligible {
 		t.Error("a bump moving the wheels to a new host is eligible")
+	}
+}
+
+// A package whose wheels span two hosts is keyed per wheel tag, so a bump
+// trading a platform's wheel between those hosts, or adding a tag on one of
+// them, changes its provenance though the set of hosts stays the same.
+func TestAUvWheelSwapBetweenTwoHostsMovesProvenance(t *testing.T) {
+	const (
+		pkg   = "version = 1\n[[package]]\nname = \"numpy\"\nversion = \"%s\"\nsource = { registry = \"https://pypi.org/simple\" }\nwheels = [\n%s]\n"
+		wheel = "    { url = \"https://%s/numpy-%s-%s-%[3]s-%s.whl\", hash = \"sha256:%[3]s%[4]s\" },\n"
+		first = "files.pythonhosted.org"
+		other = "mirror.example.com"
+	)
+	wheels := func(version string, spec ...[3]string) string {
+		var b strings.Builder
+		for _, s := range spec {
+			b.WriteString(fmt.Sprintf(wheel, s[0], version, s[1], s[2]))
+		}
+		return fmt.Sprintf(pkg, version, b.String())
+	}
+	provenance := func(content string) string {
+		t.Helper()
+		versions, _, provenance, err := UvLockDependencies([]byte(content))
+		if err != nil {
+			t.Fatalf("reading %q: %v", content, err)
+		}
+		return provenance[[2]string{"numpy", versions["numpy"][0]}]
+	}
+	for name, c := range map[string]struct{ base, head string }{
+		"two platforms swapping hosts": {
+			wheels("2.1.0", [3]string{first, "cp312", "manylinux_2_17_x86_64"}, [3]string{other, "cp312", "macosx_11_0_arm64"}),
+			wheels("2.1.1", [3]string{other, "cp312", "manylinux_2_17_x86_64"}, [3]string{first, "cp312", "macosx_11_0_arm64"}),
+		},
+		"two interpreters swapping hosts and a third added": {
+			wheels("2.1.0", [3]string{first, "cp312", "manylinux_2_17_x86_64"}, [3]string{other, "cp313", "manylinux_2_17_x86_64"}),
+			wheels("2.1.1", [3]string{other, "cp312", "manylinux_2_17_x86_64"}, [3]string{first, "cp313", "manylinux_2_17_x86_64"}, [3]string{other, "cp314", "manylinux_2_17_x86_64"}),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if base, head := provenance(c.base), provenance(c.head); base == head {
+				t.Errorf("provenance %q held across the swap", base)
+			}
+			if eligible, _ := readMove(t, UvLockDependencies, "numpy", c.base, c.head); eligible {
+				t.Error("the swap is an eligible bump")
+			}
+		})
 	}
 }
 

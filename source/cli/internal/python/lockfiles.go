@@ -147,26 +147,28 @@ func withArtifacts(origin string, artifacts []string) string {
 // sorted and deduplicated: `sdist=<host>` and `wheel=<host>`. Each host is
 // keyed by its artifact's kind, so a bump that adds a wheel for a new
 // interpreter or drops an ABI leaves the hosts alone, while a new host for
-// either kind, or the sdist and the wheels trading hosts, is a move. An artifact whose file name does not state the package's own
-// name and version is recorded at its whole URL or path instead of its host,
-// so a bump onto another project's file on the same host is a move. A host
-// serving several publishers under different paths is not told apart by this:
-// one publisher's file named for the package reads as fetched from the same
-// place as another's.
+// either kind, or the sdist and the wheels trading hosts, is a move. A package
+// whose wheels span several hosts is keyed per wheel tag instead,
+// `wheel:<python>-<abi>-<platform>=<host>`, so two hosts trading a platform's
+// wheel is a move, and a tag added or dropped there is one too. An artifact
+// whose file name does not state the package's own name and version is
+// recorded at its whole URL or path instead of its host, so a bump onto
+// another project's file on the same host is a move. A host serving several
+// publishers under different paths is not told apart by this: one publisher's
+// file named for the package reads as fetched from the same place as
+// another's.
 func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 	all := slices.Clone(pkg.Wheels)
 	if len(pkg.Sdist) > 0 {
 		all = append(all, pkg.Sdist)
 	}
+	type wheelHost struct{ tags, where string }
+	var wheels []wheelHost
 	for i, a := range all {
 		u, _ := a["url"].(string)
 		path, _ := a["path"].(string)
 		hash, _ := a["hash"].(string)
 		wheel := i < len(pkg.Wheels)
-		key := "sdist"
-		if wheel {
-			key = "wheel"
-		}
 		where := "path"
 		switch {
 		case u != "":
@@ -181,11 +183,35 @@ func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 		if !ownArtifact(pkg, u+path, wheel) {
 			where = "unowned " + u + path
 		}
-		hosts = append(hosts, key+"="+where)
+		if wheel {
+			wheels = append(wheels, wheelHost{wheelTags(u + path), where})
+			continue
+		}
+		hosts = append(hosts, "sdist="+where)
+	}
+	spread := slices.ContainsFunc(wheels, func(w wheelHost) bool { return w.where != wheels[0].where })
+	for _, w := range wheels {
+		key := "wheel"
+		if spread {
+			key = w.tags
+		}
+		hosts = append(hosts, key+"="+w.where)
 	}
 	slices.Sort(artifacts)
 	slices.Sort(hosts)
 	return artifacts, slices.Compact(hosts)
+}
+
+// wheelTags is the key a wheel's host is recorded under when the package's
+// wheels span several hosts: `wheel:<python>-<abi>-<platform>`, the last three
+// `-` fields of its file name, or `wheel` for a file name with fewer than the
+// five fields a wheel's name has.
+func wheelTags(location string) string {
+	fields := strings.Split(strings.TrimSuffix(fileName(location), ".whl"), "-")
+	if len(fields) < 5 {
+		return "wheel"
+	}
+	return "wheel:" + strings.Join(fields[len(fields)-3:], "-")
 }
 
 // sdistExtensions are the archive suffixes an sdist's file name ends in.
