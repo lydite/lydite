@@ -215,15 +215,23 @@ and a private, unreachable or unknown tag is unmeasured. The resolver is bound b
 (`internal/app`'s `tagresolver.go`); a nil resolver leaves every SHA pin unmeasured. A changed
 `owner/repo`, a tag-to-SHA switch, a `docker://` reference, and an added or removed `uses:` line
 are unmeasured or an added dependency, and a file with any changed line other than a `uses:`
-reference is unmeasured as a whole.
+reference is unmeasured as a whole, so an edit to an `action.yml` or workflow other than its
+`uses:` lines (a `run:` step, an input, a description) is referred as
+`DisqualificationDependencyDeltaUnmeasured`. A tag ref, and the tag a SHA pin's comment names, is
+judged by version arithmetic on its name and, for a SHA pin, by the tag resolving to the pinned
+SHA; nothing verifies who can create a tag or branch of that name in the action's repository, so a
+repository that lets a contributor push an unreviewed tag or branch a workflow follows can have a
+bump measured as routine, and an exemption covering workflow files accepts that trust.
 
 **`package.json`, `Cargo.toml` and `pyproject.toml` are declaring manifests**, compared by
 `depdelta.CompareDeclared` under a strict version-only rule: the two files must be equal once
 every dependency version is replaced by a placeholder; each moved requirement keeps one
 comparator and its operator and moves by a patch or minor, not lower; compound or loose
-specifiers are excluded. The edit must also be resolved: the base tree's lockfile of the same
-ecosystem in the manifest's directory, or the nearest ancestor holding one, must itself be
-edited, measured, and contain every moved package by name. An edit that is not version-only is a
+specifiers are excluded. When the base tree has a lockfile of the same ecosystem in the
+manifest's directory, or the nearest ancestor holding one, that lockfile must itself be edited,
+measured, and contain every moved package by name; with none anywhere up to the repository root,
+a version-only edit clears on its requirement move alone, so a manifest with no base lockfile
+clears on its own edit. An edit that is not version-only is a
 third outcome, neither measured nor unmeasured: the `versions` condition is false, nothing is
 disqualified, and nothing joins the fingerprint.
 

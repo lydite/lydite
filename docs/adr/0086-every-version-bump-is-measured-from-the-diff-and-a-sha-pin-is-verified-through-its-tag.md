@@ -39,11 +39,14 @@ pin unmeasured.
 `package.json`, `Cargo.toml` and `pyproject.toml` are compared by `depdelta.CompareDeclared` under
 a strict version-only rule. With every dependency version replaced by a placeholder the two trees
 must be equal; each moved requirement keeps one comparator and its operator and moves by a patch
-or minor, not lower; compound and loose specifiers are excluded. The edit is also held to the
-lockfile that resolves it: the base tree's lockfile of the same ecosystem, in the manifest's
-directory or the nearest ancestor holding one, must itself be edited, and its measured delta must
-contain every moved package by name. A requirement moving with no resolution moving beside it says
-nothing about what installs.
+or minor, not lower; compound and loose specifiers are excluded. When the base tree has a
+lockfile of the same ecosystem in the manifest's directory or the nearest ancestor holding one,
+the edit is also held to it: that lockfile must itself be edited, and its measured delta must
+contain every moved package by name, since a requirement moving with no resolution moving beside
+it says nothing about what installs. With no such lockfile anywhere up to the repository root,
+there is no resolution to hold the edit to, and a version-only edit clears on its requirement move
+alone: a manifest with no base lockfile clears on its own version-only edit, so listing one in an
+exemption's `paths` for a component with no lockfile accepts that.
 
 An edit that is not version-only is a third outcome, distinct from measured and unmeasured: the
 `versions` condition is false, nothing is disqualified, and nothing joins the fingerprint. TOML is
@@ -95,3 +98,13 @@ of the diff.
   and widens when gt lists the new paths.
 - A bump whose measured class is patch or minor in any of these ecosystems can clear without a
   person; everything unmeasured is referred.
+- Any edit to an `action.yml`/`action.yaml` or a workflow other than its `uses:` lines (a `run:`
+  step, an input, a description) is unmeasured and is referred under the
+  dependency-delta-unmeasured kind, the fail-closed outcome.
+- A tag ref, and the tag a SHA pin's comment names, is judged by version arithmetic on its name
+  and, for a SHA pin, by the tag resolving to the pinned SHA. Nothing verifies who can create a
+  tag or branch of that name in the action's repository, so the measured patch or minor claim is
+  as trustworthy as that repository's own protection of its refs. A repository that lets a
+  contributor push an unreviewed tag or branch a workflow follows can have a bump measured as
+  routine. An exemption that covers workflow files accepts that trust; an owner who does not
+  extend it to an action's repository leaves the workflow files out of the exemption's `paths`.
