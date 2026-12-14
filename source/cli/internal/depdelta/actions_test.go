@@ -264,22 +264,61 @@ func TestASubpathIsPartOfTheName(t *testing.T) {
 	}
 }
 
-// A line break yaml counts and git does not leaves the file unmeasured on
-// whichever side carries it; an ordinary CRLF file is measured.
+// A line break yaml counts and git does not leaves the file unmeasured,
+// even on a line both sides share with only a uses: ref moving: it shifts
+// every later reference away from its diff line. An ordinary CRLF file is
+// measured.
 func TestAForeignLineBreakLeavesTheFileUnmeasured(t *testing.T) {
-	base := workflow("actions/checkout@v4.1.1")
-	for name, c := range map[string]struct{ base, head string }{
-		"in a base comment":   {"# a\u2028b\n" + base, "# a b\n" + workflow("actions/checkout@v4.1.2")},
-		"on a head uses line": {base, strings.Replace(workflow("actions/checkout@v4.1.2"), "name: ci", "name: ci # a\rb", 1)},
-	} {
+	for name, brk := range map[string]string{"NEL": "\u0085", "LS": "\u2028", "PS": "\u2029", "lone CR": "\r"} {
 		t.Run(name, func(t *testing.T) {
-			if _, _, err := compareActions(c.base, c.head, nil); err == nil {
-				t.Error("CompareActions measured the file, want an error")
+			comment := "# a" + brk + "# b\n"
+			_, usesOnly, err := compareActions(comment+workflow("actions/checkout@v4.1.1"), comment+workflow("actions/checkout@v4.1.2"), nil)
+			if err == nil || !strings.Contains(err.Error(), "line break") || usesOnly {
+				t.Errorf("usesOnly = %v, err = %v, want unmeasured over a line break", usesOnly, err)
 			}
 		})
 	}
 	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	if _, _, err := compareActions(crlf(base), crlf(workflow("actions/checkout@v4.1.2")), nil); err != nil {
+	if _, _, err := compareActions(crlf(workflow("actions/checkout@v4.1.1")), crlf(workflow("actions/checkout@v4.1.2")), nil); err != nil {
 		t.Errorf("a CRLF file did not measure: %v", err)
+	}
+}
+
+// Two steps naming one action at two refs that swap them leave both sides'
+// refs as they were, so the file is unmeasured rather than uses-only.
+func TestTwoStepsSwappingRefsAreNotUsesOnly(t *testing.T) {
+	base := workflow("actions/checkout@v1.2.3", "actions/checkout@v1.2.4")
+	head := workflow("actions/checkout@v1.2.4", "actions/checkout@v1.2.3")
+	if d, usesOnly, err := compareActions(base, head, nil); usesOnly || err == nil || !strings.Contains(err.Error(), "more than one ref") {
+		t.Errorf("delta = %+v, usesOnly = %v, err = %v, want unmeasured", d, usesOnly, err)
+	}
+}
+
+// A uses key is a reference only where GitHub reads one; under env: it is
+// data, and editing it leaves the file unmeasured. A job's, a step's and a
+// composite action step's uses are all still measured.
+func TestAUsesKeyIsReadOnlyWhereGitHubReadsOne(t *testing.T) {
+	data := func(ref string) string {
+		return "jobs:\n  build:\n    env:\n      uses: owner/repo@" + ref + "\n    steps:\n      - run: make\n"
+	}
+	if d, usesOnly, err := compareActions(data("v1.2.3"), data("v1.2.4"), nil); usesOnly || err == nil {
+		t.Errorf("env: delta = %+v, usesOnly = %v, err = %v, want unmeasured", d, usesOnly, err)
+	}
+	with := func(ref string) string {
+		return "jobs:\n  build:\n    steps:\n      - uses: actions/cache@v4.0.0\n        with:\n          uses: owner/repo@" + ref + "\n"
+	}
+	if d, usesOnly, err := compareActions(with("v1.2.3"), with("v1.2.4"), nil); usesOnly || err == nil {
+		t.Errorf("with: delta = %+v, usesOnly = %v, err = %v, want unmeasured", d, usesOnly, err)
+	}
+	job := func(ref string) string {
+		return "jobs:\n  call:\n    uses: owner/repo/.github/workflows/w.yml@" + ref + "\n"
+	}
+	composite := func(ref string) string {
+		return "runs:\n  using: composite\n  steps:\n    - uses: owner/repo@" + ref + "\n"
+	}
+	for name, side := range map[string]func(string) string{"step": func(r string) string { return workflow("owner/repo@" + r) }, "job": job, "composite": composite} {
+		if d, usesOnly, err := compareActions(side("v1.2.3"), side("v1.2.4"), nil); err != nil || !usesOnly || len(d.Changed) != 1 {
+			t.Errorf("%s: delta = %+v, usesOnly = %v, err = %v, want the patch bump, uses-only", name, d, usesOnly, err)
+		}
 	}
 }

@@ -40,7 +40,7 @@ type Delta struct {
 	// new untrusted code arriving.
 	Removed []string
 	// Changed is every package both sides pin, at versions that differ, or at
-	// one version whose origin or provenance differs.
+	// a version both sides share whose origin or provenance differs.
 	Changed []Change
 }
 
@@ -67,9 +67,10 @@ func Compare(base, head Set) Delta {
 		// A pin keeping its name AND its version while its origin or its
 		// provenance moves is a change this comparison has to see, even though
 		// the version lists alone read as identical: a package wearing the same
-		// label can still be a different install of it.
-		sameVersionMoved := len(b) == 1 && len(h) == 1 && b[0] == h[0] && (bo != ho || bp != hp)
-		if !slices.Equal(b, h) || sameVersionMoved {
+		// label can still be a different install of it. Every version both
+		// sides pin is compared, so a name pinned at several versions cannot
+		// carry such a move past the comparison on one of them.
+		if !slices.Equal(b, h) || sameVersionMoved(base, head, name, b, h) {
 			d.Changed = append(d.Changed, Change{
 				Name: name, Base: b, Head: h,
 				BaseOrigin: bo, HeadOrigin: ho,
@@ -83,6 +84,20 @@ func Compare(base, head Set) Delta {
 		}
 	}
 	return d
+}
+
+// sameVersionMoved reports whether any version both sides pin a name at has a
+// different origin or provenance at HEAD than at the merge-base.
+func sameVersionMoved(base, head Set, name string, b, h []string) bool {
+	for _, v := range b {
+		if !slices.Contains(h, v) {
+			continue
+		}
+		if base.Origin(name, v) != head.Origin(name, v) || base.Provenance(name, v) != head.Provenance(name, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // PatchOrMinorEligible reports whether this package's move is the routine

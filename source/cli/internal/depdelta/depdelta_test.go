@@ -547,6 +547,26 @@ func TestASameVersionProvenanceMoveIsAChange(t *testing.T) {
 	}
 }
 
+// A name pinned at several versions at both sides is compared version by
+// version, so an origin move on one of them is a change, and not an eligible
+// one; the same pins with nothing moved are no change.
+func TestAnOriginMoveOnOneOfSeveralPinsIsAChange(t *testing.T) {
+	versions := map[string][]string{"rand": {"0.8.5", "0.9.0"}}
+	base := NewSetWithOrigins(versions, map[[2]string]string{{"rand", "0.8.5"}: "registry", {"rand", "0.9.0"}: "registry"})
+	head := NewSetWithOrigins(versions, map[[2]string]string{{"rand", "0.8.5"}: "registry", {"rand", "0.9.0"}: "git"})
+	d := Compare(base, head)
+	if len(d.Changed) != 1 || d.PatchOrMinorEligible() {
+		t.Errorf("changed = %v, eligible = %v, want one ineligible entry", changed(d), d.PatchOrMinorEligible())
+	}
+	if d := Compare(base, base); len(d.Changed) != 0 {
+		t.Errorf("changed = %v, want none: nothing moved", changed(d))
+	}
+	provenanceHead := NewSetWithProvenance(versions, nil, map[[2]string]string{{"rand", "0.8.5"}: "elsewhere"})
+	if d := Compare(NewSet(versions), provenanceHead); len(d.Changed) != 1 || d.PatchOrMinorEligible() {
+		t.Errorf("provenance: changed = %v, want one ineligible entry", changed(d))
+	}
+}
+
 // compareContent is the delta between two contents of one manifest.
 func compareContent(t *testing.T, manifest, base, head string) Delta {
 	t.Helper()

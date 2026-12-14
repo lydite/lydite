@@ -55,7 +55,7 @@ var (
 )
 
 // parseActions is every `uses:` reference a workflow or action metadata file
-// names, keyed by the line it sits on. A local `./` reference is no
+// names where GitHub reads one, keyed by the line it sits on. A local `./` reference is no
 // dependency and is left out, and nil content is a file that is not there.
 //
 // The structure comes from a YAML parse, so a `uses:` inside a `run:` block is
@@ -97,11 +97,32 @@ func hasLoneCR(content []byte) bool {
 	return false
 }
 
-// collectUses adds every `uses:` reference under n to refs.
-func collectUses(n *yaml.Node, lines []string, refs map[int]actionRef) error {
-	if n.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			k, v := n.Content[i], n.Content[i+1]
+// collectUses adds every `uses:` reference in one document to refs, read
+// only where GitHub reads one: a workflow's `jobs.<id>.uses` and
+// `jobs.<id>.steps[*].uses`, and an action metadata file's
+// `runs.steps[*].uses`. A `uses` key anywhere else — under `env:` or `with:` —
+// is data, so a line holding one is not a reference and an edit to it leaves
+// the file unmeasured.
+func collectUses(doc *yaml.Node, lines []string, refs map[int]actionRef) error {
+	root := doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) == 1 {
+		root = root.Content[0]
+	}
+	var owners []*yaml.Node
+	if jobs := mappingValue(root, "jobs"); jobs != nil && jobs.Kind == yaml.MappingNode {
+		for i := 1; i < len(jobs.Content); i += 2 {
+			job := jobs.Content[i]
+			owners = append(owners, job)
+			owners = append(owners, sequenceItems(mappingValue(job, "steps"))...)
+		}
+	}
+	owners = append(owners, sequenceItems(mappingValue(mappingValue(root, "runs"), "steps"))...)
+	for _, o := range owners {
+		if o.Kind != yaml.MappingNode {
+			continue
+		}
+		for i := 0; i+1 < len(o.Content); i += 2 {
+			k, v := o.Content[i], o.Content[i+1]
 			if k.Kind != yaml.ScalarNode || k.Value != "uses" {
 				continue
 			}
@@ -114,12 +135,29 @@ func collectUses(n *yaml.Node, lines []string, refs map[int]actionRef) error {
 			}
 		}
 	}
-	for _, c := range n.Content {
-		if err := collectUses(c, lines, refs); err != nil {
-			return err
+	return nil
+}
+
+// mappingValue is the value under key in a mapping, nil when n is not a
+// mapping or has no such key.
+func mappingValue(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
+			return n.Content[i+1]
 		}
 	}
 	return nil
+}
+
+// sequenceItems is a sequence's items, nil when n is not a sequence.
+func sequenceItems(n *yaml.Node) []*yaml.Node {
+	if n == nil || n.Kind != yaml.SequenceNode {
+		return nil
+	}
+	return n.Content
 }
 
 // parseUses reads one `uses:` key and its value, and reports a local `./`
@@ -197,6 +235,10 @@ func actionSet(refs map[int]actionRef) Set {
 //   - a switch between a tag and a commit pin, an image reference, and an
 //     action named at more than one ref on a side are unmeasured.
 //
+// An action named at more than one ref on a side is unmeasured whenever a
+// changed line names it, whether or not its set of refs moved: two steps
+// swapping their refs leave both sets as they were.
+//
 // An action named only at HEAD is Added and one named only at the merge-base
 // Removed, as in every other manifest.
 //
@@ -225,6 +267,7 @@ func CompareActions(base, head, diff []byte, resolve ResolveTag) (d Delta, usesO
 		return Delta{}, false, errors.New("the diff names no changed line in a file that changed")
 	}
 	usesOnly = base != nil
+	baseSet, headSet := actionSet(baseRefs), actionSet(headRefs)
 	for _, h := range hunks {
 		for _, l := range h.removed {
 			if _, ok := baseRefs[l]; !ok {
@@ -234,6 +277,14 @@ func CompareActions(base, head, diff []byte, resolve ResolveTag) (d Delta, usesO
 		for _, l := range h.added {
 			if _, ok := headRefs[l]; !ok {
 				return Delta{}, false, fmt.Errorf("changes lines other than uses: references (line %d at HEAD)", l)
+			}
+		}
+		// Which of an action's several refs a line moved to which is not
+		// something either side's set of refs says: two steps swapping their
+		// refs leave both sets as they were.
+		for _, r := range touched(h, baseRefs, headRefs) {
+			if len(baseSet.Versions(r)) > 1 || len(headSet.Versions(r)) > 1 {
+				return Delta{}, false, fmt.Errorf("%s is named at more than one ref on a side", r)
 			}
 		}
 		if len(h.removed) != len(h.added) {
@@ -248,7 +299,7 @@ func CompareActions(base, head, diff []byte, resolve ResolveTag) (d Delta, usesO
 		}
 	}
 
-	raw := Compare(actionSet(baseRefs), actionSet(headRefs))
+	raw := Compare(baseSet, headSet)
 	d = Delta{Added: raw.Added, Removed: raw.Removed}
 	for _, c := range raw.Changed {
 		moved, err := measureAction(c, resolve)
@@ -259,6 +310,18 @@ func CompareActions(base, head, diff []byte, resolve ResolveTag) (d Delta, usesO
 	}
 	usesOnly = usesOnly && len(d.Added) == 0 && len(d.Removed) == 0 && d.PatchOrMinorEligible()
 	return d, usesOnly, nil
+}
+
+// touched is every action a hunk's removed or added lines name.
+func touched(h hunk, baseRefs, headRefs map[int]actionRef) []string {
+	var names []string
+	for _, l := range h.removed {
+		names = append(names, baseRefs[l].name)
+	}
+	for _, l := range h.added {
+		names = append(names, headRefs[l].name)
+	}
+	return names
 }
 
 // measureAction is one action's move as the versions it names, its refs kept
