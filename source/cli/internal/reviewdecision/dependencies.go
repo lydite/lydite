@@ -133,7 +133,8 @@ var lockfilesFor = map[depdelta.Manifest][]depdelta.Manifest{
 // has one: the nearest directory, from the manifest's own up to the
 // repository root, holding a lockfile of its ecosystem at the base, and every
 // such lockfile there. Each must be edited by the change, measured, and move
-// every package whose requirement moved. A requirement moving with no
+// every package whose requirement moved to versions that requirement admits. A
+// requirement moving with no
 // resolution moving beside it says nothing about what installs, and the
 // versions condition is about what installs.
 func measureDeclared(ctx context.Context, dir, base, p string, measured []ManifestDelta) ManifestDelta {
@@ -180,7 +181,10 @@ func measureDeclared(ctx context.Context, dir, base, p string, measured []Manife
 }
 
 // resolvedBy is why the lockfile at lp does not account for every package
-// delta moved, and empty when it does.
+// delta moved, and empty when it does: it moves each of them, and every
+// version it pins one at is admitted by every requirement HEAD declares for
+// it. A lockfile moving a package to a version its new requirement refuses
+// resolves something other than what the manifest states.
 func resolvedBy(delta depdelta.Delta, lp string, measured []ManifestDelta) string {
 	for _, l := range measured {
 		if l.Path != lp {
@@ -189,13 +193,21 @@ func resolvedBy(delta depdelta.Delta, lp string, measured []ManifestDelta) strin
 		if l.Unmeasured != "" {
 			return lp + " resolves it and was not measured"
 		}
-		moved := map[string]bool{}
+		moved := map[string][]string{}
 		for _, c := range l.Delta.Changed {
-			moved[c.Name] = true
+			moved[c.Name] = c.Head
 		}
 		for _, c := range delta.Changed {
-			if !moved[c.Name] {
+			pins, ok := moved[c.Name]
+			if !ok {
 				return lp + " resolves it and does not move " + c.Name
+			}
+			for _, v := range pins {
+				for _, r := range c.Requirements {
+					if !r.Admits(v) {
+						return fmt.Sprintf("%s resolves it and pins %s at %s, which %s%s does not admit", lp, c.Name, v, r.Operator, r.Version)
+					}
+				}
 			}
 		}
 		return ""

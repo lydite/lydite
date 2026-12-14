@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -36,6 +37,82 @@ var (
 	pep508Rule = requirementRule{operators: []string{"==", "~="}, pep440: true}
 	poetryRule = requirementRule{operators: []string{"==", "~=", "^", "~", "=", ""}, pep440: true}
 )
+
+// Requirement is one comparator a declaring manifest states: its operator,
+// with a bare version already read as the operator its ecosystem gives one,
+// and the version it is over.
+type Requirement struct {
+	Operator string
+	Version  string
+}
+
+// Admits reports whether the requirement accepts version, and false for a
+// version or a requirement it cannot read.
+//
+// It errs towards refusing. An exact requirement admits its own version alone,
+// so a partial `=1.2` admits 1.2.0 and nothing else: PEP 440's reading, and a
+// subset of npm's and cargo's. A range admits no prerelease at all, since none
+// is read here by its ecosystem's own prerelease rule.
+func (r Requirement) Admits(version string) bool {
+	v, ok := canonical(version)
+	if !ok {
+		return false
+	}
+	low, ok := canonical(r.Version)
+	if !ok {
+		return false
+	}
+	switch r.Operator {
+	case "", "=", "==":
+		return semver.Compare(v, low) == 0
+	}
+	if semver.Prerelease(v) != "" || semver.Compare(v, low) < 0 {
+		return false
+	}
+	// Which positions the requirement names decides its upper bound: `~1`
+	// spans a major where `~1.2` spans a minor.
+	core := strings.TrimPrefix(low, "v")
+	if i := strings.IndexAny(core, "-+"); i >= 0 {
+		core = core[:i]
+	}
+	parts := strings.Split(core, ".")
+	given := len(parts)
+	var at [3]int
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return false
+		}
+		at[i] = n
+	}
+	var bump int
+	switch r.Operator {
+	case "^":
+		switch {
+		case at[0] > 0 || given == 1:
+			bump = 0
+		case at[1] > 0 || given == 2:
+			bump = 1
+		default:
+			bump = 2
+		}
+	case "~":
+		bump = min(given-1, 1)
+	case "~=":
+		if given == 1 {
+			return false
+		}
+		bump = given - 2
+	default:
+		return false
+	}
+	upper := at
+	upper[bump]++
+	for i := bump + 1; i < len(upper); i++ {
+		upper[i] = 0
+	}
+	return semver.Compare(v, fmt.Sprintf("v%d.%d.%d", upper[0], upper[1], upper[2])) < 0
+}
 
 // declaration is one dependency a manifest declares: the package as its
 // lockfile spells it, the requirement text, and the rule that text is read by.
@@ -90,6 +167,7 @@ func CompareDeclared(m Manifest, base, head []byte) (Delta, error) {
 		return Delta{}, errors.New("changes more than the versions of dependencies it already declares")
 	}
 	moved := map[string][2][]string{}
+	requirements := map[string][]Requirement{}
 	for position, bd := range b.at {
 		hd, ok := h.at[position]
 		if !ok || hd.name != bd.name {
@@ -114,10 +192,15 @@ func CompareDeclared(m Manifest, base, head []byte) (Delta, error) {
 		}
 		pair := moved[bd.name]
 		moved[bd.name] = [2][]string{append(pair[0], bv), append(pair[1], hv)}
+		requirements[bd.name] = append(requirements[bd.name], Requirement{Operator: hop, Version: hv})
 	}
 	var d Delta
 	for name, pair := range moved {
-		d.Changed = append(d.Changed, Change{Name: name, Base: sortedUnique(pair[0]), Head: sortedUnique(pair[1])})
+		rs := requirements[name]
+		slices.SortFunc(rs, func(a, b Requirement) int {
+			return strings.Compare(a.Operator+" "+a.Version, b.Operator+" "+b.Version)
+		})
+		d.Changed = append(d.Changed, Change{Name: name, Base: sortedUnique(pair[0]), Head: sortedUnique(pair[1]), Requirements: slices.Compact(rs)})
 	}
 	slices.SortFunc(d.Changed, func(a, b Change) int { return strings.Compare(a.Name, b.Name) })
 	return d, nil

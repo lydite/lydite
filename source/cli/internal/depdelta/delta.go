@@ -26,6 +26,11 @@ type Change struct {
 	// fixes where it comes from.
 	BaseProvenance string
 	HeadProvenance string
+	// Requirements is every requirement HEAD declares for the package where
+	// it moved, populated only by CompareDeclared. A lockfile resolves the
+	// move only when every version it pins the package at is one each of them
+	// admits.
+	Requirements []Requirement
 }
 
 // Delta is what a change did to one manifest's dependencies.

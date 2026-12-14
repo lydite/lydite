@@ -132,3 +132,43 @@ func TestCompareDeclaredRefusesAnythingButAVersionOnlyEdit(t *testing.T) {
 		}
 	}
 }
+
+// A requirement admits the versions its ecosystem's operator spans, and no
+// prerelease or unreadable version under a range.
+func TestRequirementAdmitsTheVersionsItsOperatorSpans(t *testing.T) {
+	for _, c := range []struct {
+		op, req, version string
+		want             bool
+	}{
+		{"^", "1.3.0", "1.3.0", true},
+		{"^", "1.3.0", "1.9.4", true},
+		{"^", "1.3.0", "1.2.1", false},
+		{"^", "1.3.0", "2.0.0", false},
+		{"^", "0.2.3", "0.2.9", true},
+		{"^", "0.2.3", "0.3.0", false},
+		{"^", "0.0.3", "0.0.4", false},
+		{"^", "0.0", "0.0.9", true},
+		{"^", "0.0", "0.1.0", false},
+		{"^", "1.3.0", "1.4.0-rc.1", false},
+		{"~", "1.2.1", "1.2.9", true},
+		{"~", "1.2.1", "1.3.0", false},
+		{"~", "1", "1.9.0", true},
+		{"~", "1", "2.0.0", false},
+		{"~=", "1.2.1", "1.2.9", true},
+		{"~=", "1.2.1", "1.3.0", false},
+		{"~=", "1.2", "1.9.0", true},
+		{"~=", "1.2", "2.0.0", false},
+		{"~=", "1", "1.0.0", false},
+		{"=", "1.2.1", "1.2.1", true},
+		{"=", "1.2.1", "1.2.2", false},
+		{"==", "1.2", "1.2.0", true},
+		{"==", "1.2", "1.2.1", false},
+		{"", "1.2.1", "1.2.1", true},
+		{"^", "1.3.0", "1.3.0.post1", false},
+		{">=", "1.3.0", "1.4.0", false},
+	} {
+		if got := (Requirement{Operator: c.op, Version: c.req}).Admits(c.version); got != c.want {
+			t.Errorf("%s%s admits %s = %v, want %v", c.op, c.req, c.version, got, c.want)
+		}
+	}
+}
