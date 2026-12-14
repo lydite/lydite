@@ -124,8 +124,8 @@ func tomlString(line string) string {
 func (l *cargoLock) Line(name, version string) int { return l.lines[[2]string{name, version}] }
 
 // LockDependencies is every crate a `Cargo.lock`'s content pins, mapped to the
-// versions pinned for it, and the `source` field recorded for each (name,
-// version) pin.
+// versions pinned for it, the `source` field recorded for each (name,
+// version) pin, and that source's provenance (sourceProvenance).
 //
 // The versions are a list because a lockfile legitimately pins two of one
 // crate — a graph resolving `rand` at both 0.8 and 0.9 writes two stanzas —
@@ -135,14 +135,41 @@ func (l *cargoLock) Line(name, version string) int { return l.lines[[2]string{na
 // moves to a different registry or git remote is a different crate wearing
 // the same label — a comparison keyed on name and version alone would call
 // that no change at all.
-func LockDependencies(content []byte) (map[string][]string, map[[2]string]string) {
+func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string) {
 	l := parseCargoLock(content)
 	out := map[string][]string{}
+	provenance := map[[2]string]string{}
 	for key := range l.lines {
 		name, version := key[0], key[1]
 		if !slices.Contains(out[name], version) {
 			out[name] = append(out[name], version)
 		}
+		if p := sourceProvenance(l.sources[key]); p != "" {
+			provenance[key] = p
+		}
 	}
-	return out, l.sources
+	return out, l.sources, provenance
+}
+
+// sourceProvenance is a `source` field without what pins it to one commit:
+// the `#<commit>` fragment and a `?rev=`, `?tag=` or `?branch=` query. What
+// is left — `registry+<index>`, `sparse+<index>`, `git+<remote>` — is where
+// the crate is fetched from, which a version bump leaves alone.
+func sourceProvenance(source string) string {
+	source, _, _ = strings.Cut(source, "#")
+	base, query, ok := strings.Cut(source, "?")
+	if !ok {
+		return source
+	}
+	var kept []string
+	for _, pair := range strings.Split(query, "&") {
+		key, _, _ := strings.Cut(pair, "=")
+		if key != "rev" && key != "tag" && key != "branch" {
+			kept = append(kept, pair)
+		}
+	}
+	if len(kept) == 0 {
+		return base
+	}
+	return base + "?" + strings.Join(kept, "&")
 }

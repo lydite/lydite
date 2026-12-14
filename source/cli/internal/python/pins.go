@@ -19,6 +19,7 @@ package python
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,19 +58,57 @@ func originOf(source map[string]any) string {
 	return strings.Join(pairs, ",")
 }
 
+// commitLike is a git commit id, full or abbreviated.
+var commitLike = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// hostOf is a URL's scheme and host — the server an artifact is fetched
+// from, without the path that names one version's file. A URL this cannot
+// read keeps its whole text, so any change to it still reads as a move.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "unparsed " + raw
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// gitRemote is a git source URL without the commit, tag or branch it was
+// resolved at: the `#<commit>` fragment and the `rev`, `tag` and `branch`
+// query keys. A URL this cannot read keeps its whole text.
+func gitRemote(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "unparsed " + raw
+	}
+	q := u.Query()
+	for _, k := range []string{"rev", "tag", "branch"} {
+		q.Del(k)
+	}
+	u.RawQuery = q.Encode()
+	u.Fragment, u.RawFragment = "", ""
+	return u.String()
+}
+
 // pins collects the (name, version) pins a file states, with the origin each
-// was fetched from. One (name, version) resolved from two origins keeps both,
-// sorted and newline-joined, so a change to either reads as an origin move.
+// was fetched from and its provenance. One (name, version) resolved from two
+// origins keeps both, sorted and newline-joined, so a change to either reads
+// as an origin move; provenance is kept the same way.
 type pins struct {
-	versions map[string][]string
-	origins  map[[2]string][]string
+	versions   map[string][]string
+	origins    map[[2]string][]string
+	provenance map[[2]string][]string
 }
 
 func newPins() *pins {
-	return &pins{versions: map[string][]string{}, origins: map[[2]string][]string{}}
+	return &pins{versions: map[string][]string{}, origins: map[[2]string][]string{}, provenance: map[[2]string][]string{}}
 }
 
 func (p *pins) add(name, version, origin string) {
+	p.addFrom(name, version, origin, "")
+}
+
+// addFrom is add, also recording where the pin is fetched from.
+func (p *pins) addFrom(name, version, origin, provenance string) {
 	name = normalise(name)
 	if !slices.Contains(p.versions[name], version) {
 		p.versions[name] = append(p.versions[name], version)
@@ -78,14 +117,27 @@ func (p *pins) add(name, version, origin string) {
 	if origin != "" && !slices.Contains(p.origins[key], origin) {
 		p.origins[key] = append(p.origins[key], origin)
 	}
+	if provenance != "" && !slices.Contains(p.provenance[key], provenance) {
+		p.provenance[key] = append(p.provenance[key], provenance)
+	}
 }
 
 func (p *pins) result() (map[string][]string, map[[2]string]string) {
-	origins := make(map[[2]string]string, len(p.origins))
-	for key, list := range p.origins {
+	return p.versions, joined(p.origins)
+}
+
+// resultFrom is result, with each pin's provenance.
+func (p *pins) resultFrom() (map[string][]string, map[[2]string]string, map[[2]string]string) {
+	return p.versions, joined(p.origins), joined(p.provenance)
+}
+
+// joined is each key's list sorted and newline-joined.
+func joined(lists map[[2]string][]string) map[[2]string]string {
+	out := make(map[[2]string]string, len(lists))
+	for key, list := range lists {
 		sorted := slices.Clone(list)
 		slices.Sort(sorted)
-		origins[key] = strings.Join(sorted, "\n")
+		out[key] = strings.Join(sorted, "\n")
 	}
-	return p.versions, origins
+	return out
 }

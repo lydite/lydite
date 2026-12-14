@@ -36,7 +36,7 @@ string-width@^5.0.1:
 // names one package, an `npm:` alias names the package it installs, and one
 // package pinned at two versions keeps both.
 func TestYarnLockDependenciesReadsAClassicLockfile(t *testing.T) {
-	versions, origins, err := YarnLockDependencies([]byte(yarnClassicLock))
+	versions, origins, _, err := YarnLockDependencies([]byte(yarnClassicLock))
 	if err != nil {
 		t.Fatalf("YarnLockDependencies: %v", err)
 	}
@@ -107,7 +107,7 @@ __metadata:
 // kept, and a workspace is the repository's own code. A version YAML would
 // read as a number keeps its own spelling.
 func TestYarnLockDependenciesReadsABerryLockfile(t *testing.T) {
-	versions, origins, err := YarnLockDependencies([]byte(yarnBerryLock))
+	versions, origins, _, err := YarnLockDependencies([]byte(yarnBerryLock))
 	if err != nil {
 		t.Fatalf("YarnLockDependencies: %v", err)
 	}
@@ -150,10 +150,27 @@ func TestYarnLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 		"empty":                         {"", "neither"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := YarnLockDependencies([]byte(tc.content))
+			_, _, _, err := YarnLockDependencies([]byte(tc.content))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A berry reference's provenance is its protocol, or its remote or host,
+// with the version and commit it pins cut away.
+func TestBerryProvenanceStatesWhereAPackageIsFetchedFrom(t *testing.T) {
+	for reference, want := range map[string]string{
+		"npm:1.3.0": "npm:",
+		"patch:left-pad@npm%3A1.3.0#~/.yarn/patches/left-pad.patch::version=1.3.0": "patch:npm:",
+		"https://github.com/example/x.git#commit=abc":                              "https://github.com/example/x.git",
+		"https://evil.example.com/x-1.3.0.tgz":                                     "https://evil.example.com",
+		"github:example/x#commit=abc":                                              "github:example/x",
+		"1.3.0":                                                                    "unparsed 1.3.0",
+	} {
+		if got := berryProvenance(reference); got != want {
+			t.Errorf("berryProvenance(%q) = %q, want %q", reference, got, want)
+		}
 	}
 }

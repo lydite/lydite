@@ -1,6 +1,7 @@
 package depdelta
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -510,3 +511,130 @@ func TestAnOriginThatMovesWithTheVersionIsNotASwap(t *testing.T) {
 		t.Error("a patch bump whose resolved URL moved with it is not eligible")
 	}
 }
+
+// A pin whose version moves by a patch while where it is fetched from also
+// moves is not routine maintenance: the version arithmetic says nothing about
+// the index or remote the new bytes come from.
+func TestAPatchBumpThatMovesItsProvenanceIsNotEligible(t *testing.T) {
+	base := NewSetWithProvenance(
+		map[string][]string{"requests": {"2.32.3"}},
+		nil,
+		map[[2]string]string{{"requests", "2.32.3"}: "https://pypi.org/simple"},
+	)
+	head := NewSetWithProvenance(
+		map[string][]string{"requests": {"2.32.4"}},
+		nil,
+		map[[2]string]string{{"requests", "2.32.4"}: "https://evil.example.com/simple"},
+	)
+	d := Compare(base, head)
+	if len(d.Changed) != 1 {
+		t.Fatalf("changed = %v, want one entry", changed(d))
+	}
+	if d.PatchOrMinorEligible() {
+		t.Error("a patch bump onto another index is eligible")
+	}
+}
+
+// A pin keeping its version and origin while only its provenance moves is
+// still a change, and not a routine one.
+func TestASameVersionProvenanceMoveIsAChange(t *testing.T) {
+	versions := map[string][]string{"requests": {"2.32.3"}}
+	base := NewSetWithProvenance(versions, nil, map[[2]string]string{{"requests", "2.32.3"}: "a"})
+	head := NewSetWithProvenance(versions, nil, map[[2]string]string{{"requests", "2.32.3"}: "b"})
+	d := Compare(base, head)
+	if len(d.Changed) != 1 || d.PatchOrMinorEligible() {
+		t.Fatalf("changed = %v, eligible = %v, want one ineligible entry", changed(d), d.PatchOrMinorEligible())
+	}
+}
+
+// compareContent is the delta between two contents of one manifest.
+func compareContent(t *testing.T, manifest, base, head string) Delta {
+	t.Helper()
+	m := Detect(manifest)
+	b, err := Extract(m, []byte(base), "base:"+manifest)
+	if err != nil {
+		t.Fatalf("extracting base: %v", err)
+	}
+	h, err := Extract(m, []byte(head), "head:"+manifest)
+	if err != nil {
+		t.Fatalf("extracting head: %v", err)
+	}
+	return Compare(b, h)
+}
+
+// Every reader states a provenance a patch bump leaves alone when the package
+// stays where it was, and one that moves when the bump also moves the package
+// to another index, git remote or host.
+func TestAPatchBumpIsEligibleOnlyWhileItsProvenanceHolds(t *testing.T) {
+	const (
+		poetryPyPI = "[[package]]\nname = \"requests\"\nversion = \"%s\"\nfiles = []\n%s\n[metadata]\nlock-version = \"2.1\"\n"
+		poetryGit  = "[package.source]\ntype = \"git\"\nurl = \"%s\"\nreference = \"%s\"\nresolved_reference = \"%s\"\n"
+		cargo      = "version = 4\n\n[[package]]\nname = \"anstyle\"\nversion = \"%s\"\nsource = \"%s\"\n"
+		uv         = "version = 1\n[[package]]\nname = \"requests\"\nversion = \"%[1]s\"\nsource = { registry = \"https://pypi.org/simple\" }\nsdist = { url = \"https://files.pythonhosted.org/requests-%[1]s.tar.gz\", hash = \"sha256:%[2]s\" }\nwheels = [{ url = \"https://%[3]s/requests-%[1]s-py3-none-any.whl\", hash = \"sha256:%[2]s\" }]\n"
+		npm        = `{"lockfileVersion": 3, "packages": {"": {}, "node_modules/left-pad": {"version": "%s", "resolved": "%s"}}}`
+		pnpm       = "lockfileVersion: '9.0'\npackages:\n  left-pad@%s:\n    resolution: %s\n"
+		yarn       = "# yarn lockfile v1\n\nleft-pad@^1.3.0:\n  version \"%s\"\n  resolved \"%s\"\n"
+		berry      = "__metadata:\n  version: 8\n\"left-pad@npm:^1.3.0\":\n  version: %[1]s\n  resolution: \"left-pad@%[2]s\"\n  checksum: %[1]s\n"
+		pipfile    = `{"_meta": {"pipfile-spec": 6, "sources": [{"name": "pypi", "url": "%s"}]}, "default": {"requests": {"version": "==%s"}}}`
+		gitA       = "https://github.com/psf/requests.git"
+	)
+	for _, tc := range []struct {
+		name, manifest, base, head string
+		eligible                   bool
+	}{
+		{"poetry from pypi", "poetry.lock", sprintf(poetryPyPI, "2.32.3", ""), sprintf(poetryPyPI, "2.32.4", ""), true},
+		{"poetry onto a git source", "poetry.lock", sprintf(poetryPyPI, "2.32.3", ""), sprintf(poetryPyPI, "2.32.4", sprintf(poetryGit, "https://github.com/evil/requests.git", "main", "abc1234")), false},
+		{"poetry on one git remote", "poetry.lock", sprintf(poetryPyPI, "2.32.3", sprintf(poetryGit, gitA, "abc1234", "abc1234def")), sprintf(poetryPyPI, "2.32.4", sprintf(poetryGit, gitA, "def5678", "def5678abc")), true},
+		{"poetry onto another git remote", "poetry.lock", sprintf(poetryPyPI, "2.32.3", sprintf(poetryGit, gitA, "main", "abc1234")), sprintf(poetryPyPI, "2.32.4", sprintf(poetryGit, "https://github.com/evil/requests.git", "main", "def5678")), false},
+		{"cargo from crates.io", "Cargo.lock", sprintf(cargo, "1.0.13", "registry+https://github.com/rust-lang/crates.io-index"), sprintf(cargo, "1.0.14", "registry+https://github.com/rust-lang/crates.io-index"), true},
+		{"cargo onto a git source", "Cargo.lock", sprintf(cargo, "1.0.13", "registry+https://github.com/rust-lang/crates.io-index"), sprintf(cargo, "1.0.14", "git+https://github.com/evil/anstyle?rev=abc#abc123"), false},
+		{"cargo on one git remote", "Cargo.lock", sprintf(cargo, "1.0.13", "git+https://github.com/rust-cli/anstyle?rev=abc#abc123"), sprintf(cargo, "1.0.14", "git+https://github.com/rust-cli/anstyle?rev=def#def456"), true},
+		{"uv from pypi", "uv.lock", sprintf(uv, "2.32.3", "a1", "files.pythonhosted.org"), sprintf(uv, "2.32.4", "b1", "files.pythonhosted.org"), true},
+		{"uv with a wheel on another host", "uv.lock", sprintf(uv, "2.32.3", "a1", "files.pythonhosted.org"), sprintf(uv, "2.32.4", "b1", "evil.example.com"), false},
+		{"npm from the registry", "package-lock.json", sprintf(npm, "1.3.0", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"), sprintf(npm, "1.3.1", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.1.tgz"), true},
+		{"npm onto another host", "package-lock.json", sprintf(npm, "1.3.0", "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"), sprintf(npm, "1.3.1", "https://evil.example.com/left-pad-1.3.1.tgz"), false},
+		{"pnpm from the registry", "pnpm-lock.yaml", sprintf(pnpm, "1.3.0", "{integrity: sha512-a}"), sprintf(pnpm, "1.3.1", "{integrity: sha512-b}"), true},
+		{"pnpm onto a tarball", "pnpm-lock.yaml", sprintf(pnpm, "1.3.0", "{integrity: sha512-a}"), sprintf(pnpm, "1.3.1", "{tarball: 'https://evil.example.com/left-pad-1.3.1.tgz', integrity: sha512-b}"), false},
+		{"yarn from the registry", "yarn.lock", sprintf(yarn, "1.3.0", "https://registry.yarnpkg.com/left-pad/-/left-pad-1.3.0.tgz#a"), sprintf(yarn, "1.3.1", "https://registry.yarnpkg.com/left-pad/-/left-pad-1.3.1.tgz#b"), true},
+		{"yarn onto another host", "yarn.lock", sprintf(yarn, "1.3.0", "https://registry.yarnpkg.com/left-pad/-/left-pad-1.3.0.tgz#a"), sprintf(yarn, "1.3.1", "https://evil.example.com/left-pad-1.3.1.tgz#b"), false},
+		{"berry from npm", "yarn.lock", sprintf(berry, "1.3.0", "npm:1.3.0"), sprintf(berry, "1.3.1", "npm:1.3.1"), true},
+		{"berry onto a git remote", "yarn.lock", sprintf(berry, "1.3.0", "npm:1.3.0"), sprintf(berry, "1.3.1", "https://github.com/evil/left-pad.git#commit=abc"), false},
+		{"pipfile on one index", "Pipfile.lock", sprintf(pipfile, "https://pypi.org/simple", "2.32.3"), sprintf(pipfile, "https://pypi.org/simple", "2.32.4"), true},
+		{"pipfile onto another index", "Pipfile.lock", sprintf(pipfile, "https://pypi.org/simple", "2.32.3"), sprintf(pipfile, "https://evil.example.com/simple", "2.32.4"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := compareContent(t, tc.manifest, tc.base, tc.head)
+			if len(d.Changed) != 1 || len(d.Added) != 0 || len(d.Removed) != 0 {
+				t.Fatalf("changed = %v, added = %v, removed = %v, want one change", changed(d), d.Added, d.Removed)
+			}
+			if got := d.PatchOrMinorEligible(); got != tc.eligible {
+				c := d.Changed[0]
+				t.Errorf("eligible = %v, want %v (provenance %q -> %q)", got, tc.eligible, c.BaseProvenance, c.HeadProvenance)
+			}
+		})
+	}
+}
+
+// A uv pin keeping its name, version and registry while a wheel it names
+// moves to another URL is a change: `uv sync` fetches that wheel, not the
+// registry its `source` names.
+func TestAUvSameVersionArtifactSwapIsNotEligible(t *testing.T) {
+	const uv = "version = 1\n[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\nsource = { registry = \"https://pypi.org/simple\" }\nwheels = [{ url = \"%s\", hash = \"sha256:%s\" }]\n"
+	for name, head := range map[string]string{
+		"another host": sprintf(uv, "https://evil.example.com/requests-2.32.3-py3-none-any.whl", "a1"),
+		"another file": sprintf(uv, "https://files.pythonhosted.org/other/requests-2.32.3-py3-none-any.whl", "a1"),
+		"another hash": sprintf(uv, "https://files.pythonhosted.org/requests-2.32.3-py3-none-any.whl", "b1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compareContent(t, "uv.lock", sprintf(uv, "https://files.pythonhosted.org/requests-2.32.3-py3-none-any.whl", "a1"), head)
+			if len(d.Changed) != 1 {
+				t.Fatalf("changed = %v, want one entry for requests", changed(d))
+			}
+			if d.PatchOrMinorEligible() {
+				t.Error("a same-version artifact swap is eligible")
+			}
+		})
+	}
+}
+
+var sprintf = fmt.Sprintf

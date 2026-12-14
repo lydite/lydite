@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -17,14 +18,14 @@ const yarnLockFile = "yarn.lock"
 const yarnClassicHeader = "# yarn lockfile v1"
 
 // YarnLockDependencies is every package a `yarn.lock`'s content resolved,
-// mapped to the versions resolved for it, and the origin each (name,
-// version) pin was fetched from.
+// mapped to the versions resolved for it, the origin each (name, version)
+// pin was fetched from, and its provenance.
 //
 // yarn writes two incompatible formats under one file name: yarn 1's own
 // line format, marked by a `# yarn lockfile v1` comment, and berry's YAML,
 // marked by a `__metadata:` entry. Content carrying neither marker is an
 // error rather than a guess at one.
-func YarnLockDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+func YarnLockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	if yarnClassic(content) {
 		return yarnClassicDependencies(content)
 	}
@@ -65,8 +66,9 @@ type yarnClassicEntry struct {
 // package missed.
 //
 // The origin is the entry's `resolved` URL, which names the tarball and its
-// hash or the git commit the bytes came from.
-func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+// hash or the git commit the bytes came from; the provenance is that URL's
+// fetchProvenance.
+func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	var entries []*yarnClassicEntry
 	var current *yarnClassicEntry
 	inBlock := false
@@ -80,17 +82,17 @@ func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string
 		case strings.HasPrefix(line, "#"):
 			continue
 		case strings.HasPrefix(line, "      "), strings.HasPrefix(line, "\t"):
-			return nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
+			return nil, nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
 		case strings.HasPrefix(line, "    "):
 			if !inBlock {
-				return nil, nil, fmt.Errorf("%s:%d: nested line outside a block", yarnLockFile, n)
+				return nil, nil, nil, fmt.Errorf("%s:%d: nested line outside a block", yarnLockFile, n)
 			}
 			if _, _, err := yarnClassicPair(line[4:]); err != nil {
-				return nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
+				return nil, nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
 			}
 		case strings.HasPrefix(line, "  "):
 			if current == nil || strings.HasPrefix(line, "   ") {
-				return nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
+				return nil, nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
 			}
 			body := line[2:]
 			if key, rest, ok := strings.Cut(body, ":"); ok && rest == "" && !strings.ContainsAny(key, " \"") {
@@ -100,20 +102,20 @@ func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string
 			inBlock = false
 			key, value, err := yarnClassicPair(body)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
+				return nil, nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
 			}
 			if _, dup := current.fields[key]; dup {
-				return nil, nil, fmt.Errorf("%s:%d: field %q stated twice", yarnLockFile, n, key)
+				return nil, nil, nil, fmt.Errorf("%s:%d: field %q stated twice", yarnLockFile, n, key)
 			}
 			current.fields[key] = value
 		default:
 			header, ok := strings.CutSuffix(line, ":")
 			if !ok {
-				return nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
+				return nil, nil, nil, fmt.Errorf("%s:%d: unexpected line shape %q", yarnLockFile, n, line)
 			}
 			descriptors, err := yarnClassicList(header)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
+				return nil, nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, n, err)
 			}
 			current = &yarnClassicEntry{line: n, descriptors: descriptors, fields: map[string]string{}}
 			entries = append(entries, current)
@@ -121,22 +123,22 @@ func yarnClassicDependencies(content []byte) (map[string][]string, map[[2]string
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, nil, fmt.Errorf("reading %s: %w", yarnLockFile, err)
+		return nil, nil, nil, fmt.Errorf("reading %s: %w", yarnLockFile, err)
 	}
 	pins := newLockPins()
 	for _, e := range entries {
 		name, err := yarnEntryName(e.descriptors)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, e.line, err)
+			return nil, nil, nil, fmt.Errorf("%s:%d: %w", yarnLockFile, e.line, err)
 		}
 		version := e.fields["version"]
 		if version == "" {
-			return nil, nil, fmt.Errorf("%s:%d: %s states no version", yarnLockFile, e.line, name)
+			return nil, nil, nil, fmt.Errorf("%s:%d: %s states no version", yarnLockFile, e.line, name)
 		}
-		pins.add(name, version, e.fields["resolved"])
+		pins.add(name, version, e.fields["resolved"], fetchProvenance(e.fields["resolved"]))
 	}
-	versions, origins := pins.result()
-	return versions, origins, nil
+	versions, origins, provenance := pins.result()
+	return versions, origins, provenance, nil
 }
 
 // yarnEntryName is the one package every descriptor in a classic entry
@@ -274,18 +276,18 @@ var yarnBerryFormats = map[string]bool{"4": true, "5": true, "6": true, "7": tru
 // says where the bytes come from, and the checksum is the only thing in the
 // file that moves when the same locator serves different bytes. A yarn
 // upgrade that changes the cache key changes every checksum, which reads as
-// every package's origin moving.
-func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+// every package's origin moving. The provenance is berryProvenance's.
+func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	var lock map[string]yarnBerryEntry
 	if err := yaml.Unmarshal(content, &lock); err != nil {
-		return nil, nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
+		return nil, nil, nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
 	}
 	metadata, ok := lock["__metadata"]
 	if !ok {
-		return nil, nil, fmt.Errorf("%s: neither a yarn 1 lockfile nor a berry lockfile with __metadata", yarnLockFile)
+		return nil, nil, nil, fmt.Errorf("%s: neither a yarn 1 lockfile nor a berry lockfile with __metadata", yarnLockFile)
 	}
 	if !yarnBerryFormats[metadata.Version] {
-		return nil, nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8)", yarnLockFile, metadata.Version)
+		return nil, nil, nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8)", yarnLockFile, metadata.Version)
 	}
 	pins := newLockPins()
 	for key, e := range lock {
@@ -294,20 +296,50 @@ func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]s
 		}
 		name, reference, ok := splitDescriptor(e.Resolution)
 		if !ok {
-			return nil, nil, fmt.Errorf("%s: entry %q has no resolution naming a package", yarnLockFile, key)
+			return nil, nil, nil, fmt.Errorf("%s: entry %q has no resolution naming a package", yarnLockFile, key)
 		}
 		if strings.HasPrefix(reference, "workspace:") {
 			continue
 		}
 		if e.Version == "" {
-			return nil, nil, fmt.Errorf("%s: entry %q states no version", yarnLockFile, key)
+			return nil, nil, nil, fmt.Errorf("%s: entry %q states no version", yarnLockFile, key)
 		}
 		origin := e.Resolution
 		if e.Checksum != "" {
 			origin += " " + e.Checksum
 		}
-		pins.add(name, e.Version, origin)
+		pins.add(name, e.Version, origin, berryProvenance(reference))
 	}
-	versions, origins := pins.result()
-	return versions, origins, nil
+	versions, origins, provenance := pins.result()
+	return versions, origins, provenance, nil
+}
+
+// berryProvenance is where a berry locator's reference fetches the package
+// from, stated so that a version bump leaves it alone: `npm:` for the
+// configured registry, a URL's fetchProvenance, a `patch:` as `patch:` and the
+// provenance of the locator it patches, and any other protocol — `github:`,
+// `file:`, `link:` — as the reference without its `#` fragment. A reference
+// naming no protocol keeps its whole text.
+func berryProvenance(reference string) string {
+	protocol, rest, ok := strings.Cut(reference, ":")
+	if !ok {
+		return "unparsed " + reference
+	}
+	switch {
+	case protocol == "npm":
+		return "npm:"
+	case protocol == "patch":
+		inner, _, _ := strings.Cut(rest, "#")
+		if unescaped, err := url.PathUnescape(inner); err == nil {
+			inner = unescaped
+		}
+		if _, ref, ok := splitDescriptor(inner); ok {
+			return "patch:" + berryProvenance(ref)
+		}
+		return "unparsed " + reference
+	case strings.HasPrefix(rest, "//"):
+		return fetchProvenance(reference)
+	}
+	trimmed, _, _ := strings.Cut(reference, "#")
+	return trimmed
 }

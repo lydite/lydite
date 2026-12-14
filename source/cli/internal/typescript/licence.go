@@ -289,28 +289,26 @@ func resolveEntry(packages map[string]npmPackage, from, name string) (string, bo
 // duplicate resolves one name at two versions. The origin travels alongside
 // rather than inside the version, because a pin keeping its name and version
 // while `resolved` points somewhere else is a different install of the same
-// label, not the same dependency it was.
+// label, not the same dependency it was. The provenance is the `resolved`
+// URL's fetchProvenance, which a version bump leaves alone.
 //
 // The base side of a comparison is `git show`n rather than checked out, so this
 // takes bytes and never a directory.
-func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	var lock npmLockfile
 	if err := json.Unmarshal(content, &lock); err != nil {
-		return nil, nil, fmt.Errorf("parsing %s: %w", npmLockFile, err)
+		return nil, nil, nil, fmt.Errorf("parsing %s: %w", npmLockFile, err)
 	}
-	out := map[string][]string{}
-	origins := map[[2]string]string{}
+	pins := newLockPins()
 	for path, p := range lock.Packages {
 		name, ok := packageName(path)
 		if !ok || p.Link {
 			continue
 		}
-		if !slices.Contains(out[name], p.Version) {
-			out[name] = append(out[name], p.Version)
-		}
-		origins[[2]string{name, p.Version}] = p.Resolved
+		pins.add(name, p.Version, p.Resolved, fetchProvenance(p.Resolved))
 	}
-	return out, origins, nil
+	versions, origins, provenance := pins.result()
+	return versions, origins, provenance, nil
 }
 
 // packageName is the package an entry's install path names, and false when the

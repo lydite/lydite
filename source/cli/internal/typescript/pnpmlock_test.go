@@ -58,7 +58,7 @@ snapshots:
 // key takes its version from the entry, and a linked workspace member is no
 // package at all.
 func TestPnpmLockDependenciesReadsEveryPackage(t *testing.T) {
-	versions, origins, err := PnpmLockDependencies([]byte(pnpmLock))
+	versions, origins, _, err := PnpmLockDependencies([]byte(pnpmLock))
 	if err != nil {
 		t.Fatalf("PnpmLockDependencies: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestPnpmLockDependenciesReadsEveryPackage(t *testing.T) {
 // A lockfile valid as far as it goes but stating no packages is a project
 // with no dependencies, and reads as the empty set.
 func TestPnpmLockDependenciesReadsALockfileWithNoPackages(t *testing.T) {
-	versions, _, err := PnpmLockDependencies([]byte("lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n"))
+	versions, _, _, err := PnpmLockDependencies([]byte("lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n"))
 	if err != nil || len(versions) != 0 {
 		t.Fatalf("versions = %v, err = %v, want an empty set", versions, err)
 	}
@@ -111,10 +111,40 @@ func TestPnpmLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 		"non-scalar resolution": {"lockfileVersion: '9.0'\npackages:\n  left-pad@1.3.0:\n    resolution: {integrity: [a]}\n", "parsing"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := PnpmLockDependencies([]byte(tc.content))
+			_, _, _, err := PnpmLockDependencies([]byte(tc.content))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A tarball's provenance is its host, a git URL's its remote, and a
+// resolution holding only an integrity is the configured registry.
+func TestPnpmProvenanceStatesWhereAPackageIsFetchedFrom(t *testing.T) {
+	for _, tc := range []struct {
+		resolution map[string]string
+		want       string
+	}{
+		{map[string]string{"integrity": "sha512-a"}, "registry"},
+		{map[string]string{"tarball": "https://evil.example.com/x-1.0.0.tgz", "integrity": "sha512-a"}, "https://evil.example.com"},
+		{map[string]string{"type": "git", "repo": "https://github.com/example/x.git", "commit": "abc"}, "repo=https://github.com/example/x.git,type=git"},
+		{map[string]string{"type": "directory", "directory": "../x"}, "directory=../x,type=directory"},
+	} {
+		if got := pnpmProvenance(tc.resolution); got != tc.want {
+			t.Errorf("pnpmProvenance(%v) = %q, want %q", tc.resolution, got, tc.want)
+		}
+	}
+	for resolved, want := range map[string]string{
+		"": "",
+		"https://registry.npmjs.org/x/-/x-1.0.0.tgz":        "https://registry.npmjs.org",
+		"https://registry.yarnpkg.com/x/-/x-1.0.0.tgz#sha1": "https://registry.yarnpkg.com",
+		"git+ssh://git@github.com/example/x.git#abc":        "git+ssh://git@github.com/example/x.git",
+		"https://github.com/example/x.git#commit=abc":       "https://github.com/example/x.git",
+		"file:../x-1.0.0.tgz":                               "unparsed file:../x-1.0.0.tgz",
+	} {
+		if got := fetchProvenance(resolved); got != want {
+			t.Errorf("fetchProvenance(%q) = %q, want %q", resolved, got, want)
+		}
 	}
 }

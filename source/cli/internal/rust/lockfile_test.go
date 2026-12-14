@@ -34,3 +34,21 @@ func TestTomlStringAtTheShortestQuotedValue(t *testing.T) {
 		t.Errorf("tomlString(`name = \"`) = %q, want nothing", got)
 	}
 }
+
+// A source's provenance is the registry or git remote with nothing that pins
+// it to one commit, and keeps every other query key.
+func TestSourceProvenance(t *testing.T) {
+	for source, want := range map[string]string{
+		"": "",
+		"registry+https://github.com/rust-lang/crates.io-index":     "registry+https://github.com/rust-lang/crates.io-index",
+		"sparse+https://index.crates.io/":                           "sparse+https://index.crates.io/",
+		"git+https://github.com/rust-cli/anstyle#abc123":            "git+https://github.com/rust-cli/anstyle",
+		"git+https://github.com/rust-cli/anstyle?rev=abc#abc123":    "git+https://github.com/rust-cli/anstyle",
+		"git+https://github.com/rust-cli/anstyle?tag=v1&x=y#abc123": "git+https://github.com/rust-cli/anstyle?x=y",
+		"git+https://github.com/rust-cli/anstyle?branch=main#abc":   "git+https://github.com/rust-cli/anstyle",
+	} {
+		if got := sourceProvenance(source); got != want {
+			t.Errorf("sourceProvenance(%q) = %q, want %q", source, got, want)
+		}
+	}
+}

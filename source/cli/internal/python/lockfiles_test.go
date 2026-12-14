@@ -69,7 +69,7 @@ content-hash = "0000"
 // Every package is read under its PEP 503 name, with its source table as the
 // origin, and a PyPI package — which poetry writes no source for — has none.
 func TestPoetryLockDependenciesReadsEveryPackage(t *testing.T) {
-	versions, origins, err := PoetryLockDependencies([]byte(poetryLock))
+	versions, origins, provenance, err := PoetryLockDependencies([]byte(poetryLock))
 	if err != nil {
 		t.Fatalf("PoetryLockDependencies: %v", err)
 	}
@@ -86,6 +86,25 @@ func TestPoetryLockDependenciesReadsEveryPackage(t *testing.T) {
 		if got := origins[key]; got != want {
 			t.Errorf("%v origin = %q, want %q", key, got, want)
 		}
+	}
+	for key, want := range map[[2]string]string{
+		{"django", "5.0.0"}:      "",
+		{"private-lib", "1.2.0"}: "reference=private,type=legacy,url=https://pypi.example.com/simple",
+		{"tiny", "0.1.0"}:        "reference=main,type=git,url=https://github.com/example/tiny.git",
+	} {
+		if got := provenance[key]; got != want {
+			t.Errorf("%v provenance = %q, want %q", key, got, want)
+		}
+	}
+}
+
+// A poetry git source pinned by its commit names that commit twice, as the
+// reference and the resolved reference, and neither is where the package
+// comes from.
+func TestPoetryProvenanceDropsACommitReference(t *testing.T) {
+	got := poetryProvenance(map[string]any{"type": "git", "url": "https://github.com/example/tiny.git", "reference": "abc1234def", "resolved_reference": "abc1234def"})
+	if want := "type=git,url=https://github.com/example/tiny.git"; got != want {
+		t.Errorf("provenance = %q, want %q", got, want)
 	}
 }
 
@@ -122,7 +141,7 @@ source = { git = "https://github.com/example/tiny?rev=main#abc123" }
 // with no version, because its version is dynamic, is pinned at the empty
 // version rather than dropped.
 func TestUvLockDependenciesReadsEveryPackage(t *testing.T) {
-	versions, origins, err := UvLockDependencies([]byte(uvLock))
+	versions, origins, provenance, err := UvLockDependencies([]byte(uvLock))
 	if err != nil {
 		t.Fatalf("UvLockDependencies: %v", err)
 	}
@@ -135,11 +154,19 @@ func TestUvLockDependenciesReadsEveryPackage(t *testing.T) {
 	for key, want := range map[[2]string]string{
 		{"app", "0.1.0"}:       "editable=.",
 		{"member", ""}:         "virtual=packages/member",
-		{"requests", "2.32.3"}: "registry=https://pypi.org/simple",
+		{"requests", "2.32.3"}: "registry=https://pypi.org/simple\nhttps://files.pythonhosted.org/requests-2.32.3.tar.gz sha256:a2",
 		{"tiny", "0.1.0"}:      "git=https://github.com/example/tiny?rev=main#abc123",
 	} {
 		if got := origins[key]; got != want {
 			t.Errorf("%v origin = %q, want %q", key, got, want)
+		}
+	}
+	for key, want := range map[[2]string]string{
+		{"requests", "2.32.3"}: "registry=https://pypi.org/simple artifacts=https://files.pythonhosted.org",
+		{"tiny", "0.1.0"}:      "git=https://github.com/example/tiny",
+	} {
+		if got := provenance[key]; got != want {
+			t.Errorf("%v provenance = %q, want %q", key, got, want)
 		}
 	}
 }
@@ -147,7 +174,7 @@ func TestUvLockDependenciesReadsEveryPackage(t *testing.T) {
 // A registry package with no version is not a pin this can prove.
 func TestUvLockDependenciesRefusesAVersionlessRegistryPackage(t *testing.T) {
 	content := "version = 1\n[[package]]\nname = \"requests\"\nsource = { registry = \"https://pypi.org/simple\" }\n"
-	if versions, _, err := UvLockDependencies([]byte(content)); err == nil {
+	if versions, _, _, err := UvLockDependencies([]byte(content)); err == nil {
 		t.Fatalf("extracted %v", versions)
 	}
 }
@@ -177,7 +204,7 @@ const pipfileLock = `{
 // naming none resolves to the first source, and a git or path entry pipenv
 // writes with no version is pinned at the empty version under its origin.
 func TestPipfileLockDependenciesReadsBothSections(t *testing.T) {
-	versions, origins, err := PipfileLockDependencies([]byte(pipfileLock))
+	versions, origins, _, err := PipfileLockDependencies([]byte(pipfileLock))
 	if err != nil {
 		t.Fatalf("PipfileLockDependencies: %v", err)
 	}
@@ -204,7 +231,7 @@ func TestPipfileLockDependenciesReadsBothSections(t *testing.T) {
 // An entry naming an index no source declares has no origin this can state.
 func TestPipfileLockDependenciesRefusesAnUndeclaredIndex(t *testing.T) {
 	content := `{"_meta": {"pipfile-spec": 6, "sources": []}, "default": {"requests": {"index": "pypi", "version": "==2.32.3"}}}`
-	if versions, _, err := PipfileLockDependencies([]byte(content)); err == nil {
+	if versions, _, _, err := PipfileLockDependencies([]byte(content)); err == nil {
 		t.Fatalf("extracted %v", versions)
 	}
 }
@@ -214,39 +241,39 @@ func TestPipfileLockDependenciesRefusesAnUndeclaredIndex(t *testing.T) {
 func TestALockfileThatCannotBeReadIsAnError(t *testing.T) {
 	for name, read := range map[string]func() error{
 		"poetry.lock that does not parse": func() error {
-			_, _, err := PoetryLockDependencies([]byte("[[package]\n"))
+			_, _, _, err := PoetryLockDependencies([]byte("[[package]\n"))
 			return err
 		},
 		"poetry.lock at lock-version 1.1": func() error {
-			_, _, err := PoetryLockDependencies([]byte("[metadata]\nlock-version = \"1.1\"\n"))
+			_, _, _, err := PoetryLockDependencies([]byte("[metadata]\nlock-version = \"1.1\"\n"))
 			return err
 		},
 		"poetry.lock with a local version": func() error {
-			_, _, err := PoetryLockDependencies([]byte("[[package]]\nname = \"torch\"\nversion = \"2.5.1+cpu\"\n[metadata]\nlock-version = \"2.1\"\n"))
+			_, _, _, err := PoetryLockDependencies([]byte("[[package]]\nname = \"torch\"\nversion = \"2.5.1+cpu\"\n[metadata]\nlock-version = \"2.1\"\n"))
 			return err
 		},
 		"uv.lock that does not parse": func() error {
-			_, _, err := UvLockDependencies([]byte("version = \n"))
+			_, _, _, err := UvLockDependencies([]byte("version = \n"))
 			return err
 		},
 		"uv.lock with no version": func() error {
-			_, _, err := UvLockDependencies([]byte("[[package]]\nname = \"requests\"\n"))
+			_, _, _, err := UvLockDependencies([]byte("[[package]]\nname = \"requests\"\n"))
 			return err
 		},
 		"Pipfile.lock that does not parse": func() error {
-			_, _, err := PipfileLockDependencies([]byte("{"))
+			_, _, _, err := PipfileLockDependencies([]byte("{"))
 			return err
 		},
 		"Pipfile.lock at pipfile-spec 5": func() error {
-			_, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 5}, "default": {}}`))
+			_, _, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 5}, "default": {}}`))
 			return err
 		},
 		"Pipfile.lock with an arbitrary equality": func() error {
-			_, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 6}, "default": {"requests": {"version": "===2.32.3"}}}`))
+			_, _, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 6}, "default": {"requests": {"version": "===2.32.3"}}}`))
 			return err
 		},
 		"Pipfile.lock with no version on a registry pin": func() error {
-			_, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 6}, "default": {"requests": {"hashes": []}}}`))
+			_, _, _, err := PipfileLockDependencies([]byte(`{"_meta": {"pipfile-spec": 6}, "default": {"requests": {"hashes": []}}}`))
 			return err
 		},
 	} {

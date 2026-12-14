@@ -3,7 +3,7 @@ package depdelta
 import "slices"
 
 // Change is one package present at both sides of a comparison, pinned at a
-// different version, a different origin, or both.
+// different version, a different origin or provenance, or any of them.
 type Change struct {
 	// Name is the package, as its own ecosystem spells it.
 	Name string
@@ -18,6 +18,14 @@ type Change struct {
 	// at several. Empty when the ecosystem names no origin at all.
 	BaseOrigin string
 	HeadOrigin string
+	// BaseProvenance and HeadProvenance are where Base[0] and Head[0] are
+	// fetched from, stated so that an ordinary bump leaves it alone — a
+	// registry or index, a git remote without its commit, a tarball's scheme
+	// and host — populated under the same one-pin-each-side rule as the
+	// origins. Empty when the ecosystem's own identity for a package already
+	// fixes where it comes from.
+	BaseProvenance string
+	HeadProvenance string
 }
 
 // Delta is what a change did to one manifest's dependencies.
@@ -31,7 +39,8 @@ type Delta struct {
 	// sorted. It is reported and never gated on: a removal is the opposite of
 	// new untrusted code arriving.
 	Removed []string
-	// Changed is every package both sides pin, at versions that differ.
+	// Changed is every package both sides pin, at versions that differ, or at
+	// one version whose origin or provenance differs.
 	Changed []Change
 }
 
@@ -48,24 +57,24 @@ func Compare(base, head Set) Delta {
 			continue
 		}
 		b, h := base.Versions(name), head.Versions(name)
-		var bo, ho string
+		var bo, ho, bp, hp string
 		if len(b) == 1 {
-			bo = base.Origin(name, b[0])
+			bo, bp = base.Origin(name, b[0]), base.Provenance(name, b[0])
 		}
 		if len(h) == 1 {
-			ho = head.Origin(name, h[0])
+			ho, hp = head.Origin(name, h[0]), head.Provenance(name, h[0])
 		}
-		// A pin keeping its name AND its version while its origin moves is a
-		// change this comparison has to see, even though the version lists
-		// alone read as identical: a package wearing the same label can still
-		// be a different install of it. A version that does move is not held
-		// to this — npm's `resolved` names the tarball for that version, so
-		// an ordinary bump changes it as a matter of course, and comparing it
-		// against a different version's origin answers a question nobody
-		// asked.
-		sameVersionDifferentOrigin := len(b) == 1 && len(h) == 1 && b[0] == h[0] && bo != ho
-		if !slices.Equal(b, h) || sameVersionDifferentOrigin {
-			d.Changed = append(d.Changed, Change{Name: name, Base: b, Head: h, BaseOrigin: bo, HeadOrigin: ho})
+		// A pin keeping its name AND its version while its origin or its
+		// provenance moves is a change this comparison has to see, even though
+		// the version lists alone read as identical: a package wearing the same
+		// label can still be a different install of it.
+		sameVersionMoved := len(b) == 1 && len(h) == 1 && b[0] == h[0] && (bo != ho || bp != hp)
+		if !slices.Equal(b, h) || sameVersionMoved {
+			d.Changed = append(d.Changed, Change{
+				Name: name, Base: b, Head: h,
+				BaseOrigin: bo, HeadOrigin: ho,
+				BaseProvenance: bp, HeadProvenance: hp,
+			})
 		}
 	}
 	for _, name := range base.Names() {
@@ -84,17 +93,25 @@ func Compare(base, head Set) Delta {
 // so there is no pair to classify, and picking one would be measuring a
 // distance nobody stated.
 //
-// A pin keeping its version while its origin changed is not eligible. A
-// package whose name and version are identical at both sides but whose
-// `source` or `resolved` moves to a different registry, git remote or
-// tarball is not the routine maintenance the condition exists to wave
-// through — it is exactly the new untrusted code entering the tree that #23
-// is about, wearing a label that makes the diff read as boring. A version
-// that did move is judged on the version alone: an origin naturally
-// following the version (npm's `resolved` names the tarball for it) is not
-// evidence of anything.
+// A pin whose provenance changed is not eligible, whether or not its version
+// moved. Provenance is where the package is fetched from — a registry, an
+// index, a git remote — and an ordinary bump leaves it alone, so a patch bump
+// that also moves the package to another index or remote is new untrusted
+// code entering the tree, wearing version arithmetic that makes the diff read
+// as boring.
+//
+// A pin keeping its version while its origin changed is not eligible either:
+// a package whose name and version are identical at both sides but whose
+// `source` or `resolved` names different bytes is not the routine maintenance
+// the condition exists to wave through. Across a version move the origin is
+// not compared — it names the bytes for one version (npm's `resolved`, a
+// go.sum hash), so an ordinary bump changes it as a matter of course, and the
+// provenance is what carries where those bytes come from.
 func (c Change) PatchOrMinorEligible() bool {
 	if len(c.Base) != 1 || len(c.Head) != 1 {
+		return false
+	}
+	if c.BaseProvenance != c.HeadProvenance {
 		return false
 	}
 	if c.Base[0] == c.Head[0] && c.BaseOrigin != c.HeadOrigin {
