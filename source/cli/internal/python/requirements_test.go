@@ -62,6 +62,21 @@ func TestRequirementsDependenciesReadsAnEmptyFileAsNoPins(t *testing.T) {
 	}
 }
 
+// An option line made only of benign options pins nothing and is accepted.
+func TestRequirementsDependenciesAcceptsBenignOptionLines(t *testing.T) {
+	for _, line := range []string{
+		"--pre",
+		"--no-binary :all:",
+		"--only-binary=:all: --pre",
+		"--require-hashes --prefer-binary",
+	} {
+		versions, _, err := RequirementsDependencies([]byte("urllib3==2.2.1\n" + line + "\n"))
+		if err != nil || len(versions) != 1 {
+			t.Errorf("%q: versions = %v, err = %v", line, versions, err)
+		}
+	}
+}
+
 // A line whose pin the file alone cannot prove is an error naming its line,
 // never a pin silently skipped.
 func TestRequirementsDependenciesRefusesWhatItCannotProve(t *testing.T) {
@@ -93,6 +108,10 @@ func TestRequirementsDependenciesRefusesWhatItCannotProve(t *testing.T) {
 		"an environment variable":    "requests==${REQUESTS_VERSION}",
 		"a per-requirement option":   "requests==2.32.3 --config-settings=x=y",
 		"an unrecognised option":     "--use-feature=truststore",
+		"an index after a benign":    "--prefer-binary --index-url https://attacker.example/simple",
+		"a short index after benign": "--pre -i https://attacker.example/simple",
+		"no-binary without argument": "--no-binary",
+		"no-binary then an option":   "--no-binary --index-url x",
 		"an option on the next line": "requests==2.32.3 \\\n    --global-option=x",
 	} {
 		t.Run(name, func(t *testing.T) {

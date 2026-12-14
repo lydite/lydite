@@ -88,11 +88,7 @@ func requirementLine(p *pins, text string) error {
 	tokens := strings.Fields(text)
 	split := slices.IndexFunc(tokens, func(t string) bool { return strings.HasPrefix(t, "-") })
 	if split == 0 {
-		flag, _, _ := strings.Cut(tokens[0], "=")
-		if slices.Contains(benignOptions, flag) {
-			return nil
-		}
-		return fmt.Errorf("option %s pins nothing this can prove", flag)
+		return benignOptionLine(tokens)
 	}
 	if split < 0 {
 		split = len(tokens)
@@ -117,6 +113,28 @@ func requirementLine(p *pins, text string) error {
 		return fmt.Errorf("%s %w", m[1], err)
 	}
 	p.add(m[1], pin[1], "")
+	return nil
+}
+
+// benignOptionLine accepts a line made only of benign options. pip hands every
+// token from the first `-` to its option parser, so one benign option ahead of
+// an index option does not make the line harmless: every token is checked.
+// `--no-binary` and `--only-binary` written without `=` take the next token as
+// their argument.
+func benignOptionLine(tokens []string) error {
+	for i := 0; i < len(tokens); i++ {
+		flag, _, hasValue := strings.Cut(tokens[i], "=")
+		if !slices.Contains(benignOptions, flag) {
+			return fmt.Errorf("option %s pins nothing this can prove", flag)
+		}
+		if hasValue || (flag != "--no-binary" && flag != "--only-binary") {
+			continue
+		}
+		if i+1 >= len(tokens) || strings.HasPrefix(tokens[i+1], "-") {
+			return fmt.Errorf("option %s has no argument", flag)
+		}
+		i++
+	}
 	return nil
 }
 
