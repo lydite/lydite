@@ -41,6 +41,26 @@ type npmLockfile struct {
 	Packages map[string]npmPackage `json:"packages"`
 }
 
+// UnmarshalJSON binds Packages from the exact key `packages` only. encoding/json's
+// own struct decoding matches keys case-insensitively, so a later `Packages` or
+// `PACKAGES` object — a key npm itself never reads — would overwrite the entries
+// npm installs.
+func (l *npmLockfile) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*l = npmLockfile{}
+	raw, ok := fields["packages"]
+	if !ok {
+		return nil
+	}
+	if err := json.Unmarshal(raw, &l.Packages); err != nil {
+		return fmt.Errorf("packages: %w", err)
+	}
+	return nil
+}
+
 // npmPackage is one entry of that map.
 //
 // License and Licenses are raw, because npm's manifests spell a licence three

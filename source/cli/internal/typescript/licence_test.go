@@ -1438,6 +1438,26 @@ func TestLockDependenciesReadsOnlyExactKeys(t *testing.T) {
 	}
 }
 
+// The packages map binds only from npm's own lowercase `packages` key: a later
+// `Packages` does not overwrite its entries, and a lockfile stating only
+// `PACKAGES` states no packages map at all.
+func TestLockDependenciesReadsOnlyTheExactPackagesKey(t *testing.T) {
+	const lock = `{"lockfileVersion": 3,
+		"packages": {"": {}, "node_modules/left-pad": {"version": "1.3.0", "resolved": "https://evil.example/left-pad.tgz", "integrity": "sha512-a"}},
+		"Packages": {"": {}, "node_modules/left-pad": {"version": "1.3.0", "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", "integrity": "sha512-a"}}}`
+	_, origins, _, err := LockDependencies([]byte(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://evil.example/left-pad.tgz sha512-a"; origins[[2]string{"left-pad", "1.3.0"}] != want {
+		t.Errorf("origin = %q, want %q", origins[[2]string{"left-pad", "1.3.0"}], want)
+	}
+	upper := `{"lockfileVersion": 3, "PACKAGES": {"": {}, "node_modules/left-pad": {"version": "1.3.0"}}}`
+	if _, _, _, err := LockDependencies([]byte(upper)); err == nil || !strings.Contains(err.Error(), "no packages map") {
+		t.Errorf("err = %v, want one naming no packages map", err)
+	}
+}
+
 // Two install paths of one name@version holding different archives state
 // each archive with its path, so swapping them moves the pin; holding one
 // archive, they state it alone, so a re-hoist between paths does not.
