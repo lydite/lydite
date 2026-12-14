@@ -63,15 +63,22 @@ func RequirementsDependencies(content []byte) (map[string][]string, map[[2]strin
 var codingDeclaration = regexp.MustCompile(`coding[:=]\s*([-\w.]+)`)
 
 // utf8Codings are the declared encodings whose decoding of a valid UTF-8 file
-// is the bytes this reader splits, spelled the way codingName normalises them.
+// is the bytes this reader splits, lower-cased with `_` read as `-`.
 var utf8Codings = []string{"utf-8", "utf8", "ascii", "us-ascii"}
+
+// utf8BOM is the byte-order mark pip reads as a UTF-8 declaration.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // foreignEncoding refuses content pip would decode as something other than
 // UTF-8. pip decodes a requirements file before it splits it into lines,
-// honouring a UTF-16 or UTF-32 byte-order mark and a `coding[:=]` declaration in
-// either of its first two `#` lines, so a line break or a `#` in another
-// encoding's bytes is one this reader's UTF-8 view of the file never sees —
-// latin-1's 0x85 is NEL to pip and an invalid byte here.
+// honouring a byte-order mark and a `coding[:=]` declaration in either of its
+// first two `#` lines, and decoding with the installer's locale encoding when
+// it finds neither, so a line break or a `#` in another encoding's bytes is
+// one this reader's UTF-8 view of the file never sees — latin-1's 0x85 is NEL
+// to pip and an invalid byte here, and the UTF-8 bytes C5 85 are `Ņ` here and
+// `Å` followed by NEL under a latin-1 locale. Content is read only behind a
+// UTF-8 byte-order mark or declaration, or when every byte is ASCII, which
+// every locale encoding pip could fall back to decodes alike.
 func foreignEncoding(content []byte) error {
 	for _, bom := range [][]byte{{0x00, 0x00, 0xFE, 0xFF}, {0xFF, 0xFE}, {0xFE, 0xFF}} {
 		if bytes.HasPrefix(content, bom) {
@@ -80,6 +87,9 @@ func foreignEncoding(content []byte) error {
 	}
 	if !utf8.Valid(content) {
 		return fmt.Errorf("content that is not valid UTF-8")
+	}
+	if bytes.HasPrefix(content, utf8BOM) {
+		return nil
 	}
 	lines := strings.SplitN(string(content), "\n", 3)
 	for _, line := range lines[:min(len(lines), 2)] {
@@ -94,6 +104,9 @@ func foreignEncoding(content []byte) error {
 			return fmt.Errorf("a declared %s encoding: pip decodes the file before reading it", m[1])
 		}
 		return nil
+	}
+	if slices.ContainsFunc(content, func(b byte) bool { return b >= 0x80 }) {
+		return fmt.Errorf("non-ASCII content with no UTF-8 declaration: pip decodes it with the installer's locale")
 	}
 	return nil
 }
