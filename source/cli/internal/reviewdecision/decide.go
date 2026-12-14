@@ -57,6 +57,19 @@ type Input struct {
 	// halves hold, and the second is not asked for when the first already
 	// failed.
 	ScanEvidence func() bool
+	// Tags resolves the tag a SHA-pinned action's trailing comment names, and
+	// is nil where nothing can resolve one: every such pin is then
+	// unmeasured.
+	Tags TagResolver
+}
+
+// TagResolver resolves a tag in a hosted repository to the commit it names.
+type TagResolver interface {
+	// ResolveTag returns the commit tag names in repository ("owner/name"):
+	// the peeled commit of an annotated tag, the object a lightweight one
+	// points at. A tag that cannot be resolved — absent, private, unreachable
+	// — is an error, never an empty SHA.
+	ResolveTag(ctx context.Context, repository, tag string) (string, error)
 }
 
 // Result is the decision, and what it was computed from that a caller renders.

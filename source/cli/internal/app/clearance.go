@@ -136,6 +136,7 @@ func runClearance(ctx context.Context, stdout, stderr io.Writer, opt clearanceOp
 		SurfacesDocument: opt.surfaces,
 		Toolchains:       commandToolchains{stderr},
 		Progress:         stderr,
+		Tags:             newTagResolver(os.Getenv("GITHUB_SERVER_URL")),
 		Version:          version,
 		TargetURL:        runURL(),
 		StatusOut:        opt.statusOut,

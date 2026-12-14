@@ -1,0 +1,97 @@
+package app
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// tagServer is a file:// server holding one bare repository, o/r, with a
+// lightweight tag, an annotated tag, and a tag of that annotated tag.
+func tagServer(t *testing.T) (server, commit, annotatedObject string) {
+	t.Helper()
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if err := os.MkdirAll(work, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "init", "-q")
+	git(work, "commit", "-q", "--allow-empty", "-m", "c")
+	commit = git(work, "rev-parse", "HEAD")
+	git(work, "tag", "v1.0.0")
+	git(work, "tag", "-a", "-m", "a", "v1.1.0")
+	git(work, "tag", "-a", "-m", "n", "v1.2.0", "v1.1.0")
+	annotatedObject = git(work, "rev-parse", "v1.1.0")
+	git(root, "clone", "-q", "--bare", work, filepath.Join(root, "o", "r"))
+	return "file://" + root, commit, annotatedObject
+}
+
+func TestATagResolvesToTheCommitItNames(t *testing.T) {
+	server, commit, object := tagServer(t)
+	if object == commit {
+		t.Fatal("the annotated tag's object is the commit itself; the fixture proves nothing")
+	}
+	r := newTagResolver(server)
+	for _, tag := range []string{"v1.0.0", "v1.1.0", "v1.2.0"} {
+		sha, err := r.ResolveTag(context.Background(), "o/r", tag)
+		if err != nil {
+			t.Fatalf("%s: %v", tag, err)
+		}
+		if sha != commit {
+			t.Errorf("%s resolved to %s, want the commit %s", tag, sha, commit)
+		}
+	}
+}
+
+func TestATagThatCannotBeResolvedIsAnError(t *testing.T) {
+	server, _, _ := tagServer(t)
+	r := newTagResolver(server)
+	for _, c := range []struct{ repository, tag string }{
+		{"o/r", "v9.9.9"},
+		{"o/missing", "v1.0.0"},
+		{"-o/r", "v1.0.0"},
+		{"o/r", "--upload-pack=x"},
+		{"o/r", "v1 v2"},
+		{"../r", "v1.0.0"},
+		{"o", "v1.0.0"},
+	} {
+		if sha, err := r.ResolveTag(context.Background(), c.repository, c.tag); err == nil {
+			t.Errorf("%s@%s resolved to %q, want an error", c.repository, c.tag, sha)
+		}
+	}
+}
+
+func TestATagIsResolvedOncePerRun(t *testing.T) {
+	server, commit, _ := tagServer(t)
+	r := newTagResolver(server)
+	if _, err := r.ResolveTag(context.Background(), "o/r", "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(strings.TrimPrefix(server, "file://")); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := r.ResolveTag(context.Background(), "o/r", "v1.0.0")
+	if err != nil || sha != commit {
+		t.Errorf("a second resolution answered %q, %v; want the remembered %s", sha, err, commit)
+	}
+}
+
+func TestAnEmptyServerIsGitHub(t *testing.T) {
+	if got := newTagResolver("").server; got != "https://github.com" {
+		t.Errorf("server = %q", got)
+	}
+}
