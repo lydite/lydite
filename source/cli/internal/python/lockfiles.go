@@ -144,10 +144,10 @@ func withArtifacts(origin string, artifacts []string) string {
 
 // uvArtifacts is every sdist and wheel a uv package names, each rendered as
 // its URL (or local path) and hash, sorted, and where each is fetched from,
-// sorted and deduplicated: `sdist=<host>`, and `<tags>=<host>` for a wheel,
-// its tags being its file name without the `name-version-` prefix. Each host
-// is keyed by its artifact, so swapping which artifact comes from which host
-// is a move too. An artifact whose file name does not state the package's own
+// sorted and deduplicated: `sdist=<host>` and `wheel=<host>`. Each host is
+// keyed by its artifact's kind, so a bump that adds a wheel for a new
+// interpreter or drops an ABI leaves the hosts alone, while a new host for
+// either kind, or the sdist and the wheels trading hosts, is a move. An artifact whose file name does not state the package's own
 // name and version is recorded at its whole URL or path instead of its host,
 // so a bump onto another project's file on the same host is a move. A host
 // serving several publishers under different paths is not told apart by this:
@@ -165,7 +165,7 @@ func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 		wheel := i < len(pkg.Wheels)
 		key := "sdist"
 		if wheel {
-			key = wheelTags(u + path)
+			key = "wheel"
 		}
 		where := "path"
 		switch {
@@ -232,18 +232,6 @@ func fileName(location string) string {
 	location, _, _ = strings.Cut(location, "#")
 	location, _, _ = strings.Cut(location, "?")
 	return location[strings.LastIndex(location, "/")+1:]
-}
-
-// wheelTags is a wheel's file name, read off its URL or path, without the
-// `name-version-` prefix: its optional build tag and its python, ABI and
-// platform tags. A file name with fewer fields than a wheel's is kept whole.
-func wheelTags(location string) string {
-	file := fileName(location)
-	fields := strings.Split(strings.TrimSuffix(file, ".whl"), "-")
-	if len(fields) < 5 {
-		return file
-	}
-	return strings.Join(fields[2:], "-")
 }
 
 // uvProvenance is where a uv package comes from, stated so that a bump leaves

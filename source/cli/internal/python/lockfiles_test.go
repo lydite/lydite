@@ -346,7 +346,7 @@ func TestASameVersionHashReplacementIsNotEligible(t *testing.T) {
 	}
 }
 
-// Each uv artifact's host is recorded against that artifact, so a bump that
+// Each uv artifact's host is recorded against that artifact's kind, so a bump that
 // swaps which artifact comes from which host moves the provenance, and a bump
 // on the same hosts does not.
 func TestAUvArtifactHostSwapIsNotEligible(t *testing.T) {
@@ -361,8 +361,8 @@ func TestAUvArtifactHostSwapIsNotEligible(t *testing.T) {
 }
 
 // An artifact is only recorded at its host when its file name states the
-// package's own name and version, so a bump onto another project's file with
-// the same tags on the same host moves the provenance, and a bump onto the
+// package's own name and version, so a bump onto another project's file of
+// the same kind on the same host moves the provenance, and a bump onto the
 // package's own files does not. A file name spelling the name with another
 // PEP 503 separator or case is still the package's own.
 func TestAUvBumpOntoAnotherProjectsArtifactIsNotEligible(t *testing.T) {
@@ -383,17 +383,22 @@ func TestAUvBumpOntoAnotherProjectsArtifactIsNotEligible(t *testing.T) {
 	}
 }
 
-// A wheel's tags are its file name past its name and version, whether it is
-// read off a URL or a path, and a name too short to be a wheel's is kept.
-func TestWheelTagsCutsTheNameAndVersion(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://files.pythonhosted.org/a/requests-2.32.3-py3-none-any.whl#sha256=x": "py3-none-any",
-		"wheels/numpy-2.1.0-1-cp312-cp312-manylinux_2_17_x86_64.whl":                 "1-cp312-cp312-manylinux_2_17_x86_64",
-		"https://example.com/odd.whl?x=1":                                            "odd.whl",
-	} {
-		if got := wheelTags(in); got != want {
-			t.Errorf("wheelTags(%q) = %q, want %q", in, got, want)
-		}
+// A uv wheel's host is keyed by its kind and not its tags, so a bump adding a
+// wheel for a new interpreter on the same host keeps the provenance, and a
+// bump moving the wheels to a new host moves it.
+func TestAUvWheelSetChangeKeepsProvenanceAndANewHostMovesIt(t *testing.T) {
+	const (
+		pkg   = "version = 1\n[[package]]\nname = \"numpy\"\nversion = \"%s\"\nsource = { registry = \"https://pypi.org/simple\" }\nwheels = [\n%s]\n"
+		wheel = "    { url = \"https://%s/numpy-%s-%s-%[3]s-manylinux_2_17_x86_64.whl\", hash = \"sha256:%[3]s\" },\n"
+	)
+	base := fmt.Sprintf(pkg, "2.1.0", fmt.Sprintf(wheel, "files.pythonhosted.org", "2.1.0", "cp312"))
+	added := fmt.Sprintf(pkg, "2.1.1", fmt.Sprintf(wheel, "files.pythonhosted.org", "2.1.1", "cp312")+fmt.Sprintf(wheel, "files.pythonhosted.org", "2.1.1", "cp313"))
+	if eligible, _ := readMove(t, UvLockDependencies, "numpy", base, added); !eligible {
+		t.Error("a bump adding a cp313 wheel on the same host is not eligible")
+	}
+	moved := fmt.Sprintf(pkg, "2.1.1", fmt.Sprintf(wheel, "mirror.example.com", "2.1.1", "cp312"))
+	if eligible, _ := readMove(t, UvLockDependencies, "numpy", base, moved); eligible {
+		t.Error("a bump moving the wheels to a new host is eligible")
 	}
 }
 
