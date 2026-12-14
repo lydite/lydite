@@ -24,6 +24,9 @@ const (
 	// EcosystemPip is Python's: `requirements.txt` read for its exact `==`
 	// pins, and the `poetry.lock`, `uv.lock` and `Pipfile.lock` lockfiles.
 	EcosystemPip Ecosystem = "pip"
+	// EcosystemActions is GitHub Actions: the `uses:` references a workflow
+	// or an action's own metadata file names.
+	EcosystemActions Ecosystem = "github-actions"
 )
 
 // Manifest is the kind of dependency manifest a path names.
@@ -48,13 +51,18 @@ const (
 	ManifestPoetryLock   Manifest = "poetry.lock"
 	ManifestUvLock       Manifest = "uv.lock"
 	ManifestPipfileLock  Manifest = "Pipfile.lock"
+	// ManifestActions is a workflow directly under `.github/workflows/`, or an
+	// `action.yml`/`action.yaml` anywhere in the tree. It is the one kind
+	// recognised by more than its base name, because a workflow's file name
+	// is the author's own choice.
+	ManifestActions Manifest = "github-actions"
 )
 
-// manifests is every manifest this recognises, keyed by the file name it
-// carries wherever in the tree it sits.
+// manifests is every manifest recognised by its file name alone, keyed by it
+// wherever in the tree it sits.
 //
-// A manifest is recognised by its base name and by nothing else, because that
-// is what a changed path answers completely. Reading a component's declared
+// A manifest is recognised by its path alone, because that is what a changed
+// path answers completely. Reading a component's declared
 // lockfile instead would make a question about paths depend on component
 // loading, and would go wrong by missing a manifest no component declared.
 var manifests = map[string]Manifest{
@@ -72,7 +80,21 @@ var manifests = map[string]Manifest{
 
 // Detect is the manifest a repository-root-relative path names, and
 // ManifestNone when it names none.
-func Detect(p string) Manifest { return manifests[path.Base(p)] }
+//
+// A workflow is recognised only directly under the repository root's
+// `.github/workflows/`, the one directory GitHub runs workflows from.
+func Detect(p string) Manifest {
+	if m, ok := manifests[path.Base(p)]; ok {
+		return m
+	}
+	switch {
+	case path.Base(p) == "action.yml", path.Base(p) == "action.yaml":
+		return ManifestActions
+	case path.Dir(p) == ".github/workflows" && (path.Ext(p) == ".yml" || path.Ext(p) == ".yaml"):
+		return ManifestActions
+	}
+	return ManifestNone
+}
 
 // Ecosystem is the package manager this manifest belongs to.
 func (m Manifest) Ecosystem() Ecosystem {
@@ -89,6 +111,8 @@ func (m Manifest) Ecosystem() Ecosystem {
 		return EcosystemPnpm
 	case ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock:
 		return EcosystemPip
+	case ManifestActions:
+		return EcosystemActions
 	}
 	return EcosystemNone
 }
@@ -96,10 +120,15 @@ func (m Manifest) Ecosystem() Ecosystem {
 // Readable reports whether Extract can build a set from this manifest's
 // content. A manifest that is not readable is one a comparison cannot be made
 // over, never one with nothing to say.
+//
+// ManifestActions is compared by CompareActions rather than by Compare over two
+// extracted sets: a reference's version is not readable off its own text alone
+// when it is a commit pin, and the lines the change touches decide whether the
+// file moved versions only.
 func (m Manifest) Readable() bool {
 	switch m {
 	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock,
-		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock:
+		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestActions:
 		return true
 	}
 	return false

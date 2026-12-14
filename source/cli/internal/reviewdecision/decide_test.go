@@ -258,7 +258,7 @@ func TestMeasureDependenciesComparesAManifestOnce(t *testing.T) {
 	dir, base := repo(t,
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"})},
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.2"})})
-	got := measureDependencies(context.Background(), dir, base, []string{"go.sum", "go.sum", "README.md"})
+	got := measureDependencies(context.Background(), dir, base, []string{"go.sum", "go.sum", "README.md"}, nil)
 	if len(got) != 1 || got[0].Unmeasured != "" {
 		t.Errorf("measureDependencies = %+v, want go.sum compared once", got)
 	}

@@ -15,13 +15,17 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Go, Cargo, npm, yarn, pnpm and pip have readers. Detect says which manifest
-// a path is and Manifest.Readable says whether a reader exists for it, so a
-// caller can tell a manifest nothing here can parse from a path that is no
-// manifest at all. The two must reach different verdicts: a set this could
-// not build says nothing about whether the change added a dependency, and
-// reporting that as "it added none" is the one failure direction the whole
-// comparison exists to avoid.
+// Go, Cargo, npm, yarn, pnpm, pip and GitHub Actions have readers. Detect says
+// which manifest a path is and Manifest.Readable says whether a reader exists
+// for it, so a caller can tell a manifest nothing here can parse from a path
+// that is no manifest at all. The two must reach different verdicts: a set
+// this could not build says nothing about whether the change added a
+// dependency, and reporting that as "it added none" is the one failure
+// direction the whole comparison exists to avoid.
+//
+// Verifying an Actions commit pin needs a tag resolved in the action's own
+// repository. That arrives as a ResolveTag the caller supplies, so nothing
+// here reaches the network either.
 package depdelta
 
 import (
@@ -142,6 +146,12 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		return withOrigins(source)(python.UvLockDependencies(content))
 	case ManifestPipfileLock:
 		return withOrigins(source)(python.PipfileLockDependencies(content))
+	case ManifestActions:
+		refs, err := parseActions(content)
+		if err != nil {
+			return Set{}, fmt.Errorf("%s: %w", source, err)
+		}
+		return actionSet(refs), nil
 	}
 	if m == ManifestNone {
 		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)

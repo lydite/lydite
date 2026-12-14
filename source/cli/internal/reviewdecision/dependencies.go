@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/depdelta"
+	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
 )
 
@@ -23,6 +25,15 @@ type ManifestDelta struct {
 	Delta depdelta.Delta
 	// Unmeasured is what stopped the comparison, empty when it stands.
 	Unmeasured string
+	// UsesOnly is true exactly when the manifest is a GitHub Actions workflow
+	// or action metadata file that measured, exists at both sides, and changed
+	// nothing but its `uses:` references: every changed line is a `uses:`
+	// line (its trailing version comment included), replaced one for one by a
+	// line naming the same action under the same indentation, no action is
+	// added or removed, and every moved reference resolved to a verified
+	// version that moved by a patch or a minor. False for every other
+	// manifest.
+	UsesOnly bool
 }
 
 // measureDependencies compares the packages every dependency manifest the
@@ -37,7 +48,11 @@ type ManifestDelta struct {
 // in two places — the disqualifier, and whether a conditional exemption's
 // versions all moved a little — and one manifest read twice is two answers to
 // one question.
-func measureDependencies(ctx context.Context, dir, base string, paths []string) []ManifestDelta {
+//
+// tags resolves the tag a SHA-pinned action's comment names, and is nil where
+// nothing can: every such pin is then unmeasured.
+func measureDependencies(ctx context.Context, dir, base string, paths []string, tags TagResolver) []ManifestDelta {
+	resolve := tagResolver(ctx, tags)
 	var out []ManifestDelta
 	seen := map[string]bool{}
 	for _, p := range paths {
@@ -49,8 +64,8 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string) 
 		}
 		seen[p] = true
 
-		if !m.Readable() {
-			out = append(out, ManifestDelta{Path: p, Unmeasured: fmt.Sprintf("no dependency reader for %s", m.Ecosystem())})
+		if m == depdelta.ManifestActions {
+			out = append(out, measureActions(ctx, dir, base, p, resolve))
 			continue
 		}
 		baseSet, err := dependenciesAt(ctx, dir, base, p, m, short(base))
@@ -66,6 +81,59 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string) 
 		out = append(out, ManifestDelta{Path: p, Delta: depdelta.Compare(baseSet, headSet)})
 	}
 	return out
+}
+
+// measureActions compares the actions one workflow or action metadata file
+// uses at the merge-base against the ones it uses at HEAD, over the lines the
+// change touched in it.
+func measureActions(ctx context.Context, dir, base, p string, resolve depdelta.ResolveTag) ManifestDelta {
+	var sides [2][]byte
+	for i, rev := range []string{base, "HEAD"} {
+		content, present, err := showAtRevision(ctx, dir, rev, p)
+		if err != nil {
+			return ManifestDelta{Path: p, Unmeasured: err.Error()}
+		}
+		// nil is a side without the file, so a present empty file is not one.
+		if present && content == nil {
+			content = []byte{}
+		}
+		sides[i] = content
+	}
+	// The pathspec is anchored at the repository root, since dir may be a
+	// subdirectory, and literal, since a file name may carry glob syntax.
+	args := append(gitdiff.Config(), "diff", "--no-ext-diff", "--no-color", "--no-renames", "--text", "--unified=0",
+		base, "HEAD", "--", ":(top,literal)"+p)
+	r := executil.RunQuiet(ctx, dir, "git", args...)
+	if !r.Ok() {
+		return ManifestDelta{Path: p, Unmeasured: fmt.Sprintf("git diff %s..HEAD: %v: %s", short(base), r.Err, strings.TrimSpace(r.Stderr))}
+	}
+	delta, usesOnly, err := depdelta.CompareActions(sides[0], sides[1], []byte(r.Output), resolve)
+	if err != nil {
+		return ManifestDelta{Path: p, Unmeasured: err.Error()}
+	}
+	return ManifestDelta{Path: p, Delta: delta, UsesOnly: usesOnly}
+}
+
+// tagResolver is tags as the resolution depdelta asks for, answering each
+// (repository, tag) pair once however many files pin it, and nil when tags is.
+func tagResolver(ctx context.Context, tags TagResolver) depdelta.ResolveTag {
+	if tags == nil {
+		return nil
+	}
+	type answer struct {
+		sha string
+		err error
+	}
+	seen := map[[2]string]answer{}
+	return func(repository, tag string) (string, error) {
+		k := [2]string{repository, tag}
+		if a, ok := seen[k]; ok {
+			return a.sha, a.err
+		}
+		sha, err := tags.ResolveTag(ctx, repository, tag)
+		seen[k] = answer{sha, err}
+		return sha, err
+	}
 }
 
 // referDependencies folds each manifest's comparison into the decision.

@@ -113,7 +113,7 @@ func Decide(ctx context.Context, in Input) (Result, error) {
 		return Result{}, err
 	}
 
-	deltas := measureDependencies(ctx, in.Dir, in.Base, change.Paths)
+	deltas := measureDependencies(ctx, in.Dir, in.Base, change.Paths, in.Tags)
 	evidence := referral.Evidence{
 		PatchAndMinor: versionsPatchAndMinor(deltas) && in.ScanEvidence != nil && in.ScanEvidence(),
 	}
