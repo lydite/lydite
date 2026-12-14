@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 // cargoLockFile is the name cargo's lockfile carries, and the file a
@@ -33,10 +34,6 @@ type cargoLock struct {
 	// — a registry, a git remote, or empty for a workspace member, which the
 	// format leaves the key out of entirely.
 	sources map[[2]string]string
-	// unreadable is the first stanza that names a package and whose name,
-	// version or source value could not be read, and nil when every one could.
-	// The advisory lookups ignore it; LockDependencies refuses on it.
-	unreadable error
 }
 
 // readCargoLock reads dir's lockfile, answering an empty one when it cannot.
@@ -53,9 +50,12 @@ func readCargoLock(dir string) *cargoLock {
 	return parseCargoLock(data)
 }
 
-// parseCargoLock reads a lockfile's content, whichever tree it came from. The
-// base side of a comparison is `git show`n rather than checked out, so the
-// parser takes bytes and never a path.
+// parseCargoLock reads a lockfile's content for the lines its packages are
+// named on, whichever tree it came from. The base side of a comparison is `git
+// show`n rather than checked out, so the parser takes bytes and never a path.
+// It reads cargo's own layout line by line and skips a stanza it does not
+// recognise, which costs an advisory its line and nothing else; the dependency
+// set is LockDependencies', which decodes the content as TOML instead.
 //
 // A stanza is committed on the marker that starts the next one, or at end of
 // input, rather than as soon as its version line is seen: `source` follows
@@ -65,15 +65,7 @@ func parseCargoLock(data []byte) *cargoLock {
 	l := &cargoLock{lines: map[[2]string]int{}, sources: map[[2]string]string{}}
 	var name, version, source string
 	var nameLine int
-	unreadable := func(n int, field string) {
-		if l.unreadable == nil {
-			l.unreadable = fmt.Errorf("line %d: a package's %s is not a value lydite reads", n, field)
-		}
-	}
 	commit := func() {
-		if nameLine != 0 && version == "" {
-			unreadable(nameLine, "version")
-		}
 		if name == "" || version == "" {
 			return
 		}
@@ -93,22 +85,12 @@ func parseCargoLock(data []byte) *cargoLock {
 			// The name's line and not the version's: it is the line a reader
 			// recognises the crate on, and the one a diff against a bump
 			// shows the stanza changing at.
-			var ok bool
-			name, ok = tomlValue(line)
+			name = tomlString(line)
 			nameLine = n + 1
-			if !ok || name == "" {
-				unreadable(n+1, "name")
-			}
 		case strings.HasPrefix(line, "version = ") && nameLine != 0:
-			var ok bool
-			if version, ok = tomlValue(line); !ok || version == "" {
-				unreadable(n+1, "version")
-			}
+			version = tomlString(line)
 		case strings.HasPrefix(line, "source = ") && nameLine != 0:
-			var ok bool
-			if source, ok = tomlValue(line); !ok {
-				unreadable(n+1, "source")
-			}
+			source = tomlString(line)
 		}
 	}
 	commit()
@@ -181,26 +163,74 @@ func (l *cargoLock) Line(name, version string) int { return l.lines[[2]string{na
 // the same label — a comparison keyed on name and version alone would call
 // that no change at all.
 //
-// A stanza naming a package whose name, version or source cannot be read is
-// an error rather than a stanza skipped: skipping it measures a partial set,
-// and a crate cargo resolves would be missing from the comparison.
+// The content is decoded as TOML rather than scanned for cargo's own layout,
+// so every spelling TOML allows for a stanza — spacing, a comment after the
+// header, a quoted key, a literal string — is read. A `package` entry whose
+// name or version is not a non-empty string, or whose source is present and
+// not a string, is an error rather than an entry skipped: skipping it measures
+// a partial set, and a crate cargo resolves would be missing from the
+// comparison. Keys are matched exactly, so a `Name` is not a `name`.
 func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
-	l := parseCargoLock(content)
-	if l.unreadable != nil {
-		return nil, nil, nil, l.unreadable
+	var doc map[string]any
+	if _, err := toml.Decode(string(content), &doc); err != nil {
+		return nil, nil, nil, err
+	}
+	packages, err := lockPackages(doc["package"])
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	out := map[string][]string{}
+	origins := map[[2]string]string{}
 	provenance := map[[2]string]string{}
-	for key := range l.lines {
-		name, version := key[0], key[1]
-		if !slices.Contains(out[name], version) {
-			out[name] = append(out[name], version)
+	for i, pkg := range packages {
+		name, nameOK := pkg["name"].(string)
+		version, versionOK := pkg["version"].(string)
+		if !nameOK || name == "" || !versionOK || version == "" {
+			return nil, nil, nil, fmt.Errorf("package %d: its name and version are not both non-empty strings", i)
 		}
-		if p := sourceProvenance(l.sources[key]); p != "" {
+		source := ""
+		if raw, present := pkg["source"]; present {
+			s, ok := raw.(string)
+			if !ok {
+				return nil, nil, nil, fmt.Errorf("package %d (%s %s): its source is not a string", i, name, version)
+			}
+			source = s
+		}
+		key := [2]string{name, version}
+		if _, seen := origins[key]; seen {
+			continue
+		}
+		origins[key] = source
+		out[name] = append(out[name], version)
+		if p := sourceProvenance(source); p != "" {
 			provenance[key] = p
 		}
 	}
-	return out, l.sources, provenance, nil
+	return out, origins, provenance, nil
+}
+
+// lockPackages is a decoded lockfile's `package` value as its tables: none
+// when the key is absent, and an error when it is anything but an array of
+// tables.
+func lockPackages(raw any) ([]map[string]any, error) {
+	switch v := raw.(type) {
+	case nil:
+		return nil, nil
+	case []map[string]any:
+		return v, nil
+	case []any:
+		packages := make([]map[string]any, len(v))
+		for i, element := range v {
+			table, ok := element.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("package %d is not a table", i)
+			}
+			packages[i] = table
+		}
+		return packages, nil
+	default:
+		return nil, fmt.Errorf("package is not an array of tables")
+	}
 }
 
 // sourceProvenance is a `source` field without what pins it to one commit:

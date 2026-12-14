@@ -91,11 +91,77 @@ func TestLockDependenciesRefusesAStanzaItCannotRead(t *testing.T) {
 		"missing version":    "[[package]]\nname = \"serde\"\n\n[[package]]\nname = \"time\"\nversion = \"0.3.0\"\n",
 		"unreadable name":    "[[package]]\nname = serde\nversion = \"1.0.200\"\n",
 		"unreadable source":  "[[package]]\nname = \"serde\"\nversion = \"1.0.200\"\nsource = \"registry+x\" junk\n",
+		"no version":         "[[package]]\nname = \"serde\"\n",
+		"empty name":         "[[package]]\nname = \"\"\nversion = \"1.0.200\"\n",
+		"non-string version": "[[package]]\nname = \"serde\"\nversion = 1\n",
+		"non-string source":  "[[package]]\nname = \"serde\"\nversion = \"1.0.200\"\nsource = 1\n",
+		"capitalised key":    "[[package]]\nName = \"serde\"\nversion = \"1.0.200\"\n",
+		"package not tables": "package = \"serde\"\n",
+		"invalid toml":       "[[package]\nname = \"serde\"\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if versions, _, _, err := LockDependencies([]byte(content)); err == nil {
 				t.Errorf("LockDependencies = %v, want an error", versions)
 			}
 		})
+	}
+}
+
+// Every spelling TOML allows for a stanza is read, not only cargo's own
+// layout: a stanza a line scanner misses would leave its crate out of the
+// measured set.
+func TestLockDependenciesReadsEveryTOMLSpellingOfAStanza(t *testing.T) {
+	for name, content := range map[string]string{
+		"no spaces around =":   "[[package]]\nname=\"serde\"\nversion=\"1.0.200\"\n",
+		"comment after header": "[[package]] # c\nname = \"serde\"\nversion = \"1.0.200\"\n",
+		"extra spaces":         "[[package]]\nname  =  \"serde\"\nversion   = \"1.0.200\"\n",
+		"literal strings":      "[[package]]\nname = 'serde'\nversion = '1.0.200'\n",
+		"quoted keys":          "[[package]]\n\"name\" = \"serde\"\n'version' = \"1.0.200\"\n",
+		"spaced header":        "[[ package ]]\nname = \"serde\"\nversion = \"1.0.200\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			versions, _, _, err := LockDependencies([]byte(content))
+			if err != nil {
+				t.Fatalf("LockDependencies: %v", err)
+			}
+			if len(versions["serde"]) != 1 || versions["serde"][0] != "1.0.200" {
+				t.Errorf("versions = %v, want serde at 1.0.200", versions)
+			}
+		})
+	}
+}
+
+// Two stanzas of one crate are two versions, a workspace member's absent
+// source is recorded as empty, and a pin's provenance drops its commit.
+func TestLockDependenciesRecordsEveryPinAndItsSource(t *testing.T) {
+	content := `[[package]]
+name = "rand"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "rand"
+version = "0.9.0"
+source = "git+https://github.com/rust-random/rand?rev=abc#abc"
+
+[[package]]
+name = "app"
+version = "0.1.0"
+`
+	versions, origins, provenance, err := LockDependencies([]byte(content))
+	if err != nil {
+		t.Fatalf("LockDependencies: %v", err)
+	}
+	if got := versions["rand"]; len(got) != 2 || got[0] != "0.8.5" || got[1] != "0.9.0" {
+		t.Errorf("versions[rand] = %v, want 0.8.5 and 0.9.0", got)
+	}
+	if source, ok := origins[[2]string{"app", "0.1.0"}]; !ok || source != "" {
+		t.Errorf("origins[app] = %q, %v, want an empty recorded source", source, ok)
+	}
+	if got := provenance[[2]string{"rand", "0.9.0"}]; got != "git+https://github.com/rust-random/rand" {
+		t.Errorf("provenance[rand 0.9.0] = %q", got)
+	}
+	if _, ok := provenance[[2]string{"app", "0.1.0"}]; ok {
+		t.Errorf("provenance = %v, want none for a workspace member", provenance)
 	}
 }
