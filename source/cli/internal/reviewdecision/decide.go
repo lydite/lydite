@@ -342,10 +342,25 @@ func exemptionsAt(ctx context.Context, dir, base string) (referral.File, error) 
 // caller here treats those differently: an absent exemptions file declares no
 // exemptions, an absent manifest states no dependencies, and a read that
 // failed states nothing at all.
+//
+// A path is absent only when git says so: `cat-file -e` exits 128 naming the
+// path as not in the revision. Every other failure — a cancelled context, a
+// git that could not start, a revision that does not exist — is an error,
+// because reading it as absent would measure a lockfile as pinning nothing
+// and an exemptions file as declaring nothing, on evidence nobody read.
 func showAtRevision(ctx context.Context, dir, rev, repoPath string) ([]byte, bool, error) {
 	spec := rev + ":" + repoPath
-	if r := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", spec); !r.Ok() {
-		return nil, false, nil
+	if r := executil.RunQuietEnv(ctx, dir, []string{"LC_ALL=C"}, "git", "cat-file", "-e", spec); !r.Ok() {
+		if status, exited := r.ExitStatus(); ctx.Err() == nil && exited && status == 128 && pathMissing(r.Stderr) {
+			// git answers a full-length hex revision naming no object with the
+			// same missing-path message, so the revision is checked on its own.
+			if c := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", rev+"^{commit}"); !c.Ok() {
+				return nil, false, fmt.Errorf("%s is not a commit: %w: %s", short(rev), c.Err, strings.TrimSpace(c.Stderr))
+			}
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("checking %s at %s: %w: %s",
+			repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
 	}
 	r := executil.RunQuiet(ctx, dir, "git", "show", spec)
 	if !r.Ok() {
@@ -353,6 +368,13 @@ func showAtRevision(ctx context.Context, dir, rev, repoPath string) ([]byte, boo
 			repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
 	}
 	return []byte(r.Output), true, nil
+}
+
+// pathMissing reports whether `git cat-file -e`'s stderr, under LC_ALL=C, is
+// git naming a path the revision does not have — never a revision git could
+// not resolve, which reads "invalid object name".
+func pathMissing(stderr string) bool {
+	return strings.Contains(stderr, "does not exist in") || strings.Contains(stderr, "exists on disk, but not in")
 }
 
 // ListCap bounds every enumeration a decision's evidence carries, and every

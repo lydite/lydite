@@ -47,9 +47,12 @@ type ManifestDelta struct {
 }
 
 // tagResolutionBudget bounds every tag resolution one measureDependencies call
-// makes, together. Each lookup is bounded on its own, but the files resolve one
-// after another, so a server that answers slowly would otherwise cost the per-call
-// bound once per distinct (repository, tag) pair. A var so a test can shrink it.
+// makes, together, and nothing else it does. Each lookup is bounded on its own,
+// but the files resolve one after another, so a server that answers slowly would
+// otherwise cost the per-call bound once per distinct (repository, tag) pair. The
+// git reads stay outside it: a read cut short by a spent budget would be one more
+// manifest unmeasured for a reason the manifest has nothing to do with. A var so
+// a test can shrink it.
 var tagResolutionBudget = 2 * time.Minute
 
 // measureDependencies compares the packages every dependency manifest the
@@ -67,11 +70,12 @@ var tagResolutionBudget = 2 * time.Minute
 //
 // tags resolves the tag a SHA-pinned action's comment names, and is nil where
 // nothing can: every such pin is then unmeasured. Once tagResolutionBudget is
-// spent every later lookup fails, so its pin is unmeasured too.
+// spent every later tag lookup fails, so its pin is unmeasured too; every git
+// read runs under ctx alone and is never bounded by the budget.
 func measureDependencies(ctx context.Context, dir, base string, paths []string, tags TagResolver) []ManifestDelta {
-	ctx, cancel := context.WithTimeout(ctx, tagResolutionBudget)
+	tctx, cancel := context.WithTimeout(ctx, tagResolutionBudget)
 	defer cancel()
-	resolve := tagResolver(ctx, tags)
+	resolve := tagResolver(tctx, tags)
 	var out []ManifestDelta
 	var declaring []int
 	seen := map[string]bool{}

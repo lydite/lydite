@@ -351,36 +351,86 @@ func TestDecideAddsNothingForAReleaseManifestEdit(t *testing.T) {
 }
 
 // blockingTags answers only once its context is done, as a server that never
-// replies does.
-type blockingTags struct{ asked int }
+// replies does, and records how long each resolution waited.
+type blockingTags struct{ waited []time.Duration }
 
 func (b *blockingTags) ResolveTag(ctx context.Context, _, _ string) (string, error) {
-	b.asked++
+	start := time.Now()
 	<-ctx.Done()
+	b.waited = append(b.waited, time.Since(start))
 	return "", ctx.Err()
 }
 
 // Every tag resolution in one call shares a single budget: once it is spent a
-// later pair fails at once and its pin is unmeasured.
+// later pair fails at once and its pin is unmeasured, while a lockfile read
+// after it is still measured in full.
 func TestMeasureDependenciesBoundsAllTagResolutionsByOneBudget(t *testing.T) {
 	old := tagResolutionBudget
 	tagResolutionBudget = time.Second
 	t.Cleanup(func() { tagResolutionBudget = old })
 
+	checkout := func(ref string) string {
+		return "name: lint\non: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n" +
+			"      - uses: actions/checkout@" + ref + "\n"
+	}
+	lock := ecosystems[0].lock
 	dir, baseSHA := repo(t,
-		map[string]string{".github/workflows/ci.yml": ciWorkflow(pinnedA+" # v5.0.0", "make")},
-		map[string]string{".github/workflows/ci.yml": ciWorkflow(pinnedB+" # v5.0.1", "make")})
+		map[string]string{
+			".github/workflows/ci.yml":   ciWorkflow(pinnedA+" # v5.0.0", "make"),
+			".github/workflows/lint.yml": checkout(pinnedA + " # v4.0.0"),
+			"package-lock.json":          lock(map[string]string{"left-pad": "1.2.0"}),
+		},
+		map[string]string{
+			".github/workflows/ci.yml":   ciWorkflow(pinnedB+" # v5.0.1", "make"),
+			".github/workflows/lint.yml": checkout(pinnedB + " # v4.0.1"),
+			"package-lock.json":          lock(map[string]string{"left-pad": "1.2.0", "react": "19.0.0"}),
+		})
 	tags := &blockingTags{}
 
 	start := time.Now()
-	got := measureDependencies(context.Background(), dir, baseSHA, []string{".github/workflows/ci.yml"}, tags)
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
-		t.Errorf("took %v, want the budget to end it", elapsed)
+	got := measureDependencies(context.Background(), dir, baseSHA,
+		[]string{".github/workflows/ci.yml", ".github/workflows/lint.yml", "package-lock.json"}, tags)
+	if elapsed := time.Since(start); elapsed >= 2*tagResolutionBudget {
+		t.Errorf("took %v, want one budget of %v to end every resolution", elapsed, tagResolutionBudget)
 	}
-	if len(got) != 1 || got[0].Unmeasured == "" || got[0].UsesOnly {
-		t.Errorf("measureDependencies = %+v, want an unmeasured pin", got)
+	if len(tags.waited) < 2 {
+		t.Errorf("resolver asked %d times, want both (repository, tag) pairs", len(tags.waited))
+	} else if later := tags.waited[len(tags.waited)-1]; later > tagResolutionBudget/4 {
+		t.Errorf("the last resolution waited %v, want it to fail at once on the spent budget", later)
 	}
-	if tags.asked < 1 {
-		t.Errorf("resolver asked %d times, want at least once", tags.asked)
+	if len(got) != 3 {
+		t.Fatalf("measureDependencies = %+v, want both workflows and the lockfile", got)
+	}
+	for _, m := range got[:2] {
+		if m.Unmeasured == "" || m.UsesOnly {
+			t.Errorf("%s = %+v, want an unmeasured pin", m.Path, m)
+		}
+	}
+	if m := got[2]; m.Unmeasured != "" || len(m.Delta.Added) == 0 {
+		t.Errorf("%s = %+v, want the added package measured after the budget is spent", m.Path, m)
+	}
+}
+
+// A path the revision does not have is absent; a read git could not answer
+// is an error, never an absent path.
+func TestShowAtRevisionTellsAnAbsentPathFromAFailedRead(t *testing.T) {
+	dir, base := repo(t, map[string]string{"a/present": "x"}, map[string]string{"a/present": "y"})
+	ctx := context.Background()
+	for _, p := range []string{"a/missing", "missing/dir/file", "a/present/below"} {
+		content, present, err := showAtRevision(ctx, dir, base, p)
+		if err != nil || present || content != nil {
+			t.Errorf("%s = (%q, %v, %v), want absent", p, content, present, err)
+		}
+	}
+	if _, present, err := showAtRevision(ctx, dir, base, "a/present"); err != nil || !present {
+		t.Errorf("a/present = (%v, %v), want present", present, err)
+	}
+	if _, present, err := showAtRevision(ctx, dir, strings.Repeat("d", 40), "a/present"); err == nil || present {
+		t.Errorf("missing revision = (%v, %v), want an error", present, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, present, err := showAtRevision(cancelled, dir, base, "a/present"); err == nil || present {
+		t.Errorf("cancelled context = (%v, %v), want an error", present, err)
 	}
 }
