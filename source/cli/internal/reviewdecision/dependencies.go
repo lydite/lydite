@@ -186,6 +186,21 @@ func versionsPatchAndMinor(deltas []ManifestDelta) bool {
 	return true
 }
 
+// usesOnly is the set of manifests whose change is a measured `uses:` bump
+// alone, nil when there is none.
+func usesOnly(deltas []ManifestDelta) map[string]bool {
+	var out map[string]bool
+	for _, m := range deltas {
+		if m.UsesOnly {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[m.Path] = true
+		}
+	}
+	return out
+}
+
 // dependenciesAt is the set of packages a manifest pins at one revision.
 //
 // A revision that does not have the path pins nothing, which is what a

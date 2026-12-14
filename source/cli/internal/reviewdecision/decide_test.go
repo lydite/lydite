@@ -394,3 +394,67 @@ func TestResolveBase(t *testing.T) {
 		t.Errorf("ResolveBase(auto) with no origin = %q, %v, want it refused, naming no commit", got, err)
 	}
 }
+
+// workflowVetoes is the paths a decision's CI-workflow veto names.
+func workflowVetoes(d referral.Decision) []string {
+	var out []string
+	for _, dq := range d.Disqualifications {
+		if dq.Kind == "CI workflow edited" {
+			out = append(out, dq.Path)
+		}
+	}
+	return out
+}
+
+// A workflow whose change is a measured `uses:` bump alone clears under an
+// exemption covering it once the versions condition is met; any other edit
+// to it, a major bump, or the queue's recompute keeps the CI-workflow veto,
+// and one workflow's yield is not another's.
+func TestDecideYieldsTheWorkflowVetoForAMeasuredUsesBump(t *testing.T) {
+	const a, b = ".github/workflows/a.yml", ".github/workflows/b.yml"
+	exemption := bumpExemption(a, b)
+	scanned := func() bool { return true }
+	ctx := context.Background()
+	decide := func(t *testing.T, head map[string]string) (Result, referral.Decision) {
+		t.Helper()
+		dir, base := repo(t,
+			map[string]string{referral.FileName: exemption, a: ciWorkflow("v5.0.0", "make"), b: ciWorkflow("v5.0.0", "make")},
+			head)
+		got, err := Decide(ctx, Input{Dir: dir, Base: base, ScanEvidence: scanned})
+		if err != nil {
+			t.Fatalf("Decide: %v", err)
+		}
+		queued, err := DecideFromDiff(ctx, dir, base)
+		if err != nil {
+			t.Fatalf("DecideFromDiff: %v", err)
+		}
+		return got, queued
+	}
+
+	got, queued := decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make")})
+	if got.Decision.Referred || got.Decision.Exemption != "dependency-bump" || len(got.Decision.Disqualifications) != 0 {
+		t.Errorf("uses bump: decision = %+v, want exempt under dependency-bump", got.Decision)
+	}
+	if !queued.Referred || fmt.Sprint(workflowVetoes(queued)) != "["+a+"]" {
+		t.Errorf("uses bump, queue: decision = %+v, want the workflow vetoed", queued)
+	}
+	if referral.Fingerprint(got.Decision.Uncovered, got.Decision.Disqualifications) ==
+		referral.Fingerprint(queued.Uncovered, queued.Disqualifications) {
+		t.Error("a clearance relying on the yield fingerprinted the same as the queue's recompute")
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make test")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+a+"]" {
+		t.Errorf("uses bump beside a run edit: disqualifications = %v, want the workflow vetoed", kinds(got.Decision))
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v6.0.0", "make")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+a+"]" {
+		t.Errorf("major bump: disqualifications = %v, want the workflow vetoed", kinds(got.Decision))
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make"), b: ciWorkflow("v5.0.0", "make test")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+b+"]" {
+		t.Errorf("two workflows: disqualifications = %+v, want b alone vetoed", got.Decision.Disqualifications)
+	}
+}
