@@ -263,3 +263,23 @@ func TestASubpathIsPartOfTheName(t *testing.T) {
 		t.Errorf("sibling: delta = %+v, err = %v, want an addition", d, err)
 	}
 }
+
+// A line break yaml counts and git does not leaves the file unmeasured on
+// whichever side carries it; an ordinary CRLF file is measured.
+func TestAForeignLineBreakLeavesTheFileUnmeasured(t *testing.T) {
+	base := workflow("actions/checkout@v4.1.1")
+	for name, c := range map[string]struct{ base, head string }{
+		"in a base comment":   {"# a\u2028b\n" + base, "# a b\n" + workflow("actions/checkout@v4.1.2")},
+		"on a head uses line": {base, strings.Replace(workflow("actions/checkout@v4.1.2"), "name: ci", "name: ci # a\rb", 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := compareActions(c.base, c.head, nil); err == nil {
+				t.Error("CompareActions measured the file, want an error")
+			}
+		})
+	}
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	if _, _, err := compareActions(crlf(base), crlf(workflow("actions/checkout@v4.1.2")), nil); err != nil {
+		t.Errorf("a CRLF file did not measure: %v", err)
+	}
+}

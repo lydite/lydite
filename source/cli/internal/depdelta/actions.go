@@ -64,6 +64,11 @@ var (
 // an error: a reference written some other way is one whose changed lines
 // this cannot attribute.
 func parseActions(content []byte) (map[int]actionRef, error) {
+	// yaml.v3 counts a lone \r, NEL, LS and PS as line breaks and git does not,
+	// so one of them shifts every later reference away from its diff line.
+	if strings.ContainsAny(string(content), "\u0085\u2028\u2029") || hasLoneCR(content) {
+		return nil, errors.New("a line break that yaml and git count differently")
+	}
 	refs := map[int]actionRef{}
 	lines := strings.Split(string(content), "\n")
 	dec := yaml.NewDecoder(bytes.NewReader(content))
@@ -80,6 +85,16 @@ func parseActions(content []byte) (map[int]actionRef, error) {
 			return nil, err
 		}
 	}
+}
+
+// hasLoneCR reports a `\r` that does not start a `\r\n`.
+func hasLoneCR(content []byte) bool {
+	for i, c := range content {
+		if c == '\r' && (i+1 == len(content) || content[i+1] != '\n') {
+			return true
+		}
+	}
+	return false
 }
 
 // collectUses adds every `uses:` reference under n to refs.
