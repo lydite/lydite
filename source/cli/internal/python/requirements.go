@@ -34,6 +34,9 @@ var benignOptions = []string{"--require-hashes", "--prefer-binary", "--pre", "--
 // environment-variable reference, and any other specifier are errors, because
 // none of them states a version this can prove from the file alone.
 func RequirementsDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+	if foreignLineBreak(string(content)) {
+		return nil, nil, fmt.Errorf("%s: a line break that pip and this reader count differently", requirementsFile)
+	}
 	p := newPins()
 	for _, l := range logicalLines(string(content)) {
 		text := strings.TrimSpace(comment.ReplaceAllString(l.text, ""))
@@ -46,6 +49,16 @@ func RequirementsDependencies(content []byte) (map[string][]string, map[[2]strin
 	}
 	versions, origins := p.result()
 	return versions, origins, nil
+}
+
+// foreignLineBreak reports whether content holds a line boundary pip's
+// str.splitlines ends a line at and logicalLines does not: a lone `\r`, `\v`,
+// `\f`, `\x1c`-`\x1e`, NEL, LS or PS. The comment pattern's `.` runs across
+// every one of them, so a comment ahead of one would erase the option line pip
+// reads after it.
+func foreignLineBreak(content string) bool {
+	return strings.ContainsAny(content, "\v\f\x1c\x1d\x1e\u0085  ") ||
+		strings.Contains(strings.ReplaceAll(content, "\r\n", ""), "\r")
 }
 
 type logicalLine struct {

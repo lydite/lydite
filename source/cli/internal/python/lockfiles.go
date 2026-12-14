@@ -18,21 +18,25 @@ const (
 
 // lockPackage is one `[[package]]` table, the shape poetry and uv share.
 // Source is poetry's `[package.source]` table and uv's inline `source`;
-// Sdist and Wheels are uv's artifacts, each a `url` (or a local `path`) and
-// the `hash` of the file found there.
+// Files is poetry's artifacts, each a `file` name and its `hash`; Sdist and
+// Wheels are uv's, each a `url` (or a local `path`) and the `hash` of the file
+// found there.
 type lockPackage struct {
 	Name    string           `toml:"name"`
 	Version string           `toml:"version"`
 	Source  map[string]any   `toml:"source"`
+	Files   []map[string]any `toml:"files"`
 	Sdist   map[string]any   `toml:"sdist"`
 	Wheels  []map[string]any `toml:"wheels"`
 }
 
 // PoetryLockDependencies is every package a `poetry.lock`'s content pins,
 // mapped to the versions pinned for it, and the origin of each (name,
-// version) pin: its `[package.source]` table, and empty for one resolved
-// from PyPI, which poetry writes no source for. The provenance is that table
-// without the commit a git source resolved to (poetryProvenance).
+// version) pin: its `[package.source]` table, which poetry writes none of for
+// a package resolved from PyPI, followed by every `files` entry's name and
+// hash, sorted, since those name the bytes installed at that version. The
+// provenance is the source table without the commit a git source resolved to
+// (poetryProvenance).
 //
 // Only lock-version 2.x is read. Poetry's own project is never a locked
 // package, so nothing here is the repository's own code.
@@ -57,7 +61,12 @@ func PoetryLockDependencies(content []byte) (map[string][]string, map[[2]string]
 		if err := checkVersion(pkg.Version); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: package %s %w", poetryLockFile, pkg.Name, err)
 		}
-		p.addFrom(pkg.Name, pkg.Version, originOf(pkg.Source), poetryProvenance(pkg.Source))
+		files := make([]string, 0, len(pkg.Files))
+		for _, f := range pkg.Files {
+			files = append(files, fmt.Sprintf("%v %v", f["file"], f["hash"]))
+		}
+		slices.Sort(files)
+		p.addFrom(pkg.Name, pkg.Version, withArtifacts(originOf(pkg.Source), files), poetryProvenance(pkg.Source))
 	}
 	versions, origins, provenance := p.resultFrom()
 	return versions, origins, provenance, nil
@@ -122,35 +131,43 @@ func UvLockDependencies(content []byte) (map[string][]string, map[[2]string]stri
 			}
 		}
 		artifacts, hosts := uvArtifacts(pkg)
-		origin := originOf(pkg.Source)
-		if len(artifacts) > 0 {
-			origin += "\n" + strings.Join(artifacts, "\n")
-		}
-		p.addFrom(pkg.Name, pkg.Version, origin, uvProvenance(pkg.Source, hosts))
+		p.addFrom(pkg.Name, pkg.Version, withArtifacts(originOf(pkg.Source), artifacts), uvProvenance(pkg.Source, hosts))
 	}
 	versions, origins, provenance := p.resultFrom()
 	return versions, origins, provenance, nil
 }
 
+// withArtifacts is origin followed by one line per artifact.
+func withArtifacts(origin string, artifacts []string) string {
+	return strings.TrimPrefix(strings.Join(append([]string{origin}, artifacts...), "\n"), "\n")
+}
+
 // uvArtifacts is every sdist and wheel a uv package names, each rendered as
-// its URL (or local path) and hash, sorted, and the sorted, deduplicated set
-// of the hosts those URLs are fetched from.
+// its URL (or local path) and hash, sorted, and where each is fetched from,
+// sorted and deduplicated: `sdist=<host>`, and `<tags>=<host>` for a wheel,
+// its tags being its file name without the `name-version-` prefix. Each host
+// is keyed by its artifact, so swapping which artifact comes from which host
+// is a move too.
 func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 	all := slices.Clone(pkg.Wheels)
 	if len(pkg.Sdist) > 0 {
 		all = append(all, pkg.Sdist)
 	}
-	for _, a := range all {
+	for i, a := range all {
 		u, _ := a["url"].(string)
 		path, _ := a["path"].(string)
 		hash, _ := a["hash"].(string)
+		key := "sdist"
+		if i < len(pkg.Wheels) {
+			key = wheelTags(u + path)
+		}
 		switch {
 		case u != "":
 			artifacts = append(artifacts, u+" "+hash)
-			hosts = append(hosts, hostOf(u))
+			hosts = append(hosts, key+"="+hostOf(u))
 		case path != "":
 			artifacts = append(artifacts, "path="+path+" "+hash)
-			hosts = append(hosts, "path")
+			hosts = append(hosts, key+"=path")
 		default:
 			artifacts = append(artifacts, "hash="+hash)
 		}
@@ -158,6 +175,20 @@ func uvArtifacts(pkg lockPackage) (artifacts, hosts []string) {
 	slices.Sort(artifacts)
 	slices.Sort(hosts)
 	return artifacts, slices.Compact(hosts)
+}
+
+// wheelTags is a wheel's file name, read off its URL or path, without the
+// `name-version-` prefix: its optional build tag and its python, ABI and
+// platform tags. A file name with fewer fields than a wheel's is kept whole.
+func wheelTags(location string) string {
+	location, _, _ = strings.Cut(location, "#")
+	location, _, _ = strings.Cut(location, "?")
+	file := location[strings.LastIndex(location, "/")+1:]
+	fields := strings.Split(strings.TrimSuffix(file, ".whl"), "-")
+	if len(fields) < 5 {
+		return file
+	}
+	return strings.Join(fields[2:], "-")
 }
 
 // uvProvenance is where a uv package comes from, stated so that a bump leaves
@@ -190,15 +221,18 @@ func uvProvenance(source map[string]any, hosts []string) string {
 //
 // The origin is every field of the entry other than its version, hashes,
 // markers and extras: a `git` remote and `ref`, a `path`, a `file` URL,
-// `editable`. An `index` names one of `_meta.sources` and is recorded as that
-// source's URL, so a source whose URL moves under an unchanged name reads as
-// an origin move; an entry naming no index is resolved from the first source,
+// `editable`, followed by its hashes, sorted, since those name the bytes
+// installed at that version. An `index` names one of `_meta.sources` and is
+// recorded as that source's URL and its `verify_ssl` setting, so a source
+// whose URL or certificate checking moves under an unchanged name reads as an
+// origin move; an entry naming no index is resolved from the first source,
 // which is pipenv's default. A git, path or file entry pipenv writes with no
 // version is recorded at the empty version.
 //
-// The provenance is the origin without a git entry's `ref` and with a `file`
-// URL cut to its host: the index URL, the git remote or the path the package
-// is fetched from, which a bump leaves alone.
+// The provenance is the origin without its hashes, without a git entry's
+// `ref` and with a `file` URL cut to its host: the index URL and its
+// `verify_ssl`, the git remote or the path the package is fetched from, which
+// a bump leaves alone.
 //
 // Only pipfile-spec 6 is read, and a version is only ever an exact `==` pin.
 func PipfileLockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
@@ -234,8 +268,19 @@ func PipfileLockDependencies(content []byte) (map[string][]string, map[[2]string
 
 // pipfileSource is one `_meta.sources` entry.
 type pipfileSource struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	VerifySSL any    `json:"verify_ssl"`
+}
+
+// index is the source as an entry's origin records it: its URL, and its
+// `verify_ssl` setting when it states one, since turning certificate checking
+// off at an unchanged URL lets anyone on the path serve the package.
+func (s pipfileSource) index() string {
+	if s.VerifySSL == nil {
+		return s.URL
+	}
+	return fmt.Sprintf("%s verify_ssl=%v", s.URL, s.VerifySSL)
 }
 
 // pipfileEntry is one Pipfile.lock entry's version, origin and provenance.
@@ -249,14 +294,14 @@ func pipfileEntry(entry map[string]any, sources []pipfileSource) (string, string
 			if i < 0 {
 				return "", "", "", fmt.Errorf("names index %v, which no source declares", v)
 			}
-			source["index"] = sources[i].URL
+			source["index"] = sources[i].index()
 		default:
 			source[k] = v
 		}
 	}
 	local := slices.ContainsFunc([]string{"git", "path", "file"}, func(k string) bool { _, ok := entry[k]; return ok })
 	if _, ok := source["index"]; !ok && !local && len(sources) > 0 {
-		source["index"] = sources[0].URL
+		source["index"] = sources[0].index()
 	}
 	provenance := map[string]any{}
 	for k, v := range source {
@@ -269,9 +314,16 @@ func pipfileEntry(entry map[string]any, sources []pipfileSource) (string, string
 			provenance[k] = v
 		}
 	}
+	hashes, _ := entry["hashes"].([]any)
+	files := make([]string, 0, len(hashes))
+	for _, h := range hashes {
+		files = append(files, fmt.Sprint(h))
+	}
+	slices.Sort(files)
+	origin := withArtifacts(originOf(source), files)
 	raw, ok := entry["version"]
 	if !ok && local {
-		return "", originOf(source), originOf(provenance), nil
+		return "", origin, originOf(provenance), nil
 	}
 	version, _ := raw.(string)
 	if !strings.HasPrefix(version, "==") || strings.HasPrefix(version, "===") {
@@ -281,5 +333,5 @@ func pipfileEntry(entry map[string]any, sources []pipfileSource) (string, string
 	if err := checkVersion(version); err != nil {
 		return "", "", "", err
 	}
-	return version, originOf(source), originOf(provenance), nil
+	return version, origin, originOf(provenance), nil
 }

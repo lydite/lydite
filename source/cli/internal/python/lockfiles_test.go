@@ -1,6 +1,7 @@
 package python
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -66,8 +67,9 @@ python-versions = "^3.12"
 content-hash = "0000"
 `
 
-// Every package is read under its PEP 503 name, with its source table as the
-// origin, and a PyPI package — which poetry writes no source for — has none.
+// Every package is read under its PEP 503 name, with its source table and its
+// files as the origin, and a PyPI package — which poetry writes no source for
+// — has only its files.
 func TestPoetryLockDependenciesReadsEveryPackage(t *testing.T) {
 	versions, origins, provenance, err := PoetryLockDependencies([]byte(poetryLock))
 	if err != nil {
@@ -79,7 +81,7 @@ func TestPoetryLockDependenciesReadsEveryPackage(t *testing.T) {
 		"tiny":        {"0.1.0"},
 	})
 	for key, want := range map[[2]string]string{
-		{"django", "5.0.0"}:      "",
+		{"django", "5.0.0"}:      "django-5.0.0.tar.gz sha256:a1",
 		{"private-lib", "1.2.0"}: "reference=private,type=legacy,url=https://pypi.example.com/simple",
 		{"tiny", "0.1.0"}:        "reference=main,resolved_reference=abc123,type=git,url=https://github.com/example/tiny.git",
 	} {
@@ -162,7 +164,7 @@ func TestUvLockDependenciesReadsEveryPackage(t *testing.T) {
 		}
 	}
 	for key, want := range map[[2]string]string{
-		{"requests", "2.32.3"}: "registry=https://pypi.org/simple artifacts=https://files.pythonhosted.org",
+		{"requests", "2.32.3"}: "registry=https://pypi.org/simple artifacts=sdist=https://files.pythonhosted.org",
 		{"tiny", "0.1.0"}:      "git=https://github.com/example/tiny",
 	} {
 		if got := provenance[key]; got != want {
@@ -200,7 +202,8 @@ const pipfileLock = `{
     }
 }`
 
-// Both sections are read. An index is recorded as its source's URL, an entry
+// Both sections are read. An index is recorded as its source's URL and its
+// verify_ssl setting, hashes follow the origin, an entry
 // naming none resolves to the first source, and a git or path entry pipenv
 // writes with no version is pinned at the empty version under its origin.
 func TestPipfileLockDependenciesReadsBothSections(t *testing.T) {
@@ -217,9 +220,9 @@ func TestPipfileLockDependenciesReadsBothSections(t *testing.T) {
 	})
 	for key, want := range map[[2]string]string{
 		{"app", ""}:              "editable=true,path=.",
-		{"django", "5.0.0"}:      "index=https://pypi.org/simple",
-		{"private-lib", "1.2.0"}: "index=https://pypi.example.com/simple",
-		{"pytest", "8.3.4"}:      "index=https://pypi.org/simple",
+		{"django", "5.0.0"}:      "index=https://pypi.org/simple verify_ssl=true\nsha256:a1",
+		{"private-lib", "1.2.0"}: "index=https://pypi.example.com/simple verify_ssl=true\nsha256:a2",
+		{"pytest", "8.3.4"}:      "index=https://pypi.org/simple verify_ssl=true\nsha256:a3",
 		{"tiny", ""}:             "git=https://github.com/example/tiny.git,ref=abc123",
 	} {
 		if got := origins[key]; got != want {
@@ -280,5 +283,118 @@ func TestALockfileThatCannotBeReadIsAnError(t *testing.T) {
 		if read() == nil {
 			t.Errorf("%s read without an error", name)
 		}
+	}
+}
+
+// eligibleMove mirrors depdelta's rule for one pin read at each side: its
+// provenance holds, and at an unchanged version so does its origin.
+func eligibleMove(baseVersion, headVersion, baseOrigin, headOrigin, baseProvenance, headProvenance string) bool {
+	if baseProvenance != headProvenance {
+		return false
+	}
+	return baseVersion != headVersion || baseOrigin == headOrigin
+}
+
+// lockReader is one lockfile reader.
+type lockReader func([]byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error)
+
+// readMove reads one package's single pin from base and head content, and
+// reports whether its move is one depdelta could find eligible, and whether
+// it is a move at all.
+func readMove(t *testing.T, read lockReader, name, base, head string) (eligible, moved bool) {
+	t.Helper()
+	side := func(content string) (string, string, string) {
+		versions, origins, provenance, err := read([]byte(content))
+		if err != nil {
+			t.Fatalf("reading %q: %v", content, err)
+		}
+		if len(versions[name]) != 1 {
+			t.Fatalf("%s versions = %v, want one", name, versions[name])
+		}
+		v := versions[name][0]
+		return v, origins[[2]string{name, v}], provenance[[2]string{name, v}]
+	}
+	bv, bo, bp := side(base)
+	hv, ho, hp := side(head)
+	return eligibleMove(bv, hv, bo, ho, bp, hp), bv != hv || bo != ho || bp != hp
+}
+
+// A poetry or Pipfile pin keeping its version while one of its hashes is
+// replaced names other bytes under the same label, so it is a move and not an
+// eligible one; a version bump bringing its own hashes stays eligible.
+func TestASameVersionHashReplacementIsNotEligible(t *testing.T) {
+	const (
+		poetry  = "[[package]]\nname = \"requests\"\nversion = \"%s\"\nfiles = [\n    {file = \"requests-%[1]s.tar.gz\", hash = \"sha256:%s\"},\n    {file = \"requests-%[1]s-py3-none-any.whl\", hash = \"sha256:w1\"},\n]\n[metadata]\nlock-version = \"2.1\"\n"
+		pipfile = `{"_meta": {"pipfile-spec": 6, "sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true}]}, "default": {"requests": {"hashes": ["sha256:%[2]s", "sha256:w1"], "version": "==%[1]s"}}}`
+	)
+	for name, tc := range map[string]struct {
+		read   lockReader
+		format string
+	}{
+		"poetry":  {PoetryLockDependencies, poetry},
+		"pipfile": {PipfileLockDependencies, pipfile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := fmt.Sprintf(tc.format, "2.32.3", "a1")
+			if eligible, moved := readMove(t, tc.read, "requests", base, fmt.Sprintf(tc.format, "2.32.3", "b1")); !moved || eligible {
+				t.Errorf("a replaced hash: moved = %v, eligible = %v, want a move that is not eligible", moved, eligible)
+			}
+			if eligible, _ := readMove(t, tc.read, "requests", base, fmt.Sprintf(tc.format, "2.32.4", "b1")); !eligible {
+				t.Error("a version bump with its own hashes is not eligible")
+			}
+		})
+	}
+}
+
+// Each uv artifact's host is recorded against that artifact, so a bump that
+// swaps which artifact comes from which host moves the provenance, and a bump
+// on the same hosts does not.
+func TestAUvArtifactHostSwapIsNotEligible(t *testing.T) {
+	const uv = "version = 1\n[[package]]\nname = \"requests\"\nversion = \"%[1]s\"\nsource = { registry = \"https://pypi.org/simple\" }\nsdist = { url = \"https://%[2]s/requests-%[1]s.tar.gz\", hash = \"sha256:a1\" }\nwheels = [{ url = \"https://%[3]s/requests-%[1]s-py3-none-any.whl\", hash = \"sha256:a2\" }]\n"
+	base := fmt.Sprintf(uv, "2.32.3", "files.pythonhosted.org", "mirror.example.com")
+	if eligible, _ := readMove(t, UvLockDependencies, "requests", base, fmt.Sprintf(uv, "2.32.4", "files.pythonhosted.org", "mirror.example.com")); !eligible {
+		t.Error("a bump on the same hosts is not eligible")
+	}
+	if eligible, _ := readMove(t, UvLockDependencies, "requests", base, fmt.Sprintf(uv, "2.32.4", "mirror.example.com", "files.pythonhosted.org")); eligible {
+		t.Error("a bump swapping the sdist and wheel hosts is eligible")
+	}
+}
+
+// A wheel's tags are its file name past its name and version, whether it is
+// read off a URL or a path, and a name too short to be a wheel's is kept.
+func TestWheelTagsCutsTheNameAndVersion(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://files.pythonhosted.org/a/requests-2.32.3-py3-none-any.whl#sha256=x": "py3-none-any",
+		"wheels/numpy-2.1.0-1-cp312-cp312-manylinux_2_17_x86_64.whl":                 "1-cp312-cp312-manylinux_2_17_x86_64",
+		"https://example.com/odd.whl?x=1":                                            "odd.whl",
+	} {
+		if got := wheelTags(in); got != want {
+			t.Errorf("wheelTags(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A Pipfile source that turns verify_ssl off at an unchanged URL is a move in
+// both origin and provenance, whether the entry names its index or resolves
+// from the first source, and with its version held or bumped. A source stating
+// no verify_ssl at either side reads unchanged.
+func TestAPipfileVerifySSLMoveIsNotEligible(t *testing.T) {
+	const (
+		named   = `{"_meta": {"pipfile-spec": 6, "sources": [{"name": "pypi", "url": "https://pypi.org/simple"%[1]s}]}, "default": {"requests": {"index": "pypi", "version": "==%[2]s"}}}`
+		unnamed = `{"_meta": {"pipfile-spec": 6, "sources": [{"name": "pypi", "url": "https://pypi.org/simple"%[1]s}]}, "default": {"requests": {"version": "==%[2]s"}}}`
+	)
+	for name, format := range map[string]string{"a named index": named, "the first source": unnamed} {
+		t.Run(name, func(t *testing.T) {
+			base := fmt.Sprintf(format, `, "verify_ssl": true`, "2.32.3")
+			for _, head := range []string{fmt.Sprintf(format, `, "verify_ssl": false`, "2.32.3"), fmt.Sprintf(format, `, "verify_ssl": false`, "2.32.4")} {
+				if eligible, moved := readMove(t, PipfileLockDependencies, "requests", base, head); !moved || eligible {
+					t.Errorf("%s: moved = %v, eligible = %v, want a move that is not eligible", head, moved, eligible)
+				}
+			}
+			unset := fmt.Sprintf(format, "", "2.32.3")
+			if _, moved := readMove(t, PipfileLockDependencies, "requests", unset, unset); moved {
+				t.Error("a source with no verify_ssl at either side moved")
+			}
+		})
 	}
 }
