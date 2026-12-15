@@ -260,3 +260,17 @@ func TestStripPeersKeepsAKeyThatStartsWithAParenthesis(t *testing.T) {
 		}
 	}
 }
+
+// A header descriptor or bare token this cannot read answers nothing.
+func TestYarnClassicBareRefusalsAnswerNothing(t *testing.T) {
+	for _, s := range []string{`a b`, `,a`, `a"b`} {
+		if item, rest, err := yarnClassicListItem(s); err == nil || item != "" || rest != "" {
+			t.Errorf("yarnClassicListItem(%q) = %q, %q, %v, want an error and nothing", s, item, rest, err)
+		}
+	}
+	for _, s := range []string{` a`, `a"b`} {
+		if tok, rest, err := yarnClassicToken(s); err == nil || tok != "" || rest != "" {
+			t.Errorf("yarnClassicToken(%q) = %q, %q, %v, want an error and nothing", s, tok, rest, err)
+		}
+	}
+}
