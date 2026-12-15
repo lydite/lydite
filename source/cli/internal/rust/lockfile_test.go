@@ -227,3 +227,22 @@ func TestTomlValueReportsWhetherTheLineHeldAString(t *testing.T) {
 		}
 	}
 }
+
+// Sources of one crate version are listed sorted, and so are their
+// provenances, however the lockfile orders its stanzas.
+func TestLockDependenciesSortsSourcesAndProvenance(t *testing.T) {
+	stanza := func(source string) string {
+		return "[[package]]\nname = \"c\"\nversion = \"1.0.0\"\nsource = \"" + source + "\"\n\n"
+	}
+	_, origins, provenance, err := LockDependencies([]byte("version = 4\n\n" + stanza("git+https://h/a?tag=v1#c2") + stanza("git+https://h/a-b#c1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := [2]string{"c", "1.0.0"}
+	if want := "git+https://h/a-b#c1\ngit+https://h/a?tag=v1#c2"; origins[key] != want {
+		t.Errorf("origins = %q, want %q", origins[key], want)
+	}
+	if want := "git+https://h/a\ngit+https://h/a-b"; provenance[key] != want {
+		t.Errorf("provenance = %q, want %q", provenance[key], want)
+	}
+}

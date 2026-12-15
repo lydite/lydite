@@ -212,3 +212,51 @@ func TestBerryProvenanceRefusesADeeplyNestedPatch(t *testing.T) {
 		t.Errorf("berryProvenance of a deep nest = %.80q, want it unparsed", got)
 	}
 }
+
+// A line past bufio's default token size is read, and an error names the line
+// it is on.
+func TestYarnClassicReadsALongLineAndNumbersEveryLine(t *testing.T) {
+	long := "# yarn lockfile v1\n\n\"a@^1.0.0\":\n  version \"1.0.0\"\n  resolved \"https://r.example/a/-/a-1.0.0.tgz#" + strings.Repeat("a", 100000) + "\"\n"
+	if _, _, _, err := yarnClassicDependencies([]byte(long)); err != nil {
+		t.Errorf("a long line: %v", err)
+	}
+	if _, _, _, err := yarnClassicDependencies([]byte("# c\n\nnot a header\n")); err == nil || !strings.Contains(err.Error(), yarnLockFile+":3:") {
+		t.Errorf("err = %v, want it to name line 3", err)
+	}
+}
+
+// Every refusal of the classic lockfile's tokenisers answers nothing.
+func TestYarnClassicTokenisersRefuseWithNothing(t *testing.T) {
+	if name, err := yarnEntryName([]string{"a@1", "b@1"}); err == nil || name != "" {
+		t.Errorf("yarnEntryName = %q, %v, want an error and no name", name, err)
+	}
+	if k, v, err := yarnClassicPair(`a "unclosed`); err == nil || k != "" || v != "" {
+		t.Errorf("yarnClassicPair = %q, %q, %v, want an error and nothing", k, v, err)
+	}
+	if k, v, err := yarnClassicPair(`a`); err == nil || k != "" || v != "" {
+		t.Errorf("yarnClassicPair without a value = %q, %q, %v", k, v, err)
+	}
+	if tok, rest, err := yarnClassicToken(`"abc`); err == nil || tok != "" || rest != "" {
+		t.Errorf("yarnClassicToken = %q, %q, %v, want an error and nothing", tok, rest, err)
+	}
+	if tok, _, err := yarnClassicToken(" a"); err == nil {
+		t.Errorf("a token starting with a space read as %q", tok)
+	}
+	if items, err := yarnClassicList(",a"); err == nil {
+		t.Errorf("a header starting with a comma read as %v", items)
+	}
+}
+
+func TestSplitDescriptorRefusesWithNothing(t *testing.T) {
+	if n, r, ok := splitDescriptor("noversion"); ok || n != "" || r != "" {
+		t.Errorf("splitDescriptor = %q, %q, %v, want nothing", n, r, ok)
+	}
+}
+
+func TestStripPeersKeepsAKeyThatStartsWithAParenthesis(t *testing.T) {
+	for in, want := range map[string]string{"(x)": "(x)", "a@1(b@2)": "a@1", "a@1": "a@1"} {
+		if got := stripPeers(in); got != want {
+			t.Errorf("stripPeers(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

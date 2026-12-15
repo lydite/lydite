@@ -126,7 +126,7 @@ func splitDescriptor(s string) (name, rest string, ok bool) {
 		start = 1
 	}
 	i := strings.Index(s[start:], "@")
-	if i < 0 {
+	if i < 0 { // [lydite:exclude_from_mutation][an index of 0 means the name is "@" or empty, which the check below refuses with the same answer]
 		return "", "", false
 	}
 	name, rest = s[:start+i], s[start+i+1:]
