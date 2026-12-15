@@ -128,11 +128,11 @@ source/cloud-services/            # the Workers lydite operates, as one npm work
 assets/                           # the shipped logo set, plus the org avatar (see design.md)
 docs/design/source/               # where the brand is authored; the only live <text> in the tree
 docs/design/                      # tokens, surface specs, and the reference prototypes (see design.md)
-docs/release-notes/               # _header.md + one <tag>.md per release that needs one (see release-notes.md)
+docs/release-notes/               # one <tag>.md per release that needs one (see release-notes.md)
 docs/adr/                         # the decision record
 .lydite/                          # every file that configures lydite: config.yml, components.yml,
                                   #   exemptions.yml
-.goreleaser.yml                   # build/release config (v2 schema)
+.toleo.yaml                       # release pipeline config (toleo repo sync renders the toleo*.yml workflows)
 .gt-repo.yaml                     # repo governance; renders .github/dependabot.yml and the gt workflows
 .github/workflows/                # CI stages, the release, the Workers' deploy, lydite-pr.yml —
                                   #   everything lydite says about a PR, as one run (see surface.md) —

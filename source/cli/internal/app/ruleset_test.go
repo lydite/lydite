@@ -24,7 +24,7 @@ const dependabotFile = "../../../../.github/dependabot.yml"
 // notRulesetInputs names the Dependabot directories whose pins no measurement
 // runs, each with the reason it stays out of the ruleset identity.
 var notRulesetInputs = map[string]string{
-	"/source/cli/internal/selfupdate/minisign-pin": "installs the tool release.yml signs checksums with; it never runs during a scan, test or mutation",
+	"/source/cli/internal/selfupdate/minisign-pin": "installs the tool toleo-ship.yml signs checksums with; it never runs during a scan, test or mutation",
 }
 
 func TestRulesetPinsCoverEveryDependabotDirectory(t *testing.T) {
