@@ -55,25 +55,42 @@ jobs:
     # environment can read it, and the environment's rules decide which refs may run one.
     environment: release
     steps:
-      - id: tags
-        name: Read the releases to sign
+      - id: entry
+        name: Read the release to sign
         env:
+          MODULE: ${{ inputs.module }}
           PENDING: ${{ inputs.pending }}
           UNFINISHED: ${{ inputs.unfinished }}
         run: |
-          tags="$(jq -c -n '[(env.PENDING | fromjson) + (env.UNFINISHED | fromjson) | .[].tag]')"
-          while read -r tag; do
-            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::a release tag is not vX.Y.Z"
-              exit 1
-            fi
-          done < <(jq -r '.[]' <<<"$tags")
-          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          entries="$(jq -c -n '(env.PENDING | fromjson) + (env.UNFINISHED | fromjson)')"
+          count="$(jq 'length' <<<"$entries")"
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::the plan lists ${count} releases to ship; toleo releases one module, so want exactly one"
+            exit 1
+          fi
+          if [[ "$(jq -r '.[0].path' <<<"$entries")" != "$MODULE" ]]; then
+            echo "::error::the release to ship is not of the module ${MODULE//[$'\r\n']/ }"
+            exit 1
+          fi
+          tag="$(jq -r '.[0].tag' <<<"$entries")"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the release tag is not vX.Y.Z"
+            exit 1
+          fi
+          commit="$(jq -r '.[0].commit' <<<"$entries")"
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::the release commit of ${tag} is not a full commit SHA"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
 
-      # The checkout holds the public key each signature is verified against, scripts/install.sh,
-      # and the minisign-pin module.
+      # The release commit's checkout holds the public key each signature is verified against and
+      # the minisign-pin module, so a run finishing an older release reads the files that release
+      # was built from, not the current default branch's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.entry.outputs.commit }}
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -92,30 +109,39 @@ jobs:
           GOBIN="$BIN" go install tool
           echo "path=${BIN}/minisign" >> "$GITHUB_OUTPUT"
 
+      # What toleo-build.yml built in this run, laid out <tag>/<files>. The draft Release's assets
+      # can be replaced by any token holding contents: write while it stays a draft, so the
+      # signature covers this copy, and the draft is only checked against it.
+      - name: Download the built assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toleo-assets-source-cli
+          path: ${{ runner.temp }}/toleo-built
+
       # gh finds a draft Release by its tag, which takes the push access contents: write grants.
-      - id: download
-        name: Download checksums.txt of each draft Release
+      - name: Check the draft Release holds what was built
         env:
           GH_TOKEN: ${{ github.token }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
+          DRAFT: ${{ runner.temp }}/toleo-draft
         run: |
-          root="${RUNNER_TEMP}/toleo-ship"
-          while read -r tag; do
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
-              --pattern checksums.txt --dir "${root}/${tag}"
-          done < <(jq -r '.[]' <<<"$TAGS")
-          echo "dir=${root}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber --dir "$DRAFT" \
+            --pattern 'lydite_*' --pattern checksums.txt --pattern install.sh
+          cmp "${BUILT}/${TAG}/checksums.txt" "${DRAFT}/checksums.txt"
+          (cd "$DRAFT" && sha256sum --check --strict checksums.txt)
 
       # The secret key lives in a file only the runner user can read, for this step only, and is
-      # never an argument. Each signature is verified against the committed public key before
+      # never an argument. The signature is verified against the committed public key before
       # anything is uploaded, so a secret that does not match it fails the job rather than
       # publishing a release no verifier accepts.
       - name: Sign checksums.txt
         env:
           MINISIGN: ${{ steps.install-minisign.outputs.path }}
           MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
-          ROOT: ${{ steps.download.outputs.dir }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
         run: |
           if [[ -z "$MINISIGN_KEY" ]]; then
             echo "::error::the release environment has no MINISIGN_KEY secret; the checksums cannot be signed"
@@ -125,20 +151,16 @@ jobs:
           trap 'rm -f "$key"' EXIT
           chmod 0600 "$key"
           printf '%s\n' "$MINISIGN_KEY" > "$key"
-          while read -r tag; do
-            dir="${ROOT}/${tag}"
-            "$MINISIGN" -S -s "$key" -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig" </dev/null
-            "$MINISIGN" -V -p source/cli/internal/selfupdate/minisign.pub \
-              -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig"
-          done < <(jq -r '.[]' <<<"$TAGS")
+          dir="${BUILT}/${TAG}"
+          "$MINISIGN" -S -s "$key" -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig" </dev/null
+          "$MINISIGN" -V -p source/cli/internal/selfupdate/minisign.pub \
+            -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig"
 
-      - name: Upload each signature and install.sh to its draft Release
+      - name: Upload the signature to the draft Release
         env:
           GH_TOKEN: ${{ github.token }}
-          ROOT: ${{ steps.download.outputs.dir }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
         run: |
-          while read -r tag; do
-            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
-              "${ROOT}/${tag}/checksums.txt.minisig" scripts/install.sh
-          done < <(jq -r '.[]' <<<"$TAGS")
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "${BUILT}/${TAG}/checksums.txt.minisig"

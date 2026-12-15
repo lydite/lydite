@@ -110,6 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.entry.outputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -117,9 +118,29 @@ jobs:
           go-version-file: source/cli/go.mod
           cache: false
 
+      # A pending release has no tag yet, so a lightweight tag at the release commit, local to this
+      # job and never pushed, stands in for it. An unfinished release is already tagged, and its tag
+      # must be on the release commit. The check runs before anything is built, so a declared break
+      # on a bump that does not admit one (ADR 0045) stops the release before any tag is public.
+      - name: Check the release's declared breaks
+        env:
+          TAG: ${{ steps.entry.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git rev-parse --quiet --verify "refs/tags/${TAG}" >/dev/null; then
+            if [[ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+              echo "::error::${TAG} exists on another commit than the release commit"
+              exit 1
+            fi
+          else
+            git tag "$TAG"
+          fi
+          go -C source/cli run ./cmd/lydite release check --dir ../.. --tag "$TAG"
+
       # One raw binary per platform, named lydite_<version>_<os>_<arch> with the version
       # unprefixed: the names `lydite update` and scripts/install.sh look a release's
-      # binary up by. checksums.txt lists the SHA-256 of each; toleo-ship.yml signs it.
+      # binary up by. install.sh is staged beside them, so the checksums.txt that
+      # toleo-ship.yml signs lists the SHA-256 of every asset the release carries.
       #
       # The grammar_subset tags embed only the four tree-sitter grammars lydite parses
       # (Rust, TypeScript, TSX, Python). Each grammar_subset_<lang> tag switches one blob
@@ -146,7 +167,8 @@ jobs:
                 -o "${out}/lydite_${version}_${os}_${arch}" ./cmd/lydite
             done
           done
-          (cd "$out" && sha256sum lydite_* > checksums.txt)
+          cp scripts/install.sh "${out}/install.sh"
+          (cd "$out" && sha256sum lydite_* install.sh > checksums.txt)
           echo "dir=${root}" >> "$GITHUB_OUTPUT"
           echo "assets=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 

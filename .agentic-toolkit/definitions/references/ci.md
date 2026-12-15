@@ -259,15 +259,22 @@ pipeline starts only when `.toleo/release.yaml` changes: on the release pull req
 opens, and on its merge, which builds, tags, ships and publishes the Release.
 
 - `toleo-validate.yml` builds and tests (`go test -race`) the planned modules on the release pull request.
-- `toleo-build.yml` builds the four `CGO_ENABLED=0` binaries (linux/darwin × amd64/arm64) at the release
-  commit, named `lydite_<version>_<os>_<arch>` with the version unprefixed, plus `checksums.txt`. The
+- `toleo-build.yml` first runs `lydite release check` against the release tag (a local tag at the
+  release commit stands in for a pending one), so a declared break on a bump that does not admit one
+  (ADR 0045) stops the release before any tag is public. It then builds the four `CGO_ENABLED=0`
+  binaries (linux/darwin × amd64/arm64) at the release commit, named `lydite_<version>_<os>_<arch>`
+  with the version unprefixed, stages `install.sh` beside them and writes `checksums.txt` over all of
+  them. The
   `grammar_subset*` tags are the same list `ci-test.yml` runs the suite under, so a grammar named in
   neither fails at its first parse.
-- `toleo-ship.yml` signs `checksums.txt` and uploads `checksums.txt.minisig` and `scripts/install.sh` to
-  the draft Release. `toleo.yml` then makes the Release public.
+- `toleo-ship.yml` checks out the release commit, checks that the draft Release's `checksums.txt` is
+  byte-identical to the one the build produced and that every draft asset matches it, then signs the
+  build's own `checksums.txt` and uploads the `.minisig` to the draft. `toleo.yml` then makes the
+  Release public. A draft stays writable by any token holding `contents: write`, which is why the
+  signature covers the built copy and the draft is only compared against it.
 
 **The release is signed.** One minisign signature over `checksums.txt`, which lists the SHA-256 of every
-other asset, vouches for each of them. The ship job runs in the `release` environment, which holds the
+other asset, `install.sh` included, vouches for each of them. The ship job runs in the `release` environment, which holds the
 `MINISIGN_KEY` secret, an unencrypted minisign secret key. minisign is installed from the pin module
 (`go install tool`, see [tool-pins.md](tool-pins.md)), the key is written to `RUNNER_TEMP` with mode
 0600 and deleted when the step ends, and the signature is verified against the committed public key
