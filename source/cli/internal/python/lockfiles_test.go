@@ -473,3 +473,77 @@ func TestAPipfileVerifySSLMoveIsNotEligible(t *testing.T) {
 		})
 	}
 }
+
+// A poetry package's files are the origin in sorted order, however the lock
+// lists them.
+func TestPoetryLockFilesAreSorted(t *testing.T) {
+	content := "[metadata]\nlock-version = \"2.1\"\n\n[[package]]\nname = \"a\"\nversion = \"1.0.0\"\nfiles = [\n    {file = \"a-1.0.0.whl\", hash = \"sha256:b2\"},\n    {file = \"a-1.0.0.tar.gz\", hash = \"sha256:a1\"},\n]\n"
+	_, origins, _, err := PoetryLockDependencies([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := origins[[2]string{"a", "1.0.0"}], "a-1.0.0.tar.gz sha256:a1\na-1.0.0.whl sha256:b2"; got != want {
+		t.Errorf("origin = %q, want %q", got, want)
+	}
+}
+
+// A uv package's artifacts and hosts are sorted, however the lock lists them.
+func TestUvArtifactsAndHostsAreSorted(t *testing.T) {
+	pkg := lockPackage{
+		Name: "a", Version: "1.0.0",
+		Wheels: []map[string]any{
+			{"url": "https://z.example/a-1.0.0-py3-none-any.whl", "hash": "sha256:2"},
+			{"url": "https://y.example/a-1.0.0-cp312-cp312-linux_x86_64.whl", "hash": "sha256:1"},
+		},
+	}
+	artifacts, hosts := uvArtifacts(pkg)
+	if want := []string{"https://y.example/a-1.0.0-cp312-cp312-linux_x86_64.whl sha256:1", "https://z.example/a-1.0.0-py3-none-any.whl sha256:2"}; !slices.Equal(artifacts, want) {
+		t.Errorf("artifacts = %v, want %v", artifacts, want)
+	}
+	if want := []string{"wheel:cp312-cp312-linux_x86_64=https://y.example", "wheel:py3-none-any=https://z.example"}; !slices.Equal(hosts, want) {
+		t.Errorf("hosts = %v, want %v", hosts, want)
+	}
+}
+
+// An sdist is the package's own whichever archive suffix it has, the first of
+// them included.
+func TestOwnArtifactReadsEverySdistSuffix(t *testing.T) {
+	pkg := lockPackage{Name: "My_Pkg", Version: "1.0.0"}
+	for _, file := range []string{"my-pkg-1.0.0.tar.gz", "my_pkg-1.0.0.tar.bz2", "my_pkg-1.0.0.zip", "my_pkg-1.0.0.tgz"} {
+		if !ownArtifact(pkg, "https://h.example/p/"+file, false) {
+			t.Errorf("%s is not read as the package's own sdist", file)
+		}
+	}
+	for _, file := range []string{"my_pkg-1.0.1.tar.gz", "other-1.0.0.tar.gz", "my_pkg.tar.gz", "my_pkg-1.0.0.rar"} {
+		if ownArtifact(pkg, "https://h.example/p/"+file, false) {
+			t.Errorf("%s is read as the package's own sdist", file)
+		}
+	}
+}
+
+// A Pipfile.lock number keeps every digit.
+func TestPipfileLockNumbersAreReadExactly(t *testing.T) {
+	content := `{"_meta": {"pipfile-spec": 6, "sources": []}, "default": {"a": {"version": "==1.0.0", "build": 9007199254740993}}}`
+	_, origins, _, err := PipfileLockDependencies([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := origins[[2]string{"a", "1.0.0"}]; got != "build=9007199254740993" {
+		t.Errorf("origin = %q, want build=9007199254740993", got)
+	}
+}
+
+func TestCutLastSplitsAtTheLastSeparator(t *testing.T) {
+	for _, c := range []struct {
+		in, before, after string
+		found             bool
+	}{
+		{"a-b-c", "a-b", "c", true},
+		{"-x", "", "x", true},
+		{"abc", "abc", "", false},
+	} {
+		if before, after, found := cutLast(c.in, "-"); before != c.before || after != c.after || found != c.found {
+			t.Errorf("cutLast(%q) = %q, %q, %v; want %q, %q, %v", c.in, before, after, found, c.before, c.after, c.found)
+		}
+	}
+}

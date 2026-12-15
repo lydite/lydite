@@ -172,3 +172,54 @@ func TestRequirementAdmitsTheVersionsItsOperatorSpans(t *testing.T) {
 		}
 	}
 }
+
+// A requirement spelled differently over the same version is not a move down.
+func TestCompareDeclaredAcceptsAnUnmovedVersionSpelledAnotherWay(t *testing.T) {
+	d, err := declaredDelta(ManifestPackageJSON, `{"dependencies": {"a": "^1.2"}}`, "^1.2", "^1.2.0")
+	if err != nil {
+		t.Fatalf("CompareDeclared: %v", err)
+	}
+	if len(d.Changed) != 1 {
+		t.Errorf("changed = %+v, want the one respelled requirement", d.Changed)
+	}
+}
+
+// A number outside a dependency table keeps every digit, so editing one that a
+// float64 could not tell apart is still an edit to something else.
+func TestCompareDeclaredReadsNumbersExactly(t *testing.T) {
+	d, err := declaredDelta(ManifestPackageJSON, `{"x": 9007199254740993, "dependencies": {"a": "1.0.0"}}`, "9007199254740993", "9007199254740992")
+	if err == nil {
+		t.Errorf("delta = %+v, want an edit to a number refused", d)
+	}
+}
+
+// Two spellings of one package name are one dependency declared twice.
+func TestCompareDeclaredRefusesAPoetryNameDeclaredTwice(t *testing.T) {
+	const base = "[tool.poetry.dependencies]\nFlask = \"^3.0.0\"\nflask = \"^3.0.0\"\nclick = \"8.1.7\"\n"
+	if d, err := declaredDelta(ManifestPyproject, base, "8.1.7", "8.1.8"); err == nil || !strings.Contains(err.Error(), "declares flask twice") {
+		t.Errorf("delta = %+v, want a name declared twice refused", d)
+	}
+}
+
+// A requirement's extras are a set: reordering them is no change of identity.
+func TestCompareDeclaredReadsExtrasAsASet(t *testing.T) {
+	const base = "[project]\nname = \"p\"\ndependencies = [\"a[x,y]==1.0.0\"]\n"
+	head := strings.NewReplacer("[x,y]", "[y,x]", "1.0.0", "1.0.1").Replace(base)
+	d, err := CompareDeclared(ManifestPyproject, []byte(base), []byte(head))
+	if err != nil || len(d.Changed) != 1 {
+		t.Errorf("delta = %+v, err = %v, want the version move over reordered extras", d, err)
+	}
+}
+
+// A requirement no comparator reads names no operator and no version.
+func TestRequirementRuleReadRefusalNamesNothing(t *testing.T) {
+	if op, v, err := npmRule.read("not a version"); err == nil || op != "" || v != "" {
+		t.Errorf("read = %q, %q, %v, want nothing and an error", op, v, err)
+	}
+}
+
+func TestSortedUniqueSortsAndDeduplicates(t *testing.T) {
+	if got := sortedUnique([]string{"b", "a", "b", "c", "a"}); fmt.Sprint(got) != "[a b c]" {
+		t.Errorf("sortedUnique = %v, want [a b c]", got)
+	}
+}

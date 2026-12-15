@@ -72,7 +72,7 @@ func (r Requirement) Admits(version string) bool {
 	// Which positions the requirement names decides its upper bound: `~1`
 	// spans a major where `~1.2` spans a minor.
 	core := strings.TrimPrefix(low, "v")
-	if i := strings.IndexAny(core, "-+"); i >= 0 {
+	if i := strings.IndexAny(core, "-+"); i >= 0 { // [lydite:exclude_from_mutation][canonical never yields a leading - or +, so the index is never 0]
 		core = core[:i]
 	}
 	parts := strings.Split(core, ".")

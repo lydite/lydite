@@ -110,7 +110,7 @@ func collectUses(doc *yaml.Node, lines []string, refs map[int]actionRef) error {
 	}
 	var owners []*yaml.Node
 	if jobs := mappingValue(root, "jobs"); jobs != nil && jobs.Kind == yaml.MappingNode {
-		for i := 1; i < len(jobs.Content); i += 2 {
+		for i := 1; i < len(jobs.Content); i += 2 { // [lydite:exclude_from_mutation][a mapping node holds key/value pairs, so Content is even-length and the odd i never equals len]
 			job := jobs.Content[i]
 			owners = append(owners, job)
 			owners = append(owners, sequenceItems(mappingValue(job, "steps"))...)
@@ -121,7 +121,7 @@ func collectUses(doc *yaml.Node, lines []string, refs map[int]actionRef) error {
 		if o.Kind != yaml.MappingNode {
 			continue
 		}
-		for i := 0; i+1 < len(o.Content); i += 2 {
+		for i := 0; i+1 < len(o.Content); i += 2 { // [lydite:exclude_from_mutation][a mapping node holds key/value pairs, so Content is even-length and i+1 never equals len]
 			k, v := o.Content[i], o.Content[i+1]
 			if k.Kind != yaml.ScalarNode || k.Value != "uses" {
 				continue
@@ -144,7 +144,7 @@ func mappingValue(n *yaml.Node, key string) *yaml.Node {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
+	for i := 0; i+1 < len(n.Content); i += 2 { // [lydite:exclude_from_mutation][a mapping node holds key/value pairs, so Content is even-length and i+1 never equals len]
 		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
 			return n.Content[i+1]
 		}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -320,5 +322,127 @@ func TestAUsesKeyIsReadOnlyWhereGitHubReadsOne(t *testing.T) {
 		if d, usesOnly, err := compareActions(side("v1.2.3"), side("v1.2.4"), nil); err != nil || !usesOnly || len(d.Changed) != 1 {
 			t.Errorf("%s: delta = %+v, usesOnly = %v, err = %v, want the patch bump, uses-only", name, d, usesOnly, err)
 		}
+	}
+}
+
+// A `\r` ending the file is a lone one: nothing follows it to make it a `\r\n`.
+func TestHasLoneCR(t *testing.T) {
+	for content, want := range map[string]bool{
+		"a\r":     true,
+		"a\rb":    true,
+		"a\r\nb":  false,
+		"a\r\n":   false,
+		"a\nb":    false,
+		"":        false,
+		"a\r\n\r": true,
+	} {
+		if got := hasLoneCR([]byte(content)); got != want {
+			t.Errorf("hasLoneCR(%q) = %v, want %v", content, got, want)
+		}
+	}
+}
+
+// A uses: on the file's last line, with no newline after it, is read.
+func TestAUsesOnTheLastLineWithNoNewlineIsRead(t *testing.T) {
+	file := func(ref string) string { return "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@" + ref }
+	d, usesOnly, err := compareActions(file("v4.1.1"), file("v4.1.2"), nil)
+	if err != nil || !usesOnly || fmt.Sprint(changed(d)) != "[actions/checkout v4.1.1 -> v4.1.2]" {
+		t.Errorf("delta = %+v, usesOnly = %v, err = %v, want the patch bump, uses-only", d, usesOnly, err)
+	}
+}
+
+// An image reference is split at its digest or its tag, and a registry port is
+// not a tag.
+func TestAnImageReferenceIsSplitAtItsDigestOrTag(t *testing.T) {
+	for image, want := range map[string]actionRef{
+		"alpine":                     {name: dockerPrefix + "alpine"},
+		"alpine:3.19":                {name: dockerPrefix + "alpine", ref: "3.19"},
+		"alpine@sha256:abc":          {name: dockerPrefix + "alpine", ref: "sha256:abc"},
+		"alpine:3.19@sha256:abc":     {name: dockerPrefix + "alpine:3.19", ref: "sha256:abc"},
+		"localhost:5000/img":         {name: dockerPrefix + "localhost:5000/img"},
+		"localhost:5000/img:1.0":     {name: dockerPrefix + "localhost:5000/img", ref: "1.0"},
+		"@sha256:abc":                {name: dockerPrefix, ref: "sha256:abc"},
+		"ghcr.io/owner/img:v1.2.3":   {name: dockerPrefix + "ghcr.io/owner/img", ref: "v1.2.3"},
+		"ghcr.io/owner/img@sha:feed": {name: dockerPrefix + "ghcr.io/owner/img", ref: "sha:feed"},
+	} {
+		refs, err := parseActions([]byte("jobs:\n  build:\n    steps:\n      - uses: " + dockerPrefix + image + "\n"))
+		if err != nil || len(refs) != 1 {
+			t.Errorf("%s: refs = %v, err = %v", image, refs, err)
+			continue
+		}
+		if got := refs[4]; got.name != want.name || got.ref != want.ref {
+			t.Errorf("%s: read as name %q ref %q, want name %q ref %q", image, got.name, got.ref, want.name, want.ref)
+		}
+	}
+}
+
+// A uses: no one can read is no reference, and says so as neither local nor
+// anything else.
+func TestParseUsesRefusesWhatItCannotRead(t *testing.T) {
+	_, local, err := parseUses(
+		&yaml.Node{Kind: yaml.ScalarNode, Value: "uses", Line: 1},
+		&yaml.Node{Kind: yaml.ScalarNode, Value: "not-a-reference", Line: 1},
+		[]string{"uses: not-a-reference"})
+	if err == nil || local {
+		t.Errorf("local = %v, err = %v, want an error and no local reference", local, err)
+	}
+}
+
+// Every refusal of actionVersion names no version.
+func TestActionVersionRefusalsNameNoVersion(t *testing.T) {
+	resolve := tags(map[string]string{"o/r@v1.0.0": shaA})
+	for name, c := range map[string]struct {
+		ref, comment string
+		resolve      ResolveTag
+	}{
+		"no comment":      {shaA, "", resolve},
+		"comment no ver":  {shaA, "latest", resolve},
+		"no resolver":     {shaA, "v1.0.0", nil},
+		"resolver fails":  {shaA, "v9.9.9", resolve},
+		"wrong commit":    {shaB, "v1.0.0", resolve},
+		"branch":          {"main", "", nil},
+		"floating major":  {"v4", "", nil},
+		"floating commit": {shaA, "v1", tags(map[string]string{"o/r@v1": shaA})},
+	} {
+		if v, err := actionVersion("o/r", c.ref, c.comment, c.resolve); err == nil || v != "" {
+			t.Errorf("%s: version = %q, err = %v, want an error and no version", name, v, err)
+		}
+	}
+	if v, err := actionVersion("o/r", shaA, "v1.0.0", resolve); err != nil || v != "v1.0.0" {
+		t.Errorf("verified pin: version = %q, err = %v, want v1.0.0", v, err)
+	}
+	if v, err := actionVersion("o/r/sub/path", shaA, "v1.0.0", resolve); err != nil || v != "v1.0.0" {
+		t.Errorf("subpath: version = %q, err = %v, want v1.0.0", v, err)
+	}
+}
+
+// A refusal to measure is never usesOnly, whichever check refuses.
+func TestAnUnmeasuredFileIsNeverUsesOnly(t *testing.T) {
+	base := workflow("actions/checkout@v4.1.1")
+	const body = "      - run: make\n"
+	for name, c := range map[string]struct{ head, diff string }{
+		"empty diff":        {workflow("actions/checkout@v4.1.2"), ""},
+		"added non-uses":    {strings.Replace(base, body, body+"      - run: x\n", 1), "@@ -8,0 +9 @@\n+      - run: x\n"},
+		"removed non-uses":  {strings.Replace(base, body, "", 1), "@@ -8 +7,0 @@\n-" + strings.TrimSuffix(body, "\n") + "\n"},
+		"unknown diff line": {workflow("actions/checkout@v4.1.2"), "@@ -7 +7 @@\n-x\n+y\n?z\n"},
+		"added beside bump": {strings.Replace(workflow("actions/checkout@v4.1.2"), body, body+"      - run: x\n", 1), "@@ -7 +7 @@\n-      - uses: actions/checkout@v4.1.1\n+      - uses: actions/checkout@v4.1.2\n@@ -8,0 +9 @@\n+      - run: x\n"},
+	} {
+		d, usesOnly, err := CompareActions([]byte(base), []byte(c.head), []byte(c.diff), nil)
+		if err == nil || usesOnly || len(d.Changed)+len(d.Added)+len(d.Removed) != 0 {
+			t.Errorf("%s: delta = %+v, usesOnly = %v, err = %v, want an empty delta, not uses-only, and an error", name, d, usesOnly, err)
+		}
+	}
+}
+
+// Each line of a hunk is counted: a hunk of several removed and added lines
+// names each by its own number.
+func TestDiffHunksNumberEveryLine(t *testing.T) {
+	hunks, err := diffHunks([]byte("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -3,3 +3,2 @@\n-a\n-b\n-c\n+d\n+e\n\\ No newline at end of file\n@@ -9 +8,0 @@\n-z\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []hunk{{removed: []int{3, 4, 5}, added: []int{3, 4}}, {removed: []int{9}}}
+	if fmt.Sprint(hunks) != fmt.Sprint(want) {
+		t.Errorf("hunks = %v, want %v", hunks, want)
 	}
 }

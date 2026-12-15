@@ -210,3 +210,20 @@ func TestAnLsRemoteEnvironmentCarriesNothingThisProcessHolds(t *testing.T) {
 		t.Errorf("inherited = %v, want HTTPS_PROXY and SSL_CERT_FILE", inherited)
 	}
 }
+
+// A resolution that fails answers no commit alongside its error.
+func TestAFailedResolutionAnswersNoCommit(t *testing.T) {
+	server, _, _ := tagServer(t)
+	r := newTagResolver(server)
+	for _, c := range []struct{ repository, tag string }{
+		{"o/r", "v9.9.9"},
+		{"o/missing", "v1.0.0"},
+		{"-o/r", "v1.0.0"},
+		{"o/r", ""},
+		{"o/r", "v1 v2"},
+	} {
+		if sha, err := r.lsRemote(context.Background(), c.repository, c.tag); err == nil || sha != "" {
+			t.Errorf("%s@%s answered %q, %v; want an error and no commit", c.repository, c.tag, sha, err)
+		}
+	}
+}
