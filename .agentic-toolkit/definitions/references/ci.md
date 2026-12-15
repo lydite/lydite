@@ -250,32 +250,42 @@ longer need to pin `go-version` on lydite's account. Keep the pins here regardle
 mechanism covers them, and the self-scan benefits from the pin holding independently of the feature
 it is dogfooding.
 
-**`release.yml` is release infrastructure, not a third sharded workflow, and shares no
-machinery with `lydite-pr.yml`/`lydite-baseline.yml` above.** It is not a `gt` stage either — it
-triggers on a `v*.*.*` tag push, never a pull request, and has no `plan`/`test`/`merge`
-matrix. Its `goreleaser` job runs `lydite release check --dir ../..` as a step ahead of
-goreleaser itself, reading the tag being released and the commit range back to the previous
-release for a declared break its bump does not admit; a failure there stops the release before
-goreleaser publishes anything. That step runs in `goreleaser` and not `build-test` because only
-`goreleaser`'s checkout already sets `fetch-depth: 0` and fetches the tags a range walk needs.
-See [ADR 0045](../../docs/adr/0045-a-tag-that-is-not-the-breaking-bump-cannot-carry-a-declared-break.md)
-for the rule it enforces.
+**The release pipeline is toleo's, and shares no machinery with `lydite-pr.yml`/`lydite-baseline.yml`
+above.** `.toleo.yaml` declares one module, `source/cli`, tagged `vX.Y.Z` with no prefix; the four
+`*-pin` modules are `exclude`d because they are Dependabot pins, not releases. `toleo repo sync`
+renders `toleo.yml` and `.github/actions/toleo/` (managed: never edit them) and scaffolds
+`toleo-build.yml`, `toleo-ship.yml` and `toleo-validate.yml` once, which this repository owns. The
+pipeline starts only when `.toleo/release.yaml` changes: on the release pull request `toleo release`
+opens, and on its merge, which builds, tags, ships and publishes the Release.
 
-**The release is signed.** goreleaser signs `checksums.txt` with minisign into
-`checksums.txt.minisig` (the `signs:` block in `.goreleaser.yml`); that one file lists the SHA-256 of
-every other asset, so a verified signature over it vouches for each of them. The `goreleaser` job
-runs in the `release` environment, whose deployment rule admits only tags matching `v*` and which
-holds the `MINISIGN_KEY` secret, an unencrypted minisign secret key. minisign is installed from
-the pin module (`go install tool`, see [tool-pins.md](tool-pins.md)), the key is written to
-`RUNNER_TEMP` under `umask 077` and deleted when the job ends, and a probe step signs a file and
-verifies it against the committed public key `source/cli/internal/selfupdate/minisign.pub` before
-goreleaser runs. A secret that does not match that public key fails the job before any asset is
-published. Asset names are unchanged, and `install.sh` and `lydite/actions`' `setup` keep
+- `toleo-validate.yml` builds and tests (`go test -race`) the planned modules on the release pull request.
+- `toleo-build.yml` first runs `lydite release check` against the release tag (a local tag at the
+  release commit stands in for a pending one), so a declared break on a bump that does not admit one
+  (ADR 0045) stops the release before any tag is public. It then builds the four `CGO_ENABLED=0`
+  binaries (linux/darwin × amd64/arm64) at the release commit, named `lydite_<version>_<os>_<arch>`
+  with the version unprefixed, stages `install.sh` beside them and writes `checksums.txt` over all of
+  them. The
+  `grammar_subset*` tags are the same list `ci-test.yml` runs the suite under, so a grammar named in
+  neither fails at its first parse.
+- `toleo-ship.yml` checks out the release commit and refuses to continue unless it is on the default
+  branch, since that commit supplies the minisign build and the public key that handle the secret key.
+  It replaces the draft Release's assets with the built ones, fails unless the draft's asset set is
+  exactly the built set and every asset matches `checksums.txt`, then signs the build's own
+  `checksums.txt` and uploads the `.minisig`. `toleo.yml` then makes the Release public. A draft stays
+  writable by any token holding `contents: write`, so an asset replaced between ship's check and the
+  announce job's publish goes out unchecked; only assets `checksums.txt` lists are vouched for by the
+  signature, and `install.sh` run through `curl | sh` is not verified against it.
+
+**The release is signed.** One minisign signature over `checksums.txt`, which lists the SHA-256 of every
+other asset, `install.sh` included, vouches for each of them. The ship job runs in the `release` environment, which holds the
+`MINISIGN_KEY` secret, an unencrypted minisign secret key. minisign is installed from the pin module
+(`go install tool`, see [tool-pins.md](tool-pins.md)), the key is written to `RUNNER_TEMP` with mode
+0600 and deleted when the step ends, and the signature is verified against the committed public key
+`source/cli/internal/selfupdate/minisign.pub` before anything is uploaded. A secret that does not match
+that key fails the job and publishes nothing. `install.sh` and `lydite/actions`' `setup` keep
 SHA-256-only verification.
 
-`release.prerelease: auto` in `.goreleaser.yml` publishes a tag with a pre-release suffix such as
-`-rc.0` as a GitHub pre-release, which never becomes `latest`, so `install.sh` and `lydite update`
-never resolve to it. The rehearsal for a signing or release-config change is a `vX.Y.Z-rc.N` tag
-pushed by a person; see the `bump-version` skill.
+A release is cut with the `bump-version` skill. A failed run is finished by running `toleo.yml` from
+`main` with `workflow_dispatch`.
 
 
