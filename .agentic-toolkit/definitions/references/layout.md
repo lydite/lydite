@@ -128,7 +128,7 @@ source/cloud-services/            # the Workers lydite operates, as one npm work
 assets/                           # the shipped logo set, plus the org avatar (see design.md)
 docs/design/source/               # where the brand is authored; the only live <text> in the tree
 docs/design/                      # tokens, surface specs, and the reference prototypes (see design.md)
-docs/release-notes/               # _header.md + one <tag>.md per release that needs one (see release-notes.md)
+docs/release-notes/               # one <tag>.md per release that needs one (see release-notes.md)
 docs/adr/                         # the decision record
 .lydite/                          # every file that configures lydite: config.yml, components.yml,
                                   #   exemptions.yml
