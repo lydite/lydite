@@ -228,6 +228,9 @@ func TestYarnClassicReadsALongLineAndNumbersEveryLine(t *testing.T) {
 
 // Every refusal of the classic lockfile's tokenisers answers nothing.
 func TestYarnClassicTokenisersRefuseWithNothing(t *testing.T) {
+	if name, err := yarnEntryName([]string{"a@1", "noversion"}); err == nil || name != "" {
+		t.Errorf("yarnEntryName = %q, %v, want an error and no name", name, err)
+	}
 	if name, err := yarnEntryName([]string{"a@1", "b@1"}); err == nil || name != "" {
 		t.Errorf("yarnEntryName = %q, %v, want an error and no name", name, err)
 	}

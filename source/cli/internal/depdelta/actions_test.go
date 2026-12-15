@@ -388,6 +388,25 @@ func TestParseUsesRefusesWhatItCannotRead(t *testing.T) {
 	}
 }
 
+// A uses: whose value is not on its key's line, or is not written as a
+// reference and an optional comment, is refused and never read as local.
+func TestParseUsesRefusalsAreNeverLocal(t *testing.T) {
+	scalar := func(v string, line int) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Value: v, Line: line} }
+	for name, c := range map[string]struct {
+		k, v  *yaml.Node
+		lines []string
+	}{
+		"value on another line": {scalar("uses", 1), scalar("./x", 2), []string{"uses:", "  ./x"}},
+		"key past the lines":    {scalar("uses", 3), scalar("./x", 3), []string{"uses: ./x"}},
+		"value does not match":  {scalar("uses", 1), scalar("./x", 1), []string{"uses: ./y"}},
+	} {
+		ref, local, err := parseUses(c.k, c.v, c.lines)
+		if err == nil || local || ref != (actionRef{}) {
+			t.Errorf("%s: ref = %+v, local = %v, err = %v, want an error and nothing", name, ref, local, err)
+		}
+	}
+}
+
 // Every refusal of actionVersion names no version.
 func TestActionVersionRefusalsNameNoVersion(t *testing.T) {
 	resolve := tags(map[string]string{"o/r@v1.0.0": shaA})
