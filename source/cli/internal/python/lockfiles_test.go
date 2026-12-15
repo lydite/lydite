@@ -557,6 +557,7 @@ func TestPipfileEntryRefusalsNameNothing(t *testing.T) {
 		"not an == pin":    {"version": ">=1.0.0"},
 		"=== pin":          {"version": "===1.0.0"},
 		"no version":       {},
+		"unreadable pin":   {"version": "==1.0+local"},
 	} {
 		v, o, p, err := pipfileEntry(entry, sources)
 		if err == nil || v != "" || o != "" || p != "" {
@@ -587,11 +588,11 @@ func TestLogicalLinesAtTheEndOfTheFile(t *testing.T) {
 
 // A package stating no name is refused in poetry.lock and uv.lock alike.
 func TestAPackageWithNoNameIsRefused(t *testing.T) {
-	if _, _, _, err := PoetryLockDependencies([]byte("[metadata]\nlock-version = \"2.1\"\n\n[[package]]\nversion = \"1.0.0\"\n")); err == nil {
-		t.Error("poetry.lock: a nameless package was read")
+	if _, _, _, err := PoetryLockDependencies([]byte("[metadata]\nlock-version = \"2.1\"\n\n[[package]]\nversion = \"1.0.0\"\n")); err == nil || !strings.Contains(err.Error(), "package 1 states no name") {
+		t.Errorf("poetry.lock: a nameless package gave %v, want package 1 named", err)
 	}
-	if _, _, _, err := UvLockDependencies([]byte("version = 1\n\n[[package]]\nversion = \"1.0.0\"\nsource = {registry = \"https://pypi.org/simple\"}\n")); err == nil {
-		t.Error("uv.lock: a nameless package was read")
+	if _, _, _, err := UvLockDependencies([]byte("version = 1\n\n[[package]]\nversion = \"1.0.0\"\nsource = {registry = \"https://pypi.org/simple\"}\n")); err == nil || !strings.Contains(err.Error(), "package 1 states no name") {
+		t.Errorf("uv.lock: a nameless package gave %v, want package 1 named", err)
 	}
 }
 

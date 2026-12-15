@@ -249,8 +249,10 @@ func TestYarnClassicTokenisersRefuseWithNothing(t *testing.T) {
 }
 
 func TestSplitDescriptorRefusesWithNothing(t *testing.T) {
-	if n, r, ok := splitDescriptor("noversion"); ok || n != "" || r != "" {
-		t.Errorf("splitDescriptor = %q, %q, %v, want nothing", n, r, ok)
+	for _, in := range []string{"noversion", "@@1"} {
+		if n, r, ok := splitDescriptor(in); ok || n != "" || r != "" {
+			t.Errorf("splitDescriptor(%q) = %q, %q, %v, want nothing", in, n, r, ok)
+		}
 	}
 }
 

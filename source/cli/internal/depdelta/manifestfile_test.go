@@ -2,6 +2,7 @@ package depdelta
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -278,6 +279,29 @@ func TestCompareDeclaredSortsAPackageDeclaredInTwoTables(t *testing.T) {
 	d, err := declaredDelta(ManifestPackageJSON, base, `"1.0.0"`, `"1.0.1"`, `"1.1.0"`, `"1.1.1"`)
 	if err != nil || len(d.Changed) != 1 || len(d.Changed[0].Requirements) != 2 {
 		t.Errorf("delta = %+v, err = %v, want one package moved by two requirements", d, err)
+	}
+}
+
+// The requirements of a package declared in several tables are listed in
+// order whatever order the tables are visited in.
+func TestCompareDeclaredListsRequirementsInOrder(t *testing.T) {
+	const base = `{"dependencies": {"a": "1.2.0"}, "devDependencies": {"a": "1.1.0"}, "optionalDependencies": {"a": "1.0.0"}}`
+	for range 60 {
+		d, err := declaredDelta(ManifestPackageJSON, base, `"1.2.0"`, `"1.2.1"`, `"1.1.0"`, `"1.1.1"`, `"1.0.0"`, `"1.0.1"`)
+		if err != nil || len(d.Changed) != 1 || !slices.IsSortedFunc(d.Changed[0].Requirements, func(a, b Requirement) int {
+			return strings.Compare(a.Operator+" "+a.Version, b.Operator+" "+b.Version)
+		}) {
+			t.Fatalf("delta = %+v, err = %v, want requirements in order", d, err)
+		}
+	}
+}
+
+// A requirement string this cannot place answers nothing.
+func TestPep508RefusalsAnswerNothing(t *testing.T) {
+	for _, in := range []string{"flask @ https://example.test/flask.whl", "!!!"} {
+		if id, name, spec, ok := pep508(in); ok || id != "" || name != "" || spec != "" {
+			t.Errorf("pep508(%q) = %q, %q, %q, %v, want nothing", in, id, name, spec, ok)
+		}
 	}
 }
 
