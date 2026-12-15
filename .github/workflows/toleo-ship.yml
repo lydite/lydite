@@ -1,0 +1,144 @@
+# toleo-ship — this file is yours.
+# toleo created it once and will never modify or delete it again.
+#
+# The ship stage of the toleo pipeline: this repository's own publishing, such as pushing to a
+# registry, mirroring or deploying. toleo.yml calls it once for each module the release plan
+# lists, after the module's tags and their draft Releases exist and after the ship of every module
+# it requires, and makes the module's Releases public only after it succeeds.
+#
+# toleo-scaffold-contract: 2
+#
+# The contract with toleo.yml:
+#
+# - It keeps `on: workflow_call` and the inputs `module`, `pending` and `unfinished`. toleo.yml
+#   calls it with all three, and fails when one is missing.
+# - `module` is the path of the module to ship. `pending` and `unfinished` are the JSON arrays the
+#   build stage received, of entries with `tag`, `module`, `path`, `version`, `level` and `commit`.
+#   Every one of them is tagged by now.
+# - It holds this repository's credentials: toleo.yml passes it `secrets: inherit`, and grants
+#   its token exactly what pipeline.stages.ship in .toleo.yaml adds to `contents: read`. This
+#   file declares no `permissions:` of its own, so that grant is what its jobs get: to publish
+#   with `id-token: write` or upload to a Release with `contents: write`, add the permission to
+#   pipeline.stages.ship and run `toleo repo sync`.
+# - A step that exports a Go module for its mirror, `toleo go mirror export`, passes the `commit` of
+#   the module's `pending` or `unfinished` entry as `--commit`, so a run repeated after a later
+#   release merged still exports the release it is for.
+# - It is idempotent. A run that fails is finished by running toleo.yml again, which ships every
+#   unfinished release again, so a step that already succeeded must succeed again.
+# - It concludes `success` for every module the plan lists, a module it has nothing to ship for
+#   included. The announce stage runs only after the module's ship succeeded, so a ship whose jobs
+#   all skip stops the module's release as a failed ship would.
+# - It may attach more files to a draft Release, as `gh release upload <tag> <file> --clobber`,
+#   which needs `contents: write` in pipeline.stages.ship.
+name: toleo-ship
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        description: The path of the module to ship.
+        type: string
+        required: true
+      pending:
+        description: The versions of the module tagged by this run, as a JSON array.
+        type: string
+        default: '[]'
+      unfinished:
+        description: The tagged versions of the module whose Release was a draft or missing, as a JSON array.
+        type: string
+        default: '[]'
+
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    # The minisign secret key is a `release` environment secret: only a job naming this
+    # environment can read it, and the environment's rules decide which refs may run one.
+    environment: release
+    steps:
+      - id: tags
+        name: Read the releases to sign
+        env:
+          PENDING: ${{ inputs.pending }}
+          UNFINISHED: ${{ inputs.unfinished }}
+        run: |
+          tags="$(jq -c -n '[(env.PENDING | fromjson) + (env.UNFINISHED | fromjson) | .[].tag]')"
+          while read -r tag; do
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::a release tag is not vX.Y.Z"
+              exit 1
+            fi
+          done < <(jq -r '.[]' <<<"$tags")
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+
+      # The checkout holds the public key each signature is verified against, scripts/install.sh,
+      # and the minisign-pin module.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/cli/go.mod
+          cache: false
+
+      # Built from the minisign-pin module's `tool` directive, which Dependabot watches, so no
+      # version is restated here.
+      - id: install-minisign
+        name: Install minisign
+        working-directory: source/cli/internal/selfupdate/minisign-pin
+        env:
+          BIN: ${{ runner.temp }}/minisign-bin
+        run: |
+          GOBIN="$BIN" go install tool
+          echo "path=${BIN}/minisign" >> "$GITHUB_OUTPUT"
+
+      # gh finds a draft Release by its tag, which takes the push access contents: write grants.
+      - id: download
+        name: Download checksums.txt of each draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          root="${RUNNER_TEMP}/toleo-ship"
+          while read -r tag; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+              --pattern checksums.txt --dir "${root}/${tag}"
+          done < <(jq -r '.[]' <<<"$TAGS")
+          echo "dir=${root}" >> "$GITHUB_OUTPUT"
+
+      # The secret key lives in a file only the runner user can read, for this step only, and is
+      # never an argument. Each signature is verified against the committed public key before
+      # anything is uploaded, so a secret that does not match it fails the job rather than
+      # publishing a release no verifier accepts.
+      - name: Sign checksums.txt
+        env:
+          MINISIGN: ${{ steps.install-minisign.outputs.path }}
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          ROOT: ${{ steps.download.outputs.dir }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          if [[ -z "$MINISIGN_KEY" ]]; then
+            echo "::error::the release environment has no MINISIGN_KEY secret; the checksums cannot be signed"
+            exit 1
+          fi
+          key="$(mktemp "${RUNNER_TEMP}/minisign-key.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          chmod 0600 "$key"
+          printf '%s\n' "$MINISIGN_KEY" > "$key"
+          while read -r tag; do
+            dir="${ROOT}/${tag}"
+            "$MINISIGN" -S -s "$key" -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig" </dev/null
+            "$MINISIGN" -V -p source/cli/internal/selfupdate/minisign.pub \
+              -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig"
+          done < <(jq -r '.[]' <<<"$TAGS")
+
+      - name: Upload each signature and install.sh to its draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ steps.download.outputs.dir }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          while read -r tag; do
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+              "${ROOT}/${tag}/checksums.txt.minisig" scripts/install.sh
+          done < <(jq -r '.[]' <<<"$TAGS")

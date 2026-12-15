@@ -132,7 +132,7 @@ docs/release-notes/               # _header.md + one <tag>.md per release that n
 docs/adr/                         # the decision record
 .lydite/                          # every file that configures lydite: config.yml, components.yml,
                                   #   exemptions.yml
-.goreleaser.yml                   # build/release config (v2 schema)
+.toleo.yaml                       # release pipeline config (toleo repo sync renders the toleo*.yml workflows)
 .gt-repo.yaml                     # repo governance; renders .github/dependabot.yml and the gt workflows
 .github/workflows/                # CI stages, the release, the Workers' deploy, lydite-pr.yml —
                                   #   everything lydite says about a PR, as one run (see surface.md) —

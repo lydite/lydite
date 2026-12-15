@@ -7,7 +7,7 @@
 # being duplicated.
 #
 # Outside the gt pipeline. gt's CD stages are disabled in this repository and
-# `release.yml` is already hand-written for the same reason.
+# the release pipeline is toleo's, not gt's.
 #
 # It sets no secrets. `workers-secrets-sync.yml` does that, manually, because
 # rotating a credential is a decision somebody takes rather than something every
