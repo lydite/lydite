@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/referral"
 )
 
@@ -458,5 +459,42 @@ func TestExistsAtRevisionRefusesARevisionNamingNoCommit(t *testing.T) {
 	dir, _ := repo(t, map[string]string{"a/present": "x"}, map[string]string{"a/present": "y"})
 	if present, err := existsAtRevision(context.Background(), dir, strings.Repeat("0", 40), "a/present"); err == nil || present {
 		t.Errorf("= (%v, %v), want an error and no presence", present, err)
+	}
+}
+
+// A manifest that cannot be read at the base, or whose edit moves no
+// requirement, is measured without a lockfile.
+func TestMeasureDeclaredWithoutAMovedRequirement(t *testing.T) {
+	ctx := context.Background()
+	dir, base := repo(t,
+		map[string]string{"package.json": `{"dependencies": {"a": "1.0.0"}}`},
+		map[string]string{"package.json": "{\"dependencies\": {\"a\": \"1.0.0\"}}\n"})
+	if got := measureDeclared(ctx, dir, base, "package.json", nil); got.NotVersionOnly != "" || len(got.Delta.Changed) != 0 {
+		t.Errorf("a reformatted manifest measured as %+v", got)
+	}
+	bad := strings.Repeat("0", 40)
+	if got := measureDeclared(ctx, dir, bad, "package.json", nil); got.NotVersionOnly == "" {
+		t.Errorf("a base naming no commit measured as %+v", got)
+	}
+	if got := measureActions(ctx, dir, bad, ".github/workflows/ci.yml", nil); got.Unmeasured == "" {
+		t.Errorf("a base naming no commit measured as %+v", got)
+	}
+}
+
+// A present but empty workflow is a side with the file, not one without it.
+func TestMeasureActionsReadsAnEmptyWorkflow(t *testing.T) {
+	dir, base := repo(t,
+		map[string]string{".github/workflows/ci.yml": ""},
+		map[string]string{".github/workflows/ci.yml": ciWorkflow("v1.0.0", "make")})
+	if got := measureActions(context.Background(), dir, base, ".github/workflows/ci.yml", nil); got.Path == "" {
+		t.Errorf("measureActions = %+v", got)
+	}
+}
+
+// A lockfile that was not measured cannot vouch for the packages it resolves.
+func TestResolvedByAnUnmeasuredLockfileIsRefused(t *testing.T) {
+	got := resolvedBy(depdelta.Delta{}, "package-lock.json", []ManifestDelta{{Path: "package-lock.json", Unmeasured: "unreadable"}})
+	if !strings.Contains(got, "was not measured") {
+		t.Errorf("resolvedBy = %q", got)
 	}
 }

@@ -1,6 +1,7 @@
 package typescript
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -271,6 +272,69 @@ func TestYarnClassicBareRefusalsAnswerNothing(t *testing.T) {
 	for _, s := range []string{` a`, `a"b`} {
 		if tok, rest, err := yarnClassicToken(s); err == nil || tok != "" || rest != "" {
 			t.Errorf("yarnClassicToken(%q) = %q, %q, %v, want an error and nothing", s, tok, rest, err)
+		}
+	}
+}
+
+// Each shape of malformed classic lockfile is refused with the line it is on.
+func TestYarnClassicRefusesMalformedLockfiles(t *testing.T) {
+	const head = "# yarn lockfile v1\n\n"
+	for name, content := range map[string]string{
+		"nested pair":          head + "\"a@^1\":\n  dependencies:\n    \"b c\n",
+		"header with a space":  head + "a b:\n  version \"1.0.0\"\n",
+		"no package named":     head + "\"nover\":\n  version \"1.0.0\"\n",
+		"header without comma": head + "a@^1 b@^2:\n  version \"1.0.0\"\n",
+		"unclosed quote":       head + "\"a@^1\":\n  version \"1.0.0\n",
+		"text past a value":    head + "\"a@^1\":\n  version \"1.0.0\" extra\n",
+		"bad escape":           head + "\"a@^1\":\n  version \"\\q\"\n",
+		"escaped quote":        head + "\"a@^1\":\n  version \"1\\\"0\" x\n",
+		"line over a megabyte": head + "\"a@^1\":\n  version \"" + strings.Repeat("a", 1<<21) + "\"\n",
+	} {
+		if _, _, _, err := yarnClassicDependencies([]byte(content)); err == nil {
+			t.Errorf("%s: read without error", name)
+		}
+	}
+}
+
+// A berry reference this cannot unwrap keeps its whole text.
+func TestBerryProvenanceKeepsAReferenceItCannotUnwrap(t *testing.T) {
+	for _, reference := range []string{
+		"patch:x@npm%3A1.3.0#%zz::version=1.3.0",
+		"patch:x@npm%zz#~/p.patch::version=1.3.0",
+		"patch:nonamehere#~/p.patch::version=1.3.0",
+	} {
+		if got := berryProvenance("x", "1.3.0", reference); got != "unparsed "+reference {
+			t.Errorf("berryProvenance(%q) = %q, want it unparsed", reference, got)
+		}
+	}
+}
+
+func TestFetchProvenanceOfWhatItCannotRead(t *testing.T) {
+	for resolved, want := range map[string]string{
+		"not a url":                             "unparsed not a url",
+		"https://r.example/x/-/x-1.0.0.tgz?a=b": "https://r.example/x/-?a=b",
+		"ssh:///x":                              "unparsed ssh:///x",
+	} {
+		if got := fetchProvenance(resolved, "x", "1.0.0"); got != want {
+			t.Errorf("fetchProvenance(%q) = %q, want %q", resolved, got, want)
+		}
+	}
+	if n, r, ok := splitDescriptor("@scoped@1"); ok {
+		t.Errorf("a scoped name with no slash read as %q, %q", n, r)
+	}
+}
+
+// An npm lockfile or entry whose JSON is the wrong shape is refused.
+func TestNpmLockfileRefusesTheWrongShape(t *testing.T) {
+	for name, content := range map[string]string{
+		"not an object":    `[]`,
+		"packages a list":  `{"packages": []}`,
+		"entry not object": `{"packages": {"node_modules/a": []}}`,
+		"bad field type":   `{"packages": {"node_modules/a": {"version": 3}}}`,
+	} {
+		var l npmLockfile
+		if err := json.Unmarshal([]byte(content), &l); err == nil {
+			t.Errorf("%s: decoded without error", name)
 		}
 	}
 }

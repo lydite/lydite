@@ -223,3 +223,84 @@ func TestSortedUniqueSortsAndDeduplicates(t *testing.T) {
 		t.Errorf("sortedUnique = %v, want [a b c]", got)
 	}
 }
+
+// A manifest whose content cannot be read, or that declares one requirement
+// twice, is refused whole.
+func TestCompareDeclaredRefusesAnUnreadableManifest(t *testing.T) {
+	for name, c := range map[string]struct {
+		m       Manifest
+		content string
+	}{
+		"invalid json":        {ManifestPackageJSON, `{`},
+		"content after json":  {ManifestPackageJSON, `{} {}`},
+		"json array":          {ManifestPackageJSON, `[]`},
+		"invalid toml":        {ManifestCargoToml, `= =`},
+		"duplicated pep 508":  {ManifestPyproject, "[project]\ndependencies = [\"a==1.0.0\", \"A==1.0.1\"]\n"},
+		"duplicated in a map": {ManifestPyproject, "[tool.poetry.dependencies]\nFlask = {version = \"^3.0.0\"}\nflask = {version = \"^3.0.0\"}\n"},
+		"no such manifest":    {ManifestNone, `x`},
+	} {
+		if d, err := CompareDeclared(c.m, []byte(c.content), []byte(c.content)); err == nil {
+			t.Errorf("%s: delta = %+v, want the manifest refused", name, d)
+		}
+	}
+}
+
+// Every table a manifest holds requirements in is read, and an entry that is
+// not a plain requirement is left as written.
+func TestCompareDeclaredReadsEveryTable(t *testing.T) {
+	const base = `[project]
+name = "p"
+dependencies = ["a==1.0.0", "b @ https://example.com/b.whl", "c (==1.0.0)", 3]
+
+[dependency-groups]
+dev = ["d==1.0.0"]
+
+[tool.poetry.group.test.dependencies]
+e = "^1.0.0"
+f = {path = "../f"}
+`
+	d, err := declaredDelta(ManifestPyproject, base, "a==1.0.0", "a==1.0.1", "c (==1.0.0)", "c (==1.0.1)", "d==1.0.0", "d==1.0.1", `e = "^1.0.0"`, `e = "^1.0.1"`)
+	if err != nil {
+		t.Fatalf("CompareDeclared: %v", err)
+	}
+	var names []string
+	for _, c := range d.Changed {
+		names = append(names, c.Name)
+	}
+	if fmt.Sprint(names) != "[a c d e]" {
+		t.Errorf("changed = %v, want [a c d e]", names)
+	}
+}
+
+// A requirement moving in two tables is two requirements of one package.
+func TestCompareDeclaredSortsAPackageDeclaredInTwoTables(t *testing.T) {
+	const base = `{"dependencies": {"a": "1.0.0"}, "devDependencies": {"a": "1.1.0"}}`
+	d, err := declaredDelta(ManifestPackageJSON, base, `"1.0.0"`, `"1.0.1"`, `"1.1.0"`, `"1.1.1"`)
+	if err != nil || len(d.Changed) != 1 || len(d.Changed[0].Requirements) != 2 {
+		t.Errorf("delta = %+v, err = %v, want one package moved by two requirements", d, err)
+	}
+}
+
+// A requirement one side cannot read is refused whichever side it is on.
+func TestCompareDeclaredRefusesAnUnreadableRequirement(t *testing.T) {
+	const pkg = `{"dependencies": {"a": "1.0.0"}}`
+	for name, sides := range map[string][2]string{
+		"base": {`{"dependencies": {"a": "latest"}}`, pkg},
+		"head": {pkg, `{"dependencies": {"a": "latest"}}`},
+	} {
+		if d, err := CompareDeclared(ManifestPackageJSON, []byte(sides[0]), []byte(sides[1])); err == nil {
+			t.Errorf("%s: delta = %+v, want the requirement refused", name, d)
+		}
+	}
+}
+
+// An unreadable requirement or installed version admits nothing, and a
+// prerelease bound is read at its numbers.
+func TestRequirementAdmitsRefusesWhatItCannotRead(t *testing.T) {
+	if (Requirement{Operator: "^", Version: "latest"}).Admits("1.0.0") {
+		t.Error("an unreadable requirement admitted a version")
+	}
+	if !(Requirement{Operator: "^", Version: "1.2.3-beta.1"}).Admits("1.5.0") {
+		t.Error("a prerelease bound did not admit the release above it")
+	}
+}

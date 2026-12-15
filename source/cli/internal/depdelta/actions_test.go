@@ -446,3 +446,36 @@ func TestDiffHunksNumberEveryLine(t *testing.T) {
 		t.Errorf("hunks = %v, want %v", hunks, want)
 	}
 }
+
+// A workflow this cannot read, or a uses: written in a shape it cannot
+// attribute to a line, leaves the file unmeasured.
+func TestParseActionsRefusesWhatItCannotAttribute(t *testing.T) {
+	for name, content := range map[string]string{
+		"invalid yaml":         "jobs: [\n",
+		"uses a mapping":       "jobs:\n  b:\n    steps:\n      - uses:\n          a: b\n",
+		"uses on another line": "jobs:\n  b:\n    steps:\n      - uses:\n          owner/repo@v1.0.0\n",
+		"uses written oddly":   "jobs:\n  b:\n    steps:\n      - { uses: owner/repo@v1.0.0 }\n",
+	} {
+		if refs, err := parseActions([]byte(content)); err == nil {
+			t.Errorf("%s: read as %v", name, refs)
+		}
+	}
+	if refs, err := parseActions([]byte("jobs:\n  b: x\n  c:\n    steps:\n      - just a string\n")); err != nil || len(refs) != 0 {
+		t.Errorf("a job and a step that are not mappings: %v, %v", refs, err)
+	}
+}
+
+func TestIsCommitNeedsFortyHexDigits(t *testing.T) {
+	for ref, want := range map[string]bool{shaA: true, strings.ToUpper(shaB): true, strings.Repeat("g", 40): false, "abc": false} {
+		if got := isCommit(ref); got != want {
+			t.Errorf("isCommit(%q) = %v, want %v", ref, got, want)
+		}
+	}
+}
+
+func TestSameVersionMovedIgnoresVersionsOnlyOneSidePins(t *testing.T) {
+	base, head := NewSet(map[string][]string{"a": {"1.0.0", "2.0.0"}}), NewSet(map[string][]string{"a": {"2.0.0"}})
+	if sameVersionMoved(base, head, "a", []string{"1.0.0", "2.0.0"}, []string{"2.0.0"}) {
+		t.Error("an unmoved pin read as moved")
+	}
+}

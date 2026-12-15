@@ -246,3 +246,18 @@ func TestLockDependenciesSortsSourcesAndProvenance(t *testing.T) {
 		t.Errorf("provenance = %q, want %q", provenance[key], want)
 	}
 }
+
+// A package list may be absent or written as an inline array of tables.
+func TestLockDependenciesReadsAbsentAndInlinePackageLists(t *testing.T) {
+	versions, _, _, err := LockDependencies([]byte("version = 4\n"))
+	if err != nil || len(versions) != 0 {
+		t.Errorf("no packages: %v, %v", versions, err)
+	}
+	versions, _, _, err = LockDependencies([]byte("package = [{name = \"c\", version = \"1.0.0\"}]\n"))
+	if err != nil || fmt.Sprint(versions) != "map[c:[1.0.0]]" {
+		t.Errorf("inline packages: %v, %v", versions, err)
+	}
+	if _, _, _, err := LockDependencies([]byte("package = [1]\n")); err == nil {
+		t.Error("an inline package that is no table was read")
+	}
+}

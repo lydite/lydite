@@ -584,3 +584,62 @@ func TestLogicalLinesAtTheEndOfTheFile(t *testing.T) {
 		}
 	}
 }
+
+// A package stating no name is refused in poetry.lock and uv.lock alike.
+func TestAPackageWithNoNameIsRefused(t *testing.T) {
+	if _, _, _, err := PoetryLockDependencies([]byte("[metadata]\nlock-version = \"2.1\"\n\n[[package]]\nversion = \"1.0.0\"\n")); err == nil {
+		t.Error("poetry.lock: a nameless package was read")
+	}
+	if _, _, _, err := UvLockDependencies([]byte("version = 1\n\n[[package]]\nversion = \"1.0.0\"\nsource = {registry = \"https://pypi.org/simple\"}\n")); err == nil {
+		t.Error("uv.lock: a nameless package was read")
+	}
+}
+
+// A uv artifact named by a path, or by a hash alone, is recorded as such, and
+// a wheel whose name states fewer than five fields is keyed plainly.
+func TestUvArtifactsNamedByPathOrHash(t *testing.T) {
+	artifacts, hosts := uvArtifacts(lockPackage{
+		Name: "a", Version: "1.0.0",
+		Wheels: []map[string]any{
+			{"path": "wheels/a-1.0.0-py3-none-any.whl", "hash": "sha256:1"},
+			{"hash": "sha256:2"},
+			{"url": "https://other.example/short.whl", "hash": "sha256:3"},
+		},
+	})
+	if want := []string{"hash=sha256:2", "https://other.example/short.whl sha256:3", "path=wheels/a-1.0.0-py3-none-any.whl sha256:1"}; !slices.Equal(artifacts, want) {
+		t.Errorf("artifacts = %v, want %v", artifacts, want)
+	}
+	if !slices.Contains(hosts, "wheel=https://other.example") && !slices.Contains(hosts, "wheel=unowned https://other.example/short.whl") {
+		t.Errorf("hosts = %v, want the short wheel keyed plainly", hosts)
+	}
+	if ownArtifact(lockPackage{Name: "a", Version: "1.0.0"}, "a-1.0.0.whl", true) {
+		t.Error("a wheel name with fewer than five fields was read as the package's own")
+	}
+}
+
+// A uv direct URL source is cut to its host, a pipfile file entry too, and a
+// pipfile pin of an unreadable version is refused.
+func TestUvAndPipfileSourcesAreCutToTheirHosts(t *testing.T) {
+	if got := uvProvenance(map[string]any{"url": "https://h.example/p/a-1.0.0.tar.gz"}, nil); got != "url=https://h.example" {
+		t.Errorf("uvProvenance = %q", got)
+	}
+	_, _, prov, err := pipfileEntry(map[string]any{"file": "https://h.example/a.whl", "version": "==1.0.0"}, nil)
+	if err != nil || prov != "file=https://h.example" {
+		t.Errorf("pipfile file entry provenance = %q, %v", prov, err)
+	}
+	if _, _, _, err := pipfileEntry(map[string]any{"version": "==not a version"}, nil); err == nil {
+		t.Error("an unreadable pinned version was read")
+	}
+	if got := hostOf("not a url"); got != "unparsed not a url" {
+		t.Errorf("hostOf = %q", got)
+	}
+	if got := gitRemote("ht tp://%zz"); got != "unparsed ht tp://%zz" {
+		t.Errorf("gitRemote = %q", got)
+	}
+}
+
+func TestARequirementNamingNoPackageIsRefused(t *testing.T) {
+	if _, _, err := RequirementsDependencies([]byte("==1.0.0\n")); err == nil {
+		t.Error("a requirement naming no package was read")
+	}
+}
