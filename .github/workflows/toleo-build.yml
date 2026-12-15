@@ -135,7 +135,7 @@ jobs:
           else
             git tag "$TAG"
           fi
-          go -C source/cli run ./cmd/lydite release check --dir ../.. --tag "$TAG"
+          go -C source/cli run -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python ./cmd/lydite release check --dir ../.. --tag "$TAG"
 
       # One raw binary per platform, named lydite_<version>_<os>_<arch> with the version
       # unprefixed: the names `lydite update` and scripts/install.sh look a release's
