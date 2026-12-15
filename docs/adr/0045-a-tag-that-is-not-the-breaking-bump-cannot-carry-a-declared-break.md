@@ -4,7 +4,7 @@ At pull-request time a declared break is *referred*, because the version is not 
 there is nothing to check the claim against ([ADR 0040](0040-an-undeclared-go-api-break-fails-and-a-declared-one-is-referred.md)).
 At tag time there is: the number itself. `lydite release check` reads every commit in the
 range the tag closes, and a declared break in a range whose bump does not admit one **fails
-the release before goreleaser runs**.
+the release before any tag is public**.
 
 It is a hard failure and not a warning because nothing pins lydite's version for a consumer —
 `lydite/actions`' `version` input defaults to `latest`, so every release reaches every
@@ -85,26 +85,26 @@ look.
 
 ## It runs in the release workflow, not as a gt stage
 
-`.github/workflows/release.yml` triggers on a `v*.*.*` tag push and runs `build-test` then
-`goreleaser`. The check is a step ahead of goreleaser, in a job whose checkout has
-`fetch-depth: 0` **and** the tags — the `goreleaser` job already fetches full history, while
-`build-test`'s checkout sets no depth, so a step placed there needs the depth added before it
-can see a range at all. Whichever job runs it, it must run to completion before anything is
-published: the value of the check is entirely in the tag not becoming a release.
+`.github/workflows/toleo-build.yml` is the first job of a release's chain and runs before any tag
+exists. The check is a step ahead of the build, in a job whose checkout has `fetch-depth: 0` so
+the range walk sees the history and tags. A pending release has no tag yet, so a lightweight tag at
+the release commit, local to the job and never pushed, stands in for it. The check must run to
+completion before anything is published: the value of the check is entirely in the tag not
+becoming a release.
 
 **It is deliberately not a `gt` stage.** gt's pipeline is pull-request shaped and every stage
 in it answers about a branch against its base. A release is tag-driven and crosses that
 pipeline entirely — the tag is pushed to a commit already merged and already through every
 stage — so the check lives in the CLI, is unit-tested there, and is invoked directly by the
-release workflow. That also keeps the logic testable at all: `.goreleaser.yml` and
-`release.yml` are exercised by nothing but a real tag push, so the Go tests are the only proof
+release workflow. That also keeps the logic testable at all: the release workflows
+are exercised by nothing but a real release, so the Go tests are the only proof
 available.
 
 ## Release notes are out of scope
 
 The check does not look for `docs/release-notes/<tag>.md`. A missing per-version notes file is
 deliberately not an error — most patch releases are fully described by their commit subjects,
-and the release body falls back to the header plus goreleaser's generated changelog
+and the release body is the version's changelog section
 ([`release-notes.md`](../../agentic/references/release-notes.md)). Making the presence of that
 file a release-time condition here would reverse a decision taken elsewhere, in a command
 whose subject is version numbers.

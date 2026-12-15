@@ -86,8 +86,9 @@ go run ./cmd/lydite test --dir ../.. --no-coverage  # the fast path: no instrume
 # A `--dir ..` names `source/`, which declares no components, and every gate there
 # reports a repository it never found.
 
-# Release build dry-run (produces dist/); --skip=sign because signing needs minisign and MINISIGN_KEY_FILE:
-go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=sign
+# What the next release would contain, and whether the release pipeline workflows match .toleo.yaml:
+toleo status
+toleo repo check
 ```
 
 ## Layout
@@ -99,7 +100,7 @@ source/cloud-services/  # the Workers lydite operates: pr-relay, oauth-exchange 
 assets/, docs/design/   # the shipped logo set and the brand (see design.md)
 docs/adr/, docs/release-notes/  # the decision record; the release notes
 .lydite/              # config.yml, components.yml, exemptions.yml
-.goreleaser.yml, .gt-repo.yaml   # build/release config; repo governance
+.toleo.yaml, .gt-repo.yaml   # release pipeline config; repo governance
 .github/workflows/, .github/actions/  # CI stages and the composites (see ci.md, actions.md)
 scripts/install.sh    # curl|sh installer shipped with every release
 ```
@@ -124,7 +125,7 @@ slice: `source/web/` is the scaffolded dashboard shell, with no ledger reader ye
 - **Version injection:** `cmd/lydite/main.go` exposes `var version = "dev"`, `commit` and `date`,
   overridden at release via `-ldflags "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>"`.
   Keep those variable names and `package main` stable.
-- **goreleaser & golangci-lint both use the v2 config schema.** In golangci-lint v2, `gosimple` is
+- **golangci-lint uses the v2 config schema.** In golangci-lint v2, `gosimple` is
   part of `staticcheck` — don't add it as a separate linter (it will error).
 - Lint must pass with zero issues; `errcheck` is on, so check returned errors.
 

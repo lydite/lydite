@@ -1,0 +1,16 @@
+version: 1
+pipeline:
+  stages:
+    ship:
+      permissions:
+        contents: write    # ship signs checksums.txt and uploads the signature and install.sh to the draft Release
+modules:
+  - path: source/cli
+    language: go
+    tag_prefix: ""
+    distribution: assets
+exclude:
+  - source/cli/internal/golang/go-pin
+  - source/cli/internal/runner/gotestsum-pin
+  - source/cli/internal/secrets/gitleaks-pin
+  - source/cli/internal/selfupdate/minisign-pin
