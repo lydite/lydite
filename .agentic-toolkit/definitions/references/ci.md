@@ -267,11 +267,14 @@ opens, and on its merge, which builds, tags, ships and publishes the Release.
   them. The
   `grammar_subset*` tags are the same list `ci-test.yml` runs the suite under, so a grammar named in
   neither fails at its first parse.
-- `toleo-ship.yml` checks out the release commit, checks that the draft Release's `checksums.txt` is
-  byte-identical to the one the build produced and that every draft asset matches it, then signs the
-  build's own `checksums.txt` and uploads the `.minisig` to the draft. `toleo.yml` then makes the
-  Release public. A draft stays writable by any token holding `contents: write`, which is why the
-  signature covers the built copy and the draft is only compared against it.
+- `toleo-ship.yml` checks out the release commit and refuses to continue unless it is on the default
+  branch, since that commit supplies the minisign build and the public key that handle the secret key.
+  It replaces the draft Release's assets with the built ones, fails unless the draft's asset set is
+  exactly the built set and every asset matches `checksums.txt`, then signs the build's own
+  `checksums.txt` and uploads the `.minisig`. `toleo.yml` then makes the Release public. A draft stays
+  writable by any token holding `contents: write`, so an asset replaced between ship's check and the
+  announce job's publish goes out unchecked; only assets `checksums.txt` lists are vouched for by the
+  signature, and `install.sh` run through `curl | sh` is not verified against it.
 
 **The release is signed.** One minisign signature over `checksums.txt`, which lists the SHA-256 of every
 other asset, `install.sh` included, vouches for each of them. The ship job runs in the `release` environment, which holds the
