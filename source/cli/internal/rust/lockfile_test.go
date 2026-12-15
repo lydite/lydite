@@ -204,3 +204,26 @@ source = "%s"
 		t.Errorf("provenance %q is unchanged by the second stanza's source moving", baseProvenance[key])
 	}
 }
+
+// tomlValue answers whether the line held a string, and the empty string for a
+// line holding none.
+func TestTomlValueReportsWhetherTheLineHeldAString(t *testing.T) {
+	for line, want := range map[string]struct {
+		value string
+		ok    bool
+	}{
+		`name = "x"`:        {"x", true},
+		`name = ""`:         {"", true},
+		`name = "x" # note`: {"x", true},
+		`name = "a\"b"`:     {`a"b`, true},
+		`name`:              {},
+		`name = 3`:          {},
+		`name = "x`:         {},
+		`name = "x" y`:      {},
+		`name = "\q"`:       {},
+	} {
+		if value, ok := tomlValue(line); value != want.value || ok != want.ok {
+			t.Errorf("tomlValue(%q) = %q, %v; want %q, %v", line, value, ok, want.value, want.ok)
+		}
+	}
+}

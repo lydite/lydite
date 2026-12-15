@@ -452,3 +452,11 @@ func TestExistsAtRevisionTellsAnAbsentPathFromAFailedCheck(t *testing.T) {
 		t.Errorf("cancelled context = (%v, %v), want an error", present, err)
 	}
 }
+
+// A revision that names no commit is an error and never an absent path.
+func TestExistsAtRevisionRefusesARevisionNamingNoCommit(t *testing.T) {
+	dir, _ := repo(t, map[string]string{"a/present": "x"}, map[string]string{"a/present": "y"})
+	if present, err := existsAtRevision(context.Background(), dir, strings.Repeat("0", 40), "a/present"); err == nil || present {
+		t.Errorf("= (%v, %v), want an error and no presence", present, err)
+	}
+}

@@ -130,7 +130,7 @@ func tomlValue(line string) (string, bool) {
 			break
 		}
 	}
-	if end < 0 {
+	if end < 0 { // [lydite:exclude_from_mutation][the scan starts at index 1, so end is never 0]
 		return "", false
 	}
 	if rest := strings.TrimSpace(value[end+1:]); rest != "" && !strings.HasPrefix(rest, "#") {

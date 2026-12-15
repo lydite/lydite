@@ -547,3 +547,40 @@ func TestCutLastSplitsAtTheLastSeparator(t *testing.T) {
 		}
 	}
 }
+
+// A Pipfile.lock entry that cannot be pinned names no version, origin or
+// provenance, and its hashes are an origin in sorted order.
+func TestPipfileEntryRefusalsNameNothing(t *testing.T) {
+	sources := []pipfileSource{{Name: "pypi", URL: "https://pypi.org/simple"}}
+	for name, entry := range map[string]map[string]any{
+		"undeclared index": {"index": "other", "version": "==1.0.0"},
+		"not an == pin":    {"version": ">=1.0.0"},
+		"=== pin":          {"version": "===1.0.0"},
+		"no version":       {},
+	} {
+		v, o, p, err := pipfileEntry(entry, sources)
+		if err == nil || v != "" || o != "" || p != "" {
+			t.Errorf("%s: = %q, %q, %q, %v; want nothing and an error", name, v, o, p, err)
+		}
+	}
+	_, origin, _, err := pipfileEntry(map[string]any{"version": "==1.0.0", "hashes": []any{"sha256:b", "sha256:a"}}, sources)
+	if want := "index=https://pypi.org/simple\nsha256:a\nsha256:b"; err != nil || origin != want {
+		t.Errorf("origin = %q, %v, want %q", origin, err, want)
+	}
+}
+
+func TestJoinedSortsEachList(t *testing.T) {
+	if got := joined(map[[2]string][]string{{"a", "1"}: {"z", "y", "x"}})[[2]string{"a", "1"}]; got != "x\ny\nz" {
+		t.Errorf("joined = %q, want x\\ny\\nz", got)
+	}
+}
+
+// A continuation ending the file is one logical line, and a file ending in a
+// plain line adds none.
+func TestLogicalLinesAtTheEndOfTheFile(t *testing.T) {
+	for content, want := range map[string]int{"a\nb": 2, "a \\": 1, "a \\\nb": 1, "a\n": 2} {
+		if got := logicalLines(content); len(got) != want {
+			t.Errorf("logicalLines(%q) = %v, want %d lines", content, got, want)
+		}
+	}
+}

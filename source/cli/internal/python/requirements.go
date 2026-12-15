@@ -105,7 +105,7 @@ func foreignEncoding(content []byte) error {
 		}
 		return nil
 	}
-	if slices.ContainsFunc(content, func(b byte) bool { return b >= 0x80 }) {
+	if slices.ContainsFunc(content, func(b byte) bool { return b >= 0x80 }) { // [lydite:exclude_from_mutation][valid UTF-8 has no byte below 0xC2 at or above 0x80, so the boundary at 0x80 is unreachable]
 		return fmt.Errorf("non-ASCII content with no UTF-8 declaration: pip decodes it with the installer's locale")
 	}
 	return nil
@@ -165,7 +165,7 @@ func requirementLine(p *pins, text string) error {
 	if split == 0 {
 		return benignOptionLine(tokens)
 	}
-	if split < 0 {
+	if split < 0 { // [lydite:exclude_from_mutation][a split of 0 has already returned above, so the boundary at 0 is unreachable]
 		split = len(tokens)
 	}
 	hashes, err := requirementOptions(tokens[split:])
