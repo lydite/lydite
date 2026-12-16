@@ -8,7 +8,7 @@ require (
 	github.com/google/licensecheck v0.3.1
 	github.com/odvcencio/gotreesitter v0.58.0
 	go.vipengele.org/cli/core v0.4.0
-	go.vipengele.org/cli/spec v0.3.0
+	go.vipengele.org/cli/spec v0.3.1
 	go.vipengele.org/filelock v0.1.0
 	go.vipengele.org/jsonschema v0.1.0
 	go.vipengele.org/update v0.2.0
