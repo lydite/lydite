@@ -281,6 +281,27 @@ func TestYarnClassicBareRefusalsAnswerNothing(t *testing.T) {
 	}
 }
 
+// A key and value line this cannot split answers nothing.
+func TestYarnClassicPairRefusalsAnswerNothing(t *testing.T) {
+	for _, s := range []string{`"a`, `a`, `a "b`, `a b c`} {
+		if k, v, err := yarnClassicPair(s); err == nil || k != "" || v != "" {
+			t.Errorf("yarnClassicPair(%q) = %q, %q, %v, want an error and nothing", s, k, v, err)
+		}
+	}
+}
+
+// An escaped quote does not end a quoted token, and a quoted token that is
+// not a valid string is refused with the text it spans and nothing else.
+func TestYarnClassicTokenReadsEscapesAndRefusesBadOnes(t *testing.T) {
+	if tok, rest, err := yarnClassicToken(`"a\"b" tail`); err != nil || tok != `a"b` || rest != " tail" {
+		t.Errorf("yarnClassicToken = %q, %q, %v, want a\"b and the tail", tok, rest, err)
+	}
+	tok, rest, err := yarnClassicToken(`"\q" tail`)
+	if err == nil || tok != "" || rest != "" || !strings.Contains(err.Error(), `"\\q\""`) {
+		t.Errorf("yarnClassicToken = %q, %q, %v, want an error naming the quoted text", tok, rest, err)
+	}
+}
+
 // Each shape of malformed classic lockfile is refused with the line it is on.
 func TestYarnClassicRefusesMalformedLockfiles(t *testing.T) {
 	const head = "# yarn lockfile v1\n\n"
