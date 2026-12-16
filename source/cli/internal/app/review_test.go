@@ -1538,16 +1538,17 @@ func TestReviewDoesNotReferARemovedDependency(t *testing.T) {
 	}
 }
 
-// An ecosystem with no reader is a gap the report says out loud. "lydite does
-// not know whether this change added a dependency" must not reach the verdict
-// "it did not".
+// A manifest that cannot be read — here a poetry.lock with no lock-version the
+// reader knows — is a gap the report says out loud. "lydite does not know
+// whether this change added a dependency" must not reach the verdict "it did
+// not".
 func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	dir, base := reviewRepo(t,
 		map[string]string{
-			referral.FileName: dependencyExemption("yarn.lock"),
-			"yarn.lock":       "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.0\"\n",
+			referral.FileName: dependencyExemption("poetry.lock"),
+			"poetry.lock":     "[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
 		},
-		map[string]string{"yarn.lock": "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.1\"\n"},
+		map[string]string{"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.4\"\n"},
 	)
 
 	out, err := runReview(t, dir, base)
@@ -1557,8 +1558,8 @@ func TestReviewRefersAManifestItCannotRead(t *testing.T) {
 	if !strings.Contains(out, referral.DisqualificationDependencyDeltaUnmeasured) {
 		t.Errorf("expected the unmeasured-delta veto, got:\n%s", out)
 	}
-	if !strings.Contains(out, "yarn") {
-		t.Errorf("the veto must name the ecosystem that went unread, got:\n%s", out)
+	if !strings.Contains(out, "lock-version") {
+		t.Errorf("the veto must say why the manifest went unread, got:\n%s", out)
 	}
 }
 
