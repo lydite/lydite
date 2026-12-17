@@ -40,9 +40,21 @@ describe("LedgerState", () => {
     expect(screen.queryByTestId("chart")).toBeNull();
   });
 
-  it("treats a ledger with no records as no history", async () => {
-    show(fakeSource({ asOf, data: { ledger: { main: ledger() } } }));
-    await waitFor(() => expect(screen.getByText("No history yet")).toBeTruthy());
+  it.each([0, 2])("gives a read ledger with no records and %i skipped lines its own panel", async (skipped) => {
+    show(fakeSource({ asOf, data: { ledger: { main: history([{ values: [], skipped }], "main") } } }));
+    const panel = await waitFor(() => {
+      const el = document.querySelector('[data-state="empty"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    const text = panel.textContent ?? "";
+    expect(text).toContain("No records for main yet");
+    expect(text).not.toContain("no lydite branch");
+    expect(text).not.toContain("No history yet");
+    expect(text.includes("could not be read")).toBe(skipped > 0);
+    if (skipped > 0) {
+      expect(text).toContain(`${skipped} ledger lines could not be read`);
+    }
     expect(screen.queryByTestId("chart")).toBeNull();
   });
 

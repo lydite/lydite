@@ -65,7 +65,7 @@ function FailurePanel({ failure }: { failure: Failure }) {
               The <code>lydite</code> branch could not be read in this checkout{failure.detail === undefined ? "" : `: ${failure.detail}`}.
             </>,
           )}
-          {command("git fetch origin lydite && lydite report")}
+          {command("git fetch origin lydite")}
           {line("The report never fetches on its own: it reads only what is already on disk.")}
         </StatePanel>
       );
@@ -118,6 +118,17 @@ function Gaps({ history }: { history: History }) {
   );
 }
 
+// EmptyLedger is a ledger that was read and holds no records for its branch.
+// The branch exists, so it is not the no-history failure.
+function EmptyLedger({ history }: { history: History }) {
+  return (
+    <StatePanel state="empty" title={`No records for ${history.branch} yet`}>
+      {line("The ledger was read, and it holds no entries or gaps for this branch. No chart is drawn: a blank chart would read as \"nothing happened\".")}
+      {history.skipped > 0 && line(`${history.skipped} ledger ${history.skipped === 1 ? "line" : "lines"} could not be read.`)}
+    </StatePanel>
+  );
+}
+
 export type LedgerStateProps = { children: (history: History) => ReactNode };
 
 // LedgerState reads the base branch's ledger and renders children with it only
@@ -135,7 +146,7 @@ export function LedgerState({ children }: LedgerStateProps) {
     return <FailurePanel failure={ledger.failure} />;
   }
   if (ledger.data.records.length === 0) {
-    return <FailurePanel failure={{ kind: "no-history" }} />;
+    return <EmptyLedger history={ledger.data} />;
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
