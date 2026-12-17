@@ -17,16 +17,20 @@
 # most 1 MiB, and it names no other file or URL through a <script src>, <link
 # href> or <img src> (a data: URI or an in-page # reference is fine, and so is
 # anything inside an HTML comment or an inline script or style body; a quoted
-# attribute value holding a > does not end the tag, and text inside a quoted
-# value is never read as an attribute). The dist digest is taken over that one
-# inspected file, so it covers exactly the bytes the checks read, and the Go
-# binary embeds it. The guard does not read CSS url() or @import, style
-# attributes, or the src or srcset of any other element, so the reviewer owns
-# those in the dist/ diff.
+# attribute value holding a > does not end the tag, a comment marker inside a
+# quoted value opens or closes no comment, and text inside a quoted value is
+# never read as an attribute). It also refuses any <base href>, whatever its
+# target, because a base redirects every in-page and relative reference on the
+# page, the # and data: ones the guard otherwise lets through included. The
+# dist digest is taken over that one inspected file, so it covers exactly the
+# bytes the checks read, and the Go binary embeds it. The guard does not read
+# CSS url() or @import, style attributes, or the src or srcset of any other
+# element, so the reviewer owns those in the dist/ diff.
 #
 # --write refuses a bundle.sha256 that is a symlink, and replaces the file
-# through a rename rather than writing into it, so it never writes through a
-# link to a file outside source/web.
+# with a rename(2) of a temp file rather than writing into it, so it never
+# writes through a link to a file outside source/web, and a link swapped in
+# after the check is itself replaced rather than followed into a directory.
 #
 # The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
 # name, never a list kept here: a package added under a workspace glob is an
@@ -180,11 +184,14 @@ compute_inputs() {
 }
 
 # external_refs prints every <script src>, <link href> and <img src> in the
-# HTML file $1 whose target is neither a data: URI nor an in-page # reference.
-# HTML comments and inline script and style bodies are dropped first, in one
-# left-to-right pass, so whichever of them opens earliest consumes its whole
-# extent: a bundled library's own markup strings are not read as the page's,
-# and a "<script" inside a comment cannot swallow the markup after the comment.
+# HTML file $1 whose target is neither a data: URI nor an in-page # reference,
+# and every <base href> whatever its target. HTML comments and inline script
+# and style bodies are dropped first, in one left-to-right pass that also
+# consumes every other tag whole and keeps it, so whichever of them opens
+# earliest consumes its whole extent: a bundled library's own markup strings
+# are not read as the page's, a "<script" inside a comment cannot swallow the
+# markup after the comment, and a "<!--" inside a quoted attribute value opens
+# no comment that would swallow the tags up to a "-->" in a later one.
 # A tag's attributes run to the first > outside a quoted value, so title="a>b"
 # does not hide the src after it, and are read one name=value pair at a time,
 # so text inside a quoted value is never taken for an attribute. Only the first
@@ -194,10 +201,10 @@ compute_inputs() {
 external_refs() {
   perl -0777 -ne '
     my $attr_list = qr{(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*};
-    s{<!--.*?-->|(<script\b$attr_list>).*?</script>|(<style\b$attr_list>).*?</style>}{defined $1 ? $1 : defined $2 ? $2 : ""}gise;
-    while (/<(script|link|img)\b($attr_list)>/gis) {
+    s{<!--.*?-->|(<script\b$attr_list>).*?</script>|(<style\b$attr_list>).*?</style>|(<[A-Za-z/][^\s>/]*$attr_list>)}{$1 // $2 // $3 // ""}gise;
+    while (/<(script|link|img|base)\b($attr_list)>/gis) {
       my ($tag, $attrs) = ($1, $2);
-      my $name = lc($tag) eq "link" ? "href" : "src";
+      my $name = lc($tag) =~ /^(?:link|base)$/ ? "href" : "src";
       my ($found, $target);
       while ((pos($attrs) // 0) < length $attrs) {
         if ($attrs =~ /\G\s*([^\s"\x27>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+)))?/gc) {
@@ -209,7 +216,7 @@ external_refs() {
         }
       }
       next unless defined $target;
-      next if $target =~ /^\s*(?:data:|#)/i;
+      next if lc($tag) ne "base" && $target =~ /^\s*(?:data:|#)/i;
       print "<$tag $name=\"$target\">\n";
     }
   ' "$1"
@@ -343,7 +350,7 @@ case "${1:-}" in
     trap 'rm -f "$tmp_recorded"' EXIT
     printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$tmp_recorded"
     chmod 0644 "$tmp_recorded"
-    mv -f "$tmp_recorded" "$recorded"
+    perl -e 'rename $ARGV[0], $ARGV[1] or die "bundle-hash: could not replace $ARGV[1]: $!\n"' "$tmp_recorded" "$recorded"
     echo "bundle-hash: recorded inputs $inputs_now and dist $dist_now in source/web/$recorded"
     ;;
   --check)

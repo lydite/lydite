@@ -2,10 +2,12 @@
 # Tests scripts/bundle-hash.sh against fixture workspaces built in a temp
 # directory: each refusal the guard makes on report/dist/ (an oversize page, a
 # second file, a symlink, an external script, link or image, one behind a
-# quoted >, a comment holding <script or a src= inside a quoted value
-# included, and a page perl could not scan) in every mode that computes the
+# quoted >, between comment markers inside quoted values, a comment holding
+# <script or a src= inside a quoted value included, a <base href>, and a page
+# perl could not scan) in every mode that computes the
 # dist digest, clean pages that pass them all, --write refusing a symlinked
-# bundle.sha256, and a tsconfig.json edit moving the inputs digest. It needs
+# bundle.sha256 or one that is a directory, and a tsconfig.json edit moving the
+# inputs digest. It needs
 # bash, git and perl, and no network.
 set -euo pipefail
 
@@ -107,6 +109,17 @@ root="$(fixture comment-script)"
 printf '<!-- a <script tag in a comment --><img src="https://example.com/x.png"><script>var a=1;</script>\n' >"$root/report/dist/index.html"
 modes "an external image after a comment holding <script" fail "$root" "references files or URLs"
 
+root="$(fixture comment-in-quotes)"
+printf '<div title="<!--"></div><img src="https://example.com/x.png"><div title="-->"></div>\n' >"$root/report/dist/index.html"
+modes "an external image between quoted comment markers" fail "$root" "references files or URLs"
+
+root="$(fixture comment-with-img '<!-- <img src="https://example.com/x.png"> --><p>page</p>')"
+modes "an external image inside a comment" pass "$root"
+
+root="$(fixture base)"
+printf '<base href="https://example.com/"><img src="#x">\n' >"$root/report/dist/index.html"
+modes "a <base href> beside an in-page reference" fail "$root" "references files or URLs"
+
 root="$(fixture src-in-title '<img title="Width > height, src=illustration" src="data:image/png;base64,AA">')"
 modes "a title mentioning src= before a data: src" pass "$root"
 
@@ -124,6 +137,17 @@ if [ "$(cat "$tmp/record-target")" != outside ]; then
   failures=$((failures + 1))
 else
   echo "ok   a symlinked bundle.sha256: the link's target is unchanged"
+fi
+
+root="$(fixture directory-record)"
+rm "$root/bundle.sha256"
+mkdir "$root/bundle.sha256"
+expect "a bundle.sha256 that is a directory: --write" fail "$root" "could not replace" --write
+if [ -n "$(ls -A "$root/bundle.sha256")" ]; then
+  echo "FAIL a bundle.sha256 that is a directory: --write wrote into it"
+  failures=$((failures + 1))
+else
+  echo "ok   a bundle.sha256 that is a directory: nothing written into it"
 fi
 
 root="$(fixture write-temp)"

@@ -24,8 +24,10 @@ one over every workspace package's `package.json`, `src/**`, `index.html`, `vite
 ship. Every mode refuses a `dist/` holding another file than `index.html`, an `index.html` over
 1 MiB, or a `<script src>`, `<link href>` or `<img src>` outside HTML comments and inline script
 and style bodies that points at another file or a URL, reading each tag's attributes one
-name-value pair at a time and only the first of a duplicated name, as HTML does. `--write`
-refuses a symlinked `bundle.sha256` and replaces the file by a rename rather than writing into
+name-value pair at a time and only the first of a duplicated name, as HTML does; a comment marker
+inside a quoted attribute value is not a comment. It refuses any `<base href>`, because a base
+redirects every in-page and relative reference on the page. `--write` refuses a symlinked
+`bundle.sha256` and replaces the file with a `rename(2)` of a temp file rather than writing into
 it. It does not read CSS `url()` or `@import`, `style`
 attributes, or the `src` or `srcset` of any other element, so the reviewer owns those in the
 `dist/` diff. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
