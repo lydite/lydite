@@ -32,7 +32,7 @@ function Banner({ accent, glyph, children, ...rest }: { accent: string; glyph: s
 }
 
 // ParityBanner says whether the run's ruleset is the one the base branch's
-// history last recorded, so a reader knows whether the run's figures are
+// history last recorded with a ruleset identity, so a reader knows whether the run's figures are
 // comparable with it. The comparison is useParity's; the banner only words it.
 export function ParityBanner() {
   const parity = useParity();
@@ -48,7 +48,7 @@ export function ParityBanner() {
     case "matches":
       return (
         <Banner accent="var(--vpg-status-pass)" glyph="✓" data-parity="matches">
-          <strong>Local matches CI</strong> — same ruleset as the base branch's latest record
+          <strong>Local matches CI</strong> — same ruleset as the latest CI record that names one
         </Banner>
       );
     case "drifts":
@@ -60,7 +60,7 @@ export function ParityBanner() {
     case "no-record":
       return (
         <Banner accent="var(--vpg-border)" glyph="→" data-parity="no-record">
-          <strong>No CI record to compare with</strong>
+          <strong>Cannot compare with CI</strong> — no ruleset identity could be compared: the run carries none, or the base branch's record has none.
         </Banner>
       );
   }

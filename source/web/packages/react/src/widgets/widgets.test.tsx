@@ -37,9 +37,9 @@ describe("ParityBanner", () => {
   it.each([
     ["the ledger fails", { ledger: failure }, { ledger: { main: ledger(one) }, run: run(one) }],
     ["the run fails", { run: failure }, { ledger: { main: ledger(one) }, run: run(one) }],
-  ])("says there is no record when %s", async (_, failures, data) => {
+  ])("says it cannot compare when %s", async (_, failures, data) => {
     renderWithSource(<ParityBanner />, { source: fakeSource({ asOf, data, failures }), branch: "main" });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("No CI record to compare with"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Cannot compare with CI"));
   });
 });
 
