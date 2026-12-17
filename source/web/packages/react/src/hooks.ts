@@ -28,9 +28,12 @@ function fromResult<T>(result: Result<T>): Read<T> {
   return result.ok ? { status: "ready", data: result.data, asOf: result.asOf } : { status: "failed", failure: result.failure };
 }
 
-// useAsync runs read whenever source or branch changes and answers its state. A
-// read that settles after the scope changed or the component unmounted is
-// dropped, so a stale answer never replaces a newer one.
+// useAsync runs read whenever the scope changes and answers its state. The
+// provider builds a new scope object on every source or branch change, so a
+// settled answer is current only for the very scope it was read under, never for
+// an equal source and branch reached again. A read that settles after the scope
+// changed or the component unmounted is dropped, so a stale answer never
+// replaces a newer one.
 function useAsync<T>(read: (scope: Scope) => Promise<Result<T>>): Read<T> {
   const scope = useScope();
   const [state, setState] = useState<{ scope: Scope; read: Read<T> } | null>(null);
@@ -43,9 +46,9 @@ function useAsync<T>(read: (scope: Scope) => Promise<Result<T>>): Read<T> {
     return () => {
       live = false;
     };
-    // read is a module-level function per hook, so source and branch are the only inputs.
-  }, [scope.source, scope.branch]);
-  return state !== null && state.scope.source === scope.source && state.scope.branch === scope.branch ? state.read : loading;
+    // read is a module-level function per hook, so the scope is the only input.
+  }, [scope]);
+  return state !== null && state.scope === scope ? state.read : loading;
 }
 
 const readLedger = ({ source, branch }: Scope) => source.ledger(branch);
@@ -63,15 +66,16 @@ export function useRun(): Read<Run> {
 
 // useParity is how the run's ruleset identity stands against the history's
 // latest. A run or a ledger that cannot be read leaves nothing to compare, so
-// it answers no-record as a ready value, never a failure.
+// it answers no-record as a ready value, never a failure, even while the other
+// read is still pending.
 export function useParity(): Exclude<Read<Parity>, { status: "failed" }> {
   const run = useRun();
   const ledger = useLedger();
-  if (run.status === "loading" || ledger.status === "loading") {
-    return loading;
-  }
   if (run.status === "failed" || ledger.status === "failed") {
     return { status: "ready", data: { kind: "no-record" }, asOf: ledger.status === "ready" ? ledger.asOf : run.status === "ready" ? run.asOf : "" };
+  }
+  if (run.status === "loading" || ledger.status === "loading") {
+    return loading;
   }
   return { status: "ready", data: parity(runIdentity(run.data), ledger.data.records), asOf: ledger.asOf };
 }

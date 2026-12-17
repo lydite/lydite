@@ -100,6 +100,12 @@ describe("useParity", () => {
     expect(read).toMatchObject({ status: "ready", data: { kind: "no-record" } });
   });
 
+  it("is no-record while the ledger is pending once the run has failed", async () => {
+    const pending: DataSource = { ...fakeSource({ asOf, data, failures: { run: failures[1] } }), ledger: () => new Promise(() => {}) };
+    renderWithSource(<Show read={useParity} />, { source: pending, branch: "main" });
+    await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toMatchObject({ status: "ready", data: { kind: "no-record" } }));
+  });
+
   it("is loading until both reads settle", async () => {
     let settle: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
     const pending: DataSource = { ...fakeSource({ asOf, data }), run: () => new Promise((resolve) => (settle = resolve)) };
@@ -142,5 +148,28 @@ describe("a changed source", () => {
     await act(async () => settle({ ok: true, data: run(one), asOf }));
     expect(screen.getByRole("status").textContent).toContain('"bbb"');
     expect(screen.getByRole("status").textContent).not.toContain('"aaa"');
+  });
+  it("reads again on returning to an equal source, never showing its first answer", async () => {
+    let current = run(one);
+    let settle: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
+    const a: DataSource = { ...fakeSource({ asOf }), run: () => Promise.resolve({ ok: true, data: current, asOf }) };
+    const b: DataSource = { ...fakeSource({ asOf }), run: () => new Promise((resolve) => (settle = resolve)) };
+    const tree = (source: DataSource) => (
+      <LyditeProvider source={source} branch="main">
+        <Show read={useRun} />
+      </LyditeProvider>
+    );
+    const view = render(tree(a));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain('"aaa"'));
+    view.rerender(tree(b));
+    current = run(other);
+    let reread: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
+    a.run = () => new Promise((resolve) => (reread = resolve));
+    view.rerender(tree(a));
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "loading" });
+    await act(async () => reread({ ok: true, data: current, asOf }));
+    expect(screen.getByRole("status").textContent).toContain('"bbb"');
+    expect(screen.getByRole("status").textContent).not.toContain('"aaa"');
+    settle({ ok: true, data: run(one), asOf });
   });
 });
