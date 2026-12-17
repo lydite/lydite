@@ -6,7 +6,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/github/go-spdx/v2 v2.8.0
 	github.com/google/licensecheck v0.3.1
-	github.com/odvcencio/gotreesitter v0.58.0
+	github.com/odvcencio/gotreesitter v0.59.0
 	go.vipengele.org/cli/core v0.4.0
 	go.vipengele.org/cli/spec v0.3.1
 	go.vipengele.org/filelock v0.1.0
