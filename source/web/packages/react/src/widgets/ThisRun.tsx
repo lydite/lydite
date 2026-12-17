@@ -35,6 +35,10 @@ const verdicts: Record<Verdict, { glyph: string; label: string; accent: string }
 const unknownStatus = (value: string) => ({ glyph: "!", label: `unknown status: ${value}`, accent: attention });
 const unknownVerdict = (value: string) => ({ glyph: "!", label: `unknown verdict: ${value}`, accent: attention });
 
+// A value read off the wire is looked up only among the table's own keys: an inherited
+// Object.prototype member ("constructor", "toString") is not a known entry.
+const lookup = <T,>(table: Record<string, T>, value: string): T | undefined => (Object.hasOwn(table, value) ? table[value] : undefined);
+
 const frame: CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -56,7 +60,7 @@ function Mark({ glyph, accent }: { glyph: string; accent: string }) {
 }
 
 function Row({ row }: { row: RunRow }) {
-  const { glyph, label, accent } = (statuses as Partial<Record<string, (typeof statuses)[Status]>>)[row.status] ?? unknownStatus(row.status);
+  const { glyph, label, accent } = lookup<(typeof statuses)[Status]>(statuses, row.status) ?? unknownStatus(row.status);
   return (
     <li data-status={row.status} style={{ listStyle: "none" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--vpg-space-2)", flexWrap: "wrap" }}>
@@ -98,7 +102,7 @@ function Document({ doc }: { doc: RunDocument }) {
   if (doc.rows === null) {
     return <DidNotRun command={doc.command} />;
   }
-  const { glyph, label, accent } = (verdicts as Partial<Record<string, (typeof verdicts)[Verdict]>>)[doc.verdict] ?? unknownVerdict(doc.verdict);
+  const { glyph, label, accent } = lookup<(typeof verdicts)[Verdict]>(verdicts, doc.verdict) ?? unknownVerdict(doc.verdict);
   const crashed = doc.crashed ?? [];
   return (
     <section aria-label={doc.command} data-command={doc.command} data-verdict={doc.verdict} style={frame}>

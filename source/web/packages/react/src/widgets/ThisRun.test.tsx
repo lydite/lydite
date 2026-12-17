@@ -114,6 +114,16 @@ describe("ThisRun", () => {
     expect(s.textContent).not.toContain("✓");
   });
 
+  it("reads an inherited Object.prototype member as an unrecognised status and verdict", async () => {
+    const row = { status: "constructor", label: "crap(cli)" } as unknown as RunRow;
+    show({ documents: [doc("scan", { verdict: "toString" as unknown as RunDocument["verdict"], rows: [row] })] });
+    const s = await section("scan");
+    expect(s.textContent).toContain("unknown verdict: toString");
+    expect(s.querySelector("li")?.textContent).toContain("unknown status: constructor");
+    expect(s.textContent).toContain("!");
+    expect(s.textContent).not.toContain("✓");
+  });
+
   it("keeps the rows in the order the document has them", async () => {
     const rows: RunRow[] = ["c", "a", "b"].map((label) => ({ status: "pass", label }));
     show({ documents: [doc("scan", { rows })] });
