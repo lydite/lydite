@@ -20,7 +20,7 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   published is its own `private` flag: a package that is not `private` is published, and one that
   is stays internal to the workspace. `@lydite/sdk` and `@lydite/react` are not `private`: the
   workspace resolves their source (`main`/`exports` point at `src/`), and `publishConfig` points at
-  the built `dist/` (`tsc -p tsconfig.build.json`). Nothing releases either yet.
+  the built `dist/` (`tsc -p tsconfig.build.json`). No workflow in this repository publishes either.
 
 Every member is declared as its own `component` in `.lydite/components.yml` (vitest with
 `coverage-v8`; `report`, `react` and `sdk`), and installs once because they all resolve this workspace

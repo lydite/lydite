@@ -124,7 +124,7 @@ source/web/packages/              # the workspace's library packages, one compon
                                   #   sdk/ is @lydite/sdk, the TypeScript types of lydite's published
                                   #   documents, generated from source/cli/schema/v0;
                                   #   react/ is @lydite/react, a provider and hooks over a
-                                  #   DataSource (both publishable, nothing releases them yet)
+                                  #   DataSource (both publishable; no workflow here publishes them)
 source/cloud-services/            # the Workers lydite operates, as one npm workspace and so one
                                   #   component: pr-relay posts the PR comment on a consumer's
                                   #   behalf, oauth-exchange is the dashboard's (see surface.md)
