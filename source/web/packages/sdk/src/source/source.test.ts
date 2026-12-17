@@ -180,10 +180,16 @@ describe("inlineSource", () => {
     });
   }
 
-  it("answers unavailable for a recorded failure kind it does not know", async () => {
+  it("answers malformed unavailable for a recorded failure kind it does not know", async () => {
     const source = inlineSource(host(JSON.stringify({ at: asOf, branches: { main: { failure: { kind: "gone" } } } })));
     const result = await source.ledger("main");
-    expect(result.ok === false && result.failure.kind).toBe("unavailable");
+    expect(result.ok === false && result.failure).toMatchObject({ kind: "unavailable", malformed: true });
+  });
+
+  it("never reads malformed off a failure the report recorded", async () => {
+    const recorded = { kind: "unavailable", detail: "refs/heads/lydite is not a valid ref", malformed: true };
+    const source = inlineSource(host(JSON.stringify({ at: asOf, branches: { main: { failure: recorded } } })));
+    expect(await source.ledger("main")).toEqual({ ok: false, failure: { kind: "unavailable", detail: "refs/heads/lydite is not a valid ref" } });
   });
 
   it("answers unavailable for a rate limit that names no retry time", async () => {
@@ -192,16 +198,16 @@ describe("inlineSource", () => {
     expect(result.ok === false && result.failure.kind).toBe("unavailable");
   });
 
-  it("answers unavailable from every read when the element is not JSON", async () => {
+  it("answers malformed unavailable from every read when the element is not JSON", async () => {
     for (const result of await every(inlineSource(host("{not json")), "main")) {
-      expect(result.ok === false && result.failure.kind).toBe("unavailable");
+      expect(result.ok === false && result.failure).toMatchObject({ kind: "unavailable", malformed: true });
     }
   });
 
-  it("answers unavailable when the data carries no valid at", async () => {
+  it("answers malformed unavailable when the data carries no valid at", async () => {
     for (const text of [JSON.stringify({ run: {} }), JSON.stringify({ at: "yesterday" }), "[]"]) {
       const result = await inlineSource(host(text)).run();
-      expect(result.ok === false && result.failure.kind).toBe("unavailable");
+      expect(result.ok === false && result.failure).toMatchObject({ kind: "unavailable", malformed: true });
     }
   });
 
@@ -219,14 +225,26 @@ describe("inlineSource", () => {
     { name: "a run whose document holds a row that is not an object", read: "run", data: { run: { documents: [{ command: "test", rows: [null] }] } } },
     { name: "a run whose measurements are not an object", read: "run", data: { run: { measurements: [] } } },
     { name: "a run whose mutants are not an object", read: "run", data: { run: { mutants: "none" } } },
-  ] as const)("answers unavailable, never throwing, for $name", async ({ read, data }) => {
+    { name: "a run whose document has no rows", read: "run", data: { run: { documents: [{ command: "test" }] } } },
+    { name: "a run whose row detail is a string", read: "run", data: { run: { documents: [{ command: "test", rows: [{ status: "pass", detail: "one line" }] }] } } },
+    { name: "a run whose row detail holds a number", read: "run", data: { run: { documents: [{ command: "test", rows: [{ status: "pass", detail: [1] }] }] } } },
+    { name: "a run whose document crashed is a string", read: "run", data: { run: { documents: [{ command: "scan", rows: [], crashed: "gosec" }] } } },
+    { name: "a run whose document crashed holds a string", read: "run", data: { run: { documents: [{ command: "scan", rows: [], crashed: ["gosec"] }] } } },
+  ] as const)("answers malformed unavailable, never throwing, for $name", async ({ read, data }) => {
     const source = inlineSource(host(JSON.stringify({ at: asOf, ...data })));
     const result = await (read === "run" ? source.run() : source[read]("main"));
-    expect(result.ok === false && result.failure.kind).toBe("unavailable");
+    expect(result.ok === false && result.failure).toMatchObject({ kind: "unavailable", malformed: true });
   });
 
   it("answers a run carrying fields and statuses it does not know", async () => {
-    const run = { commit: "bbb", extra: 1, documents: [{ command: "test", verdict: "odd", rows: [{ status: "new" }] }, { command: "scan", rows: null }] };
+    const run = {
+      commit: "bbb",
+      extra: 1,
+      documents: [
+        { command: "test", verdict: "odd", rows: [{ status: "new", detail: ["why"] }], crashed: [{ gate: "gosec" }] },
+        { command: "scan", rows: null },
+      ],
+    };
     expect(await inlineSource({ at: asOf, run } as unknown as InlineData).run()).toEqual({ ok: true, data: run, asOf });
   });
 
@@ -237,6 +255,6 @@ describe("inlineSource", () => {
       },
     };
     const source = inlineSource({ at: asOf, branches: { main } });
-    expect(await source.ledger("main")).toEqual({ ok: false, failure: { kind: "unavailable", detail: "Error: unreadable" } });
+    expect(await source.ledger("main")).toEqual({ ok: false, failure: { kind: "unavailable", detail: "Error: unreadable", malformed: true } });
   });
 });

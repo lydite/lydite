@@ -49,9 +49,10 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
 
 // isRun holds for a run whose fields a widget reads are the shape it reads
 // them as: a commit is a string, measurements and mutants are objects, and
-// documents is a list of objects whose rows are a list of objects or null.
-// A field it does not name, or a status or verdict it does not know, is left
-// for a widget to handle.
+// documents is a list of objects, each of whose rows is null or a list of
+// objects whose detail, when present, is a list of strings, and whose crashed,
+// when present, is a list of objects. A field it does not name, or a status or
+// verdict it does not know, is left for a widget to handle.
 function isRun(value: unknown): value is Run {
   if (!isObject(value)) {
     return false;
@@ -61,10 +62,23 @@ function isRun(value: unknown): value is Run {
     (commit === undefined || typeof commit === "string") &&
     (measurements === undefined || isObject(measurements)) &&
     (mutants === undefined || isObject(mutants)) &&
-    (documents === undefined ||
-      (Array.isArray(documents) &&
-        documents.every((d) => isObject(d) && (d.rows === undefined || d.rows === null || (Array.isArray(d.rows) && d.rows.every(isObject))))))
+    (documents === undefined || (Array.isArray(documents) && documents.every(isDocument)))
   );
+}
+
+function isDocument(value: unknown): boolean {
+  if (!isObject(value)) {
+    return false;
+  }
+  const { rows, crashed } = value;
+  return (
+    (crashed === undefined || (Array.isArray(crashed) && crashed.every(isObject))) &&
+    (rows === null || (Array.isArray(rows) && rows.every(isRow)))
+  );
+}
+
+function isRow(value: unknown): boolean {
+  return isObject(value) && (value.detail === undefined || (Array.isArray(value.detail) && value.detail.every((line) => typeof line === "string")));
 }
 
 function isHost(from: InlineData | ElementHost): from is ElementHost {
@@ -84,18 +98,21 @@ function read(from: InlineData | ElementHost): { data: InlineData } | { failure:
     try {
       value = JSON.parse(text);
     } catch (err) {
-      return { failure: { kind: "unavailable", detail: `#${InlineElementId} is not JSON: ${String(err)}` } };
+      return { failure: { kind: "unavailable", detail: `#${InlineElementId} is not JSON: ${String(err)}`, malformed: true } };
     }
   }
   if (!isObject(value) || typeof value.at !== "string" || parseInstant(value.at) === undefined) {
-    return { failure: { kind: "unavailable", detail: `#${InlineElementId} carries no valid "at"` } };
+    return { failure: { kind: "unavailable", detail: `#${InlineElementId} carries no valid "at"`, malformed: true } };
   }
   return { data: value as unknown as InlineData };
 }
 
 // validFailure answers a failure the report recorded when it is one this
-// package knows, and unavailable otherwise, so a widget's switch over kind
-// never meets a kind it was not compiled against.
+// package knows, and a malformed unavailable otherwise, so a widget's switch
+// over kind never meets a kind it was not compiled against. A recorded
+// failure is rebuilt from its kind and its known fields only: malformed is
+// this reader's judgement of its own data, never something the report's
+// producer records.
 function validFailure(failure: unknown): Failure {
   if (isObject(failure)) {
     switch (failure.kind) {
@@ -111,7 +128,7 @@ function validFailure(failure: unknown): Failure {
         return typeof failure.detail === "string" ? { kind: "unavailable", detail: failure.detail } : { kind: "unavailable" };
     }
   }
-  return { kind: "unavailable", detail: "the report recorded a failure this reader does not know" };
+  return { kind: "unavailable", detail: "the report recorded a failure this reader does not know", malformed: true };
 }
 
 // FailureBox carries a recorded failure through a section read, so it cannot
@@ -125,7 +142,7 @@ class FailureBox {
 // parsed, so a section is checked before use: a null ledger handed to history
 // throws rather than answering a failure.
 function unavailable(detail: string): FailureBox {
-  return new FailureBox({ kind: "unavailable", detail });
+  return new FailureBox({ kind: "unavailable", detail, malformed: true });
 }
 
 // inlineSource reads the data `lydite report` inlined: from the element with
@@ -157,7 +174,7 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     try {
       value = pick(parsed.data);
     } catch (err) {
-      return Promise.resolve({ ok: false, failure: { kind: "unavailable", detail: String(err) } });
+      return Promise.resolve({ ok: false, failure: { kind: "unavailable", detail: String(err), malformed: true } });
     }
     if (value === undefined) {
       return Promise.resolve({ ok: false, failure: { kind: "no-history" } });

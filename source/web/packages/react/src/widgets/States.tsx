@@ -43,12 +43,6 @@ const line = (text: ReactNode) => (
   </Typography>
 );
 
-// isMalformed recognises the details the inline source gives a section whose
-// embedded value is not the shape its reader expects ("... is not a list of
-// records", "... is not JSON", "... carries no valid ..."): data fetching
-// cannot repair those, only regenerating the report can.
-const isMalformed = (detail: string | undefined) => detail !== undefined && /\b(?:is not|carries no valid)\b/.test(detail);
-
 function FailurePanel({ failure }: { failure: Failure }) {
   switch (failure.kind) {
     case "no-history":
@@ -67,7 +61,7 @@ function FailurePanel({ failure }: { failure: Failure }) {
       return (
         <StatePanel state="not-fetched" title="History not available" role="alert" accent="var(--vpg-status-med)">
           {line(`The history could not be read${failure.detail === undefined ? "" : `: ${failure.detail}`}.`)}
-          {isMalformed(failure.detail) ? (
+          {failure.malformed === true ? (
             line("The report's own data is malformed: regenerate the report.")
           ) : (
             <>

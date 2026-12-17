@@ -63,6 +63,20 @@ describe("LedgerState", () => {
     expect(screen.queryByTestId("chart")).toBeNull();
   });
 
+  it("gives fetch advice for an unavailable failure not marked malformed, whatever its detail says", async () => {
+    failing({ kind: "unavailable", detail: "refs/heads/lydite is not a valid ref" });
+    const panel = await waitFor(() => {
+      const el = document.querySelector("[data-state]");
+      expect(el).not.toBeNull();
+      expect(el?.getAttribute("data-state")).not.toBe("loading");
+      return el as HTMLElement;
+    });
+    const text = panel.textContent ?? "";
+    expect(text).toContain("is not a valid ref");
+    expect(text).toContain("git fetch origin lydite");
+    expect(text).not.toContain("regenerate the report");
+  });
+
   it("tells a reader to regenerate a report whose inline ledger is malformed, with no fetch advice", async () => {
     show(inlineSource({ at: asOf, branch: "main", branches: { main: { ledger: null as unknown as LedgerRecord[] } } }));
     const panel = await waitFor(() => {
