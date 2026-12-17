@@ -60,7 +60,7 @@ export function ParityBanner() {
     case "no-record":
       return (
         <Banner accent="var(--vpg-border)" glyph="→" data-parity="no-record">
-          <strong>Cannot compare with CI</strong> — no ruleset identity could be compared: the run carries none, or the base branch's record has none.
+          <strong>Cannot compare with CI</strong> — no ruleset identity could be compared: the run or the base branch's history could not be read, or one of them carries none.
         </Banner>
       );
   }

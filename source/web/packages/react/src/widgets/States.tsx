@@ -43,6 +43,12 @@ const line = (text: ReactNode) => (
   </Typography>
 );
 
+// isMalformed recognises the details the inline source gives a section whose
+// embedded value is not the shape its reader expects ("... is not a list of
+// records", "... is not JSON", "... carries no valid ..."): data fetching
+// cannot repair those, only regenerating the report can.
+const isMalformed = (detail: string | undefined) => detail !== undefined && /\b(?:is not|carries no valid)\b/.test(detail);
+
 function FailurePanel({ failure }: { failure: Failure }) {
   switch (failure.kind) {
     case "no-history":
@@ -59,14 +65,21 @@ function FailurePanel({ failure }: { failure: Failure }) {
       );
     case "unavailable":
       return (
-        <StatePanel state="not-fetched" title="History not available locally" role="alert" accent="var(--vpg-status-med)">
-          {line(
+        <StatePanel state="not-fetched" title="History not available" role="alert" accent="var(--vpg-status-med)">
+          {line(`The history could not be read${failure.detail === undefined ? "" : `: ${failure.detail}`}.`)}
+          {isMalformed(failure.detail) ? (
+            line("The report's own data is malformed: regenerate the report.")
+          ) : (
             <>
-              The <code>lydite</code> branch could not be read in this checkout{failure.detail === undefined ? "" : `: ${failure.detail}`}.
-            </>,
+              {line(
+                <>
+                  If the <code>lydite</code> branch is missing from this checkout, fetch it:
+                </>,
+              )}
+              {command("git fetch origin lydite")}
+              {line("The report never fetches on its own: it reads only what is already on disk.")}
+            </>
           )}
-          {command("git fetch origin lydite")}
-          {line("The report never fetches on its own: it reads only what is already on disk.")}
         </StatePanel>
       );
     case "no-access":
@@ -118,13 +131,21 @@ function Gaps({ history }: { history: History }) {
   );
 }
 
-// EmptyLedger is a ledger that was read and holds no records for its branch.
-// The branch exists, so it is not the no-history failure.
+// EmptyLedger is a ledger that yielded no records for its branch. The branch
+// exists, so it is not the no-history failure. Only a ledger with no skipped
+// lines is known to be empty; otherwise its records may be among the lines that
+// would not parse.
 function EmptyLedger({ history }: { history: History }) {
+  if (history.skipped > 0) {
+    return (
+      <StatePanel state="empty" title={`No readable records for ${history.branch}`}>
+        {line(`No records could be read: ${history.skipped} ledger ${history.skipped === 1 ? "line" : "lines"} would not parse. No chart is drawn: a blank chart would read as "nothing happened".`)}
+      </StatePanel>
+    );
+  }
   return (
     <StatePanel state="empty" title={`No records for ${history.branch} yet`}>
       {line("The ledger was read, and it holds no entries or gaps for this branch. No chart is drawn: a blank chart would read as \"nothing happened\".")}
-      {history.skipped > 0 && line(`${history.skipped} ledger ${history.skipped === 1 ? "line" : "lines"} could not be read.`)}
     </StatePanel>
   );
 }

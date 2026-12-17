@@ -40,6 +40,7 @@ describe("ParityBanner", () => {
   ])("says it cannot compare when %s", async (_, failures, data) => {
     renderWithSource(<ParityBanner />, { source: fakeSource({ asOf, data, failures }), branch: "main" });
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Cannot compare with CI"));
+    expect(screen.getByRole("status").textContent).toContain("the run or the base branch's history could not be read, or one of them carries none");
   });
 });
 

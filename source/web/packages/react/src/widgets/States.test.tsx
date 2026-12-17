@@ -1,4 +1,4 @@
-import { fakeSource, type Failure, history, type Record as LedgerRecord } from "@lydite/sdk";
+import { fakeSource, type Failure, history, inlineSource, type Record as LedgerRecord } from "@lydite/sdk";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { GateDidNotRun, LedgerState } from "../index.ts";
@@ -22,7 +22,7 @@ describe("LedgerState", () => {
 
   it.each([
     [{ kind: "no-history" }, "No history yet", ["lydite test record"]],
-    [{ kind: "unavailable", detail: "no such ref" }, "History not available locally", ["git fetch origin lydite", "no such ref"]],
+    [{ kind: "unavailable", detail: "no such ref" }, "History not available", ["git fetch origin lydite", "no such ref"]],
     [{ kind: "no-access" }, "not available to this viewer", ["credentials"]],
     [{ kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" }, "rate limited", ["2026-12-01T11:00:00Z"]],
   ] as [Failure, string, string[]][])("explains a %j failure and draws no chart", async (failure, title, parts) => {
@@ -49,14 +49,33 @@ describe("LedgerState", () => {
       return el as HTMLElement;
     });
     const text = panel.textContent ?? "";
-    expect(text).toContain("No records for main yet");
     expect(text).not.toContain("no lydite branch");
     expect(text).not.toContain("No history yet");
-    expect(text.includes("could not be read")).toBe(skipped > 0);
     if (skipped > 0) {
-      expect(text).toContain(`${skipped} ledger lines could not be read`);
+      expect(text).toContain("No readable records for main");
+      expect(text).toContain(`No records could be read: ${skipped} ledger lines would not parse`);
+      expect(text).not.toContain("holds no entries or gaps");
+    } else {
+      expect(text).toContain("No records for main yet");
+      expect(text).toContain("holds no entries or gaps");
+      expect(text).not.toContain("would not parse");
     }
     expect(screen.queryByTestId("chart")).toBeNull();
+  });
+
+  it("tells a reader to regenerate a report whose inline ledger is malformed, with no fetch advice", async () => {
+    show(inlineSource({ at: asOf, branch: "main", branches: { main: { ledger: null as unknown as LedgerRecord[] } } }));
+    const panel = await waitFor(() => {
+      const el = document.querySelector("[data-state]");
+      expect(el).not.toBeNull();
+      expect(el?.getAttribute("data-state")).not.toBe("loading");
+      return el as HTMLElement;
+    });
+    const text = panel.textContent ?? "";
+    expect(text).toContain("The history could not be read");
+    expect(text).toContain("is not a list of records");
+    expect(text).toContain("regenerate the report");
+    expect(text).not.toContain("git fetch");
   });
 
   it("names a gap's width, commit and reason beside the children", async () => {
