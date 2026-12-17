@@ -54,7 +54,11 @@ components:
     runner: vitest
     # No args, for the reason cloud-services declares none. The package imports
     # the sdk's types from source, so a change to the sdk invalidates this suite.
+    # The widgets' commands.test.ts reads the publish stage's build.go and the
+    # published JSON Schema, which live outside dir; a change to either
+    # invalidates it.
     depends_on: [sdk]
+    watch: ["source/cli/internal/stages/publish/build.go", "source/cli/schema/**"]
 
   - name: sdk
     dir: source/web/packages/sdk
