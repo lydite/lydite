@@ -1,5 +1,5 @@
 import { type DataSource, type Failure, fakeSource, history, type Identity, type Record as LedgerRecord, type Run } from "@lydite/sdk";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LyditeProvider, useBranch, useLedger, useParity, useRun, useSource } from "./index.ts";
 import { renderWithSource } from "./testing.tsx";
@@ -100,10 +100,14 @@ describe("useParity", () => {
     expect(read).toMatchObject({ status: "ready", data: { kind: "no-record" } });
   });
 
-  it("is loading until both reads settle", () => {
-    const never: DataSource = { ...fakeSource({ asOf, data }), run: () => new Promise(() => {}) };
-    renderWithSource(<Show read={useParity} />, { source: never, branch: "main" });
+  it("is loading until both reads settle", async () => {
+    let settle: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
+    const pending: DataSource = { ...fakeSource({ asOf, data }), run: () => new Promise((resolve) => (settle = resolve)) };
+    renderWithSource(<Show read={useParity} />, { source: pending, branch: "main" });
+    await act(async () => {});
     expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "loading" });
+    await act(async () => settle({ ok: true, data: run(one), asOf }));
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "ready", data: { kind: "matches" }, asOf });
   });
 });
 
@@ -123,12 +127,20 @@ describe("a changed source", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain('"bbb"'));
   });
 
-  it("drops a read that settles after unmount", async () => {
+  it("keeps the newer source's answer when an older read settles late", async () => {
     let settle: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
-    const slow: DataSource = { ...fakeSource({ asOf }), run: () => new Promise((resolve) => (settle = resolve)) };
-    const view = renderWithSource(<Show read={useRun} />, { source: slow, branch: "main" });
-    view.unmount();
-    settle({ ok: true, data: {}, asOf });
-    await Promise.resolve();
+    const a: DataSource = { ...fakeSource({ asOf }), run: () => new Promise((resolve) => (settle = resolve)) };
+    const b = fakeSource({ asOf, data: { run: run(other) } });
+    const tree = (source: DataSource) => (
+      <LyditeProvider source={source} branch="main">
+        <Show read={useRun} />
+      </LyditeProvider>
+    );
+    const view = render(tree(a));
+    view.rerender(tree(b));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain('"bbb"'));
+    await act(async () => settle({ ok: true, data: run(one), asOf }));
+    expect(screen.getByRole("status").textContent).toContain('"bbb"');
+    expect(screen.getByRole("status").textContent).not.toContain('"aaa"');
   });
 });
