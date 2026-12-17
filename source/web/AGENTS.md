@@ -37,16 +37,18 @@ Read, before changing:
   provisions.
 - [`ci.md`](../../agentic/references/ci.md) — `web-bundle.yml`, which checks the committed bundle.
 
-The Report builds to one self-contained `report/dist/index.html`, its script, styles and data
+The Report builds to one `report/dist/index.html`, its script, styles and data
 inlined, and that bundle is committed and guarded by `scripts/bundle-hash.sh`
 and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
 `inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
 `package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm-workspace.yaml`'s `packages:` globs name (read from the file, never by running pnpm), its
 `package.json`, `src/**`, `index.html`, `vite.config.ts` and `tsconfig.build.json` where present — so an edit under any
 package's `src/`, a test included, needs a rebuild and a re-record. Every mode also refuses a `dist/`
-that is not one self-contained page: a file other than `index.html`, an `index.html` over 1 MiB, or
-a script, link or image pointing at another file or a URL. `scripts/bundle-hash.test.sh` exercises
-each refusal and `web-bundle.yml` runs it. The dist digest covers every
+holding a file other than `index.html`, an `index.html` over 1 MiB, or a `<script src>`,
+`<link href>` or `<img src>` outside inline script and style bodies that points at another file or
+a URL. It does not read CSS `url()` or `@import`, `style` attributes, or the `src` or `srcset` of
+any other element, so the reviewer owns those in the `dist/` diff. `scripts/bundle-hash.test.sh`
+exercises each refusal and `web-bundle.yml` runs it. The dist digest covers every
 file under `report/dist/`, so `dist/` changes only by rebuilding: a hand edit not re-recorded fails
 `--check`, and CI's `--check-against` also rejects a recorded dist digest that moved while the
 inputs digest did not. When the inputs changed too, nothing verifies that `dist/` is what they

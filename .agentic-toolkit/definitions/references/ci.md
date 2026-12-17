@@ -21,9 +21,11 @@ merge on.
 `source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
 one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts` and
 `tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
-ship. `dist/` is one self-contained `index.html` with its data inlined, and every mode refuses
-anything else: another file, an `index.html` over 1 MiB, or a script, link or image pointing at
-another file or a URL. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
+ship. Every mode refuses a `dist/` holding another file than `index.html`, an `index.html` over
+1 MiB, or a `<script src>`, `<link href>` or `<img src>` outside inline script and style bodies
+that points at another file or a URL. It does not read CSS `url()` or `@import`, `style`
+attributes, or the `src` or `srcset` of any other element, so the reviewer owns those in the
+`dist/` diff. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
 it first. `source/web/scripts/bundle-hash.sh --check` recomputes both
 and fails when either differs from its recorded one — an input changed without a rebuild, or
 `dist/` changed without a re-record — and requires `dist/index.html` to exist. A hand edit to the

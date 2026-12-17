@@ -12,13 +12,13 @@
 #                  and vite.config.ts where present
 #   dist <hex>     over every file under report/dist/, the bytes that ship
 #
-# The bundle is one self-contained page, and --write, --check and
-# --check-against each refuse a report/dist/ that is not: index.html is the only
-# entry, it is at most 1 MiB, and it names no other file or URL through a
-# <script src>, <link href> or <img src> (a data: URI or an in-page # reference
-# is fine, and so is an inline script or style). The Go binary embeds that one
-# file and the page must open offline, so a second asset or an external
-# reference ships a dashboard that is broken or reaches off its own origin.
+# --write, --check and --check-against each refuse a report/dist/ unless
+# index.html is the only entry, it is at most 1 MiB, and it names no other file
+# or URL through a <script src>, <link href> or <img src> (a data: URI or an
+# in-page # reference is fine, and so is an inline script or style body). The
+# Go binary embeds that one file. The guard does not read CSS url() or @import,
+# style attributes, or the src or srcset of any other element, so the reviewer
+# owns those in the dist/ diff.
 #
 # The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
 # name, never a list kept here: a package added under a workspace glob is an
@@ -170,7 +170,8 @@ compute_inputs() {
 # external_refs prints every <script src>, <link href> and <img src> in the
 # HTML file $1 whose target is neither a data: URI nor an in-page # reference.
 # Inline script and style bodies are dropped first, so a bundled library's own
-# markup strings are not read as the page's.
+# markup strings are not read as the page's. Nothing else is read: CSS url()
+# and @import, style attributes and other elements' src or srcset pass.
 external_refs() {
   perl -0777 -ne '
     s{(<script\b[^>]*>).*?</script>}{$1}gis;
@@ -195,7 +196,7 @@ compute_dist() {
   fi
   extra="$(find "$dist" -mindepth 1 ! -path "$dist/index.html")"
   if [ -n "$extra" ]; then
-    echo "bundle-hash: source/web/$dist holds more than index.html; the bundle is one self-contained page:" >&2
+    echo "bundle-hash: source/web/$dist holds more than index.html; the bundle is the single index.html:" >&2
     echo "$extra" >&2
     return 1
   fi
@@ -206,7 +207,7 @@ compute_dist() {
   fi
   refs="$(external_refs "$dist/index.html")"
   if [ -n "$refs" ]; then
-    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself, so it cannot open offline:" >&2
+    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself:" >&2
     echo "$refs" >&2
     return 1
   fi
