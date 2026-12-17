@@ -17,7 +17,7 @@ repository is a plain consumer of it (ADR 0051).
 `ci-test.yml` keeps the plain `go build` and `go test -race`, which is what `ci-gate` blocks a
 merge on.
 
-**`web-bundle.yml` guards the committed dashboard bundle, outside the gt pipeline.**
+**`web-bundle.yml` guards the committed Report bundle, outside the gt pipeline.**
 `source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
 one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts`,
 `tsconfig.json` and `tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
@@ -48,8 +48,10 @@ something the bundle is built from. When the inputs changed too, nothing verifie
 what they produce — that needs a rebuild, which ADR 0010 rules out — so the reviewer owns the
 `dist/` diff whenever it moves. A merge-base with no `bundle.sha256`, or one recording no
 `dist` digest, has nothing to compare against, and that comparison is skipped with a message
-saying so. On `push` to `main` it runs `--check`. None of it needs Node, since `dist/` is
-committed so `go build` never does, nor rebuilds the bundle, so nothing depends on Vite being
+saying so. On `push` to `main` it runs `--check`. `--write` and `--check` also tie `source/cli/internal/reportbundle/index.html`, the copy the binary
+embeds, to `dist/index.html`. The blocking guard for that copy is `reportbundle`'s Go test, which
+`ci-test.yml` runs, since this workflow is not in `ci-gate`'s `needs` (ADR 0088). None of it needs
+Node, since `dist/` is committed so `go build` never does, nor rebuilds the bundle, so nothing depends on Vite being
 byte-reproducible (ADR 0010). It triggers on `pull_request` and on
 `push` to `main`, both path-filtered to `source/web/**` and the workflow itself. It is not a gt
 stage, so it reports a check of its own and is not in `ci-gate`'s `needs`: a red result is

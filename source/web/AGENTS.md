@@ -7,8 +7,7 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   `<Vipengele>` from `@vipengele/react` (wrapper `report/src/theme/LyditeRoot.tsx`), builds on
   `@vipengele/react-ui`, and takes its dark-only tokens from `docs/design/tokens.md`
   (`report/src/theme/tokens.ts`, `theme.ts`). Geist and JetBrains Mono are self-hosted through
-  `@fontsource-variable/*`. `report/src/ledger/` and `report/src/auth/` are reserved for the
-  browser ledger reader. It is private and never published; its build is `report/dist/`.
+  `@fontsource-variable/*`. It is private and never published; its build is `report/dist/`.
 - `packages/` — libraries the Report renders through, one directory per package, each with its own
   `package.json`, `src/` and suite. A package added there joins the
   workspace and the bundle guard's inputs without any list being edited. `sdk/` is
@@ -31,14 +30,15 @@ Read, before changing:
 - [`design.md`](../../agentic/references/design.md) — the brand and tokens the UI follows.
 - [`components.md`](../../agentic/references/components.md) — how the workspace's components are declared,
   installed (through `nodedeps`) and gated.
-- [`quality-history.md`](../../agentic/references/quality-history.md) — the ledger the dashboard
-  reads.
+- [`quality-history.md`](../../agentic/references/quality-history.md) — the ledger the Report
+  shows.
 - [`toolchains.md`](../../agentic/references/toolchains.md) — the Node and pnpm runtimes lydite
   provisions.
 - [`ci.md`](../../agentic/references/ci.md) — `web-bundle.yml`, which checks the committed bundle.
 
 The Report builds to one `report/dist/index.html`, its script, styles and data
-inlined, and that bundle is committed and guarded by `scripts/bundle-hash.sh`
+inlined, and that bundle is committed, embedded in the binary by `lydite report` through
+`source/cli/internal/reportbundle` ([ADR 0088](../../docs/adr/0088-the-report-bundle-is-embedded-as-a-committed-copy.md)), and guarded by `scripts/bundle-hash.sh`
 and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
 `inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
 `package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm-workspace.yaml`'s `packages:` globs name (read from the file, never by running pnpm), its
@@ -68,7 +68,7 @@ pnpm install --frozen-lockfile  # from source/web: one install for every package
 pnpm -r test                    # vitest run in each package
 pnpm -r typecheck               # tsc --noEmit in each package
 pnpm --filter @lydite/report build  # writes report/dist/
-scripts/bundle-hash.sh --write  # re-record both digests in bundle.sha256 after a build
+scripts/bundle-hash.sh --write  # re-record both digests in bundle.sha256 and refresh the embedded copy after a build
 scripts/bundle-hash.sh --check  # fail unless both recorded digests match; CI on main
 scripts/bundle-hash.sh --check-against origin/main  # --check, then fail if dist moved alone; CI on a PR
 ```
