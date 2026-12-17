@@ -2,8 +2,11 @@ package reviewflow
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
+
+	"lydite/lydite/internal/reviewdecision"
 )
 
 // Every binding in the declaration is checked by Build, so a flow that builds
@@ -58,5 +61,18 @@ func TestCompareParamsSupplyExactlyTheInputsTheFlowReads(t *testing.T) {
 	got := (CompareParams{}).Inputs()
 	if w, g := slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)); !slices.Equal(w, g) {
 		t.Fatalf("the flow reads %v, and CompareParams supplies %v", w, g)
+	}
+}
+
+// The decision reads its tag resolver from an input, so a SHA-pinned action is
+// resolved through whatever the caller binds rather than through nothing.
+func TestTheReviewFlowReadsATagResolver(t *testing.T) {
+	f, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	want := reflect.TypeFor[reviewdecision.TagResolver]()
+	if got := f.Inputs()[InputTags]; got != want {
+		t.Errorf("input %q is read as %v, want %v", InputTags, got, want)
 	}
 }

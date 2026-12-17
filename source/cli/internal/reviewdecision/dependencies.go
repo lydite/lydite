@@ -3,9 +3,13 @@ package reviewdecision
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
+	"time"
 
 	"lydite/lydite/internal/depdelta"
+	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
 )
 
@@ -23,7 +27,33 @@ type ManifestDelta struct {
 	Delta depdelta.Delta
 	// Unmeasured is what stopped the comparison, empty when it stands.
 	Unmeasured string
+	// UsesOnly is true exactly when the manifest is a GitHub Actions workflow
+	// or action metadata file that measured, exists at both sides, and changed
+	// nothing but its `uses:` references: every changed line is a `uses:`
+	// line (its trailing version comment included), replaced one for one by a
+	// line naming the same action under the same indentation, no action is
+	// added or removed, and every moved reference resolved to a verified
+	// version that moved by a patch or a minor. False for every other
+	// manifest.
+	UsesOnly bool
+	// NotVersionOnly is why an edit to a `package.json`, `Cargo.toml` or
+	// `pyproject.toml` is not provably version-only, and empty when it is and
+	// for every other manifest. It fails the versions condition and nothing
+	// else: it is no disqualification and no fingerprint input, so a change
+	// editing one for any other reason — the package's own version, a script —
+	// is referred or exempted on everything else it does, as though the
+	// manifest had not been read.
+	NotVersionOnly string
 }
+
+// tagResolutionBudget bounds every tag resolution one measureDependencies call
+// makes, together, and nothing else it does. Each lookup is bounded on its own,
+// but the files resolve one after another, so a server that answers slowly would
+// otherwise cost the per-call bound once per distinct (repository, tag) pair. The
+// git reads stay outside it: a read cut short by a spent budget would be one more
+// manifest unmeasured for a reason the manifest has nothing to do with. A var so
+// a test can shrink it.
+var tagResolutionBudget = 2 * time.Minute
 
 // measureDependencies compares the packages every dependency manifest the
 // change touches pins at the merge-base against the ones it pins at HEAD.
@@ -37,8 +67,17 @@ type ManifestDelta struct {
 // in two places — the disqualifier, and whether a conditional exemption's
 // versions all moved a little — and one manifest read twice is two answers to
 // one question.
-func measureDependencies(ctx context.Context, dir, base string, paths []string) []ManifestDelta {
+//
+// tags resolves the tag a SHA-pinned action's comment names, and is nil where
+// nothing can: every such pin is then unmeasured. Once tagResolutionBudget is
+// spent every later tag lookup fails, so its pin is unmeasured too; every git
+// read runs under ctx alone and is never bounded by the budget.
+func measureDependencies(ctx context.Context, dir, base string, paths []string, tags TagResolver) []ManifestDelta {
+	tctx, cancel := context.WithTimeout(ctx, tagResolutionBudget)
+	defer cancel()
+	resolve := tagResolver(tctx, tags)
 	var out []ManifestDelta
+	var declaring []int
 	seen := map[string]bool{}
 	for _, p := range paths {
 		m := depdelta.Detect(p)
@@ -49,8 +88,15 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string) 
 		}
 		seen[p] = true
 
-		if !m.Readable() {
-			out = append(out, ManifestDelta{Path: p, Unmeasured: fmt.Sprintf("no dependency reader for %s", m.Ecosystem())})
+		if m == depdelta.ManifestActions {
+			out = append(out, measureActions(ctx, dir, base, p, resolve))
+			continue
+		}
+		// A declaring manifest is measured once every lockfile is, since its
+		// moves are checked against what those lockfiles measured.
+		if m.Declares() {
+			declaring = append(declaring, len(out))
+			out = append(out, ManifestDelta{Path: p})
 			continue
 		}
 		baseSet, err := dependenciesAt(ctx, dir, base, p, m, short(base))
@@ -65,7 +111,161 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string) 
 		}
 		out = append(out, ManifestDelta{Path: p, Delta: depdelta.Compare(baseSet, headSet)})
 	}
+	for _, i := range declaring {
+		out[i] = measureDeclared(ctx, dir, base, out[i].Path, out)
+	}
 	return out
+}
+
+// lockfilesFor is every lockfile that resolves the requirements a declaring
+// manifest states.
+var lockfilesFor = map[depdelta.Manifest][]depdelta.Manifest{
+	depdelta.ManifestPackageJSON: {depdelta.ManifestNPMLock, depdelta.ManifestPnpmLock, depdelta.ManifestYarnLock},
+	depdelta.ManifestCargoToml:   {depdelta.ManifestCargoLock},
+	depdelta.ManifestPyproject:   {depdelta.ManifestPoetryLock, depdelta.ManifestUvLock},
+}
+
+// measureDeclared compares the requirements one `package.json`, `Cargo.toml`
+// or `pyproject.toml` declares at the merge-base against the ones it declares
+// at HEAD, given every lockfile measured already.
+//
+// A version-only edit is held to the lockfile that resolves it, when the base
+// has one: the nearest directory, from the manifest's own up to the
+// repository root, holding a lockfile of its ecosystem at the base, and every
+// such lockfile there. Each must be edited by the change, measured, and move
+// every package whose requirement moved to versions that requirement admits. A
+// requirement moving with no
+// resolution moving beside it says nothing about what installs, and the
+// versions condition is about what installs.
+func measureDeclared(ctx context.Context, dir, base, p string, measured []ManifestDelta) ManifestDelta {
+	var sides [2][]byte
+	for i, rev := range []string{base, "HEAD"} {
+		content, present, err := showAtRevision(ctx, dir, rev, p)
+		if err != nil {
+			return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+		}
+		if !present {
+			return ManifestDelta{Path: p, NotVersionOnly: "is not present at both sides"}
+		}
+		sides[i] = content
+	}
+	m := depdelta.Detect(p)
+	delta, err := depdelta.CompareDeclared(m, sides[0], sides[1])
+	if err != nil {
+		return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+	}
+	if len(delta.Changed) == 0 {
+		return ManifestDelta{Path: p, Delta: delta}
+	}
+	for d := path.Dir(p); ; d = path.Dir(d) {
+		var found bool
+		for _, lock := range lockfilesFor[m] {
+			lp := path.Join(d, string(lock))
+			present, err := existsAtRevision(ctx, dir, base, lp)
+			if err != nil {
+				return ManifestDelta{Path: p, NotVersionOnly: err.Error()}
+			}
+			if !present {
+				continue
+			}
+			found = true
+			if reason := resolvedBy(delta, lp, measured); reason != "" {
+				return ManifestDelta{Path: p, NotVersionOnly: reason}
+			}
+		}
+		if found || d == "." {
+			break
+		}
+	}
+	return ManifestDelta{Path: p, Delta: delta}
+}
+
+// resolvedBy is why the lockfile at lp does not account for every package
+// delta moved, and empty when it does: it moves each of them, and every
+// version it pins one at is admitted by every requirement HEAD declares for
+// it. A lockfile moving a package to a version its new requirement refuses
+// resolves something other than what the manifest states.
+func resolvedBy(delta depdelta.Delta, lp string, measured []ManifestDelta) string {
+	for _, l := range measured {
+		if l.Path != lp {
+			continue
+		}
+		if l.Unmeasured != "" {
+			return lp + " resolves it and was not measured"
+		}
+		moved := map[string][]string{}
+		for _, c := range l.Delta.Changed {
+			moved[c.Name] = c.Head
+		}
+		for _, c := range delta.Changed {
+			pins, ok := moved[c.Name]
+			if !ok {
+				return lp + " resolves it and does not move " + c.Name
+			}
+			for _, v := range pins {
+				for _, r := range c.Requirements {
+					if !r.Admits(v) {
+						return fmt.Sprintf("%s resolves it and pins %s at %s, which %s%s does not admit", lp, c.Name, v, r.Operator, r.Version)
+					}
+				}
+			}
+		}
+		return ""
+	}
+	return lp + " resolves it and the change does not edit it"
+}
+
+// measureActions compares the actions one workflow or action metadata file
+// uses at the merge-base against the ones it uses at HEAD, over the lines the
+// change touched in it.
+func measureActions(ctx context.Context, dir, base, p string, resolve depdelta.ResolveTag) ManifestDelta {
+	var sides [2][]byte
+	for i, rev := range []string{base, "HEAD"} {
+		content, present, err := showAtRevision(ctx, dir, rev, p)
+		if err != nil {
+			return ManifestDelta{Path: p, Unmeasured: err.Error()}
+		}
+		// nil is a side without the file, so a present empty file is not one.
+		if present && content == nil {
+			content = []byte{}
+		}
+		sides[i] = content
+	}
+	// The pathspec is anchored at the repository root, since dir may be a
+	// subdirectory, and literal, since a file name may carry glob syntax.
+	args := append(gitdiff.Config(), "diff", "--no-ext-diff", "--no-color", "--no-renames", "--text", "--unified=0",
+		base, "HEAD", "--", ":(top,literal)"+p)
+	r := executil.RunQuiet(ctx, dir, "git", args...)
+	if !r.Ok() {
+		return ManifestDelta{Path: p, Unmeasured: fmt.Sprintf("git diff %s..HEAD: %v: %s", short(base), r.Err, strings.TrimSpace(r.Stderr))}
+	}
+	delta, usesOnly, err := depdelta.CompareActions(sides[0], sides[1], []byte(r.Output), resolve)
+	if err != nil {
+		return ManifestDelta{Path: p, Unmeasured: err.Error()}
+	}
+	return ManifestDelta{Path: p, Delta: delta, UsesOnly: usesOnly}
+}
+
+// tagResolver is tags as the resolution depdelta asks for, answering each
+// (repository, tag) pair once however many files pin it, and nil when tags is.
+func tagResolver(ctx context.Context, tags TagResolver) depdelta.ResolveTag {
+	if tags == nil {
+		return nil
+	}
+	type answer struct {
+		sha string
+		err error
+	}
+	seen := map[[2]string]answer{}
+	return func(repository, tag string) (string, error) {
+		k := [2]string{repository, tag}
+		if a, ok := seen[k]; ok {
+			return a.sha, a.err
+		}
+		sha, err := tags.ResolveTag(ctx, repository, tag)
+		seen[k] = answer{sha, err}
+		return sha, err
+	}
 }
 
 // referDependencies folds each manifest's comparison into the decision.
@@ -106,16 +306,32 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 //
 // A manifest that could not be measured fails it, for the reason it also
 // disqualifies: lydite cannot say how far a version moved in a file it could
-// not read, so it does not say it moved a little. A change touching no
+// not read, so it does not say it moved a little. A declaring manifest edited
+// for anything but its dependencies' versions fails it too. A change touching no
 // manifest at all has no pair to disqualify it and passes this half, leaving
 // the licence and SCA evidence to decide.
 func versionsPatchAndMinor(deltas []ManifestDelta) bool {
 	for _, m := range deltas {
-		if m.Unmeasured != "" || !m.Delta.PatchOrMinorEligible() {
+		if m.Unmeasured != "" || m.NotVersionOnly != "" || !m.Delta.PatchOrMinorEligible() {
 			return false
 		}
 	}
 	return true
+}
+
+// usesOnly is the set of manifests whose change is a measured `uses:` bump
+// alone, nil when there is none.
+func usesOnly(deltas []ManifestDelta) map[string]bool {
+	var out map[string]bool
+	for _, m := range deltas {
+		if m.UsesOnly {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[m.Path] = true
+		}
+	}
+	return out
 }
 
 // dependenciesAt is the set of packages a manifest pins at one revision.

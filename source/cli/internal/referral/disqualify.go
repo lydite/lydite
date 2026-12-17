@@ -153,8 +153,15 @@ var skipTokens = []string{
 }
 
 // workflowDir is the tree whose contents decide what CI runs at all. A change
-// that edits it can turn off the checks that would have judged it.
+// that edits it can turn off the checks that would have judged it, so every
+// changed path under it is vetoed as disqualificationWorkflowEdited — except
+// where Decide's Evidence measured the file's change as a `uses:` bump alone
+// (see Evidence.UsesOnly).
 const workflowDir = ".github/workflows"
+
+// disqualificationWorkflowEdited is the veto a changed path under workflowDir
+// trips.
+const disqualificationWorkflowEdited = "CI workflow edited"
 
 // gitAttributes decides how git renders a diff. A `-diff` or `binary`
 // attribute replaces a hunk body with "Binary files ... differ", and the
@@ -259,7 +266,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
 			add("secret-scan config edited", p, p)
 		case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
-			add("CI workflow edited", p, p)
+			add(disqualificationWorkflowEdited, p, p)
 		}
 		for _, pattern := range extra.Paths {
 			if pathmatch.Match(pattern, p) {

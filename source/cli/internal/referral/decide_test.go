@@ -72,3 +72,54 @@ func TestFingerprintDistinguishesEmptyFromDisqualifierOnly(t *testing.T) {
 		t.Fatalf("a path-uncovered referral must not fingerprint the same as a fully-exempt change")
 	}
 }
+
+// workflowBump is two workflows changed together, covered by one exemption.
+func workflowBump() (Change, File) {
+	ch := Change{Paths: []string{".github/workflows/a.yml", ".github/workflows/b.yml"}}
+	file := File{Exemptions: []Exemption{{Name: "workflows", Paths: []string{".github/workflows/*.yml"}}}}
+	return ch, file
+}
+
+// A workflow measured as a `uses:` bump alone does not trip the CI-workflow
+// veto, and its yield is its own: a second workflow in the same change, not
+// named in the evidence, keeps the veto and the change is referred.
+func TestDecideYieldsTheWorkflowVetoOnlyForAUsesOnlyWorkflow(t *testing.T) {
+	ch, file := workflowBump()
+
+	got := Decide(ch, file, Evidence{UsesOnly: map[string]bool{".github/workflows/a.yml": true, ".github/workflows/b.yml": true}})
+	if got.Referred || got.Exemption != "workflows" || len(got.Disqualifications) != 0 {
+		t.Errorf("both uses-only: decision = %+v, want exempt with no disqualification", got)
+	}
+
+	got = Decide(ch, file, Evidence{UsesOnly: map[string]bool{".github/workflows/a.yml": true}})
+	if !got.Referred || len(got.Disqualifications) != 1 || got.Disqualifications[0].Path != ".github/workflows/b.yml" {
+		t.Errorf("a uses-only: decision = %+v, want b.yml alone vetoed", got)
+	}
+
+	got = Decide(ch, file, Evidence{})
+	if !got.Referred || len(got.Disqualifications) != 2 {
+		t.Errorf("no evidence: decision = %+v, want both workflows vetoed", got)
+	}
+}
+
+// The yield removes the CI-workflow veto and nothing else: another
+// disqualification on the same file still refers, and an uncovered workflow is
+// still referred as uncovered.
+func TestDecideYieldRemovesOnlyTheWorkflowVeto(t *testing.T) {
+	ch := Change{
+		Paths: []string{".github/workflows/a.yml"},
+		Added: []DiffLine{{Path: ".github/workflows/a.yml", Text: "      - uses: actions/setup-go@v5.0.1 # nosemgrep"}},
+	}
+	ev := Evidence{UsesOnly: map[string]bool{".github/workflows/a.yml": true}}
+	file := File{Exemptions: []Exemption{{Name: "workflows", Paths: []string{".github/workflows/*.yml"}}}}
+
+	got := Decide(ch, file, ev)
+	if !got.Referred || len(got.Disqualifications) != 1 || got.Disqualifications[0].Kind != "suppression added" {
+		t.Errorf("decision = %+v, want the suppression alone kept", got)
+	}
+
+	got = Decide(Change{Paths: ch.Paths}, File{}, ev)
+	if !got.Referred || got.Exemption != "" || len(got.Uncovered) != 1 || len(got.Disqualifications) != 0 {
+		t.Errorf("decision = %+v, want referred as uncovered with no veto", got)
+	}
+}

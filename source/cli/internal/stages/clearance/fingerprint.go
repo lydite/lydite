@@ -35,6 +35,9 @@ type FingerprintIn struct {
 	// Progress is where a comparison's own tool reports what it is doing. A
 	// nil Progress discards it.
 	Progress io.Writer
+	// Tags resolves the tag a SHA-pinned action names, and is nil where
+	// nothing can resolve one.
+	Tags reviewdecision.TagResolver
 }
 
 // FingerprintOut is the fingerprint of the cleared decision, empty when it
@@ -141,6 +144,7 @@ func clearedDecision(ctx context.Context, in FingerprintIn) (referral.Decision, 
 			}
 			return title
 		},
+		Tags: in.Tags,
 	})
 	if err != nil {
 		return referral.Decision{}, warnings, err

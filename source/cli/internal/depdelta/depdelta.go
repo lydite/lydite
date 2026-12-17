@@ -15,13 +15,20 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Three ecosystems have readers, and the rest are named rather than ignored.
-// Detect says which manifest a path is and Manifest.Readable says whether a
-// reader exists for it, so a caller can tell a yarn lockfile nothing here can
-// parse from a path that is no manifest at all. The two must reach different
-// verdicts: a set this could not build says nothing about whether the change
-// added a dependency, and reporting that as "it added none" is the one failure
+// Go, Cargo, npm, yarn, pnpm, pip and GitHub Actions have readers. A
+// `package.json`, `Cargo.toml` or `pyproject.toml` declares requirements rather
+// than pins, and CompareDeclared answers only whether an edit to one moved the
+// versions of dependencies it already declares and nothing else. Detect says
+// which manifest a path is and Manifest.Readable says whether a reader exists
+// for it, so a caller can tell a manifest nothing here can parse from a path
+// that is no manifest at all. The two must reach different verdicts: a set
+// this could not build says nothing about whether the change added a
+// dependency, and reporting that as "it added none" is the one failure
 // direction the whole comparison exists to avoid.
+//
+// Verifying an Actions commit pin needs a tag resolved in the action's own
+// repository. That arrives as a ResolveTag the caller supplies, so nothing
+// here reaches the network either.
 package depdelta
 
 import (
@@ -29,21 +36,23 @@ import (
 	"slices"
 
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/python"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/typescript"
 )
 
 // Set is the packages one manifest pins, each with the versions pinned for
-// it, and the origin recorded for each (name, version) pin where the
-// ecosystem names one.
+// it, and the origin and provenance recorded for each (name, version) pin
+// where the ecosystem names them.
 //
 // A name carries a list rather than a version because a manifest legitimately
 // pins two of one package — a cargo graph resolving `rand` at 0.8 and 0.9, an
 // npm tree nesting a duplicate, a `replace` disagreeing with a `require`. The
 // zero value is the empty set.
 type Set struct {
-	versions map[string][]string
-	origins  map[[2]string]string
+	versions   map[string][]string
+	origins    map[[2]string]string
+	provenance map[[2]string]string
 }
 
 // NewSet is the set holding the versions each named package is pinned at,
@@ -56,19 +65,33 @@ func NewSet(versions map[string][]string) Set {
 }
 
 // NewSetWithOrigins is NewSet, additionally recording the origin — Cargo's
-// `source`, npm's `resolved`, a go.sum content hash — each (name, version)
-// pin names. A pair origins has nothing for is the empty string, the same
-// answer NewSet gives every pair.
+// `source`, npm's and yarn's `resolved`, pnpm's `resolution`, a go.sum
+// content hash, a Python lockfile's source — each (name, version) pin names.
+// A pair origins has nothing for is the empty string, the same answer NewSet
+// gives every pair. No pin carries a provenance.
 func NewSetWithOrigins(versions map[string][]string, origins map[[2]string]string) Set {
-	s := Set{versions: make(map[string][]string, len(versions)), origins: map[[2]string]string{}}
+	return NewSetWithProvenance(versions, origins, nil)
+}
+
+// NewSetWithProvenance is NewSetWithOrigins, additionally recording each
+// (name, version) pin's provenance: where the ecosystem fetches the package
+// from, stated so that it does not move with the version — a registry or
+// index, a git remote without its commit, a tarball's scheme and host. A
+// pair provenance has nothing for is the empty string.
+func NewSetWithProvenance(versions map[string][]string, origins, provenance map[[2]string]string) Set {
+	s := Set{versions: make(map[string][]string, len(versions)), origins: map[[2]string]string{}, provenance: map[[2]string]string{}}
 	for name, vs := range versions {
 		sorted := slices.Clone(vs)
 		slices.Sort(sorted)
 		sorted = slices.Compact(sorted)
 		s.versions[name] = sorted
 		for _, v := range sorted {
-			if o := origins[[2]string{name, v}]; o != "" {
-				s.origins[[2]string{name, v}] = o
+			key := [2]string{name, v}
+			if o := origins[key]; o != "" {
+				s.origins[key] = o
+			}
+			if p := provenance[key]; p != "" {
+				s.provenance[key] = p
 			}
 		}
 	}
@@ -103,6 +126,14 @@ func (s Set) Versions(name string) []string { return slices.Clone(s.versions[nam
 // ecosystem names none, or when the set does not pin that pair at all.
 func (s Set) Origin(name, version string) string { return s.origins[[2]string{name, version}] }
 
+// Provenance is where one (name, version) pin is fetched from, stated
+// independently of the version, and empty when the ecosystem's identity for a
+// package already fixes it (a Go module path) or the set does not pin that
+// pair at all.
+func (s Set) Provenance(name, version string) string {
+	return s.provenance[[2]string{name, version}]
+}
+
 // Extract is the dependency set a manifest's content states.
 //
 // A manifest with no reader is an error rather than an empty set, and so is one
@@ -124,17 +155,55 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		}
 		return NewSetWithOrigins(versions, origins), nil
 	case ManifestCargoLock:
-		versions, origins := rust.LockDependencies(content)
-		return NewSetWithOrigins(versions, origins), nil
+		return withProvenance(source)(rust.LockDependencies(content))
 	case ManifestNPMLock:
-		versions, origins, err := typescript.LockDependencies(content)
+		return withProvenance(source)(typescript.LockDependencies(content))
+	case ManifestYarnLock:
+		return withProvenance(source)(typescript.YarnLockDependencies(content))
+	case ManifestPnpmLock:
+		return withProvenance(source)(typescript.PnpmLockDependencies(content))
+	case ManifestRequirements:
+		return withOrigins(source)(python.RequirementsDependencies(content))
+	case ManifestPoetryLock:
+		return withProvenance(source)(python.PoetryLockDependencies(content))
+	case ManifestUvLock:
+		return withProvenance(source)(python.UvLockDependencies(content))
+	case ManifestPipfileLock:
+		return withProvenance(source)(python.PipfileLockDependencies(content))
+	case ManifestActions:
+		refs, err := parseActions(content)
+		if err != nil {
+			return Set{}, fmt.Errorf("%s: %w", source, err)
+		}
+		return actionSet(refs), nil
+	}
+	if m == ManifestNone {
+		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)
+	}
+	if m.Declares() {
+		return Set{}, fmt.Errorf("%s: %s declares requirements, not pins, and is compared by CompareDeclared", source, m)
+	}
+	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m)
+}
+
+// withOrigins builds the set a reader returning origins answered, labelling
+// its error with source.
+func withOrigins(source string) func(map[string][]string, map[[2]string]string, error) (Set, error) {
+	return func(versions map[string][]string, origins map[[2]string]string, err error) (Set, error) {
 		if err != nil {
 			return Set{}, fmt.Errorf("%s: %w", source, err)
 		}
 		return NewSetWithOrigins(versions, origins), nil
 	}
-	if m == ManifestNone {
-		return Set{}, fmt.Errorf("%s: names no dependency manifest", source)
+}
+
+// withProvenance builds the set a reader returning origins and provenance
+// answered, labelling its error with source.
+func withProvenance(source string) func(map[string][]string, map[[2]string]string, map[[2]string]string, error) (Set, error) {
+	return func(versions map[string][]string, origins, provenance map[[2]string]string, err error) (Set, error) {
+		if err != nil {
+			return Set{}, fmt.Errorf("%s: %w", source, err)
+		}
+		return NewSetWithProvenance(versions, origins, provenance), nil
 	}
-	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m.Ecosystem())
 }
