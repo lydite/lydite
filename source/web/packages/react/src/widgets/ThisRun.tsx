@@ -75,7 +75,7 @@ function Row({ row }: { row: RunRow }) {
 
 const crashName = ({ gate, component }: Crash) => (component === undefined || component === "" ? gate : `${gate}(${component})`);
 
-function DidNotRun({ command }: { command: string }) {
+export function DidNotRun({ command }: { command: string }) {
   return (
     <section aria-label={command} data-command={command} data-state="did-not-run" style={frame}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--vpg-space-2)" }}>
