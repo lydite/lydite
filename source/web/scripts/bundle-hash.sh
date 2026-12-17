@@ -8,9 +8,17 @@
 #
 #   inputs <hex>   over the workspace's pnpm-workspace.yaml, root package.json
 #                  and pnpm-lock.yaml, and, for every package in the workspace,
-#                  its package.json, src/**, index.html and vite.config.ts
-#                  where present
+#                  its package.json, tsconfig.build.json, src/**, index.html
+#                  and vite.config.ts where present
 #   dist <hex>     over every file under report/dist/, the bytes that ship
+#
+# The bundle is one self-contained page, and --write, --check and
+# --check-against each refuse a report/dist/ that is not: index.html is the only
+# entry, it is at most 1 MiB, and it names no other file or URL through a
+# <script src>, <link href> or <img src> (a data: URI or an in-page # reference
+# is fine, and so is an inline script or style). The Go binary embeds that one
+# file and the page must open offline, so a second asset or an external
+# reference ships a dashboard that is broken or reaches off its own origin.
 #
 # The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
 # name, never a list kept here: a package added under a workspace glob is an
@@ -59,7 +67,8 @@ cd "$web"
 
 recorded=bundle.sha256
 workspace_inputs=(pnpm-workspace.yaml package.json pnpm-lock.yaml)
-package_inputs=(package.json index.html vite.config.ts)
+package_inputs=(package.json tsconfig.build.json index.html vite.config.ts)
+max_bytes=1048576
 dist=report/dist
 rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write"
 
@@ -158,10 +167,47 @@ compute_inputs() {
   } | digest
 }
 
+# external_refs prints every <script src>, <link href> and <img src> in the
+# HTML file $1 whose target is neither a data: URI nor an in-page # reference.
+# Inline script and style bodies are dropped first, so a bundled library's own
+# markup strings are not read as the page's.
+external_refs() {
+  perl -0777 -ne '
+    s{(<script\b[^>]*>).*?</script>}{$1}gis;
+    s{(<style\b[^>]*>).*?</style>}{$1}gis;
+    while (/<(script|link|img)\b([^>]*)>/gis) {
+      my ($tag, $attrs) = ($1, $2);
+      my $name = lc($tag) eq "link" ? "href" : "src";
+      next unless $attrs =~ /(?:^|\s)$name\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+))/i;
+      my $target = defined $1 ? $1 : defined $2 ? $2 : $3;
+      next if $target =~ /^\s*(?:data:|#)/i;
+      print "<$tag $name=\"$target\">\n";
+    }
+  ' "$1"
+}
+
 compute_dist() {
+  local size extra refs
   if [ ! -f "$dist/index.html" ]; then
     echo "bundle-hash: source/web/$dist/index.html is missing, so there is no committed bundle to embed; rebuild it:" >&2
     echo "$rebuild" >&2
+    return 1
+  fi
+  extra="$(find "$dist" -mindepth 1 ! -path "$dist/index.html")"
+  if [ -n "$extra" ]; then
+    echo "bundle-hash: source/web/$dist holds more than index.html; the bundle is one self-contained page:" >&2
+    echo "$extra" >&2
+    return 1
+  fi
+  size="$(wc -c <"$dist/index.html" | tr -d ' ')"
+  if [ "$size" -gt "$max_bytes" ]; then
+    echo "bundle-hash: source/web/$dist/index.html is $size bytes, over the $max_bytes byte (1 MiB) limit" >&2
+    return 1
+  fi
+  refs="$(external_refs "$dist/index.html")"
+  if [ -n "$refs" ]; then
+    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself, so it cannot open offline:" >&2
+    echo "$refs" >&2
     return 1
   fi
   find "$dist" -type f -print0 | digest
@@ -237,7 +283,7 @@ check_against() {
     echo "  dist recorded at $ref: $base_dist" >&2
     echo "  dist recorded now:     $head_dist" >&2
     echo "A rebuild follows a change to the workspace's manifests or lockfile, or to a package's" >&2
-    echo "package.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
+    echo "package.json, tsconfig.build.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
     echo "was not produced by a rebuild. Restore $dist/ and $recorded from $ref." >&2
     return 1
   fi

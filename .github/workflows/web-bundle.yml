@@ -13,6 +13,10 @@
 # reviewer owns the dist/ diff whenever it moves. None of this needs Vite or an
 # installed workspace, or depends on Vite producing byte-identical output on
 # two machines, or runs pnpm: the workspace's packages are read from pnpm-workspace.yaml.
+# Every mode also refuses a report/dist/ that is not one self-contained page: more than
+# index.html, an index.html over 1 MiB, or a script, link or image pointing at another file or
+# a URL, which the offline dashboard cannot load. bundle-hash.test.sh exercises each refusal
+# against fixture workspaces.
 #
 # Outside the gt pipeline, so it reports a check of its own and does not block
 # a merge through ci-gate. The paths filter is safe for that reason: a filtered
@@ -51,6 +55,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: test the guard
+        run: bash source/web/scripts/bundle-hash.test.sh
 
       - name: check the recorded digests against the merge-base
         if: github.event_name == 'pull_request'

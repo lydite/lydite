@@ -1,17 +1,39 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { fakeSource, type Identity, type Record as LedgerRecord } from "@lydite/sdk";
+import { history } from "@lydite/sdk";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { App } from "./App";
 import { brand, surface } from "./theme/tokens";
 
 afterEach(cleanup);
 
-it("renders the dashboard heading", () => {
-  render(<App />);
+const asOf = "2026-01-02T03:04:05Z";
+const ruleset: Identity = { version: "1.0.0", hash: "aaa111" };
+const entry: LedgerRecord = { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main", ruleset };
+const source = fakeSource({
+  asOf,
+  data: {
+    ledger: { main: history([{ values: [entry], skipped: 0 }], "main") },
+    run: { commit: "9f3c2e1abcdef", measurements: { ruleset } as never, documents: [] },
+  },
+});
+
+it("renders the shell: header, parity banner, three tabs and this run", async () => {
+  render(<App source={source} />);
   expect(screen.getByRole("heading", { level: 1, name: "lydite" })).toBeDefined();
+  await waitFor(() => expect(screen.getByLabelText("commit").textContent).toBe("@ 9f3c2e1"));
+  await waitFor(() => expect(document.querySelector("[data-parity=matches]")).not.toBeNull());
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Findings", "Components"]);
+  await waitFor(() => expect(document.querySelector("[data-this-run=ready]")).not.toBeNull());
+});
+
+it("shows the no-history state when the page carries no inlined data", async () => {
+  render(<App />);
+  expect(await screen.findByText("No history yet")).toBeDefined();
 });
 
 it("renders inside a vipengele root pinned to lydite's dark theme", () => {
-  render(<App />);
+  render(<App source={source} />);
   const root = screen.getByRole("main").closest(".vpg-root");
   if (!(root instanceof HTMLElement)) {
     throw new Error("the dashboard rendered outside a vipengele theme root");
