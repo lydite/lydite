@@ -4,8 +4,10 @@
 # second file, a symlink, an external script, link or image, one behind a
 # quoted >, between comment markers inside quoted values, after a script or
 # style close tag ending in whitespace or /, or after a title holding <script
-# or <!--, a src= inside a quoted value included, any HTML comment, a <base
-# href>, and a page perl could not scan) in every mode that computes the dist
+# or <!--, a src= inside a quoted value included, any HTML comment, a quote in
+# a tag's attribute name, a close tag carrying attributes, a raw-text element
+# such as xmp or plaintext, a <base href>, and a page perl could not scan) in
+# every mode that computes the dist
 # digest, clean pages that pass them all, --write refusing a symlinked
 # bundle.sha256 or one that is a directory, and a tsconfig.json edit moving the
 # inputs digest. It needs
@@ -156,6 +158,54 @@ modes "an external image after a title holding <!--" fail "$root" "references fi
 
 root="$(fixture title-pass '<title>lydite</title><img src="data:image/png;base64,AA">')"
 modes "a title beside a data: image" pass "$root"
+
+root="$(fixture title-stray-quote)"
+printf '%s\n' "<title x'>t</title><img src=\"https://e.x/x.png\"><script src=\"https://e.x/a.js\"></script><!-- c --><b y'>z</title>" >"$root/report/dist/index.html"
+modes "a quote in a title's attribute name" fail "$root" "cannot read"
+
+root="$(fixture img-stray-quote)"
+printf '%s\n' "<img x'><script src=\"https://e.x/a.js\"></script>'>" >"$root/report/dist/index.html"
+modes "a quote in an image's attribute name" fail "$root" "cannot read"
+
+root="$(fixture name-opens-with-equals)"
+printf '%s\n' '<script ="a></script>"><img src="https://example.com/x"></script>' >"$root/report/dist/index.html"
+modes "a script attribute name opening with = and a quote" fail "$root" "cannot read"
+
+root="$(fixture textarea-unquoted-quote)"
+printf '%s\n' "<textarea a=b'c>x</textarea><img src=\"https://example.com/x.png\"><b title='>y</textarea>" >"$root/report/dist/index.html"
+modes "an external image after a textarea whose unquoted value holds a quote" fail "$root" "references files or URLs"
+
+root="$(fixture unquoted-quote-src)"
+printf '%s\n' "<img x=b'c= src=https://example.com/x y=z'>" >"$root/report/dist/index.html"
+modes "an external src after an unquoted value holding a quote" fail "$root" "references files or URLs"
+
+root="$(fixture vertical-tab-name)"
+printf '%s\n' $'<script\vx><img src="https://example.com/x"></script>' >"$root/report/dist/index.html"
+modes "an external image inside an element whose name runs past script through a vertical tab" fail "$root" "references files or URLs"
+
+root="$(fixture custom-script-element)"
+printf '%s\n' '<script-x><img src="https://example.com/x"></script>' >"$root/report/dist/index.html"
+modes "an external image inside a custom element named script-x" fail "$root" "references files or URLs"
+
+root="$(fixture close-stray-quote)"
+printf '%s\n' "<script>1</script x'><img src=\"https://example.com/x\"><script>2</script>" >"$root/report/dist/index.html"
+modes "a close tag with a quote in an attribute name" fail "$root" "cannot read"
+
+for el in script style title textarea; do
+  root="$(fixture "$el-close-attrs")"
+  printf '%s\n' "<$el>1</$el a=\"><$el>\"><img src=\"https://example.com/x\"></$el>" >"$root/report/dist/index.html"
+  modes "an external image after a $el close tag holding a quoted >" fail "$root" "end tag carrying attributes"
+done
+
+for el in xmp iframe noembed noframes noscript plaintext; do
+  root="$(fixture "raw-$el")"
+  printf '%s\n' "<$el><script></$el><img src=\"https://example.com/x\"></script>" >"$root/report/dist/index.html"
+  modes "an external image after a <script> inside $el" fail "$root" "raw-text element"
+done
+
+root="$(fixture plaintext-alone)"
+printf '%s\n' '<p>page</p><plaintext>' >"$root/report/dist/index.html"
+modes "a plaintext element" fail "$root" "raw-text element"
 
 root="$(fixture base)"
 printf '<base href="https://example.com/"><img src="#x">\n' >"$root/report/dist/index.html"

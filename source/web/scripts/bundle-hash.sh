@@ -17,11 +17,14 @@
 # most 1 MiB, and it names no other file or URL through a <script src>, <link
 # href> or <img src> (a data: URI or an in-page # reference is fine, and so is
 # anything inside an inline script or style body or title or textarea text,
-# each ending at its close tag followed by whitespace, / or >; a quoted
-# attribute value holding a > does not end the tag, and text inside a quoted
-# value is never read as an attribute). It refuses any HTML comment outside
-# those bodies and quoted attribute values, rather than parse where the comment
-# ends. It also refuses any <base href>, whatever its
+# each ending at its first close tag of the same name followed by whitespace, /
+# or >; a quoted attribute value holding a > does not end the tag, and text
+# inside a quoted value is never read as an attribute). It refuses any HTML
+# comment outside those bodies and quoted attribute values, rather than parse
+# where the comment ends, and likewise any xmp, iframe, noembed, noframes,
+# noscript or plaintext element, any end tag carrying attributes, and any tag
+# it cannot read the way HTML does (a quote in an attribute name, an
+# unterminated quoted value). It also refuses any <base href>, whatever its
 # target, because a base redirects every in-page and relative reference on the
 # page, the # and data: ones the guard otherwise lets through included. The
 # dist digest is taken over that one inspected file, so it covers exactly the
@@ -187,35 +190,60 @@ compute_inputs() {
 
 # external_refs prints every <script src>, <link href> and <img src> in the
 # HTML file $1 whose target is neither a data: URI nor an in-page # reference,
-# every <base href> whatever its target, and a refusal line when the page holds
-# an HTML comment. Inline script and style bodies and title and textarea text
-# are dropped first, in one left-to-right pass that also consumes every other
-# tag whole and keeps it, so whichever of them opens earliest consumes its
-# whole extent: a bundled library's own markup strings are not read as the
-# page's, and a "<!--" inside one of those bodies or a quoted attribute value
-# is not a comment. A body ends at its close tag followed by whitespace, / or
-# >, as HTML ends it. Any other "<!--" refuses the page: how far a comment
-# reaches turns on closers ("<!-->", "--!>") a regex reads differently from a
-# browser, so the guard refuses comments rather than parse them.
-# A tag's attributes run to the first > outside a quoted value, so title="a>b"
-# does not hide the src after it, and are read one name=value pair at a time,
-# so text inside a quoted value is never taken for an attribute. Only the first
-# attribute of the wanted name counts, as HTML ignores a duplicate. Nothing
-# else is read: CSS url() and @import, style attributes and other elements'
-# src or srcset pass.
+# every <base href> whatever its target, and a refusal line for each kind of
+# markup it refuses rather than parse. Inline script and style bodies and title
+# and textarea text are dropped first, in one left-to-right pass that also
+# consumes every other tag whole and keeps it, open tags of those four
+# included, so whichever of them opens earliest consumes its whole extent: a
+# bundled library's own markup strings are not read as the page's, and a "<!--"
+# inside one of those bodies or a quoted attribute value is not a comment. A
+# body ends at the first close tag of its own name followed by whitespace, / or
+# >, as HTML ends it; when that close tag cannot be read, the body is not
+# dropped at all. What the pass refuses:
+#   - any other "<!--": how far a comment reaches turns on closers ("<!-->",
+#     "--!>") a regex reads differently from a browser;
+#   - xmp, iframe, noembed, noframes, noscript and plaintext, whose content a
+#     browser reads as text, so a "<script>" inside one opens no body there;
+#   - an end tag carrying attributes, which no bundler emits;
+#   - a "<" and a letter, or "</" and a letter, that no tag reading consumes:
+#     a quote in an attribute name or an unterminated quoted value, where the
+#     tag's extent is a guess. Leaving one unconsumed would let the scan below
+#     skip it silently.
+# A tag's attributes are read as HTML tokenizes them: a quote opens a value
+# only after a name and =, an = before any name starts a name, and the reading
+# is possessive, so no backtracked reading stands in for the HTML one when the
+# HTML one fails. So title="a>b" does not hide the src after it, and a quote
+# inside an unquoted value opens nothing. Each tag's attributes are then read
+# one name=value pair at a time by the same rules, so text inside a quoted
+# value is never taken for an attribute. Only the first attribute of the wanted
+# name counts, as HTML ignores a duplicate. Whitespace is HTML's: tab, newline,
+# form feed, carriage return and space. Nothing else is read: CSS url() and
+# @import, style attributes and other elements' src or srcset pass.
 external_refs() {
   perl -0777 -ne '
-    my $attr_list = qr{(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*};
-    my $end = qr{(?=[\t\n\f\r />])[^>]*>};
-    my $comment;
-    s{(<script\b$attr_list>).*?</script$end|(<style\b$attr_list>).*?</style$end|<(?:title|textarea)\b$attr_list>.*?</(?:title|textarea)$end|(<!--)|(<[A-Za-z/][^\s>/]*$attr_list>)}{$comment = 1 if defined $3; $1 // $2 // $4 // ""}gise;
+    my $ws = qr{[\t\n\f\r ]};
+    my $attr_list = qr{(?:[\t\n\f\r /]++|[^\t\n\f\r />"\x27][^\t\n\f\r />="\x27]*+(?:$ws*+=$ws*+(?:"[^"]*+"|\x27[^\x27]*+\x27|[^\t\n\f\r >"\x27][^\t\n\f\r >]*+)?)?)*+};
+    my $name_end = qr{(?=[\t\n\f\r />])};
+    my $end = qr{$name_end$attr_list>};
+    my ($comment, $raw, $end_attrs, $unread);
+    s{(<(script|style|title|textarea)$name_end$attr_list>)(?:(?!</\g2$name_end).)*+(</\g2$end)|(<!--)|(<(?:xmp|iframe|noembed|noframes|noscript|plaintext)$name_end)|(</?[A-Za-z][^\t\n\f\r />]*+$attr_list>)|(</?[A-Za-z])}{
+      my ($open, $close, $tag) = ($1, $3 // $6, $6);
+      $comment = 1 if defined $4;
+      $raw = 1 if defined $5;
+      $unread = 1 if defined $7;
+      $end_attrs = 1 if defined $close && $close =~ m{^</[A-Za-z][^\t\n\f\r />]*+[\t\n\f\r /]+[^\t\n\f\r />]};
+      $open // $tag // ""
+    }gise;
     print "an HTML comment: the guard refuses comments rather than parse them\n" if $comment;
+    print "a raw-text element (xmp, iframe, noembed, noframes, noscript, plaintext): the guard refuses them rather than parse them\n" if $raw;
+    print "an end tag carrying attributes: the guard refuses them rather than parse them\n" if $end_attrs;
+    print "markup the guard cannot read (a quote in an attribute name, or an unterminated quoted value): the guard refuses it rather than guess where the tag ends\n" if $unread;
     while (/<(script|link|img|base)\b($attr_list)>/gis) {
       my ($tag, $attrs) = ($1, $2);
       my $name = lc($tag) =~ /^(?:link|base)$/ ? "href" : "src";
       my ($found, $target);
       while ((pos($attrs) // 0) < length $attrs) {
-        if ($attrs =~ /\G\s*([^\s"\x27>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+)))?/gc) {
+        if ($attrs =~ /\G[\t\n\f\r \/]*([^\t\n\f\r \/>"\x27][^\t\n\f\r \/>="\x27]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\t\n\f\r >]*)))?/gc) {
           next if $found || lc($1) ne $name;
           $found = 1;
           $target = defined $2 ? $2 : defined $3 ? $3 : $4;
