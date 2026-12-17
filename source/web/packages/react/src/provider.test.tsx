@@ -1,0 +1,134 @@
+import { type DataSource, type Failure, fakeSource, history, type Identity, type Record as LedgerRecord, type Run } from "@lydite/sdk";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { LyditeProvider, useBranch, useLedger, useParity, useRun, useSource } from "./index.ts";
+import { renderWithSource } from "./testing.tsx";
+
+afterEach(cleanup);
+
+const asOf = "2026-01-02T03:04:05Z";
+const one: Identity = { version: "1.0.0", hash: "aaa" };
+const other: Identity = { version: "1.1.0", hash: "bbb" };
+const failures: Failure[] = [{ kind: "no-history" }, { kind: "unavailable", detail: "down" }, { kind: "no-access" }, { kind: "rate-limited", retryAt: "2026-01-02T04:00:00Z" }];
+
+function entry(ruleset: Identity): LedgerRecord {
+  return { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main", ruleset };
+}
+
+const ledger = (ruleset: Identity) => history([{ values: [entry(ruleset)], skipped: 0 }], "main");
+const run = (ruleset: Identity): Run => ({ measurements: { ruleset } as Run["measurements"] });
+
+// plain is value as the DOM shows it: JSON, with an Instant's bigint as a string.
+const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
+
+function Show({ read }: { read: () => unknown }) {
+  return <output>{JSON.stringify(plain(read()))}</output>;
+}
+
+async function state(read: () => unknown, source: DataSource): Promise<unknown> {
+  renderWithSource(<Show read={read} />, { source, branch: "main" });
+  expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "loading" });
+  await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent ?? "").status).not.toBe("loading"));
+  return JSON.parse(screen.getByRole("status").textContent ?? "");
+}
+
+describe("hooks", () => {
+  it("useLedger reads the base branch's ledger", async () => {
+    const data = ledger(one);
+    expect(await state(useLedger, fakeSource({ asOf, data: { ledger: { main: data } } }))).toEqual(plain({ status: "ready", data, asOf }));
+  });
+
+  it("useRun reads the run", async () => {
+    const data = run(one);
+    expect(await state(useRun, fakeSource({ asOf, data: { run: data } }))).toEqual(plain({ status: "ready", data, asOf }));
+  });
+
+  it("expose the source and the branch", () => {
+    const source = fakeSource({ asOf });
+    function Probe() {
+      return <output>{String(useSource() === source)} {useBranch()}</output>;
+    }
+    renderWithSource(<Probe />, { source, branch: "trunk" });
+    expect(screen.getByRole("status").textContent).toBe("true trunk");
+  });
+
+  it("refuse to read outside a provider", () => {
+    const original = console.error;
+    console.error = () => {};
+    try {
+      expect(() => render(<Show read={useBranch} />)).toThrow("outside a LyditeProvider");
+    } finally {
+      console.error = original;
+    }
+  });
+
+  it.each(failures)("useLedger and useRun answer a $kind failure", async (failure) => {
+    expect(await state(useLedger, fakeSource({ asOf, failure }))).toEqual({ status: "failed", failure });
+    cleanup();
+    expect(await state(useRun, fakeSource({ asOf, failure }))).toEqual({ status: "failed", failure });
+  });
+
+  it("answer an unavailable failure when the source rejects", async () => {
+    const source: DataSource = { ...fakeSource({ asOf }), run: () => Promise.reject(new Error("boom")) };
+    expect(await state(useRun, source)).toEqual({ status: "failed", failure: { kind: "unavailable", detail: "Error: boom" } });
+  });
+});
+
+describe("useParity", () => {
+  const data = { ledger: { main: ledger(one) }, run: run(one) };
+
+  it("matches when the run and the recorded identity agree", async () => {
+    expect(await state(useParity, fakeSource({ asOf, data }))).toEqual({ status: "ready", data: { kind: "matches" }, asOf });
+  });
+
+  it("drifts when they differ", async () => {
+    const drifted = { ...data, run: run(other) };
+    expect(await state(useParity, fakeSource({ asOf, data: drifted }))).toEqual({
+      status: "ready",
+      data: { kind: "drifts", local: other, recorded: one },
+      asOf,
+    });
+  });
+
+  it.each(failures)("is no-record when the ledger fails with $kind and the run reads", async (failure) => {
+    const read = (await state(useParity, fakeSource({ asOf, data, failures: { ledger: failure } }))) as { status: string; data: unknown };
+    expect(read).toMatchObject({ status: "ready", data: { kind: "no-record" } });
+  });
+
+  it.each(failures)("is no-record when the run fails with $kind", async (failure) => {
+    const read = await state(useParity, fakeSource({ asOf, data, failures: { run: failure } }));
+    expect(read).toMatchObject({ status: "ready", data: { kind: "no-record" } });
+  });
+
+  it("is loading until both reads settle", () => {
+    const never: DataSource = { ...fakeSource({ asOf, data }), run: () => new Promise(() => {}) };
+    renderWithSource(<Show read={useParity} />, { source: never, branch: "main" });
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "loading" });
+  });
+});
+
+describe("a changed source", () => {
+  it("reads again, never showing the previous source's answer", async () => {
+    const a = fakeSource({ asOf, data: { run: run(one) } });
+    const b = fakeSource({ asOf, data: { run: run(other) } });
+    const tree = (source: DataSource) => (
+      <LyditeProvider source={source} branch="main">
+        <Show read={useRun} />
+      </LyditeProvider>
+    );
+    const view = render(tree(a));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain('"aaa"'));
+    view.rerender(tree(b));
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "loading" });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain('"bbb"'));
+  });
+
+  it("drops a read that settles after unmount", async () => {
+    let settle: (r: Awaited<ReturnType<DataSource["run"]>>) => void = () => {};
+    const slow: DataSource = { ...fakeSource({ asOf }), run: () => new Promise((resolve) => (settle = resolve)) };
+    const view = renderWithSource(<Show read={useRun} />, { source: slow, branch: "main" });
+    view.unmount();
+    settle({ ok: true, data: {}, asOf });
+    await Promise.resolve();
+  });
+});
