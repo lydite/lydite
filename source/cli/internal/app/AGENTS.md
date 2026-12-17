@@ -14,6 +14,7 @@ before changing the command.
 | `review.go`, `review_apisurface.go`, `review_compare.go`, `status.go`, `mergequeue.go` | [`referral-and-clearance.md`](../../../../agentic/references/referral-and-clearance.md) |
 | `clearance.go` | [`architecture.md`](../../../../agentic/references/architecture.md) for the flow it runs, and [`referral-and-clearance.md`](../../../../agentic/references/referral-and-clearance.md) for what it decides |
 | `release.go` | [`referral-and-clearance.md`](../../../../agentic/references/referral-and-clearance.md) for the declared-break rule this gates, and [`release-notes.md`](../../../../agentic/references/release-notes.md) for how it differs from the release notes |
+| `report.go`, `report_reader.go` | [`architecture.md`](../../../../agentic/references/architecture.md) for the flow it runs, and [`quality-history.md`](../../../../agentic/references/quality-history.md) for the history it reads |
 | `history.go`, the ledger rows | [`quality-history.md`](../../../../agentic/references/quality-history.md) |
 | anything that adds a row or a status | [`output-grammar.md`](../../../../agentic/references/output-grammar.md) |
 

@@ -10,6 +10,20 @@
         "line"
       ]
     },
+    "BaseComparison": {
+      "type": "object",
+      "properties": {
+        "base_commit": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ComparisonState"
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
     "CRAP": {
       "type": "object",
       "properties": {
@@ -41,6 +55,14 @@
       "required": [
         "above",
         "worst"
+      ]
+    },
+    "ComparisonState": {
+      "type": "string",
+      "enum": [
+        "recorded",
+        "no-record",
+        "unresolved"
       ]
     },
     "Component": {
@@ -369,6 +391,9 @@
           "additionalProperties": {
             "$ref": "#/$defs/InlineBranch"
           }
+        },
+        "comparison": {
+          "$ref": "#/$defs/BaseComparison"
         }
       },
       "required": [
@@ -787,12 +812,16 @@
           "additionalProperties": {
             "$ref": "#/$defs/ReportBranch"
           }
+        },
+        "comparison": {
+          "$ref": "#/$defs/BaseComparison"
         }
       },
       "required": [
         "at",
         "bundle",
-        "documents"
+        "documents",
+        "comparison"
       ]
     },
     "ReportBranch": {

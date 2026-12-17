@@ -34,3 +34,14 @@ func TestAWindowWithNoRecordsHasNoStart(t *testing.T) {
 		t.Fatalf("window = %s, want %s", b, want)
 	}
 }
+
+// An unresolved base names no commit, and its state still travels.
+func TestAnUnresolvedComparisonNamesNoCommit(t *testing.T) {
+	b, err := json.Marshal(BaseComparison{State: ComparisonUnresolved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"state":"unresolved"}`; string(b) != want {
+		t.Fatalf("comparison = %s, want %s", b, want)
+	}
+}

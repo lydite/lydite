@@ -30,6 +30,38 @@ var HistoryStates = []HistoryState{HistoryRead, HistoryNoRef, HistoryNoHistory, 
 // JSONSchemaEnum is the closed set the schema allows a history state to hold.
 func (HistoryState) JSONSchemaEnum() []HistoryState { return HistoryStates }
 
+// ComparisonState is what `lydite report` found when it looked for the record
+// of the commit the run is compared against. A base with no record is its own
+// state, so an absent comparison never reads as one with nothing in it.
+type ComparisonState string
+
+const (
+	// ComparisonRecorded is a base commit the base branch's history holds a
+	// record for.
+	ComparisonRecorded ComparisonState = "recorded"
+	// ComparisonNoRecord is a base commit resolved locally that the base
+	// branch's history holds no record for.
+	ComparisonNoRecord ComparisonState = "no-record"
+	// ComparisonUnresolved is a base commit the checkout could not resolve
+	// without fetching.
+	ComparisonUnresolved ComparisonState = "unresolved"
+)
+
+// ComparisonStates is every state a comparison can be in.
+var ComparisonStates = []ComparisonState{ComparisonRecorded, ComparisonNoRecord, ComparisonUnresolved}
+
+// JSONSchemaEnum is the closed set the schema allows a comparison state to
+// hold.
+func (ComparisonState) JSONSchemaEnum() []ComparisonState { return ComparisonStates }
+
+// BaseComparison is the base commit a run is compared against, and whether the
+// base branch's history records it.
+type BaseComparison struct {
+	// BaseCommit is absent when State is unresolved.
+	BaseCommit string          `json:"base_commit,omitempty"`
+	State      ComparisonState `json:"state"`
+}
+
 // Window is the part of a branch's ledger a report inlines: a newest suffix
 // bounded by a byte budget, so the page can say where its history starts and
 // that older records were left out.
@@ -79,6 +111,8 @@ type Report struct {
 	Bundle    ReportBundle            `json:"bundle"`
 	Documents ReportDocuments         `json:"documents"`
 	History   map[string]ReportBranch `json:"history,omitempty"`
+	// Comparison is the run's base commit and whether it is recorded.
+	Comparison BaseComparison `json:"comparison"`
 }
 
 // InlineFailure is why the report could not read part of the data it inlines.
@@ -119,4 +153,7 @@ type Inline struct {
 	Branch   string                  `json:"branch,omitempty"`
 	Run      *InlineRun              `json:"run,omitempty"`
 	Branches map[string]InlineBranch `json:"branches,omitempty"`
+	// Comparison is the run's base commit and whether Branch's history
+	// records it.
+	Comparison *BaseComparison `json:"comparison,omitempty"`
 }

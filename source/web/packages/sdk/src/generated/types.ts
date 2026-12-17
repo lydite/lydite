@@ -12,6 +12,7 @@ export type Verdict = "pass" | "fail" | "refer" | "incomplete";
 export type Status = "pass" | "fail" | "refer" | "unmeasured" | "dropped" | "new" | "context" | "declined";
 export type Anchor = "" | "file" | "line";
 export type HistoryState = "read" | "no-ref" | "no-history" | "not-fetched" | "unavailable";
+export type ComparisonState = "recorded" | "no-record" | "unresolved";
 
 export interface Contract {
   record: Record;
@@ -272,6 +273,7 @@ export interface Report {
   history?: {
     [k: string]: ReportBranch;
   };
+  comparison: BaseComparison;
 }
 export interface ReportBundle {
   sha256: string;
@@ -293,6 +295,10 @@ export interface Window {
   kept: number;
   dropped: number;
 }
+export interface BaseComparison {
+  base_commit?: string;
+  state: ComparisonState;
+}
 export interface Inline {
   at: string;
   branch?: string;
@@ -300,6 +306,7 @@ export interface Inline {
   branches?: {
     [k: string]: InlineBranch;
   };
+  comparison?: BaseComparison;
 }
 export interface InlineRun {
   commit?: string;

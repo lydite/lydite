@@ -79,6 +79,12 @@ command lydite release check
   flag --json shorthand="" type=bool default="false" hidden=false
   flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --tag shorthand="" type=string default="" hidden=false
+command lydite report
+  flag --dir shorthand="" type=string default="." hidden=false
+  flag --help shorthand="h" type=bool default="false" hidden=false
+  flag --json shorthand="" type=bool default="false" hidden=false
+  flag --no-color shorthand="" type=bool default="false" hidden=false
+  flag --out shorthand="" type=string default="" hidden=false
 command lydite review
   flag --base shorthand="" type=string default="auto" hidden=false
   flag --base-branch shorthand="" type=string default="" hidden=false
