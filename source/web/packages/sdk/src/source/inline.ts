@@ -47,6 +47,26 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// isRun holds for a run whose fields a widget reads are the shape it reads
+// them as: a commit is a string, measurements and mutants are objects, and
+// documents is a list of objects whose rows are a list of objects or null.
+// A field it does not name, or a status or verdict it does not know, is left
+// for a widget to handle.
+function isRun(value: unknown): value is Run {
+  if (!isObject(value)) {
+    return false;
+  }
+  const { commit, documents, measurements, mutants } = value;
+  return (
+    (commit === undefined || typeof commit === "string") &&
+    (measurements === undefined || isObject(measurements)) &&
+    (mutants === undefined || isObject(mutants)) &&
+    (documents === undefined ||
+      (Array.isArray(documents) &&
+        documents.every((d) => isObject(d) && (d.rows === undefined || d.rows === null || (Array.isArray(d.rows) && d.rows.every(isObject))))))
+  );
+}
+
 function isHost(from: InlineData | ElementHost): from is ElementHost {
   return typeof (from as Partial<ElementHost>).getElementById === "function";
 }
@@ -113,7 +133,10 @@ function unavailable(detail: string): FailureBox {
 // is read once, and every read answers from it with asOf the run's own time.
 // Each read is answered once per source and the same promise is returned for
 // a repeat, a failure included: the inlined data never changes, so a repeated
-// or remounted read has nothing to recompute.
+// or remounted read has nothing to recompute. Only the run and the branches
+// the data carries are remembered; every read of a branch it does not carry
+// answers one shared promise, so reads of arbitrary names never grow the
+// source.
 export function inlineSource(from: InlineData | ElementHost): InlineSource {
   const parsed = read(from);
   const memo = new Map<string, Promise<Result<unknown>>>();
@@ -144,6 +167,16 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     }
     return Promise.resolve({ ok: true, data: value, asOf: parsed.data.at });
   };
+  // absent answers every read of a branch the data does not carry: no-history,
+  // or the failure that left the source with no data at all.
+  const absent = compute(() => undefined);
+  const section = <T>(kind: string, name: string, pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
+    const branches = "data" in parsed ? parsed.data.branches : undefined;
+    if (!isObject(branches) || !Object.hasOwn(branches, name)) {
+      return absent as Promise<Result<T>>;
+    }
+    return answer(`${kind}\0${name}`, pick);
+  };
   // branch answers a branch's section, its recorded failure, or undefined. A
   // branch is read by own property only, so a name like "constructor" is a
   // branch the report does not carry rather than a prototype member.
@@ -164,7 +197,7 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
   return {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     ledger: (name) =>
-      answer(`ledger\0${name}`, (data) =>
+      section("ledger", name, (data) =>
         branch(data, name, (b) => {
           if (b.ledger === undefined) {
             return undefined;
@@ -179,15 +212,15 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
         }),
       ),
     projection: (name) =>
-      answer(`projection\0${name}`, (data) =>
+      section("projection", name, (data) =>
         branch(data, name, (b) =>
           b.projection === undefined || Array.isArray(b.projection) ? b.projection : unavailable(`branch "${name}" projection is not a list`),
         ),
       ),
     findings: (name) =>
-      answer(`findings\0${name}`, (data) =>
+      section("findings", name, (data) =>
         branch(data, name, (b) => (b.findings === undefined || isObject(b.findings) ? b.findings : unavailable(`branch "${name}" findings is not an object`))),
       ),
-    run: () => answer("run", (data) => (data.run === undefined || isObject(data.run) ? data.run : unavailable("run is not an object"))),
+    run: () => answer("run", (data) => (data.run === undefined || isRun(data.run) ? data.run : unavailable("run is not a valid run"))),
   };
 }

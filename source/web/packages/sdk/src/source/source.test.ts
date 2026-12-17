@@ -136,6 +136,17 @@ describe("inlineSource", () => {
     expect(await source.ledger("bad")).toBe(await source.ledger("bad"));
   });
 
+  it("answers every branch it does not carry with one shared answer, and remembers those it does", async () => {
+    const source = inlineSource({ at: asOf, branches: { main: { ledger: [entry], projection: [rollup], findings: snapshot } } });
+    expect(source.ledger("missing-1")).toBe(source.ledger("missing-2"));
+    expect(source.projection("missing-3")).toBe(source.findings("missing-4"));
+    expect(await source.ledger("missing-1")).toEqual({ ok: false, failure: { kind: "no-history" } });
+    expect(source.ledger("main")).toBe(source.ledger("main"));
+    expect(source.projection("main")).toBe(source.projection("main"));
+    expect(source.findings("main")).toBe(source.findings("main"));
+    expect(source.ledger("main")).not.toBe(source.ledger("missing-1"));
+  });
+
   it("reads the same data out of the lydite-data element", async () => {
     const source = inlineSource(host(JSON.stringify(data)));
     expect(await source.run()).toEqual({ ok: true, data: { commit: "bbb" }, asOf });
@@ -201,10 +212,22 @@ describe("inlineSource", () => {
     { name: "a projection that is not a list", read: "projection", data: { branches: { main: { projection: { day: "2026-11-30" } } } } },
     { name: "findings that are not an object", read: "findings", data: { branches: { main: { findings: [] } } } },
     { name: "a run that is not an object", read: "run", data: { run: "yesterday" } },
+    { name: "a run whose commit is a number", read: "run", data: { run: { commit: 42 } } },
+    { name: "a run whose documents are not a list", read: "run", data: { run: { documents: {} } } },
+    { name: "a run holding a document that is not an object", read: "run", data: { run: { documents: ["test"] } } },
+    { name: "a run whose document rows are not a list", read: "run", data: { run: { documents: [{ command: "test", rows: {} }] } } },
+    { name: "a run whose document holds a row that is not an object", read: "run", data: { run: { documents: [{ command: "test", rows: [null] }] } } },
+    { name: "a run whose measurements are not an object", read: "run", data: { run: { measurements: [] } } },
+    { name: "a run whose mutants are not an object", read: "run", data: { run: { mutants: "none" } } },
   ] as const)("answers unavailable, never throwing, for $name", async ({ read, data }) => {
     const source = inlineSource(host(JSON.stringify({ at: asOf, ...data })));
     const result = await (read === "run" ? source.run() : source[read]("main"));
     expect(result.ok === false && result.failure.kind).toBe("unavailable");
+  });
+
+  it("answers a run carrying fields and statuses it does not know", async () => {
+    const run = { commit: "bbb", extra: 1, documents: [{ command: "test", verdict: "odd", rows: [{ status: "new" }] }, { command: "scan", rows: null }] };
+    expect(await inlineSource({ at: asOf, run } as unknown as InlineData).run()).toEqual({ ok: true, data: run, asOf });
   });
 
   it("answers unavailable with the error's text when reading a section throws", async () => {

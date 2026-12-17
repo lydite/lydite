@@ -17,14 +17,14 @@ export type Parity =
 
 // runIdentity is the ruleset identity every report the run holds carries: each
 // of its documents, its measurements and its mutants, whichever are present.
-// When any present one carries none, or any two differ in version or hash, the
-// run has none, and a run holding no report has none either: an identity is
+// When any present one carries none or one that is not a valid identity, or any
+// two differ in version or hash, the run has none, and a run holding no report has none either: an identity is
 // never guessed from part of a run.
 export function runIdentity(run: Run): Identity | undefined {
   const carriers = [...(run.documents ?? []), ...(run.measurements ? [run.measurements] : []), ...(run.mutants ? [run.mutants] : [])];
   let identity: Identity | undefined;
   for (const { ruleset } of carriers) {
-    if (ruleset === undefined) {
+    if (!validIdentity(ruleset)) {
       return undefined;
     }
     if (identity !== undefined && !sameIdentity(identity, ruleset)) {
@@ -38,21 +38,35 @@ export function runIdentity(run: Run): Identity | undefined {
 // parity compares identity with the identity of the latest record in history
 // that carries one, latest as orderRecords orders them: by instant, then by
 // commit. A gap carries no identity, so it is never the record compared
-// against. history is not reordered in place.
+// against, and neither is a record whose identity is not valid. An identity
+// that is not valid has no record to compare with. history is not reordered in
+// place.
 export function parity(identity: Identity | undefined, history: readonly Recorded[]): Parity {
-  if (identity === undefined) {
+  if (!validIdentity(identity)) {
     return { kind: "no-record" };
   }
   const ordered = [...history];
   orderRecords(ordered);
   for (let i = ordered.length - 1; i >= 0; i--) {
     const { record } = ordered[i] as Recorded;
-    if (record.kind === "gap" || record.ruleset === undefined) {
+    if (record.kind === "gap" || !validIdentity(record.ruleset)) {
       continue;
     }
     return sameIdentity(identity, record.ruleset) ? { kind: "matches" } : { kind: "drifts", local: identity, recorded: record.ruleset };
   }
   return { kind: "no-record" };
+}
+
+// validIdentity holds for an object whose version and hash are non-empty
+// strings. The documents are not checked against their types when they are
+// read, so without this two rulesets that both lack a version and a hash
+// compare equal and a run reads as matching a record nothing identifies.
+function validIdentity(x: unknown): x is Identity {
+  if (typeof x !== "object" || x === null) {
+    return false;
+  }
+  const { version, hash } = x as { version?: unknown; hash?: unknown };
+  return typeof version === "string" && version !== "" && typeof hash === "string" && hash !== "";
 }
 
 function sameIdentity(a: Identity, b: Identity): boolean {

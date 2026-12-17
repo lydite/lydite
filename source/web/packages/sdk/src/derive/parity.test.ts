@@ -114,6 +114,32 @@ describe("parity", () => {
     }
   });
 
+  it("never matches when the run's ruleset is an empty object", () => {
+    const empty = {} as Identity;
+    expect(runIdentity({ documents: [doc(empty)] })).toBeUndefined();
+    expect(runIdentity({ measurements: measurements(empty), mutants: mutants(empty) })).toBeUndefined();
+    expect(parity(runIdentity({ documents: [doc(empty)] }), recorded(one))).toEqual({ kind: "no-record" });
+  });
+
+  it("never matches when the record's ruleset is an empty object", () => {
+    expect(parity(one, recorded({} as Identity))).toEqual({ kind: "no-record" });
+  });
+
+  it("skips a record whose ruleset is an empty object to reach an older valid one", () => {
+    const h = records(entry("2026-09-01T09:00:00Z", "a", otherHash), entry("2026-09-02T09:00:00Z", "b", {} as Identity));
+    expect(parity(one, h)).toEqual({ kind: "drifts", local: one, recorded: otherHash });
+  });
+
+  it("never matches when both rulesets are empty objects", () => {
+    const empty = {} as Identity;
+    expect(parity(runIdentity({ documents: [doc(empty)], measurements: measurements(empty) }), recorded(empty))).toEqual({ kind: "no-record" });
+    expect(parity(empty, recorded(empty))).toEqual({ kind: "no-record" });
+  });
+
+  it("never matches an identity whose version or hash is empty", () => {
+    expect(parity({ version: "", hash: "" }, recorded({ version: "", hash: "" }))).toEqual({ kind: "no-record" });
+  });
+
   it("skips a gap and the entries carrying none to reach the latest carrying one", () => {
     const h = records(
       entry("2026-09-01T09:00:00Z", "a", otherHash),
