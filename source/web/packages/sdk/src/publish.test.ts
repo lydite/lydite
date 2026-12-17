@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -50,10 +50,18 @@ describe("the built package", () => {
     return run(["-p", dir]);
   }
 
-  it("builds, and its exported types resolve rather than collapsing to any", () => {
+  it("builds, and its exported types resolve rather than collapsing to any", async () => {
     const built = run(["-p", "tsconfig.build.json", "--outDir", dist]);
     expect(built.output).toBe("");
     expect(built.ok).toBe(true);
+    expect(readdirSync(dist)).toEqual(expect.arrayContaining(["index.js", "index.d.ts"]));
+
+    // A declarations-only build still type-checks, because the consumer's
+    // "index.js" specifier resolves to index.d.ts; only importing the entry
+    // proves there is a runtime to ship.
+    const runtime = await import(pathToFileURL(join(dist, "index.js")).href);
+    expect(runtime.fakeSource).toBeTypeOf("function");
+    expect(runtime.inlineSource).toBeTypeOf("function");
 
     const resolved = consumer(`
 type IsAny<T> = 0 extends 1 & T ? true : false;

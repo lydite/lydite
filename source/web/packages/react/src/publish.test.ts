@@ -80,6 +80,14 @@ describe("the built package", () => {
     expect(built.ok).toBe(true);
     expect(readdirSync(dist)).not.toContain("testing.js");
 
+    // A declarations-only build still type-checks, because the consumer's
+    // "index.js" specifier resolves to index.d.ts. The entry is not imported:
+    // react and the sdk do not resolve from a directory outside the workspace.
+    expect(readdirSync(dist)).toEqual(expect.arrayContaining(["index.js", "index.d.ts"]));
+    const entry = readFileSync(join(dist, "index.js"), "utf8");
+    expect(entry).toMatch(/export\s*\{[^}]*\bLyditeProvider\b/);
+    expect(entry).toMatch(/export\s*\{[^}]*\buseParity\b/);
+
     const resolved = consumer(`
 type IsAny<T> = 0 extends 1 & T ? true : false;
 const read: IsAny<ReturnType<typeof useParity>> extends false ? true : never = true;
