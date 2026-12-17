@@ -245,3 +245,168 @@ func TestAReadBranchThatKeptNoRecordsCarriesAnEmptyLedgerAndItsWindow(t *testing
 		})
 	}
 }
+
+func TestFirstScriptAnswersTheOffsetOfTheFirstScriptStartTag(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want int
+	}{
+		"the document opens with it":                           {`<script>a</script><script>b</script>`, 0},
+		"after text":                                           {`ab<script>`, 2},
+		"after an abrupt comment":                              {`<!--><script>`, 5},
+		"after a dash abrupt comment":                          {`<!---><script>`, 6},
+		"after an empty comment":                               {`<!----><script>`, 7},
+		"after a comment closed by --!>":                       {`<!-- x --!><script>`, 11},
+		"after a comment holding --!> and -->":                 {`<!-- a --!> b --><script>`, 17},
+		"after a comment holding --> and --!>":                 {`<!-- a --> b --!><script>`, 17},
+		"after a --!> comment at its opening":                  {`<!----!><script>`, 8},
+		"after a doctype":                                      {`<!DOCTYPE html><script>`, 15},
+		"after a processing instruction":                       {`<?x?><script>`, 5},
+		"after a bogus end tag":                                {`</ ><script>`, 4},
+		"after an end tag":                                     {`</p><script>`, 4},
+		"after an end tag with attributes":                     {`</p a="b" ><script>`, 11},
+		"after an end tag at the very end":                     {`<script></script`, 0},
+		"a lone less-than sign":                                {`< <script>`, 2},
+		"a less-than sign at the end":                          {`<script><`, 0},
+		"after an empty raw text element":                      {`<title></title><script>`, 15},
+		"after a raw text element":                             {`<title>a</title><script>`, 16},
+		"after a raw text end tag with a slash":                {`<title>a</title/><script>`, 17},
+		"a raw text end tag just before more":                  {`<style></style><script>`, 15},
+		"after a raw text element ended at the document's end": {`<script></script><style>x</style`, 0},
+		"after a script's end tag":                             {`<p><script>a</script><script>`, 3},
+		"a script text holding a dash":                         {`<script>a-b</script>`, 0},
+		"a nested script in a comment":                         {`<script><!--<script></script>--></script><script>`, 0},
+		"after an escaped script":                              {`<b><script><!-- x --></script>`, 3},
+		"after plaintext's tag":                                {`<plaintext><script>`, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := firstScript([]byte(c.doc))
+			if c.want < 0 {
+				if err == nil || got != 0 {
+					t.Fatalf("firstScript = %d, %v, want 0 and a refusal", got, err)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("firstScript = %d, %v, want %d", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestFirstScriptSkipsWhatTheTokeniserReadsAsOtherThanATag(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want int
+	}{
+		"an unterminated comment":                            {`<!-- <script>`, -1},
+		"a comment closed at the end":                        {`<!-- x -->`, -1},
+		"a tag cut off in its name":                          {`<script`, -1},
+		"a tag cut off after its name":                       {`<script `, -1},
+		"a tag cut off in an attribute":                      {`<script src`, -1},
+		"a tag cut off after an equals":                      {`<script src=`, -1},
+		"a tag cut off after spaces":                         {`<script src= `, -1},
+		"a tag cut off in a value":                           {`<script src=a`, -1},
+		"a tag cut off in a quoted value":                    {`<script src="a`, -1},
+		"an end tag cut off":                                 {`<p></p`, -1},
+		"a raw text end tag cut off":                         {`<title>a</title`, -1},
+		"a raw text element never closed":                    {`<title><script>`, -1},
+		"a script never closed":                              {`<script>a`, 0},
+		"a script ended by an end tag at the document's end": {`<script>a</script`, 0},
+		"a doctype never closed":                             {`<!DOCTYPE <script>`, -1},
+		"an end tag letter at the end":                       {`<p><script></`, 3},
+		"plaintext":                                          {`<plaintext><script>`, -1},
+		"a processing instruction at the end":                {`<?`, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := firstScript([]byte(c.doc))
+			if c.want < 0 {
+				if err == nil || got != 0 {
+					t.Fatalf("firstScript = %d, %v, want 0 and a refusal", got, err)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("firstScript = %d, %v, want %d", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestFirstScriptRefusesADataElementIdAndNamesItsOffset(t *testing.T) {
+	_, err := firstScript([]byte(`<p><i id=lydite-data>`))
+	if err == nil || !strings.Contains(err.Error(), "offset 3") {
+		t.Fatalf("err = %v, want a refusal at offset 3", err)
+	}
+}
+
+func TestTagReadsItsNameFirstIdAndEnd(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc      string
+		name, id string
+		end      int
+		complete bool
+	}{
+		"a bare tag":                   {`DIV>`, "div", "", 4, true},
+		"a self-closing tag":           {`br/>`, "br", "", 4, true},
+		"an id":                        {`a id=x>`, "a", "x", 7, true},
+		"an upper case attribute":      {`a ID=x>`, "a", "x", 7, true},
+		"the first id only":            {`a id=x id=y>`, "a", "x", 12, true},
+		"an empty first id wins":       {`a id="" id=y>`, "a", "", 13, true},
+		"a quoted id":                  {`a id='x y'>`, "a", "x y", 11, true},
+		"an id with a reference":       {`a id="&amp;">`, "a", "&", 13, true},
+		"an id with spaces around":     {`a id = "x" >`, "a", "x", 12, true},
+		"an unquoted value ended by >": {`a id=x>y`, "a", "x", 7, true},
+		"an equals with no value":      {`a id=>`, "a", "", 6, true},
+		"an attribute opening with =":  {`a =id=x>`, "a", "", 8, true},
+		"an attribute with no value":   {`a b c>`, "a", "", 6, true},
+		"a quoted > is no end":         {`a t=">" id=z>`, "a", "z", 13, true},
+		"cut off in the name":          {`abc`, "abc", "", 3, false},
+		"cut off after the name":       {`abc `, "abc", "", 4, false},
+		"cut off after an equals":      {`a id=`, "a", "", 5, false},
+		"cut off in a quoted value":    {`a id="x`, "a", "", 7, false},
+		"cut off in an unquoted value": {`a id=x`, "a", "x", 6, false},
+		"cut off in an attribute name": {`a id`, "a", "", 4, false},
+		"cut off after an attribute":   {`a id `, "a", "", 5, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			name, id, end, complete := tag([]byte(c.doc), 0)
+			if name != c.name || id != c.id || end != c.end || complete != c.complete {
+				t.Fatalf("tag = %q, %q, %d, %v, want %q, %q, %d, %v", name, id, end, complete, c.name, c.id, c.end, c.complete)
+			}
+		})
+	}
+}
+
+func TestCommentEndAndBogusEndAnswerTheOffsetPastTheirClose(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want int
+	}{
+		"abrupt":                  {`<!-->x`, 5},
+		"dash abrupt":             {`<!--->x`, 6},
+		"empty":                   {`<!---->x`, 7},
+		"closed":                  {`<!--a-->x`, 8},
+		"closed by --!>":          {`<!--a--!>x`, 9},
+		"--!> first":              {`<!--a--!>b-->x`, 9},
+		"--> first":               {`<!--a-->b--!>x`, 8},
+		"--!> at the opening":     {`<!----!>x`, 8},
+		"never closed":            {`<!--a`, 5},
+		"never closed at the end": {`<!--`, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := commentEnd([]byte(c.doc), 0); got != c.want {
+				t.Fatalf("commentEnd = %d, want %d", got, c.want)
+			}
+		})
+	}
+	if got := bogusEnd([]byte(`<?ab>c`), 2); got != 5 {
+		t.Errorf("bogusEnd = %d, want 5", got)
+	}
+	if got := bogusEnd([]byte(`<?>`), 2); got != 3 {
+		t.Errorf("bogusEnd = %d, want 3", got)
+	}
+	if got := bogusEnd([]byte(`<?ab`), 2); got != 4 {
+		t.Errorf("bogusEnd = %d, want the document's length", got)
+	}
+}

@@ -207,3 +207,33 @@ func TestTheComparisonIsItsOwnStateForEachOutcome(t *testing.T) {
 		t.Errorf("with no base branch, comparison = %+v, want unresolved", out.Comparison)
 	}
 }
+
+func TestTheWindowKeepsWhatFitsTheBudgetExactlyAndDropsWhatExceedsItByOneByte(t *testing.T) {
+	recs := records(3, 50, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	each := 0
+	for _, r := range recs {
+		data, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if each != 0 && len(data)+1 != each {
+			t.Fatal("the records are not the same size")
+		}
+		each = len(data) + 1
+	}
+	for name, c := range map[string]struct{ budget, kept int }{
+		"none fit":            {each - 1, 0},
+		"exactly one":         {each, 1},
+		"one byte short of 2": {2*each - 1, 1},
+		"exactly two":         {2 * each, 2},
+		"one byte short of 3": {3*each - 1, 2},
+		"exactly all":         {3 * each, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kept, w := window(recs, c.budget)
+			if len(kept) != c.kept || w.Kept != c.kept || w.Dropped != 3-c.kept || w.Truncated != (c.kept < 3) {
+				t.Fatalf("kept %d, window %+v, want %d kept", len(kept), w, c.kept)
+			}
+		})
+	}
+}

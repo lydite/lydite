@@ -107,7 +107,7 @@ func readRef(ctx context.Context, dir, ref, branch string) LocalHistory {
 // extract unpacks the tar at archive under dir, refusing any entry that
 // resolves outside it.
 func extract(archive, dir string) error {
-	f, err := os.Open(archive)
+	f, err := os.Open(filepath.Clean(archive))
 	if err != nil {
 		return err
 	}

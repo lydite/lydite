@@ -1,9 +1,13 @@
 package gitstate
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/contract"
@@ -81,5 +85,123 @@ func TestAnUnreadableRefIsUnavailable(t *testing.T) {
 func TestADirectoryThatIsNoRepositoryIsUnavailable(t *testing.T) {
 	if got := ReadLocalHistory(context.Background(), t.TempDir(), "main"); got.State != contract.HistoryUnavailable {
 		t.Fatalf("state = %q, want unavailable", got.State)
+	}
+}
+
+// tarOf is a tar holding entries, in order.
+func tarOf(t *testing.T, entries []tar.Header, bodies []string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for i := range entries {
+		entries[i].Size = int64(len(bodies[i]))
+		if err := tw.WriteHeader(&entries[i]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(bodies[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "a.tar")
+	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestExtractUnpacksDirectoriesAndFiles(t *testing.T) {
+	archive := tarOf(t, []tar.Header{
+		{Name: "pax", Typeflag: tar.TypeXGlobalHeader},
+		{Name: "d/", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "d/sub/f.txt", Typeflag: tar.TypeReg, Mode: 0o644},
+	}, []string{"", "", "hello"})
+	dir := t.TempDir()
+	if err := extract(archive, dir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "d", "sub", "f.txt"))
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestExtractRefusesWhatItCannotPlaceInsideTheDirectory(t *testing.T) {
+	cases := map[string][]tar.Header{
+		"an escaping file":    {{Name: "../out.txt", Typeflag: tar.TypeReg, Mode: 0o644}},
+		"an escaping dir":     {{Name: "../d", Typeflag: tar.TypeDir, Mode: 0o755}},
+		"a symlink":           {{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc"}},
+		"a file under a file": {{Name: "f", Typeflag: tar.TypeReg, Mode: 0o644}, {Name: "f/g", Typeflag: tar.TypeReg, Mode: 0o644}},
+	}
+	for name, entries := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			bodies := make([]string, len(entries))
+			if err := extract(tarOf(t, entries, bodies), dir); err == nil {
+				t.Fatal("extracted, want a refusal")
+			}
+			if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "out.txt")); err == nil {
+				t.Fatal("a file was written outside the directory")
+			}
+		})
+	}
+}
+
+func TestExtractFailsOnAMissingOrCorruptArchiveOrDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := extract(filepath.Join(dir, "none.tar"), dir); err == nil {
+		t.Error("a missing archive extracted")
+	}
+	good := tarOf(t, []tar.Header{{Name: "f", Typeflag: tar.TypeReg, Mode: 0o644}}, []string{"x"})
+	if err := extract(good, filepath.Join(dir, "none")); err == nil {
+		t.Error("a missing directory extracted into")
+	}
+	bad := filepath.Join(dir, "bad.tar")
+	if err := os.WriteFile(bad, bytes.Repeat([]byte("x"), 1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extract(bad, dir); err == nil {
+		t.Error("a corrupt archive extracted")
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+func TestCopyEntryReportsAFailedCopy(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := copyEntry(root, "f", failingReader{}); err == nil {
+		t.Fatal("a failed copy reported success")
+	}
+	if err := copyEntry(root, "g", strings.NewReader("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyEntry(root, "g", strings.NewReader("ok")); err == nil {
+		t.Fatal("an existing file was overwritten")
+	}
+}
+
+func TestUnavailableCarriesTheTrimmedDetailElseTheError(t *testing.T) {
+	err := errors.New("boom")
+	if got := unavailable(err, "  stderr text \n"); got.State != contract.HistoryUnavailable || got.Detail != "stderr text" {
+		t.Errorf("got %+v, want the trimmed stderr", got)
+	}
+	if got := unavailable(err, " \n"); got.Detail != "boom" {
+		t.Errorf("got %+v, want the error text", got)
+	}
+}
+
+func TestABranchThatCannotNameAHistoryPathIsUnavailable(t *testing.T) {
+	dir := historyRepo(t, "refs/heads/lydite", map[string]string{ledger.Dir + "/2026-09.ndjson": recordLine})
+	got := ReadLocalHistory(context.Background(), dir, "../escape")
+	if got.State != contract.HistoryUnavailable || got.Detail == "" {
+		t.Fatalf("state = %q detail %q, want unavailable with a detail", got.State, got.Detail)
 	}
 }

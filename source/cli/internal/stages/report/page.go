@@ -161,7 +161,6 @@ func Inject(doc, data []byte) ([]byte, error) {
 		return nil, err
 	}
 	var b bytes.Buffer
-	b.Grow(len(doc) + len(data) + 64)
 	b.Write(doc[:at])
 	b.WriteString(`<script type="application/json" id="` + DataElementID + `">`)
 	b.Write(data)
@@ -180,7 +179,8 @@ func Inject(doc, data []byte) ([]byte, error) {
 // there is read as markup up to its first '>'.
 func firstScript(doc []byte) (int, error) {
 	first := -1
-	for i := 0; i < len(doc); {
+	i := 0
+	for {
 		lt := bytes.IndexByte(doc[i:], '<')
 		if lt < 0 {
 			break
@@ -192,13 +192,12 @@ func firstScript(doc []byte) (int, error) {
 		case i+1 < len(doc) && (doc[i+1] == '!' || doc[i+1] == '?'):
 			i = bogusEnd(doc, i+2)
 		case i+2 < len(doc) && doc[i+1] == '/' && isLetter(doc[i+2]):
-			_, _, end := tag(doc, i+2)
-			i = past(doc, end)
+			_, _, i, _ = tag(doc, i+2)
 		case i+1 < len(doc) && doc[i+1] == '/':
 			i = bogusEnd(doc, i+2)
 		case i+1 < len(doc) && isLetter(doc[i+1]):
-			name, id, end := tag(doc, i+1)
-			if end < 0 {
+			name, id, end, complete := tag(doc, i+1)
+			if !complete {
 				// A tag the document ends inside is no tag at all.
 				i = len(doc)
 				continue
@@ -227,7 +226,8 @@ var rawText = map[string]bool{
 	"iframe": true, "noembed": true, "noframes": true, "noscript": true,
 }
 
-// contentEnd is where markup resumes after the start tag of name ending at i.
+// contentEnd is where markup resumes after the start tag of name ending at i:
+// at the element's own end tag, which is then read as any other end tag is.
 func contentEnd(doc []byte, i int, name string) int {
 	switch {
 	case name == "script":
@@ -235,21 +235,24 @@ func contentEnd(doc []byte, i int, name string) int {
 	case name == "plaintext":
 		return len(doc)
 	case rawText[name]:
-		for i < len(doc) {
+		for {
+			lt := bytes.Index(doc[i:], []byte("</"))
+			if lt < 0 {
+				return len(doc)
+			}
+			i += lt
 			if endTagAt(doc, i, name) {
-				_, _, end := tag(doc, i+2)
-				return past(doc, end)
+				return i
 			}
 			i++
 		}
-		return len(doc)
 	default:
 		return i
 	}
 }
 
-// scriptEnd is where a script element's text, starting at i, ends: past its
-// end tag. Inside "<!--", a "<script" opens a double-escaped section in which
+// scriptEnd is where a script element's text, starting at i, ends: at its end
+// tag. Inside "<!--", a "<script" opens a double-escaped section in which
 // "</script" does not end the element, as the HTML tokeniser's script data
 // states define.
 func scriptEnd(doc []byte, i int) int {
@@ -259,7 +262,12 @@ func scriptEnd(doc []byte, i int) int {
 		doubleEscaped
 	)
 	state := normal
-	for i < len(doc) {
+	for {
+		n := bytes.IndexAny(doc[i:], "<-")
+		if n < 0 {
+			return len(doc)
+		}
+		i += n
 		switch {
 		case state != normal && hasPrefix(doc[i:], "-->"):
 			state = normal
@@ -271,8 +279,7 @@ func scriptEnd(doc []byte, i int) int {
 			i += 2
 		case endTagAt(doc, i, "script"):
 			if state != doubleEscaped {
-				_, _, end := tag(doc, i+2)
-				return past(doc, end)
+				return i
 			}
 			state = escaped
 			i += len("</script")
@@ -283,7 +290,6 @@ func scriptEnd(doc []byte, i int) int {
 			i++
 		}
 	}
-	return len(doc)
 }
 
 // commentEnd is the offset past the comment opening at i, which "-->" or
@@ -297,11 +303,10 @@ func commentEnd(doc []byte, i int) int {
 		return k + 2
 	}
 	end := len(doc)
-	if j := bytes.Index(doc[k:], []byte("-->")); j >= 0 {
-		end = k + j + 3
-	}
-	if j := bytes.Index(doc[k:], []byte("--!>")); j >= 0 && k+j+4 < end {
-		end = k + j + 4
+	for _, closer := range []string{"-->", "--!>"} {
+		if j := bytes.Index(doc[k:], []byte(closer)); j >= 0 {
+			end = min(end, k+j+len(closer))
+		}
 	}
 	return end
 }
@@ -316,58 +321,25 @@ func bogusEnd(doc []byte, i int) int {
 
 // tag reads a tag whose name starts at i: its lower-cased name, the value of
 // its first id attribute with character references decoded, and the offset
-// past its '>', or -1 when the document ends inside it.
-func tag(doc []byte, i int) (name, id string, end int) {
-	start := i
-	for i < len(doc) && !isSpace(doc[i]) && doc[i] != '/' && doc[i] != '>' {
-		i++
-	}
-	name = lower(doc[start:i])
+// past its '>'. When the document ends inside the tag, complete is false and
+// end is len(doc).
+func tag(doc []byte, i int) (name, id string, end int, complete bool) {
+	name, i = tagName(doc, i)
 	seenID := false
 	for {
-		for i < len(doc) && (isSpace(doc[i]) || doc[i] == '/') {
-			i++
-		}
+		i = skip(doc, i, func(c byte) bool { return isSpace(c) || c == '/' })
 		if i >= len(doc) {
-			return name, id, -1
+			return name, id, len(doc), false
 		}
 		if doc[i] == '>' {
-			return name, id, i + 1
+			return name, id, i + 1, true
 		}
-		// An attribute name may open with '=', and runs to the next space,
-		// '/', '>' or '='.
-		at := i
-		i++
-		for i < len(doc) && !isSpace(doc[i]) && doc[i] != '/' && doc[i] != '>' && doc[i] != '=' {
-			i++
-		}
-		attr := lower(doc[at:i])
-		for i < len(doc) && isSpace(doc[i]) {
-			i++
-		}
-		value := ""
-		if i < len(doc) && doc[i] == '=' {
-			i++
-			for i < len(doc) && isSpace(doc[i]) {
-				i++
-			}
-			switch {
-			case i >= len(doc):
-				return name, id, -1
-			case doc[i] == '"' || doc[i] == '\'':
-				j := bytes.IndexByte(doc[i+1:], doc[i])
-				if j < 0 {
-					return name, id, -1
-				}
-				value = string(doc[i+1 : i+1+j])
-				i += j + 2
-			case doc[i] != '>':
-				v := i
-				for i < len(doc) && !isSpace(doc[i]) && doc[i] != '>' {
-					i++
-				}
-				value = string(doc[v:i])
-			}
+		var attr, value string
+		var closed bool
+		attr, i = attrName(doc, i)
+		value, i, closed = attrValue(doc, i)
+		if !closed {
+			return name, id, len(doc), false
 		}
 		if attr == "id" && !seenID {
 			seenID = true
@@ -376,12 +348,52 @@ func tag(doc []byte, i int) (name, id string, end int) {
 	}
 }
 
-// past is end, or len(doc) for a tag the document ends inside.
-func past(doc []byte, end int) int {
-	if end < 0 {
-		return len(doc)
+// tagName is the lower-cased name starting at i and the offset it ends at.
+func tagName(doc []byte, i int) (string, int) {
+	end := skip(doc, i, func(c byte) bool { return !isSpace(c) && c != '/' && c != '>' })
+	return lower(doc[i:end]), end
+}
+
+// attrName is the lower-cased attribute name starting at i and the offset it
+// ends at. A name may open with '=', and runs to the next space, '/', '>' or
+// '='.
+func attrName(doc []byte, i int) (string, int) {
+	end := skip(doc, i+1, func(c byte) bool { return !isSpace(c) && c != '/' && c != '>' && c != '=' })
+	return lower(doc[i:end]), end
+}
+
+// attrValue is the value of the attribute whose name ended at i, and the
+// offset it ends at; an attribute with no '=' has the empty value. closed is
+// false when the document ends inside the value.
+func attrValue(doc []byte, i int) (value string, end int, closed bool) {
+	i = skip(doc, i, isSpace)
+	if i >= len(doc) || doc[i] != '=' {
+		return "", i, true
 	}
-	return end
+	i = skip(doc, i+1, isSpace)
+	switch {
+	case i >= len(doc):
+		return "", i, false
+	case doc[i] == '"' || doc[i] == '\'':
+		j := bytes.IndexByte(doc[i+1:], doc[i])
+		if j < 0 {
+			return "", i, false
+		}
+		return string(doc[i+1 : i+1+j]), i + j + 2, true
+	case doc[i] == '>':
+		return "", i, true
+	}
+	end = skip(doc, i, func(c byte) bool { return !isSpace(c) && c != '>' })
+	return string(doc[i:end]), end, true
+}
+
+// skip is the first offset at or after i whose byte is not in the set, or
+// len(doc).
+func skip(doc []byte, i int, in func(byte) bool) int {
+	for i < len(doc) && in(doc[i]) {
+		i++
+	}
+	return i
 }
 
 // endTagAt reports whether an end tag for name opens at i.
