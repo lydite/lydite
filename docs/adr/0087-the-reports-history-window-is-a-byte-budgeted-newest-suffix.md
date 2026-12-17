@@ -2,16 +2,17 @@
 
 `lydite report` inlines a branch's quality history into the page it writes, and the page is a
 single HTML file CI uploads and a person opens. The history has no upper bound of its own: a busy
-repository records on every push to the default branch. Something has to bound what reaches the
+repository records on every push to the default branch. Something has to bound the history that reaches the
 page, and the bound has to leave the page truthful about what it holds.
 
 ## Decision
 
 The history inlined for a branch is the newest suffix of its records that fits **400 KiB** of
 encoded JSON. Whole records are dropped from the oldest end until the rest fit; a record is never
-cut. The budget is a fixed constant (`reportstages.WindowBudget`), and it applies to the history
-only: the run's own documents are inlined whole, because they describe the one run the report is
-about and a run document cut short would describe nothing.
+cut. The budget is a fixed constant (`reportstages.WindowBudget`), and it applies per branch to each
+ledger only, so a page reading base and head can carry up to two windows. The open-findings
+snapshot is inlined whole, like the run's own documents: they describe the one run the report is
+about and a document cut short would describe nothing.
 
 The page labels the window: where it starts and how many older records it left out. A window that
 holds the whole history says nothing was dropped.

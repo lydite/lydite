@@ -11,7 +11,7 @@ import (
 )
 
 // WindowBudget is how many bytes of inlined JSON a branch's ledger may take on
-// the page.
+// the page. It bounds the ledger alone, not the page as a whole.
 const WindowBudget = 400 << 10
 
 // remote is the remote whose refs name the base branch.
@@ -135,6 +135,7 @@ func ReadHistory(ctx context.Context, in ReadHistoryIn) (ReadHistoryOut, error) 
 		}
 		b := Branch{State: h.State, Detail: h.Detail}
 		if h.State == contract.HistoryRead {
+			// The budget bounds each branch's ledger only; the open-findings snapshot and the run's documents are inlined whole.
 			b.Ledger, b.Window = window(h.History.Records, WindowBudget)
 			b.Skipped = h.History.Skipped
 			if h.HasOpen {

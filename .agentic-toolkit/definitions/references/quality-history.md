@@ -234,7 +234,8 @@ to record is a red job, not a red gate on a commit already merged. The `lydite` 
 neither, a ref with no history, a history it cannot read and a base branch with no record are each
 a state the page and `report.json` name, never an empty chart. The base comparison resolves the
 base branch offline too (`ResolveBaseSHA` fetches, so the report does not call it). The page
-inlines the run's documents whole and a window of each branch's records: the newest suffix that
+inlines the run's documents and the open-findings snapshot whole, and a window of each
+branch's records (up to two windows when it reads base and head): the newest suffix that
 fits 400 KiB, whole records dropped from the oldest end, with the page naming where the window
 starts and how many records it left out ([ADR 0087](../../docs/adr/0087-the-reports-history-window-is-a-byte-budgeted-newest-suffix.md)).
 The page is the embedded bundle with the data inlined as an escaped
