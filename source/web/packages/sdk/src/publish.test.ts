@@ -1,3 +1,4 @@
+// biome-ignore-all lint/correctness/noNodejsModules: the suite runs under Node, builds the package with tsc and reads its output from disk
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

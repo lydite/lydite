@@ -143,9 +143,11 @@ describe("inlineSource", () => {
   });
 
   it("answers no-history for a branch, a section or a run it does not carry", async () => {
-    const source = inlineSource({ at: asOf, branches: { main: { projection: [rollup] } } });
+    const source = inlineSource(host(JSON.stringify({ at: asOf, branches: { main: { projection: [rollup] }, empty: null } })));
     const none = { ok: false, failure: { kind: "no-history" } };
+    expect(await source.ledger("main")).toEqual(none);
     expect(await source.ledger("other")).toEqual(none);
+    expect(await source.ledger("empty")).toEqual(none);
     expect(await source.ledger("constructor")).toEqual(none);
     expect(await source.findings("main")).toEqual(none);
     expect(await source.run()).toEqual(none);
@@ -203,5 +205,15 @@ describe("inlineSource", () => {
     const source = inlineSource(host(JSON.stringify({ at: asOf, ...data })));
     const result = await (read === "run" ? source.run() : source[read]("main"));
     expect(result.ok === false && result.failure.kind).toBe("unavailable");
+  });
+
+  it("answers unavailable with the error's text when reading a section throws", async () => {
+    const main = {
+      get ledger(): never {
+        throw new Error("unreadable");
+      },
+    };
+    const source = inlineSource({ at: asOf, branches: { main } });
+    expect(await source.ledger("main")).toEqual({ ok: false, failure: { kind: "unavailable", detail: "Error: unreadable" } });
   });
 });

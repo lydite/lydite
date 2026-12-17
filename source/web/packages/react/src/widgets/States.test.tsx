@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 const asOf = "2026-01-02T03:04:05Z";
 const entry: LedgerRecord = { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main" };
-const gap: LedgerRecord = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "abcdef123456", branch: "main", gap: { missing: 3, reason: "force-push" } };
+const gap: LedgerRecord = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "deadbeefcafe", branch: "main", gap: { missing: 3, reason: "force-push" } };
 const ledger = (...records: LedgerRecord[]) => history([{ values: records, skipped: 0 }], "main");
 const show = (source: ReturnType<typeof fakeSource>) =>
   renderWithSource(<LedgerState>{(h) => <p data-testid="chart">{h.records.length} records</p>}</LedgerState>, { source, branch: "main" });
@@ -28,8 +28,9 @@ describe("LedgerState", () => {
   ] as [Failure, string, string[]][])("explains a %j failure and draws no chart", async (failure, title, parts) => {
     failing(failure);
     const panel = await waitFor(() => {
-      const el = document.querySelector("[data-state]:not([data-state=loading])");
+      const el = document.querySelector("[data-state]");
       expect(el).not.toBeNull();
+      expect(el?.getAttribute("data-state")).not.toBe("loading");
       return el as HTMLElement;
     });
     const text = panel.textContent ?? "";
@@ -66,10 +67,23 @@ describe("LedgerState", () => {
       return el as HTMLElement;
     });
     const text = notice.textContent ?? "";
-    for (const part of ["A gap in the record", "3 commits unrecorded", "abcdef1", "force-push"]) {
+    for (const part of ["A gap in the record", "3 commits unrecorded", "deadbee", "force-push"]) {
       expect(text).toContain(part);
     }
     expect(screen.getByTestId("chart").textContent).toBe("2 records");
+  });
+
+  it.each([
+    [0, "width unknown"],
+    [1, "1 commit unrecorded"],
+  ])("names a gap of %i missing commits as %s", async (missing, width) => {
+    show(fakeSource({ asOf, data: { ledger: { main: ledger(entry, { ...gap, gap: { missing, reason: "force-push" } }) } } }));
+    const notice = await waitFor(() => {
+      const el = document.querySelector('[data-state="gap"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(notice.textContent).toContain(width);
   });
 
   it("renders only the children for a ledger without a gap", async () => {
@@ -79,7 +93,7 @@ describe("LedgerState", () => {
   });
 });
 
-describe("GateDidNotRun", () => {
+describe(GateDidNotRun.name, () => {
   it("says the command did not run", () => {
     renderWithSource(<GateDidNotRun command="mutation" />, { source: fakeSource({ asOf }), branch: "main" });
     expect(screen.getByRole("region", { name: "mutation" }).textContent).toContain("did not run");
