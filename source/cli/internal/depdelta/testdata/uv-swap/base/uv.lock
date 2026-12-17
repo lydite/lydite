@@ -1,0 +1,10 @@
+version = 1
+revision = 2
+requires-python = ">=3.12"
+
+[[package]]
+name = "requests"
+version = "2.32.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/requests-2.32.3.tar.gz", hash = "sha256:a2", size = 100 }
+

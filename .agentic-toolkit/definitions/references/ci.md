@@ -19,8 +19,24 @@ merge on.
 
 **`web-bundle.yml` guards the committed dashboard bundle, outside the gt pipeline.**
 `source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
-one over `src/**`, `index.html`, `pnpm-lock.yaml` and `vite.config.ts`, and one over every file
-under `dist/`, the bytes that ship. `source/web/scripts/bundle-hash.sh --check` recomputes both
+one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts`,
+`tsconfig.json` and `tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
+ship. Every mode refuses a `dist/` holding another file than `index.html`, an `index.html` over
+1 MiB, or a `<script src>`, `<link href>` or `<img src>` outside inline script, style, title and
+textarea bodies that points at another file or a URL, reading each tag's attributes one
+name-value pair at a time and only the first of a duplicated name, as HTML does (a quote opens a
+value only after a name and `=`). Each of those bodies ends at the first close tag of its own name
+followed by whitespace, `/` or `>`, as HTML ends it. It refuses any HTML comment outside those
+bodies and quoted attribute values rather than parse where the comment ends, and likewise any
+`xmp`, `iframe`, `noembed`, `noframes`, `noscript` or `plaintext` element, any end tag carrying
+attributes, and any tag it cannot read the way HTML does (a quote in an attribute name, an
+unterminated quoted value). It refuses any `<base href>`, because a base
+redirects every in-page and relative reference on the page. `--write` refuses a symlinked
+`bundle.sha256` and replaces the file with a `rename(2)` of a temp file rather than writing into
+it. It does not read CSS `url()` or `@import`, `style`
+attributes, or the `src` or `srcset` of any other element, so the reviewer owns those in the
+`dist/` diff. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
+it first. `source/web/scripts/bundle-hash.sh --check` recomputes both
 and fails when either differs from its recorded one — an input changed without a rebuild, or
 `dist/` changed without a re-record — and requires `dist/index.html` to exist. A hand edit to the
 bundle followed by `--write` agrees with itself, so on `pull_request` the workflow runs

@@ -214,8 +214,9 @@ func TestDecideRefersOnlyASurfaceThatCouldNotBeCompared(t *testing.T) {
 }
 
 // A package the merge-base did not pin refers, capped in its evidence, and a
-// manifest nothing can read refers under its own kind; the delta each carries
-// is returned for the caller to render.
+// manifest nothing can read — here a poetry.lock with no lock-version the
+// reader knows — refers under its own kind; the delta each carries is
+// returned for the caller to render.
 func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 	added := map[string]string{"github.com/spf13/cobra": "v1.10.1"}
 	for i := 0; i < ListCap+2; i++ {
@@ -223,12 +224,12 @@ func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 	}
 	dir, base := repo(t,
 		map[string]string{
-			"go.sum":    goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"}),
-			"yarn.lock": "# yarn lockfile v1\n",
+			"go.sum":      goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"}),
+			"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.3\"\n",
 		},
 		map[string]string{
-			"go.sum":    goSum(added),
-			"yarn.lock": "# yarn lockfile v1\nleft-pad@^1.0.0:\n  version \"1.0.1\"\n",
+			"go.sum":      goSum(added),
+			"poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.32.4\"\n",
 		})
 
 	got, err := Decide(context.Background(), Input{Dir: dir, Base: base})
@@ -247,8 +248,8 @@ func TestDecideRefersAnAddedDependencyAndAnUnreadableManifest(t *testing.T) {
 		t.Errorf("added = %+v, want go.sum's additions, capped", add)
 	}
 	unread, ok := byKind[referral.DisqualificationDependencyDeltaUnmeasured]
-	if !ok || unread.Path != "yarn.lock" || !strings.Contains(unread.Evidence, "yarn") {
-		t.Errorf("unmeasured = %+v, want yarn.lock named with its ecosystem", unread)
+	if !ok || unread.Path != "poetry.lock" || !strings.Contains(unread.Evidence, "lock-version") {
+		t.Errorf("unmeasured = %+v, want poetry.lock named with why it went unread", unread)
 	}
 }
 
@@ -257,7 +258,7 @@ func TestMeasureDependenciesComparesAManifestOnce(t *testing.T) {
 	dir, base := repo(t,
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.1"})},
 		map[string]string{"go.sum": goSum(map[string]string{"github.com/spf13/cobra": "v1.10.2"})})
-	got := measureDependencies(context.Background(), dir, base, []string{"go.sum", "go.sum", "README.md"})
+	got := measureDependencies(context.Background(), dir, base, []string{"go.sum", "go.sum", "README.md"}, nil)
 	if len(got) != 1 || got[0].Unmeasured != "" {
 		t.Errorf("measureDependencies = %+v, want go.sum compared once", got)
 	}
@@ -315,7 +316,7 @@ func TestDecideMeetsAVersionConditionOnlyWithScanEvidence(t *testing.T) {
 // versionsPatchAndMinor fails for a manifest nothing could measure, because
 // lydite cannot say how far a version moved in a file it could not read.
 func TestVersionsPatchAndMinorFailsAnUnmeasuredManifest(t *testing.T) {
-	if versionsPatchAndMinor([]ManifestDelta{{Path: "yarn.lock", Unmeasured: "no reader"}}) {
+	if versionsPatchAndMinor([]ManifestDelta{{Path: "poetry.lock", Unmeasured: "no reader"}}) {
 		t.Error("an unmeasured manifest passed the version condition")
 	}
 	if !versionsPatchAndMinor([]ManifestDelta{{Path: "go.sum", Delta: depdelta.Delta{}}}) {
@@ -391,5 +392,69 @@ func TestResolveBase(t *testing.T) {
 
 	if got, err := ResolveBase(ctx, dir, "auto", ""); err == nil || !strings.Contains(err.Error(), "--base auto") || got != "" {
 		t.Errorf("ResolveBase(auto) with no origin = %q, %v, want it refused, naming no commit", got, err)
+	}
+}
+
+// workflowVetoes is the paths a decision's CI-workflow veto names.
+func workflowVetoes(d referral.Decision) []string {
+	var out []string
+	for _, dq := range d.Disqualifications {
+		if dq.Kind == "CI workflow edited" {
+			out = append(out, dq.Path)
+		}
+	}
+	return out
+}
+
+// A workflow whose change is a measured `uses:` bump alone clears under an
+// exemption covering it once the versions condition is met; any other edit
+// to it, a major bump, or the queue's recompute keeps the CI-workflow veto,
+// and one workflow's yield is not another's.
+func TestDecideYieldsTheWorkflowVetoForAMeasuredUsesBump(t *testing.T) {
+	const a, b = ".github/workflows/a.yml", ".github/workflows/b.yml"
+	exemption := bumpExemption(a, b)
+	scanned := func() bool { return true }
+	ctx := context.Background()
+	decide := func(t *testing.T, head map[string]string) (Result, referral.Decision) {
+		t.Helper()
+		dir, base := repo(t,
+			map[string]string{referral.FileName: exemption, a: ciWorkflow("v5.0.0", "make"), b: ciWorkflow("v5.0.0", "make")},
+			head)
+		got, err := Decide(ctx, Input{Dir: dir, Base: base, ScanEvidence: scanned})
+		if err != nil {
+			t.Fatalf("Decide: %v", err)
+		}
+		queued, err := DecideFromDiff(ctx, dir, base)
+		if err != nil {
+			t.Fatalf("DecideFromDiff: %v", err)
+		}
+		return got, queued
+	}
+
+	got, queued := decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make")})
+	if got.Decision.Referred || got.Decision.Exemption != "dependency-bump" || len(got.Decision.Disqualifications) != 0 {
+		t.Errorf("uses bump: decision = %+v, want exempt under dependency-bump", got.Decision)
+	}
+	if !queued.Referred || fmt.Sprint(workflowVetoes(queued)) != "["+a+"]" {
+		t.Errorf("uses bump, queue: decision = %+v, want the workflow vetoed", queued)
+	}
+	if referral.Fingerprint(got.Decision.Uncovered, got.Decision.Disqualifications) ==
+		referral.Fingerprint(queued.Uncovered, queued.Disqualifications) {
+		t.Error("a clearance relying on the yield fingerprinted the same as the queue's recompute")
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make test")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+a+"]" {
+		t.Errorf("uses bump beside a run edit: disqualifications = %v, want the workflow vetoed", kinds(got.Decision))
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v6.0.0", "make")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+a+"]" {
+		t.Errorf("major bump: disqualifications = %v, want the workflow vetoed", kinds(got.Decision))
+	}
+
+	got, _ = decide(t, map[string]string{a: ciWorkflow("v5.1.0", "make"), b: ciWorkflow("v5.0.0", "make test")})
+	if !got.Decision.Referred || fmt.Sprint(workflowVetoes(got.Decision)) != "["+b+"]" {
+		t.Errorf("two workflows: disqualifications = %+v, want b alone vetoed", got.Decision.Disqualifications)
 	}
 }
