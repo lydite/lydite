@@ -210,3 +210,38 @@ func TestEveryAbsenceReachesThePageAndTheReportAsItsOwnState(t *testing.T) {
 		t.Errorf("bundle = %+v", report.Bundle)
 	}
 }
+
+func TestAReadBranchThatKeptNoRecordsCarriesAnEmptyLedgerAndItsWindow(t *testing.T) {
+	cases := map[string]Branch{
+		"no records":          {State: contract.HistoryRead},
+		"one over the budget": {State: contract.HistoryRead, Window: &contract.Window{Truncated: true, Dropped: 1}},
+	}
+	for name, b := range cases {
+		t.Run(name, func(t *testing.T) {
+			out, err := Render(context.Background(), RenderIn{
+				At:       time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+				Bundle:   []byte(`<html><script type=module></script>`),
+				Branch:   "main",
+				Branches: map[string]Branch{"main": b, "gone": {State: contract.HistoryNoRef}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var raw struct {
+				Branches map[string]map[string]json.RawMessage `json:"branches"`
+			}
+			if err := json.Unmarshal(dataOf(t, out.Page), &raw); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(raw.Branches["main"]["ledger"]); got != "[]" {
+				t.Errorf("ledger = %q, want []", got)
+			}
+			if _, ok := raw.Branches["main"]["window"]; ok != (b.Window != nil) {
+				t.Errorf("window present = %v, want %v", ok, b.Window != nil)
+			}
+			if _, ok := raw.Branches["gone"]["ledger"]; ok {
+				t.Error("a failure branch carries a ledger key")
+			}
+		})
+	}
+}

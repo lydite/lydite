@@ -130,7 +130,11 @@ func Render(_ context.Context, in RenderIn) (RenderOut, error) {
 func inlineBranch(b Branch) contract.InlineBranch {
 	switch b.State {
 	case contract.HistoryRead:
-		return contract.InlineBranch{Ledger: b.Ledger, Skipped: b.Skipped, Window: b.Window, Findings: b.Findings}
+		ledger := b.Ledger
+		if ledger == nil {
+			ledger = []contract.Record{}
+		}
+		return contract.InlineBranch{Ledger: &ledger, Skipped: b.Skipped, Window: b.Window, Findings: b.Findings}
 	case contract.HistoryUnavailable:
 		return contract.InlineBranch{Failure: &contract.InlineFailure{Kind: failureUnavailable, Detail: b.Detail}}
 	default:

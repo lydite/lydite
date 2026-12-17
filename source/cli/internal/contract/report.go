@@ -134,9 +134,11 @@ type InlineRun struct {
 
 // InlineBranch is one branch's history as the report read it. A section that
 // is absent is one the report carries none of; Failure is why it could not
-// read the branch at all.
+// read the branch at all. Ledger is a pointer so a branch that was read but
+// kept no records encodes as an empty list, while a branch that was not read
+// leaves the key out.
 type InlineBranch struct {
-	Ledger     []Record       `json:"ledger,omitempty"`
+	Ledger     *[]Record      `json:"ledger,omitempty"`
 	Skipped    int            `json:"skipped,omitempty"`
 	Window     *Window        `json:"window,omitempty"`
 	Projection []Rollup       `json:"projection,omitempty"`
