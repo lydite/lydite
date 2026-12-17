@@ -105,6 +105,15 @@ describe("ThisRun", () => {
     expect(item?.textContent).not.toContain("✓");
   });
 
+  it("renders an unrecognised status and verdict as attention naming the value", async () => {
+    const row = { status: "skipped", label: "crap(cli)" } as unknown as RunRow;
+    show({ documents: [doc("scan", { verdict: "error" as unknown as RunDocument["verdict"], rows: [row] })] });
+    const s = await section("scan");
+    expect(s.textContent).toContain("unknown verdict: error");
+    expect(s.querySelector("li")?.textContent).toContain("unknown status: skipped");
+    expect(s.textContent).not.toContain("✓");
+  });
+
   it("keeps the rows in the order the document has them", async () => {
     const rows: RunRow[] = ["c", "a", "b"].map((label) => ({ status: "pass", label }));
     show({ documents: [doc("scan", { rows })] });
