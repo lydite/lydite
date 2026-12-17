@@ -1,4 +1,4 @@
-import { type DataSource, type Failure, type History, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
+import { type DataSource, type Failure, type Ledger, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Context, type Scope } from "./provider.tsx";
 
@@ -62,7 +62,7 @@ const readLedger = ({ source, branch }: Scope) => source.ledger(branch);
 const readRun = ({ source }: Scope) => source.run();
 
 // useLedger is the base branch's recorded history.
-export function useLedger(): Read<History> {
+export function useLedger(): Read<Ledger> {
   return useAsync(readLedger);
 }
 

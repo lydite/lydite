@@ -126,6 +126,48 @@ describe("LedgerState", () => {
   });
 });
 
+describe("LedgerState window", () => {
+  const windowed = (window: { start?: string; truncated: boolean; kept: number; dropped: number }) =>
+    show(fakeSource({ asOf, data: { ledger: { main: { ...ledger(entry), window } } } }));
+
+  it("labels the start and says how many older records were left out", async () => {
+    windowed({ start: "2026-01-01T00:00:00Z", truncated: true, kept: 1, dropped: 1 });
+    const note = await waitFor(() => {
+      const el = document.querySelector('[data-state="window"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(note.textContent).toBe("History from 2026-01-01T00:00:00Z; 1 older record was left out.");
+  });
+
+  it("labels the start alone for an untruncated window", async () => {
+    windowed({ start: "2026-01-01T00:00:00Z", truncated: false, kept: 1, dropped: 0 });
+    const note = await waitFor(() => {
+      const el = document.querySelector('[data-state="window"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(note.textContent).toBe("History from 2026-01-01T00:00:00Z.");
+  });
+
+  it("renders no note for a source with no window", async () => {
+    show(fakeSource({ asOf, data: { ledger: { main: ledger(entry) } } }));
+    await screen.findByTestId("chart");
+    expect(document.querySelector('[data-state="window"]')).toBeNull();
+  });
+
+  it("reads the window off an inlined branch", async () => {
+    const window = { start: "2026-01-01T00:00:00Z", truncated: true, kept: 1, dropped: 5 };
+    show(inlineSource({ at: asOf, branches: { main: { ledger: [entry], window } } }) as never);
+    const note = await waitFor(() => {
+      const el = document.querySelector('[data-state="window"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(note.textContent).toContain("5 older records were left out");
+  });
+});
+
 describe(GateDidNotRun.name, () => {
   it("says the command did not run", () => {
     renderWithSource(<GateDidNotRun command="mutation" />, { source: fakeSource({ asOf }), branch: "main" });

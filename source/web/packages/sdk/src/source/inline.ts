@@ -213,7 +213,8 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
           if (b.skipped !== undefined && typeof b.skipped !== "number") {
             return unavailable(`branch "${name}" skipped is not a number`);
           }
-          return history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          const read = history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          return isObject(b.window) ? { ...read, window: b.window } : read;
         }),
       ),
     projection: (name) =>
