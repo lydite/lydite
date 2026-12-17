@@ -33,13 +33,20 @@ function fromResult<T>(result: Result<T>): Read<T> {
 // settled answer is current only for the very scope it was read under, never for
 // an equal source and branch reached again. A read that settles after the scope
 // changed or the component unmounted is dropped, so a stale answer never
-// replaces a newer one.
+// replaces a newer one. A read that throws instead of rejecting is read as a
+// rejection, so it answers failed rather than unmounting the tree.
 function useAsync<T>(read: (scope: Scope) => Promise<Result<T>>): Read<T> {
   const scope = useScope();
   const [state, setState] = useState<{ scope: Scope; read: Read<T> } | null>(null);
   useEffect(() => {
     let live = true;
-    read(scope).then(
+    let pending: Promise<Result<T>>;
+    try {
+      pending = read(scope);
+    } catch (err) {
+      pending = Promise.reject(err);
+    }
+    pending.then(
       (result) => live && setState({ scope, read: fromResult(result) }),
       (err: unknown) => live && setState({ scope, read: { status: "failed", failure: { kind: "unavailable", detail: String(err) } } }),
     );

@@ -176,4 +176,17 @@ describe("inlineSource", () => {
       expect(result.ok === false && result.failure.kind).toBe("unavailable");
     }
   });
+
+  it.each([
+    { name: "a null ledger", read: "ledger", data: { branches: { main: { ledger: null } } } },
+    { name: "a ledger holding a null record", read: "ledger", data: { branches: { main: { ledger: [entry, null] } } } },
+    { name: "a skipped count that is not a number", read: "ledger", data: { branches: { main: { ledger: [entry], skipped: "2" } } } },
+    { name: "a projection that is not a list", read: "projection", data: { branches: { main: { projection: { day: "2026-11-30" } } } } },
+    { name: "findings that are not an object", read: "findings", data: { branches: { main: { findings: [] } } } },
+    { name: "a run that is not an object", read: "run", data: { run: "yesterday" } },
+  ] as const)("answers unavailable, never throwing, for $name", async ({ read, data }) => {
+    const source = inlineSource(host(JSON.stringify({ at: asOf, ...data })));
+    const result = await (read === "run" ? source.run() : source[read]("main"));
+    expect(result.ok === false && result.failure.kind).toBe("unavailable");
+  });
 });

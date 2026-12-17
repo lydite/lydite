@@ -72,6 +72,16 @@ describe("hooks", () => {
     const source: DataSource = { ...fakeSource({ asOf }), run: () => Promise.reject(new Error("boom")) };
     expect(await state(useRun, source)).toEqual({ status: "failed", failure: { kind: "unavailable", detail: "Error: boom" } });
   });
+
+  it("answer an unavailable failure when the source throws instead of rejecting", async () => {
+    const source: DataSource = {
+      ...fakeSource({ asOf }),
+      ledger: () => {
+        throw new Error("boom");
+      },
+    };
+    expect(await state(useLedger, source)).toEqual({ status: "failed", failure: { kind: "unavailable", detail: "Error: boom" } });
+  });
 });
 
 describe("useParity", () => {

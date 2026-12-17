@@ -100,6 +100,14 @@ class FailureBox {
   constructor(readonly failure: Failure) {}
 }
 
+// unavailable boxes a section whose inlined value is not the shape its read
+// derives from. The inlined text is not checked against its types when it is
+// parsed, so a section is checked before use: a null ledger handed to history
+// throws rather than answering a failure.
+function unavailable(detail: string): FailureBox {
+  return new FailureBox({ kind: "unavailable", detail });
+}
+
 // inlineSource reads the data `lydite report` inlined: from the element with
 // id InlineElementId in from, or from an InlineData passed directly. The data
 // is read once, and every read answers from it with asOf the run's own time.
@@ -109,7 +117,12 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     if ("failure" in parsed) {
       return Promise.resolve({ ok: false, failure: parsed.failure });
     }
-    const value = pick(parsed.data);
+    let value: T | FailureBox | undefined;
+    try {
+      value = pick(parsed.data);
+    } catch (err) {
+      return Promise.resolve({ ok: false, failure: { kind: "unavailable", detail: String(err) } });
+    }
     if (value === undefined) {
       return Promise.resolve({ ok: false, failure: { kind: "no-history" } });
     }
@@ -139,12 +152,29 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     ledger: (name) =>
       answer((data) =>
+        branch(data, name, (b) => {
+          if (b.ledger === undefined) {
+            return undefined;
+          }
+          if (!Array.isArray(b.ledger) || !b.ledger.every(isObject)) {
+            return unavailable(`branch "${name}" ledger is not a list of records`);
+          }
+          if (b.skipped !== undefined && typeof b.skipped !== "number") {
+            return unavailable(`branch "${name}" skipped is not a number`);
+          }
+          return history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+        }),
+      ),
+    projection: (name) =>
+      answer((data) =>
         branch(data, name, (b) =>
-          b.ledger === undefined ? undefined : history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name),
+          b.projection === undefined || Array.isArray(b.projection) ? b.projection : unavailable(`branch "${name}" projection is not a list`),
         ),
       ),
-    projection: (name) => answer((data) => branch(data, name, (b) => b.projection)),
-    findings: (name) => answer((data) => branch(data, name, (b) => b.findings)),
-    run: () => answer((data) => data.run),
+    findings: (name) =>
+      answer((data) =>
+        branch(data, name, (b) => (b.findings === undefined || isObject(b.findings) ? b.findings : unavailable(`branch "${name}" findings is not an object`))),
+      ),
+    run: () => answer((data) => (data.run === undefined || isObject(data.run) ? data.run : unavailable("run is not an object"))),
   };
 }
