@@ -126,6 +126,25 @@ func TestRunQuietIsolatedEnvWithNilCarriesNothing(t *testing.T) {
 	}
 }
 
+// The grouped runner's isolated variant replaces the environment as
+// RunQuietIsolatedEnv does, a nil one included, and still captures output.
+func TestRunOutputIsolatedEnvCarriesNothingButWhatItIsGiven(t *testing.T) {
+	t.Setenv("A_SECRET_THIS_PROCESS_HOLDS", "leaked-if-this-test-fails")
+
+	for _, env := range [][]string{{"PATH=" + os.Getenv("PATH"), "GIVEN=yes"}, nil} {
+		r := RunOutputIsolatedEnv(context.Background(), t.TempDir(), env, io.Discard, "/bin/sh", "-c", "env")
+		if !r.Ok() {
+			t.Fatalf("sh: %v", r.Err)
+		}
+		if strings.Contains(r.Output, "A_SECRET_THIS_PROCESS_HOLDS") {
+			t.Errorf("the child's environment carried this process's own variable:\n%s", r.Output)
+		}
+		if env != nil && !strings.Contains(r.Output, "GIVEN=yes") {
+			t.Errorf("the child's environment lacked what it was given:\n%s", r.Output)
+		}
+	}
+}
+
 // os/exec resolves a bare program name against *this* process's PATH when the
 // command is constructed; cmd.Env is applied afterwards and has no say in it.
 // Without resolving here, a toolchain lydite provisioned and put on the

@@ -41,6 +41,26 @@ type npmLockfile struct {
 	Packages map[string]npmPackage `json:"packages"`
 }
 
+// UnmarshalJSON binds Packages from the exact key `packages` only. encoding/json's
+// own struct decoding matches keys case-insensitively, so a later `Packages` or
+// `PACKAGES` object — a key npm itself never reads — would overwrite the entries
+// npm installs.
+func (l *npmLockfile) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*l = npmLockfile{}
+	raw, ok := fields["packages"]
+	if !ok {
+		return nil
+	}
+	if err := json.Unmarshal(raw, &l.Packages); err != nil {
+		return fmt.Errorf("packages: %w", err)
+	}
+	return nil
+}
+
 // npmPackage is one entry of that map.
 //
 // License and Licenses are raw, because npm's manifests spell a licence three
@@ -61,6 +81,9 @@ type npmPackage struct {
 	// On a `link: true` entry it is instead the workspace member's own
 	// directory, which is the `packages` key holding that member's own edges.
 	Resolved string `json:"resolved"`
+	// Integrity is the digest npm verifies the fetched bytes against, so an
+	// archive replaced at an unchanged URL moves it.
+	Integrity string `json:"integrity"`
 	// The edges resolution walks from this entry. Peers are among them because
 	// npm installs a peer dependency into the tree like any other, and a
 	// package whose peer resolves is a package that requires it at runtime.
@@ -68,6 +91,42 @@ type npmPackage struct {
 	DevDependencies      map[string]string `json:"devDependencies"`
 	OptionalDependencies map[string]string `json:"optionalDependencies"`
 	PeerDependencies     map[string]string `json:"peerDependencies"`
+}
+
+// UnmarshalJSON binds each field from its exact key only. encoding/json's own
+// struct decoding matches keys case-insensitively, so `"LINK": true` would
+// skip a downloaded package as a workspace link and a `RESOLVED` would
+// override `resolved` — keys npm itself never reads.
+func (p *npmPackage) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*p = npmPackage{}
+	for _, f := range []struct {
+		key string
+		dst any
+	}{
+		{"version", &p.Version},
+		{"license", &p.License},
+		{"licenses", &p.Licenses},
+		{"link", &p.Link},
+		{"resolved", &p.Resolved},
+		{"integrity", &p.Integrity},
+		{"dependencies", &p.Dependencies},
+		{"devDependencies", &p.DevDependencies},
+		{"optionalDependencies", &p.OptionalDependencies},
+		{"peerDependencies", &p.PeerDependencies},
+	} {
+		raw, ok := fields[f.key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, f.dst); err != nil {
+			return fmt.Errorf("%s: %w", f.key, err)
+		}
+	}
+	return nil
 }
 
 // requires is every package name an entry depends on, sorted. Development
@@ -280,7 +339,10 @@ func resolveEntry(packages map[string]npmPackage, from, name string) (string, bo
 
 // LockDependencies is every package a `package-lock.json`'s content resolved,
 // mapped to the versions resolved for it, and the tarball or git origin each
-// (name, version) pin was fetched from.
+// (name, version) pin was fetched from with the integrity it was verified
+// against. A lockfile with no `packages` map is an error rather than an empty
+// set: lockfileVersion 1 names its packages only under `dependencies`, and
+// reading none there would miss every package it adds.
 //
 // It skips exactly what lockfileDependencies skips, and for the same reason:
 // the root entry and a workspace member are the repository's own code rather
@@ -289,28 +351,46 @@ func resolveEntry(packages map[string]npmPackage, from, name string) (string, bo
 // duplicate resolves one name at two versions. The origin travels alongside
 // rather than inside the version, because a pin keeping its name and version
 // while `resolved` points somewhere else is a different install of the same
-// label, not the same dependency it was.
+// label, not the same dependency it was. The provenance is the `resolved`
+// URL's fetchProvenance, which a version bump leaves alone.
 //
 // The base side of a comparison is `git show`n rather than checked out, so this
 // takes bytes and never a directory.
-func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, error) {
+func LockDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
 	var lock npmLockfile
 	if err := json.Unmarshal(content, &lock); err != nil {
-		return nil, nil, fmt.Errorf("parsing %s: %w", npmLockFile, err)
+		return nil, nil, nil, fmt.Errorf("parsing %s: %w", npmLockFile, err)
 	}
-	out := map[string][]string{}
-	origins := map[[2]string]string{}
+	if lock.Packages == nil {
+		return nil, nil, nil, fmt.Errorf("%s states no packages map: lockfileVersion 1, whose top-level dependencies alone name its packages, is not read", npmLockFile)
+	}
+	type install struct{ path, origin, provenance string }
+	installs := map[[2]string][]install{}
 	for path, p := range lock.Packages {
 		name, ok := packageName(path)
 		if !ok || p.Link {
 			continue
 		}
-		if !slices.Contains(out[name], p.Version) {
-			out[name] = append(out[name], p.Version)
-		}
-		origins[[2]string{name, p.Version}] = p.Resolved
+		key := [2]string{name, p.Version}
+		installs[key] = append(installs[key], install{path, strings.TrimSpace(p.Resolved + " " + p.Integrity), fetchProvenance(p.Resolved, name, p.Version)})
 	}
-	return out, origins, nil
+	pins := newLockPins()
+	for key, entries := range installs {
+		// One origin across every install path is stated alone, so a re-hoist
+		// moving a copy between paths reads as no move. Two or more are each
+		// stated with their path, or swapping which path holds which archive
+		// would leave the set of origins, and so the pin, unchanged.
+		shared := !slices.ContainsFunc(entries, func(e install) bool { return e.origin != entries[0].origin })
+		for _, e := range entries {
+			origin := e.origin
+			if !shared {
+				origin = strings.TrimSpace(e.path + " " + e.origin)
+			}
+			pins.add(key[0], key[1], origin, e.provenance)
+		}
+	}
+	versions, origins, provenance := pins.result()
+	return versions, origins, provenance, nil
 }
 
 // packageName is the package an entry's install path names, and false when the

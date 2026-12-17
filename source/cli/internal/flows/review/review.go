@@ -50,6 +50,9 @@ const (
 	InputReports = "Reports"
 	// InputScan reads a report directory's scan document.
 	InputScan = "Scan"
+	// InputTags is the reviewdecision.TagResolver a SHA-pinned action's tag
+	// is resolved through.
+	InputTags = "Tags"
 	// InputTargetURL points a posted or rendered status at the job that
 	// produced it.
 	InputTargetURL = "TargetURL"
@@ -93,6 +96,7 @@ type Params struct {
 	EventPath        string
 	Reports          []string
 	Scan             reviewdecision.ScanReader
+	Tags             reviewdecision.TagResolver
 	TargetURL        string
 	// StatusOut names where a status is rendered instead of posted, and is
 	// empty for a run that posts it or does not publish at all.
@@ -119,6 +123,7 @@ func (p Params) Inputs() flow.Inputs {
 		InputEventPath:        p.EventPath,
 		InputReports:          p.Reports,
 		InputScan:             p.Scan,
+		InputTags:             p.Tags,
 		InputTargetURL:        p.TargetURL,
 		InputStatusOut:        p.StatusOut,
 		InputPublish:          p.Publish,
@@ -161,6 +166,7 @@ func New() (*flow.Flow, error) {
 		With("EventPath", flow.FromInput(InputEventPath)).
 		With("Reports", flow.FromInput(InputReports)).
 		With("Scan", flow.FromInput(InputScan)).
+		With("Tags", flow.FromInput(InputTags)).
 		Stage(StageCheckDirty, reviewstages.CheckDirty).
 		With("Dir", flow.FromInput(InputDir)).
 		Stage(StageInitTrust, truststages.InitTrust).
