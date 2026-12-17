@@ -117,6 +117,27 @@ describe("useParity", () => {
     expect(JSON.parse(screen.getByRole("status").textContent ?? "")).not.toHaveProperty("asOf");
   });
 
+  it("dates a failed run's no-record by the ledger it read", async () => {
+    const source = fakeSource({ asOf, data, failures: { run: failures[1] } });
+    expect(await state(useParity, source)).toEqual({ status: "ready", data: { kind: "no-record" }, asOf });
+  });
+
+  it("dates a failed ledger's no-record by the run it read", async () => {
+    const runAsOf = "2026-02-03T04:05:06Z";
+    const source: DataSource = { ...fakeSource({ asOf, data, failures: { ledger: failures[1] } }), run: () => Promise.resolve({ ok: true, data: run(one), asOf: runAsOf }) };
+    expect(await state(useParity, source)).toEqual({ status: "ready", data: { kind: "no-record" }, asOf: runAsOf });
+  });
+
+  it("carries no asOf property when both reads failed", async () => {
+    const source = fakeSource({ asOf, failure: failures[1] });
+    function HasAsOf() {
+      const read = useParity();
+      return <output>{JSON.stringify({ status: read.status, has: "asOf" in read })}</output>;
+    }
+    renderWithSource(<HasAsOf />, { source, branch: "main" });
+    await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "ready", has: false }));
+  });
+
   it("is no-record without waiting for the ledger when the run carries no ruleset", async () => {
     const bare: Run = { measurements: {} as Run["measurements"] };
     const pending: DataSource = { ...fakeSource({ asOf, data: { run: bare } }), ledger: () => new Promise(() => {}) };
