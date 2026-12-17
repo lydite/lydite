@@ -32,6 +32,13 @@
 # CSS url() or @import, style attributes, or the src or srcset of any other
 # element, so the reviewer owns those in the dist/ diff.
 #
+# The Go binary embeds a committed copy of report/dist/index.html, at
+# ../cli/internal/reportbundle/index.html relative to source/web unless
+# BUNDLE_EMBED names another path relative to source/web. --write copies the
+# bundle there, and --check and --check-against fail when that copy is missing
+# or differs from report/dist/index.html, so the bytes the binary embeds are the
+# bytes recorded.
+#
 # --write refuses a bundle.sha256 that is a symlink, and replaces the file
 # with a rename(2) of a temp file rather than writing into it, so it never
 # writes through a link to a file outside source/web, and a link swapped in
@@ -72,7 +79,8 @@
 #
 # Usage:
 #   scripts/bundle-hash.sh                       print both current digests
-#   scripts/bundle-hash.sh --write               record them in bundle.sha256
+#   scripts/bundle-hash.sh --write               record them in bundle.sha256 and
+#                                                copy the bundle to the embed path
 #   scripts/bundle-hash.sh --check               fail unless bundle.sha256 matches them
 #   scripts/bundle-hash.sh --check-against REF   --check, then fail if dist moved
 #                                                while inputs did not since REF
@@ -87,7 +95,8 @@ workspace_inputs=(pnpm-workspace.yaml package.json pnpm-lock.yaml)
 package_inputs=(package.json tsconfig.json tsconfig.build.json index.html vite.config.ts)
 max_bytes=1048576
 dist=report/dist
-rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write"
+embed="${BUNDLE_EMBED:-../cli/internal/reportbundle/index.html}"
+rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write  # also copies the bundle to $embed"
 
 if command -v sha256sum >/dev/null 2>&1; then
   sha256() { sha256sum | cut -d' ' -f1; }
@@ -327,8 +336,15 @@ check() {
     echo "  $dist/ is build output: change it only by rebuilding, never by hand." >&2
     failed=1
   fi
+  if [ ! -f "$embed" ]; then
+    echo "bundle-hash: the embedded copy $embed is missing; the Go binary embeds it." >&2
+    failed=1
+  elif ! cmp -s "$dist/index.html" "$embed"; then
+    echo "bundle-hash: the embedded copy $embed differs from source/web/$dist/index.html." >&2
+    failed=1
+  fi
   if [ "$failed" -ne 0 ]; then
-    echo "Rebuild the bundle, record its digests, and commit both $dist/ and $recorded:" >&2
+    echo "Rebuild the bundle, record its digests, and commit $dist/, $recorded and the embedded copy $embed:" >&2
     echo "$rebuild" >&2
     return 1
   fi
@@ -382,6 +398,12 @@ case "${1:-}" in
       echo "bundle-hash: source/web/$recorded is a symlink; --write replaces a regular file and never writes through a link" >&2
       exit 1
     fi
+    if [ -L "$embed" ]; then
+      echo "bundle-hash: $embed is a symlink; --write replaces a regular file and never writes through a link" >&2
+      exit 1
+    fi
+    mkdir -p "$(dirname "$embed")"
+    cp "$dist/index.html" "$embed"
     tmp_recorded="$(mktemp "$web/.bundle.sha256.XXXXXX")"
     trap 'rm -f "$tmp_recorded"' EXIT
     printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$tmp_recorded"
