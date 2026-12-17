@@ -111,9 +111,22 @@ function unavailable(detail: string): FailureBox {
 // inlineSource reads the data `lydite report` inlined: from the element with
 // id InlineElementId in from, or from an InlineData passed directly. The data
 // is read once, and every read answers from it with asOf the run's own time.
+// Each read is answered once per source and the same promise is returned for
+// a repeat, a failure included: the inlined data never changes, so a repeated
+// or remounted read has nothing to recompute.
 export function inlineSource(from: InlineData | ElementHost): InlineSource {
   const parsed = read(from);
-  const answer = <T>(pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
+  const memo = new Map<string, Promise<Result<unknown>>>();
+  const answer = <T>(key: string, pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
+    const known = memo.get(key);
+    if (known !== undefined) {
+      return known as Promise<Result<T>>;
+    }
+    const result = compute(pick);
+    memo.set(key, result);
+    return result;
+  };
+  const compute = <T>(pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
     if ("failure" in parsed) {
       return Promise.resolve({ ok: false, failure: parsed.failure });
     }
@@ -151,7 +164,7 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
   return {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     ledger: (name) =>
-      answer((data) =>
+      answer(`ledger\0${name}`, (data) =>
         branch(data, name, (b) => {
           if (b.ledger === undefined) {
             return undefined;
@@ -166,15 +179,15 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
         }),
       ),
     projection: (name) =>
-      answer((data) =>
+      answer(`projection\0${name}`, (data) =>
         branch(data, name, (b) =>
           b.projection === undefined || Array.isArray(b.projection) ? b.projection : unavailable(`branch "${name}" projection is not a list`),
         ),
       ),
     findings: (name) =>
-      answer((data) =>
+      answer(`findings\0${name}`, (data) =>
         branch(data, name, (b) => (b.findings === undefined || isObject(b.findings) ? b.findings : unavailable(`branch "${name}" findings is not an object`))),
       ),
-    run: () => answer((data) => (data.run === undefined || isObject(data.run) ? data.run : unavailable("run is not an object"))),
+    run: () => answer("run", (data) => (data.run === undefined || isObject(data.run) ? data.run : unavailable("run is not an object"))),
   };
 }

@@ -121,6 +121,21 @@ describe("inlineSource", () => {
     expect(await source.run()).toEqual({ ok: true, data: { commit: "bbb" }, asOf });
   });
 
+  it("answers a repeated read with the first answer, per branch", async () => {
+    const source = inlineSource({
+      at: asOf,
+      run: { commit: "bbb" },
+      branches: { main: { ledger: [entry] }, dev: { ledger: [entry] }, bad: { failure: { kind: "no-access" } } },
+    });
+    const first = await source.ledger("main");
+    const again = await source.ledger("main");
+    expect(first.ok && again.ok && again.data).toBe(first.ok && first.data);
+    const other = await source.ledger("dev");
+    expect(other.ok && first.ok && other.data).not.toBe(first.ok && first.data);
+    expect(await source.run()).toBe(await source.run());
+    expect(await source.ledger("bad")).toBe(await source.ledger("bad"));
+  });
+
   it("reads the same data out of the lydite-data element", async () => {
     const source = inlineSource(host(JSON.stringify(data)));
     expect(await source.run()).toEqual({ ok: true, data: { commit: "bbb" }, asOf });
