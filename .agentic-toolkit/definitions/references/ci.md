@@ -19,8 +19,12 @@ merge on.
 
 **`web-bundle.yml` guards the committed dashboard bundle, outside the gt pipeline.**
 `source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
-one over `src/**`, `index.html`, `pnpm-lock.yaml` and `vite.config.ts`, and one over every file
-under `dist/`, the bytes that ship. `source/web/scripts/bundle-hash.sh --check` recomputes both
+one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts` and
+`tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
+ship. `dist/` is one self-contained `index.html` with its data inlined, and every mode refuses
+anything else: another file, an `index.html` over 1 MiB, or a script, link or image pointing at
+another file or a URL. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
+it first. `source/web/scripts/bundle-hash.sh --check` recomputes both
 and fails when either differs from its recorded one — an input changed without a rebuild, or
 `dist/` changed without a re-record — and requires `dist/index.html` to exist. A hand edit to the
 bundle followed by `--write` agrees with itself, so on `pull_request` the workflow runs

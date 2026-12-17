@@ -12,16 +12,19 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
 - `packages/` — libraries the Report renders through, one directory per package, each with its own
   `package.json`, `src/` and suite. A package added there joins the
   workspace and the bundle guard's inputs without any list being edited. `sdk/` is
-  `@lydite/sdk` (private): the TypeScript types of the documents lydite publishes, generated from
+  `@lydite/sdk`: the TypeScript types of the documents lydite publishes, generated from
   the JSON Schema in `source/cli/schema/v0`, with their derivations. It is lydite-specific because it
   models lydite's own wire documents; its Result/failure shape is a candidate for
-  `vipengele/typescript`. Whether a package is
+  `vipengele/typescript`. `react/` is `@lydite/react`: a provider and hooks that read lydite's data
+  through a `DataSource`, and the widgets the Report and the console share. Whether a package is
   published is its own `private` flag: a package that is not `private` is published, and one that
-  is stays internal to the workspace.
+  is stays internal to the workspace. `@lydite/sdk` and `@lydite/react` are not `private`: the
+  workspace resolves their source (`main`/`exports` point at `src/`), and `publishConfig` points at
+  the built `dist/` (`tsc -p tsconfig.build.json`). Nothing releases either yet.
 
 Every member is declared as its own `component` in `.lydite/components.yml` (vitest with
-`coverage-v8`; `report` and `sdk` today), and installs once because they all resolve this workspace root
-through `nodedeps`.
+`coverage-v8`; `report`, `react` and `sdk`), and installs once because they all resolve this workspace
+root through `nodedeps`. `react` is invalidated by `sdk`, and `report` by both, through `depends_on`.
 
 Read, before changing:
 
@@ -34,12 +37,16 @@ Read, before changing:
   provisions.
 - [`ci.md`](../../agentic/references/ci.md) — `web-bundle.yml`, which checks the committed bundle.
 
-The Report's built bundle is committed at `report/dist/` and guarded by `scripts/bundle-hash.sh`
+The Report builds to one self-contained `report/dist/index.html`, its script, styles and data
+inlined, and that bundle is committed and guarded by `scripts/bundle-hash.sh`
 and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
 `inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
 `package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm-workspace.yaml`'s `packages:` globs name (read from the file, never by running pnpm), its
-`package.json`, `src/**`, `index.html` and `vite.config.ts` where present — so an edit under any
-package's `src/`, a test included, needs a rebuild and a re-record. The dist digest covers every
+`package.json`, `src/**`, `index.html`, `vite.config.ts` and `tsconfig.build.json` where present — so an edit under any
+package's `src/`, a test included, needs a rebuild and a re-record. Every mode also refuses a `dist/`
+that is not one self-contained page: a file other than `index.html`, an `index.html` over 1 MiB, or
+a script, link or image pointing at another file or a URL. `scripts/bundle-hash.test.sh` exercises
+each refusal and `web-bundle.yml` runs it. The dist digest covers every
 file under `report/dist/`, so `dist/` changes only by rebuilding: a hand edit not re-recorded fails
 `--check`, and CI's `--check-against` also rejects a recorded dist digest that moved while the
 inputs digest did not. When the inputs changed too, nothing verifies that `dist/` is what they

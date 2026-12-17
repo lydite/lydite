@@ -118,10 +118,13 @@ source/web/report/                # @lydite/report, the dashboard app and a `rep
                                   #   in src/theme; src/ledger and src/auth are reserved for the
                                   #   browser ledger reader
 source/web/report/dist/           # the committed build, guarded by scripts/bundle-hash.sh and
-                                  #   bundle.sha256 (ADR 0010), checked by web-bundle.yml
+                                  #   bundle.sha256 (ADR 0010), checked by web-bundle.yml; one
+                                  #   self-contained index.html, at most 1 MiB
 source/web/packages/              # the workspace's library packages, one component each;
                                   #   sdk/ is @lydite/sdk, the TypeScript types of lydite's published
-                                  #   documents, generated from source/cli/schema/v0
+                                  #   documents, generated from source/cli/schema/v0;
+                                  #   react/ is @lydite/react, a provider and hooks over a
+                                  #   DataSource (both publishable, nothing releases them yet)
 source/cloud-services/            # the Workers lydite operates, as one npm workspace and so one
                                   #   component: pr-relay posts the PR comment on a consumer's
                                   #   behalf, oauth-exchange is the dashboard's (see surface.md)

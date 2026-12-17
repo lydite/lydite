@@ -44,7 +44,17 @@ components:
     runner: vitest
     # No args, for the reason cloud-services declares none. The coverage scope
     # (src/**/*.{ts,tsx}) is named in vitest.config.ts, so the committed bundle
-    # under dist/ is never part of the denominator.
+    # under dist/ is never part of the denominator. The Report renders through
+    # the sdk's types and the react package's widgets, resolved from source in
+    # the workspace, so a change to either invalidates this suite.
+    depends_on: [sdk, react]
+
+  - name: react
+    dir: source/web/packages/react
+    runner: vitest
+    # No args, for the reason cloud-services declares none. The package imports
+    # the sdk's types from source, so a change to the sdk invalidates this suite.
+    depends_on: [sdk]
 
   - name: sdk
     dir: source/web/packages/sdk
@@ -79,15 +89,16 @@ components:
 # CI step rather than a suite). Each is exercised by the workflow that invokes
 # it, not by a suite.
 #
-# The last two belong to the Report: dist/ is its committed, minified build
-# output, whose digest web-bundle.yml verifies against bundle.sha256 without
-# rebuilding it, and scripts/bundle-hash.sh is the bash that computes those
-# digests, run by the same workflow rather than a suite. The installer that ships with every release is
+# The last two belong to the Report: scripts/bundle-hash.sh is the bash that
+# computes the digests web-bundle.yml verifies against bundle.sha256, and
+# scripts/bundle-hash.test.sh is its test, both run by that workflow rather
+# than a suite. The committed single-file build under report/dist/ is HTML, not
+# source in a language lydite scans, so it needs no exclude. The installer that ships with every release is
 # declared above instead, as a `lang: shell` component with no suite of its own.
 excludes:
   - "source/cli/internal/**/*-pin/**"
   - "source/cli/internal/mutation/testdata/**"
   - ".github/assert-proving-ground.py"
   - ".github/assert-no-lydite-reports-collision.py"
-  - "source/web/report/dist/**"
   - "source/web/scripts/bundle-hash.sh"
+  - "source/web/scripts/bundle-hash.test.sh"
