@@ -19,8 +19,8 @@ merge on.
 
 **`web-bundle.yml` guards the committed dashboard bundle, outside the gt pipeline.**
 `source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
-one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts` and
-`tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
+one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts`,
+`tsconfig.json` and `tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
 ship. Every mode refuses a `dist/` holding another file than `index.html`, an `index.html` over
 1 MiB, or a `<script src>`, `<link href>` or `<img src>` outside inline script and style bodies
 that points at another file or a URL. It does not read CSS `url()` or `@import`, `style`

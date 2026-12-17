@@ -42,7 +42,7 @@ inlined, and that bundle is committed and guarded by `scripts/bundle-hash.sh`
 and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
 `inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
 `package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm-workspace.yaml`'s `packages:` globs name (read from the file, never by running pnpm), its
-`package.json`, `src/**`, `index.html`, `vite.config.ts` and `tsconfig.build.json` where present — so an edit under any
+`package.json`, `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json` and `tsconfig.build.json` where present — so an edit under any
 package's `src/`, a test included, needs a rebuild and a re-record. Every mode also refuses a `dist/`
 holding a file other than `index.html`, an `index.html` over 1 MiB, or a `<script src>`,
 `<link href>` or `<img src>` outside inline script and style bodies that points at another file or

@@ -8,15 +8,17 @@
 #
 #   inputs <hex>   over the workspace's pnpm-workspace.yaml, root package.json
 #                  and pnpm-lock.yaml, and, for every package in the workspace,
-#                  its package.json, tsconfig.build.json, src/**, index.html
-#                  and vite.config.ts where present
-#   dist <hex>     over every file under report/dist/, the bytes that ship
+#                  its package.json, tsconfig.json, tsconfig.build.json,
+#                  src/**, index.html and vite.config.ts where present
+#   dist <hex>     over report/dist/index.html, the bytes that ship
 #
-# --write, --check and --check-against each refuse a report/dist/ unless
-# index.html is the only entry, it is at most 1 MiB, and it names no other file
-# or URL through a <script src>, <link href> or <img src> (a data: URI or an
-# in-page # reference is fine, and so is an inline script or style body). The
-# Go binary embeds that one file. The guard does not read CSS url() or @import,
+# --write, --check and --check-against each refuse a report/dist/ unless it is a
+# regular directory, index.html is a regular file and its only entry, it is at
+# most 1 MiB, and it names no other file or URL through a <script src>, <link
+# href> or <img src> (a data: URI or an in-page # reference is fine, and so is
+# an inline script or style body; a quoted attribute value holding a > does not
+# end the tag). The dist digest is taken over that one inspected file, so it
+# covers exactly the bytes the checks read, and the Go binary embeds it. The guard does not read CSS url() or @import,
 # style attributes, or the src or srcset of any other element, so the reviewer
 # owns those in the dist/ diff.
 #
@@ -67,7 +69,7 @@ cd "$web"
 
 recorded=bundle.sha256
 workspace_inputs=(pnpm-workspace.yaml package.json pnpm-lock.yaml)
-package_inputs=(package.json tsconfig.build.json index.html vite.config.ts)
+package_inputs=(package.json tsconfig.json tsconfig.build.json index.html vite.config.ts)
 max_bytes=1048576
 dist=report/dist
 rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write"
@@ -78,6 +80,10 @@ elif command -v shasum >/dev/null 2>&1; then
   sha256() { shasum -a 256 | cut -d' ' -f1; }
 else
   echo "bundle-hash: neither sha256sum nor shasum is on PATH" >&2
+  exit 2
+fi
+if [ -f "$dist/index.html" ] && ! command -v perl >/dev/null 2>&1; then
+  echo "bundle-hash: perl is not on PATH, and it reads source/web/$dist/index.html for external references" >&2
   exit 2
 fi
 
@@ -170,13 +176,16 @@ compute_inputs() {
 # external_refs prints every <script src>, <link href> and <img src> in the
 # HTML file $1 whose target is neither a data: URI nor an in-page # reference.
 # Inline script and style bodies are dropped first, so a bundled library's own
-# markup strings are not read as the page's. Nothing else is read: CSS url()
-# and @import, style attributes and other elements' src or srcset pass.
+# markup strings are not read as the page's. A tag's attributes run to the first
+# > outside a quoted value, so title="a>b" does not hide the src after it.
+# Nothing else is read: CSS url() and @import, style attributes and other
+# elements' src or srcset pass.
 external_refs() {
   perl -0777 -ne '
-    s{(<script\b[^>]*>).*?</script>}{$1}gis;
-    s{(<style\b[^>]*>).*?</style>}{$1}gis;
-    while (/<(script|link|img)\b([^>]*)>/gis) {
+    my $attr_list = qr{(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*};
+    s{(<script\b$attr_list>).*?</script>}{$1}gis;
+    s{(<style\b$attr_list>).*?</style>}{$1}gis;
+    while (/<(script|link|img)\b($attr_list)>/gis) {
       my ($tag, $attrs) = ($1, $2);
       my $name = lc($tag) eq "link" ? "href" : "src";
       next unless $attrs =~ /(?:^|\s)$name\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+))/i;
@@ -189,6 +198,10 @@ external_refs() {
 
 compute_dist() {
   local size extra refs
+  if [ -L "$dist" ] || [ -L "$dist/index.html" ]; then
+    echo "bundle-hash: source/web/$dist/index.html is reached through a symlink; the bundle must be a regular file in a regular directory" >&2
+    return 1
+  fi
   if [ ! -f "$dist/index.html" ]; then
     echo "bundle-hash: source/web/$dist/index.html is missing, so there is no committed bundle to embed; rebuild it:" >&2
     echo "$rebuild" >&2
@@ -205,13 +218,16 @@ compute_dist() {
     echo "bundle-hash: source/web/$dist/index.html is $size bytes, over the $max_bytes byte (1 MiB) limit" >&2
     return 1
   fi
-  refs="$(external_refs "$dist/index.html")"
+  refs="$(external_refs "$dist/index.html")" || {
+    echo "bundle-hash: could not scan source/web/$dist/index.html for external references (is perl on PATH?)" >&2
+    return 2
+  }
   if [ -n "$refs" ]; then
     echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself:" >&2
     echo "$refs" >&2
     return 1
   fi
-  find "$dist" -type f -print0 | digest
+  printf '%s\0' "$dist/index.html" | digest
 }
 
 # field prints the hex recorded under name in the bundle.sha256 text on stdin,
@@ -284,7 +300,7 @@ check_against() {
     echo "  dist recorded at $ref: $base_dist" >&2
     echo "  dist recorded now:     $head_dist" >&2
     echo "A rebuild follows a change to the workspace's manifests or lockfile, or to a package's" >&2
-    echo "package.json, tsconfig.build.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
+    echo "package.json, tsconfig.json, tsconfig.build.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
     echo "was not produced by a rebuild. Restore $dist/ and $recorded from $ref." >&2
     return 1
   fi
