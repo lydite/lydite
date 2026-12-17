@@ -114,6 +114,14 @@ describe("useParity", () => {
     const pending: DataSource = { ...fakeSource({ asOf, data, failures: { run: failures[1] } }), ledger: () => new Promise(() => {}) };
     renderWithSource(<Show read={useParity} />, { source: pending, branch: "main" });
     await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toMatchObject({ status: "ready", data: { kind: "no-record" } }));
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).not.toHaveProperty("asOf");
+  });
+
+  it("is no-record without waiting for the ledger when the run carries no ruleset", async () => {
+    const bare: Run = { measurements: {} as Run["measurements"] };
+    const pending: DataSource = { ...fakeSource({ asOf, data: { run: bare } }), ledger: () => new Promise(() => {}) };
+    renderWithSource(<Show read={useParity} />, { source: pending, branch: "main" });
+    await waitFor(() => expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({ status: "ready", data: { kind: "no-record" }, asOf }));
   });
 
   it("is loading until both reads settle", async () => {
@@ -180,6 +188,8 @@ describe("a changed source", () => {
     await act(async () => reread({ ok: true, data: current, asOf }));
     expect(screen.getByRole("status").textContent).toContain('"bbb"');
     expect(screen.getByRole("status").textContent).not.toContain('"aaa"');
-    settle({ ok: true, data: run(one), asOf });
+    await act(async () => settle({ ok: true, data: run(one), asOf }));
+    expect(screen.getByRole("status").textContent).toContain('"bbb"');
+    expect(screen.getByRole("status").textContent).not.toContain('"aaa"');
   });
 });

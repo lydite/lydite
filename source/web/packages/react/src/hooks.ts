@@ -1,5 +1,5 @@
 import { type DataSource, type Failure, type History, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Context, type Scope } from "./provider.tsx";
 
 // Read is one read's state: loading until the source answers, then the data
@@ -71,18 +71,34 @@ export function useRun(): Read<Run> {
   return useAsync(readRun);
 }
 
+// ParityRead is useParity's state. asOf is the age of the read the answer rests
+// on; it is absent when neither read settled, which leaves nothing to date.
+export type ParityRead = { status: "loading" } | { status: "ready"; data: Parity; asOf?: string };
+
 // useParity is how the run's ruleset identity stands against the history's
 // latest. A run or a ledger that cannot be read leaves nothing to compare, so
 // it answers no-record as a ready value, never a failure, even while the other
-// read is still pending.
-export function useParity(): Exclude<Read<Parity>, { status: "failed" }> {
+// read is still pending. A run carrying no ruleset identity answers no-record
+// without waiting for the ledger. The comparison is memoised on the run and
+// ledger data, so it is not recomputed on a render that changes neither.
+export function useParity(): ParityRead {
   const run = useRun();
   const ledger = useLedger();
+  const runData = run.status === "ready" ? run.data : undefined;
+  const ledgerData = ledger.status === "ready" ? ledger.data : undefined;
+  const compared = useMemo(
+    () => (runData !== undefined && ledgerData !== undefined ? parity(runIdentity(runData), ledgerData.records) : undefined),
+    [runData, ledgerData],
+  );
   if (run.status === "failed" || ledger.status === "failed") {
-    return { status: "ready", data: { kind: "no-record" }, asOf: ledger.status === "ready" ? ledger.asOf : run.status === "ready" ? run.asOf : "" };
+    const asOf = ledger.status === "ready" ? ledger.asOf : run.status === "ready" ? run.asOf : undefined;
+    return asOf === undefined ? { status: "ready", data: { kind: "no-record" } } : { status: "ready", data: { kind: "no-record" }, asOf };
   }
-  if (run.status === "loading" || ledger.status === "loading") {
+  if (run.status === "ready" && runIdentity(run.data) === undefined) {
+    return { status: "ready", data: { kind: "no-record" }, asOf: run.asOf };
+  }
+  if (run.status === "loading" || ledger.status === "loading" || compared === undefined) {
     return loading;
   }
-  return { status: "ready", data: parity(runIdentity(run.data), ledger.data.records), asOf: ledger.asOf };
+  return { status: "ready", data: compared, asOf: ledger.asOf };
 }
