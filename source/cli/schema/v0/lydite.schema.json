@@ -128,6 +128,12 @@
         },
         "surfaces": {
           "$ref": "#/$defs/SurfaceDocument"
+        },
+        "report": {
+          "$ref": "#/$defs/Report"
+        },
+        "inline": {
+          "$ref": "#/$defs/Inline"
         }
       },
       "required": [
@@ -138,7 +144,9 @@
         "measurements",
         "mutants",
         "thread_ops",
-        "surfaces"
+        "surfaces",
+        "report",
+        "inline"
       ]
     },
     "Counts": {
@@ -303,6 +311,16 @@
         "reason"
       ]
     },
+    "HistoryState": {
+      "type": "string",
+      "enum": [
+        "read",
+        "no-ref",
+        "no-history",
+        "not-fetched",
+        "unavailable"
+      ]
+    },
     "Identity": {
       "type": "object",
       "properties": {
@@ -332,6 +350,96 @@
         "measured",
         "wanted"
       ]
+    },
+    "Inline": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/$defs/InlineRun"
+        },
+        "branches": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/InlineBranch"
+          }
+        }
+      },
+      "required": [
+        "at"
+      ]
+    },
+    "InlineBranch": {
+      "type": "object",
+      "properties": {
+        "ledger": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Record"
+          }
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        },
+        "projection": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rollup"
+          }
+        },
+        "findings": {
+          "$ref": "#/$defs/OpenDocument"
+        },
+        "failure": {
+          "$ref": "#/$defs/InlineFailure"
+        }
+      }
+    },
+    "InlineFailure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "retryAt": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "InlineRun": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunDocument"
+          }
+        },
+        "measurements": {
+          "$ref": "#/$defs/Measurements"
+        },
+        "mutants": {
+          "$ref": "#/$defs/Mutants"
+        }
+      }
     },
     "Kind": {
       "type": "string",
@@ -652,6 +760,95 @@
         "branch"
       ]
     },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "bundle": {
+          "$ref": "#/$defs/ReportBundle"
+        },
+        "documents": {
+          "$ref": "#/$defs/ReportDocuments"
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ReportBranch"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "bundle",
+        "documents"
+      ]
+    },
+    "ReportBranch": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/HistoryState"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        },
+        "skipped": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
+    "ReportBundle": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        }
+      },
+      "required": [
+        "sha256",
+        "size"
+      ]
+    },
+    "ReportDocuments": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "Rollup": {
       "type": "object",
       "properties": {
@@ -939,6 +1136,29 @@
         "fail",
         "refer",
         "incomplete"
+      ]
+    },
+    "Window": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "kept": {
+          "type": "integer"
+        },
+        "dropped": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "truncated",
+        "kept",
+        "dropped"
       ]
     }
   }
