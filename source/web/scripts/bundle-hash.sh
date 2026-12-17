@@ -8,9 +8,34 @@
 #
 #   inputs <hex>   over the workspace's pnpm-workspace.yaml, root package.json
 #                  and pnpm-lock.yaml, and, for every package in the workspace,
-#                  its package.json, src/**, index.html and vite.config.ts
-#                  where present
-#   dist <hex>     over every file under report/dist/, the bytes that ship
+#                  its package.json, tsconfig.json, tsconfig.build.json,
+#                  src/**, index.html and vite.config.ts where present
+#   dist <hex>     over report/dist/index.html, the bytes that ship
+#
+# --write, --check and --check-against each refuse a report/dist/ unless it is a
+# regular directory, index.html is a regular file and its only entry, it is at
+# most 1 MiB, and it names no other file or URL through a <script src>, <link
+# href> or <img src> (a data: URI or an in-page # reference is fine, and so is
+# anything inside an inline script or style body or title or textarea text,
+# each ending at its first close tag of the same name followed by whitespace, /
+# or >; a quoted attribute value holding a > does not end the tag, and text
+# inside a quoted value is never read as an attribute). It refuses any HTML
+# comment outside those bodies and quoted attribute values, rather than parse
+# where the comment ends, and likewise any xmp, iframe, noembed, noframes,
+# noscript or plaintext element, any end tag carrying attributes, and any tag
+# it cannot read the way HTML does (a quote in an attribute name, an
+# unterminated quoted value). It also refuses any <base href>, whatever its
+# target, because a base redirects every in-page and relative reference on the
+# page, the # and data: ones the guard otherwise lets through included. The
+# dist digest is taken over that one inspected file, so it covers exactly the
+# bytes the checks read, and the Go binary embeds it. The guard does not read
+# CSS url() or @import, style attributes, or the src or srcset of any other
+# element, so the reviewer owns those in the dist/ diff.
+#
+# --write refuses a bundle.sha256 that is a symlink, and replaces the file
+# with a rename(2) of a temp file rather than writing into it, so it never
+# writes through a link to a file outside source/web, and a link swapped in
+# after the check is itself replaced rather than followed into a directory.
 #
 # The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
 # name, never a list kept here: a package added under a workspace glob is an
@@ -59,7 +84,8 @@ cd "$web"
 
 recorded=bundle.sha256
 workspace_inputs=(pnpm-workspace.yaml package.json pnpm-lock.yaml)
-package_inputs=(package.json index.html vite.config.ts)
+package_inputs=(package.json tsconfig.json tsconfig.build.json index.html vite.config.ts)
+max_bytes=1048576
 dist=report/dist
 rebuild="  cd source/web && pnpm install --frozen-lockfile && pnpm -r build && scripts/bundle-hash.sh --write"
 
@@ -69,6 +95,10 @@ elif command -v shasum >/dev/null 2>&1; then
   sha256() { shasum -a 256 | cut -d' ' -f1; }
 else
   echo "bundle-hash: neither sha256sum nor shasum is on PATH" >&2
+  exit 2
+fi
+if [ -f "$dist/index.html" ] && ! command -v perl >/dev/null 2>&1; then
+  echo "bundle-hash: perl is not on PATH, and it reads source/web/$dist/index.html for external references" >&2
   exit 2
 fi
 
@@ -158,13 +188,108 @@ compute_inputs() {
   } | digest
 }
 
+# external_refs prints every <script src>, <link href> and <img src> in the
+# HTML file $1 whose target is neither a data: URI nor an in-page # reference,
+# every <base href> whatever its target, and a refusal line for each kind of
+# markup it refuses rather than parse. Inline script and style bodies and title
+# and textarea text are dropped first, in one left-to-right pass that also
+# consumes every other tag whole and keeps it, open tags of those four
+# included, so whichever of them opens earliest consumes its whole extent: a
+# bundled library's own markup strings are not read as the page's, and a "<!--"
+# inside one of those bodies or a quoted attribute value is not a comment. A
+# body ends at the first close tag of its own name followed by whitespace, / or
+# >, as HTML ends it; when that close tag cannot be read, the body is not
+# dropped at all. What the pass refuses:
+#   - any other "<!--": how far a comment reaches turns on closers ("<!-->",
+#     "--!>") a regex reads differently from a browser;
+#   - xmp, iframe, noembed, noframes, noscript and plaintext, whose content a
+#     browser reads as text, so a "<script>" inside one opens no body there;
+#   - an end tag carrying attributes, which no bundler emits;
+#   - a "<" and a letter, or "</" and a letter, that no tag reading consumes:
+#     a quote in an attribute name or an unterminated quoted value, where the
+#     tag's extent is a guess. Leaving one unconsumed would let the scan below
+#     skip it silently.
+# A tag's attributes are read as HTML tokenizes them: a quote opens a value
+# only after a name and =, an = before any name starts a name, and the reading
+# is possessive, so no backtracked reading stands in for the HTML one when the
+# HTML one fails. So title="a>b" does not hide the src after it, and a quote
+# inside an unquoted value opens nothing. Each tag's attributes are then read
+# one name=value pair at a time by the same rules, so text inside a quoted
+# value is never taken for an attribute. Only the first attribute of the wanted
+# name counts, as HTML ignores a duplicate. Whitespace is HTML's: tab, newline,
+# form feed, carriage return and space. Nothing else is read: CSS url() and
+# @import, style attributes and other elements' src or srcset pass.
+external_refs() {
+  perl -0777 -ne '
+    my $ws = qr{[\t\n\f\r ]};
+    my $attr_list = qr{(?:[\t\n\f\r /]++|[^\t\n\f\r />"\x27][^\t\n\f\r />="\x27]*+(?:$ws*+=$ws*+(?:"[^"]*+"|\x27[^\x27]*+\x27|[^\t\n\f\r >"\x27][^\t\n\f\r >]*+)?)?)*+};
+    my $name_end = qr{(?=[\t\n\f\r />])};
+    my $end = qr{$name_end$attr_list>};
+    my ($comment, $raw, $end_attrs, $unread);
+    s{(<(script|style|title|textarea)$name_end$attr_list>)(?:(?!</\g2$name_end).)*+(</\g2$end)|(<!--)|(<(?:xmp|iframe|noembed|noframes|noscript|plaintext)$name_end)|(</?[A-Za-z][^\t\n\f\r />]*+$attr_list>)|(</?[A-Za-z])}{
+      my ($open, $close, $tag) = ($1, $3 // $6, $6);
+      $comment = 1 if defined $4;
+      $raw = 1 if defined $5;
+      $unread = 1 if defined $7;
+      $end_attrs = 1 if defined $close && $close =~ m{^</[A-Za-z][^\t\n\f\r />]*+[\t\n\f\r /]+[^\t\n\f\r />]};
+      $open // $tag // ""
+    }gise;
+    print "an HTML comment: the guard refuses comments rather than parse them\n" if $comment;
+    print "a raw-text element (xmp, iframe, noembed, noframes, noscript, plaintext): the guard refuses them rather than parse them\n" if $raw;
+    print "an end tag carrying attributes: the guard refuses them rather than parse them\n" if $end_attrs;
+    print "markup the guard cannot read (a quote in an attribute name, or an unterminated quoted value): the guard refuses it rather than guess where the tag ends\n" if $unread;
+    while (/<(script|link|img|base)\b($attr_list)>/gis) {
+      my ($tag, $attrs) = ($1, $2);
+      my $name = lc($tag) =~ /^(?:link|base)$/ ? "href" : "src";
+      my ($found, $target);
+      while ((pos($attrs) // 0) < length $attrs) {
+        if ($attrs =~ /\G[\t\n\f\r \/]*([^\t\n\f\r \/>"\x27][^\t\n\f\r \/>="\x27]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\t\n\f\r >]*)))?/gc) {
+          next if $found || lc($1) ne $name;
+          $found = 1;
+          $target = defined $2 ? $2 : defined $3 ? $3 : $4;
+        } else {
+          $attrs =~ /\G[\s\S]/gc;
+        }
+      }
+      next unless defined $target;
+      next if lc($tag) ne "base" && $target =~ /^\s*(?:data:|#)/i;
+      print "<$tag $name=\"$target\">\n";
+    }
+  ' "$1"
+}
+
 compute_dist() {
+  local size extra refs
+  if [ -L "$dist" ] || [ -L "$dist/index.html" ]; then
+    echo "bundle-hash: source/web/$dist/index.html is reached through a symlink; the bundle must be a regular file in a regular directory" >&2
+    return 1
+  fi
   if [ ! -f "$dist/index.html" ]; then
     echo "bundle-hash: source/web/$dist/index.html is missing, so there is no committed bundle to embed; rebuild it:" >&2
     echo "$rebuild" >&2
     return 1
   fi
-  find "$dist" -type f -print0 | digest
+  extra="$(find "$dist" -mindepth 1 ! -path "$dist/index.html")"
+  if [ -n "$extra" ]; then
+    echo "bundle-hash: source/web/$dist holds more than index.html; the bundle is the single index.html:" >&2
+    echo "$extra" >&2
+    return 1
+  fi
+  size="$(wc -c <"$dist/index.html" | tr -d ' ')"
+  if [ "$size" -gt "$max_bytes" ]; then
+    echo "bundle-hash: source/web/$dist/index.html is $size bytes, over the $max_bytes byte (1 MiB) limit" >&2
+    return 1
+  fi
+  refs="$(external_refs "$dist/index.html")" || {
+    echo "bundle-hash: could not scan source/web/$dist/index.html for external references (is perl on PATH?)" >&2
+    return 2
+  }
+  if [ -n "$refs" ]; then
+    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself, or holds markup the guard refuses:" >&2
+    echo "$refs" >&2
+    return 1
+  fi
+  printf '%s\0' "$dist/index.html" | digest
 }
 
 # field prints the hex recorded under name in the bundle.sha256 text on stdin,
@@ -237,7 +362,7 @@ check_against() {
     echo "  dist recorded at $ref: $base_dist" >&2
     echo "  dist recorded now:     $head_dist" >&2
     echo "A rebuild follows a change to the workspace's manifests or lockfile, or to a package's" >&2
-    echo "package.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
+    echo "package.json, tsconfig.json, tsconfig.build.json, src/**, index.html or vite.config.ts; a bundle that changed on its own" >&2
     echo "was not produced by a rebuild. Restore $dist/ and $recorded from $ref." >&2
     return 1
   fi
@@ -253,7 +378,15 @@ case "${1:-}" in
   --write)
     inputs_now="$(compute_inputs)"
     dist_now="$(compute_dist)"
-    printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$recorded"
+    if [ -L "$recorded" ]; then
+      echo "bundle-hash: source/web/$recorded is a symlink; --write replaces a regular file and never writes through a link" >&2
+      exit 1
+    fi
+    tmp_recorded="$(mktemp "$web/.bundle.sha256.XXXXXX")"
+    trap 'rm -f "$tmp_recorded"' EXIT
+    printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$tmp_recorded"
+    chmod 0644 "$tmp_recorded"
+    perl -e 'rename $ARGV[0], $ARGV[1] or die "bundle-hash: could not replace $ARGV[1]: $!\n"' "$tmp_recorded" "$recorded"
     echo "bundle-hash: recorded inputs $inputs_now and dist $dist_now in source/web/$recorded"
     ;;
   --check)
