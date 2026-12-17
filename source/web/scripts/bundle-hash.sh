@@ -16,10 +16,12 @@
 # regular directory, index.html is a regular file and its only entry, it is at
 # most 1 MiB, and it names no other file or URL through a <script src>, <link
 # href> or <img src> (a data: URI or an in-page # reference is fine, and so is
-# anything inside an HTML comment or an inline script or style body; a quoted
-# attribute value holding a > does not end the tag, a comment marker inside a
-# quoted value opens or closes no comment, and text inside a quoted value is
-# never read as an attribute). It also refuses any <base href>, whatever its
+# anything inside an inline script or style body or title or textarea text,
+# each ending at its close tag followed by whitespace, / or >; a quoted
+# attribute value holding a > does not end the tag, and text inside a quoted
+# value is never read as an attribute). It refuses any HTML comment outside
+# those bodies and quoted attribute values, rather than parse where the comment
+# ends. It also refuses any <base href>, whatever its
 # target, because a base redirects every in-page and relative reference on the
 # page, the # and data: ones the guard otherwise lets through included. The
 # dist digest is taken over that one inspected file, so it covers exactly the
@@ -185,13 +187,16 @@ compute_inputs() {
 
 # external_refs prints every <script src>, <link href> and <img src> in the
 # HTML file $1 whose target is neither a data: URI nor an in-page # reference,
-# and every <base href> whatever its target. HTML comments and inline script
-# and style bodies are dropped first, in one left-to-right pass that also
-# consumes every other tag whole and keeps it, so whichever of them opens
-# earliest consumes its whole extent: a bundled library's own markup strings
-# are not read as the page's, a "<script" inside a comment cannot swallow the
-# markup after the comment, and a "<!--" inside a quoted attribute value opens
-# no comment that would swallow the tags up to a "-->" in a later one.
+# every <base href> whatever its target, and a refusal line when the page holds
+# an HTML comment. Inline script and style bodies and title and textarea text
+# are dropped first, in one left-to-right pass that also consumes every other
+# tag whole and keeps it, so whichever of them opens earliest consumes its
+# whole extent: a bundled library's own markup strings are not read as the
+# page's, and a "<!--" inside one of those bodies or a quoted attribute value
+# is not a comment. A body ends at its close tag followed by whitespace, / or
+# >, as HTML ends it. Any other "<!--" refuses the page: how far a comment
+# reaches turns on closers ("<!-->", "--!>") a regex reads differently from a
+# browser, so the guard refuses comments rather than parse them.
 # A tag's attributes run to the first > outside a quoted value, so title="a>b"
 # does not hide the src after it, and are read one name=value pair at a time,
 # so text inside a quoted value is never taken for an attribute. Only the first
@@ -201,7 +206,10 @@ compute_inputs() {
 external_refs() {
   perl -0777 -ne '
     my $attr_list = qr{(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*};
-    s{<!--.*?-->|(<script\b$attr_list>).*?</script>|(<style\b$attr_list>).*?</style>|(<[A-Za-z/][^\s>/]*$attr_list>)}{$1 // $2 // $3 // ""}gise;
+    my $end = qr{(?=[\t\n\f\r />])[^>]*>};
+    my $comment;
+    s{(<script\b$attr_list>).*?</script$end|(<style\b$attr_list>).*?</style$end|<(?:title|textarea)\b$attr_list>.*?</(?:title|textarea)$end|(<!--)|(<[A-Za-z/][^\s>/]*$attr_list>)}{$comment = 1 if defined $3; $1 // $2 // $4 // ""}gise;
+    print "an HTML comment: the guard refuses comments rather than parse them\n" if $comment;
     while (/<(script|link|img|base)\b($attr_list)>/gis) {
       my ($tag, $attrs) = ($1, $2);
       my $name = lc($tag) =~ /^(?:link|base)$/ ? "href" : "src";
@@ -249,7 +257,7 @@ compute_dist() {
     return 2
   }
   if [ -n "$refs" ]; then
-    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself:" >&2
+    echo "bundle-hash: source/web/$dist/index.html references files or URLs outside itself, or holds markup the guard refuses:" >&2
     echo "$refs" >&2
     return 1
   fi

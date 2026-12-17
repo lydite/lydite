@@ -2,10 +2,11 @@
 # Tests scripts/bundle-hash.sh against fixture workspaces built in a temp
 # directory: each refusal the guard makes on report/dist/ (an oversize page, a
 # second file, a symlink, an external script, link or image, one behind a
-# quoted >, between comment markers inside quoted values, a comment holding
-# <script or a src= inside a quoted value included, a <base href>, and a page
-# perl could not scan) in every mode that computes the
-# dist digest, clean pages that pass them all, --write refusing a symlinked
+# quoted >, between comment markers inside quoted values, after a script or
+# style close tag ending in whitespace or /, or after a title holding <script
+# or <!--, a src= inside a quoted value included, any HTML comment, a <base
+# href>, and a page perl could not scan) in every mode that computes the dist
+# digest, clean pages that pass them all, --write refusing a symlinked
 # bundle.sha256 or one that is a directory, and a tsconfig.json edit moving the
 # inputs digest. It needs
 # bash, git and perl, and no network.
@@ -113,8 +114,48 @@ root="$(fixture comment-in-quotes)"
 printf '<div title="<!--"></div><img src="https://example.com/x.png"><div title="-->"></div>\n' >"$root/report/dist/index.html"
 modes "an external image between quoted comment markers" fail "$root" "references files or URLs"
 
-root="$(fixture comment-with-img '<!-- <img src="https://example.com/x.png"> --><p>page</p>')"
-modes "an external image inside a comment" pass "$root"
+root="$(fixture comment-with-img)"
+printf '%s\n' '<!-- <img src="https://example.com/x.png"> --><p>page</p>' >"$root/report/dist/index.html"
+modes "an HTML comment holding an external image" fail "$root" "refuses comments"
+
+root="$(fixture comment-abrupt)"
+printf '%s\n' '<!--><img src="https://example.com/x.png"><!-- -->' >"$root/report/dist/index.html"
+modes "an external image after an abruptly closed <!-->" fail "$root" "refuses comments"
+
+root="$(fixture comment-abrupt-dash)"
+printf '%s\n' '<!---><img src="https://example.com/x.png"><!-- -->' >"$root/report/dist/index.html"
+modes "an external image after an abruptly closed <!--->" fail "$root" "refuses comments"
+
+root="$(fixture comment-bang)"
+printf '%s\n' '<!-- a --!><img src="https://example.com/x.png"><!-- -->' >"$root/report/dist/index.html"
+modes "an external image after a comment closed by --!>" fail "$root" "refuses comments"
+
+root="$(fixture script-close-space)"
+printf '%s\n' '<script>1</script ><img src="https://example.com/x"><script>2</script>' >"$root/report/dist/index.html"
+modes "an external image after </script >" fail "$root" "references files or URLs"
+
+root="$(fixture script-close-slash)"
+printf '%s\n' '<script>1</script/><img src="https://example.com/x"><script>2</script>' >"$root/report/dist/index.html"
+modes "an external image after </script/>" fail "$root" "references files or URLs"
+
+root="$(fixture script-close-newline)"
+printf '%s\n' $'<script>1</script\n><img src="https://example.com/x"><script>2</script>' >"$root/report/dist/index.html"
+modes "an external image after a </script closed on the next line" fail "$root" "references files or URLs"
+
+root="$(fixture style-close-space)"
+printf '%s\n' '<style>a{}</style ><img src="https://example.com/x.png"><style>b{}</style>' >"$root/report/dist/index.html"
+modes "an external image after </style >" fail "$root" "references files or URLs"
+
+root="$(fixture title-script)"
+printf '%s\n' '<title><script></title><img src="https://example.com/x.png"></script>' >"$root/report/dist/index.html"
+modes "an external image after a title holding <script" fail "$root" "references files or URLs"
+
+root="$(fixture title-comment)"
+printf '%s\n' '<title><!--</title><img src="https://example.com/t.png"><p>--></p>' >"$root/report/dist/index.html"
+modes "an external image after a title holding <!--" fail "$root" "references files or URLs"
+
+root="$(fixture title-pass '<title>lydite</title><img src="data:image/png;base64,AA">')"
+modes "a title beside a data: image" pass "$root"
 
 root="$(fixture base)"
 printf '<base href="https://example.com/"><img src="#x">\n' >"$root/report/dist/index.html"
