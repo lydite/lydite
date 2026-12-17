@@ -71,6 +71,13 @@ describe("fakeSource", () => {
     });
   }
 
+  it("fails only the read named in failures", async () => {
+    const failure: Failure = { kind: "no-access" };
+    const source = fakeSource({ asOf, failures: { ledger: failure }, data: { run: { commit: "aaa" } } });
+    expect(await source.ledger("main")).toEqual({ ok: false, failure });
+    expect(await source.run()).toEqual({ ok: true, data: { commit: "aaa" }, asOf });
+  });
+
   it("answers its data with the asOf it was given", async () => {
     const history = { branch: "main", records: [], skipped: 0 };
     const source = fakeSource({
@@ -91,6 +98,12 @@ describe("fakeSource", () => {
 });
 
 describe("inlineSource", () => {
+  it("exposes the inlined branch, and none when the data names none", () => {
+    expect(inlineSource({ at: asOf, branch: "main" }).branch).toBe("main");
+    expect(inlineSource({ at: asOf }).branch).toBeUndefined();
+    expect(inlineSource(host(null)).branch).toBeUndefined();
+  });
+
   const data: InlineData = {
     at: asOf,
     run: { commit: "bbb" },

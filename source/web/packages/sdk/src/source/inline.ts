@@ -12,6 +12,9 @@ export interface InlineData {
   // at is the run's own time, an RFC 3339 timestamp, and the asOf of every
   // read: everything inlined was read when the report was written.
   at: string;
+  // branch is the base branch whose history is inlined, the one a widget reads
+  // the ledger of when it is not told another.
+  branch?: string;
   run?: Run;
   branches?: { [branch: string]: InlineBranch };
 }
@@ -26,6 +29,12 @@ export interface InlineBranch {
   projection?: Rollup[];
   findings?: OpenDocument;
   failure?: Failure;
+}
+
+// InlineSource is a DataSource that also names the branch its data inlines.
+// branch is undefined when the report recorded none or the data was unreadable.
+export interface InlineSource extends DataSource {
+  readonly branch?: string;
 }
 
 // ElementHost is the part of a Document the inline source reads, so the
@@ -94,7 +103,7 @@ class FailureBox {
 // inlineSource reads the data `lydite report` inlined: from the element with
 // id InlineElementId in from, or from an InlineData passed directly. The data
 // is read once, and every read answers from it with asOf the run's own time.
-export function inlineSource(from: InlineData | ElementHost): DataSource {
+export function inlineSource(from: InlineData | ElementHost): InlineSource {
   const parsed = read(from);
   const answer = <T>(pick: (data: InlineData) => T | FailureBox | undefined): Promise<Result<T>> => {
     if ("failure" in parsed) {
@@ -127,6 +136,7 @@ export function inlineSource(from: InlineData | ElementHost): DataSource {
     return section(b as InlineBranch);
   };
   return {
+    branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     ledger: (name) =>
       answer((data) =>
         branch(data, name, (b) =>
