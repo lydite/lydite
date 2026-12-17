@@ -1,2 +1,5 @@
 export { type Read, useBranch, useLedger, useParity, useRun, useSource } from "./hooks.ts";
 export { LyditeProvider, type LyditeProviderProps } from "./provider.tsx";
+export { Header } from "./widgets/Header.tsx";
+export { ParityBanner } from "./widgets/ParityBanner.tsx";
+export { type TabId, Tabs, type TabsProps } from "./widgets/Tabs.tsx";
