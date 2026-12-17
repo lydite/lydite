@@ -16,11 +16,17 @@
 # regular directory, index.html is a regular file and its only entry, it is at
 # most 1 MiB, and it names no other file or URL through a <script src>, <link
 # href> or <img src> (a data: URI or an in-page # reference is fine, and so is
-# an inline script or style body; a quoted attribute value holding a > does not
-# end the tag). The dist digest is taken over that one inspected file, so it
-# covers exactly the bytes the checks read, and the Go binary embeds it. The guard does not read CSS url() or @import,
-# style attributes, or the src or srcset of any other element, so the reviewer
-# owns those in the dist/ diff.
+# anything inside an HTML comment or an inline script or style body; a quoted
+# attribute value holding a > does not end the tag, and text inside a quoted
+# value is never read as an attribute). The dist digest is taken over that one
+# inspected file, so it covers exactly the bytes the checks read, and the Go
+# binary embeds it. The guard does not read CSS url() or @import, style
+# attributes, or the src or srcset of any other element, so the reviewer owns
+# those in the dist/ diff.
+#
+# --write refuses a bundle.sha256 that is a symlink, and replaces the file
+# through a rename rather than writing into it, so it never writes through a
+# link to a file outside source/web.
 #
 # The workspace's packages are the ones pnpm-workspace.yaml's `packages:` globs
 # name, never a list kept here: a package added under a workspace glob is an
@@ -175,21 +181,34 @@ compute_inputs() {
 
 # external_refs prints every <script src>, <link href> and <img src> in the
 # HTML file $1 whose target is neither a data: URI nor an in-page # reference.
-# Inline script and style bodies are dropped first, so a bundled library's own
-# markup strings are not read as the page's. A tag's attributes run to the first
-# > outside a quoted value, so title="a>b" does not hide the src after it.
-# Nothing else is read: CSS url() and @import, style attributes and other
-# elements' src or srcset pass.
+# HTML comments and inline script and style bodies are dropped first, in one
+# left-to-right pass, so whichever of them opens earliest consumes its whole
+# extent: a bundled library's own markup strings are not read as the page's,
+# and a "<script" inside a comment cannot swallow the markup after the comment.
+# A tag's attributes run to the first > outside a quoted value, so title="a>b"
+# does not hide the src after it, and are read one name=value pair at a time,
+# so text inside a quoted value is never taken for an attribute. Only the first
+# attribute of the wanted name counts, as HTML ignores a duplicate. Nothing
+# else is read: CSS url() and @import, style attributes and other elements'
+# src or srcset pass.
 external_refs() {
   perl -0777 -ne '
     my $attr_list = qr{(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*};
-    s{(<script\b$attr_list>).*?</script>}{$1}gis;
-    s{(<style\b$attr_list>).*?</style>}{$1}gis;
+    s{<!--.*?-->|(<script\b$attr_list>).*?</script>|(<style\b$attr_list>).*?</style>}{defined $1 ? $1 : defined $2 ? $2 : ""}gise;
     while (/<(script|link|img)\b($attr_list)>/gis) {
       my ($tag, $attrs) = ($1, $2);
       my $name = lc($tag) eq "link" ? "href" : "src";
-      next unless $attrs =~ /(?:^|\s)$name\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+))/i;
-      my $target = defined $1 ? $1 : defined $2 ? $2 : $3;
+      my ($found, $target);
+      while ((pos($attrs) // 0) < length $attrs) {
+        if ($attrs =~ /\G\s*([^\s"\x27>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"\x27>]+)))?/gc) {
+          next if $found || lc($1) ne $name;
+          $found = 1;
+          $target = defined $2 ? $2 : defined $3 ? $3 : $4;
+        } else {
+          $attrs =~ /\G[\s\S]/gc;
+        }
+      }
+      next unless defined $target;
       next if $target =~ /^\s*(?:data:|#)/i;
       print "<$tag $name=\"$target\">\n";
     }
@@ -316,7 +335,15 @@ case "${1:-}" in
   --write)
     inputs_now="$(compute_inputs)"
     dist_now="$(compute_dist)"
-    printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$recorded"
+    if [ -L "$recorded" ]; then
+      echo "bundle-hash: source/web/$recorded is a symlink; --write replaces a regular file and never writes through a link" >&2
+      exit 1
+    fi
+    tmp_recorded="$(mktemp "$web/.bundle.sha256.XXXXXX")"
+    trap 'rm -f "$tmp_recorded"' EXIT
+    printf 'inputs %s\ndist %s\n' "$inputs_now" "$dist_now" >"$tmp_recorded"
+    chmod 0644 "$tmp_recorded"
+    mv -f "$tmp_recorded" "$recorded"
     echo "bundle-hash: recorded inputs $inputs_now and dist $dist_now in source/web/$recorded"
     ;;
   --check)
