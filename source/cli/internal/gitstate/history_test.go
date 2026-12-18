@@ -64,6 +64,18 @@ func TestAHistoryIsReadFromTheLocalBranchAndFromOrigin(t *testing.T) {
 	}
 }
 
+func TestAHistoryIsReadFromASubdirectoryOfTheCheckout(t *testing.T) {
+	dir := historyRepo(t, "refs/heads/lydite", map[string]string{ledger.Dir + "/2026-09.ndjson": recordLine})
+	sub := filepath.Join(dir, "nested", "deeper")
+	if err := os.MkdirAll(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadLocalHistory(context.Background(), sub, "main")
+	if got.State != contract.HistoryRead || len(got.History.Records) != 1 {
+		t.Fatalf("got state %q, %d records (%s)", got.State, len(got.History.Records), got.Detail)
+	}
+}
+
 // commitOn adds a commit holding a ledger file named name on top of parent
 // (a ref), and points ref at it.
 func commitOn(t *testing.T, dir, parent, ref, name string) {

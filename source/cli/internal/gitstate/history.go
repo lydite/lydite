@@ -43,6 +43,14 @@ type LocalHistory struct {
 // superseded. A ref with no history directory is no history, and any other
 // failure is unavailable, never an empty history.
 func ReadLocalHistory(ctx context.Context, dir, branch string) LocalHistory {
+	// Git resolves a pathspec against its working directory, so every command
+	// runs at the top level: from a subdirectory, history/v1 would otherwise
+	// be looked up as <subdir>/history/v1 and read as no history.
+	top := executil.RunQuiet(ctx, dir, "git", "rev-parse", "--show-toplevel")
+	if !top.Ok() {
+		return unavailable(top.Err, top.Stderr)
+	}
+	dir = strings.TrimSpace(top.Output)
 	local, origin := "refs/heads/"+BranchName, "refs/remotes/origin/"+BranchName
 	hasLocal, fail := refExists(ctx, dir, local)
 	if fail != nil {
