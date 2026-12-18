@@ -1,0 +1,192 @@
+# toleo-ship — this file is yours.
+# toleo created it once and will never modify or delete it again.
+#
+# The ship stage of the toleo pipeline: this repository's own publishing, such as pushing to a
+# registry, mirroring or deploying. toleo.yml calls it once for each module the release plan
+# lists, after the module's tags and their draft Releases exist and after the ship of every module
+# it requires, and makes the module's Releases public only after it succeeds.
+#
+# toleo-scaffold-contract: 2
+#
+# The contract with toleo.yml:
+#
+# - It keeps `on: workflow_call` and the inputs `module`, `pending` and `unfinished`. toleo.yml
+#   calls it with all three, and fails when one is missing.
+# - `module` is the path of the module to ship. `pending` and `unfinished` are the JSON arrays the
+#   build stage received, of entries with `tag`, `module`, `path`, `version`, `level` and `commit`.
+#   Every one of them is tagged by now.
+# - It holds this repository's credentials: toleo.yml passes it `secrets: inherit`, and grants
+#   its token exactly what pipeline.stages.ship in .toleo.yaml adds to `contents: read`. This
+#   file declares no `permissions:` of its own, so that grant is what its jobs get: to publish
+#   with `id-token: write` or upload to a Release with `contents: write`, add the permission to
+#   pipeline.stages.ship and run `toleo repo sync`.
+# - A step that exports a Go module for its mirror, `toleo go mirror export`, passes the `commit` of
+#   the module's `pending` or `unfinished` entry as `--commit`, so a run repeated after a later
+#   release merged still exports the release it is for.
+# - It is idempotent. A run that fails is finished by running toleo.yml again, which ships every
+#   unfinished release again, so a step that already succeeded must succeed again.
+# - It concludes `success` for every module the plan lists, a module it has nothing to ship for
+#   included. The announce stage runs only after the module's ship succeeded, so a ship whose jobs
+#   all skip stops the module's release as a failed ship would.
+# - It may attach more files to a draft Release, as `gh release upload <tag> <file> --clobber`,
+#   which needs `contents: write` in pipeline.stages.ship.
+name: toleo-ship
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        description: The path of the module to ship.
+        type: string
+        required: true
+      pending:
+        description: The versions of the module tagged by this run, as a JSON array.
+        type: string
+        default: '[]'
+      unfinished:
+        description: The tagged versions of the module whose Release was a draft or missing, as a JSON array.
+        type: string
+        default: '[]'
+
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    # The minisign secret key is a `release` environment secret: only a job naming this
+    # environment can read it, and the environment's rules decide which refs may run one.
+    environment: release
+    steps:
+      - id: entry
+        name: Read the release to sign
+        env:
+          MODULE: ${{ inputs.module }}
+          PENDING: ${{ inputs.pending }}
+          UNFINISHED: ${{ inputs.unfinished }}
+        run: |
+          entries="$(jq -c -n '(env.PENDING | fromjson) + (env.UNFINISHED | fromjson)')"
+          count="$(jq 'length' <<<"$entries")"
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::the plan lists ${count} releases to ship; toleo releases one module, so want exactly one"
+            exit 1
+          fi
+          if [[ "$(jq -r '.[0].path' <<<"$entries")" != "$MODULE" ]]; then
+            echo "::error::the release to ship is not of the module ${MODULE//[$'\r\n']/ }"
+            exit 1
+          fi
+          tag="$(jq -r '.[0].tag' <<<"$entries")"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the release tag is not vX.Y.Z"
+            exit 1
+          fi
+          commit="$(jq -r '.[0].commit' <<<"$entries")"
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::the release commit of ${tag} is not a full commit SHA"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+      # The release commit's checkout holds the public key each signature is verified against and
+      # the minisign-pin module, so a run finishing an older release reads the files that release
+      # was built from, not the current default branch's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.entry.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The environment's rules gate the workflow's ref, not the commit checked out above, and
+      # that commit supplies the minisign build and the public key that handle the secret key.
+      # A tag can sit on a commit no one reviewed, so the commit must be on the default branch.
+      - name: Check the release commit is on the default branch
+        env:
+          COMMIT: ${{ steps.entry.outputs.commit }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ! git merge-base --is-ancestor "$COMMIT" "origin/${DEFAULT_BRANCH}"; then
+            echo "::error::the release commit is not on ${DEFAULT_BRANCH//[$'\r\n']/ }; refusing to sign with it"
+            exit 1
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/cli/go.mod
+          cache: false
+
+      # Built from the minisign-pin module's `tool` directive, which Dependabot watches, so no
+      # version is restated here.
+      - id: install-minisign
+        name: Install minisign
+        working-directory: source/cli/internal/selfupdate/minisign-pin
+        env:
+          BIN: ${{ runner.temp }}/minisign-bin
+        run: |
+          GOBIN="$BIN" go install tool
+          echo "path=${BIN}/minisign" >> "$GITHUB_OUTPUT"
+
+      # What toleo-build.yml built in this run, laid out <tag>/<files>. The draft Release's assets
+      # can be replaced by any token holding contents: write while it stays a draft, so the
+      # signature covers this copy, and the draft is only checked against it.
+      - name: Download the built assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toleo-assets-source-cli
+          path: ${{ runner.temp }}/toleo-built
+
+      # gh finds a draft Release by its tag, which takes the push access contents: write grants.
+      # A draft stays writable by any token holding contents: write, so the built assets replace
+      # whatever the draft holds under their names, then the draft's asset set must be exactly the
+      # built one (the .minisig of an earlier run aside) and every asset must match checksums.txt.
+      - name: Check the draft Release holds what was built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
+          DRAFT: ${{ runner.temp }}/toleo-draft
+        run: |
+          set -euo pipefail
+          (cd "${BUILT}/${TAG}" && gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            checksums.txt install.sh lydite_*)
+          want="$(cd "${BUILT}/${TAG}" && printf '%s\n' * | grep -v '\.minisig$' | LC_ALL=C sort)"
+          have="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | grep -v '^checksums\.txt\.minisig$' | LC_ALL=C sort)"
+          if [[ "$want" != "$have" ]]; then
+            echo "::error::the draft Release's assets are not the built set"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber --dir "$DRAFT"
+          cmp "${BUILT}/${TAG}/checksums.txt" "${DRAFT}/checksums.txt"
+          (cd "$DRAFT" && sha256sum --check --strict checksums.txt)
+
+      # The secret key lives in a file only the runner user can read, for this step only, and is
+      # never an argument. The signature is verified against the committed public key before
+      # anything is uploaded, so a secret that does not match it fails the job rather than
+      # publishing a release no verifier accepts.
+      - name: Sign checksums.txt
+        env:
+          MINISIGN: ${{ steps.install-minisign.outputs.path }}
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
+        run: |
+          if [[ -z "$MINISIGN_KEY" ]]; then
+            echo "::error::the release environment has no MINISIGN_KEY secret; the checksums cannot be signed"
+            exit 1
+          fi
+          key="$(mktemp "${RUNNER_TEMP}/minisign-key.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          chmod 0600 "$key"
+          printf '%s\n' "$MINISIGN_KEY" > "$key"
+          dir="${BUILT}/${TAG}"
+          "$MINISIGN" -S -s "$key" -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig" </dev/null
+          "$MINISIGN" -V -p source/cli/internal/selfupdate/minisign.pub \
+            -m "${dir}/checksums.txt" -x "${dir}/checksums.txt.minisig"
+
+      - name: Upload the signature to the draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.entry.outputs.tag }}
+          BUILT: ${{ runner.temp }}/toleo-built
+        run: |
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "${BUILT}/${TAG}/checksums.txt.minisig"
