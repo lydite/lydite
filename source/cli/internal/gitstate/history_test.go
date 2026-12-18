@@ -205,3 +205,18 @@ func TestABranchThatCannotNameAHistoryPathIsUnavailable(t *testing.T) {
 		t.Fatalf("state = %q detail %q, want unavailable with a detail", got.State, got.Detail)
 	}
 }
+
+func TestAMissingRefIsUnavailableToList(t *testing.T) {
+	dir := historyRepo(t, "", nil)
+	if got := readRef(context.Background(), dir, "refs/heads/absent", "main"); got.State != contract.HistoryUnavailable {
+		t.Fatalf("state = %q, want unavailable", got.State)
+	}
+}
+
+func TestAHistoryIsUnavailableWhenNoScratchDirectoryCanBeMade(t *testing.T) {
+	dir := historyRepo(t, "refs/heads/lydite", map[string]string{ledger.Dir + "/2026-09.ndjson": recordLine})
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "absent"))
+	if got := ReadLocalHistory(context.Background(), dir, "main"); got.State != contract.HistoryUnavailable {
+		t.Fatalf("state = %q, want unavailable", got.State)
+	}
+}
