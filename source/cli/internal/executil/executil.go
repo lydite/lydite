@@ -184,7 +184,7 @@ func RunEnv(ctx context.Context, dir string, extraEnv []string, name string, arg
 // the one component that failed among the ones that did not. The caller
 // decides what out is — a log file, or a log file and the terminal both.
 func RunOutput(ctx context.Context, dir string, extraEnv []string, out io.Writer, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, out, out, 0, false, name, args...)
+	return runTo(ctx, dir, extraEnv, out, out, 0, false, false, name, args...)
 }
 
 // RunOutputBounded is RunOutput with a ceiling, in bytes, on the memory the
@@ -204,7 +204,18 @@ func RunOutput(ctx context.Context, dir string, extraEnv []string, out io.Writer
 // the output pipes, so the wait for them never returns. Off unix the command
 // runs as RunOutput's does.
 func RunOutputBounded(ctx context.Context, dir string, extraEnv []string, out io.Writer, maxMemory int64, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, out, out, maxMemory, true, name, args...)
+	return runTo(ctx, dir, extraEnv, out, out, maxMemory, true, false, name, args...)
+}
+
+// RunOutputIsolatedEnv is RunOutputBounded with no memory ceiling and the
+// child's environment being env entirely, the way RunQuietIsolatedEnv's is.
+//
+// It exists for a network lookup that must carry nothing this process holds:
+// a git invocation inheriting GIT_CONFIG_PARAMETERS applies command-scope
+// configuration a parent git set, and one inheriting HOME reads that home's
+// .netrc. A nil env is an empty environment, never this process's own.
+func RunOutputIsolatedEnv(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) Result {
+	return runTo(ctx, dir, env, out, out, 0, true, true, name, args...)
 }
 
 // RunQuiet captures output without streaming it.
@@ -343,7 +354,7 @@ func resolve(dir, name string, extraEnv []string) string {
 }
 
 func run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, streamTarget, os.Stderr, 0, false, name, args...)
+	return runTo(ctx, dir, extraEnv, streamTarget, os.Stderr, 0, false, false, name, args...)
 }
 
 // groupWaitDelay is how long Wait keeps reading a grouped command's output
@@ -352,11 +363,17 @@ func run(ctx context.Context, dir string, extraEnv []string, name string, args .
 var groupWaitDelay = 5 * time.Second
 
 // runTo runs the command, and with grouped set runs it in a process group of
-// its own that a done context kills whole — see RunOutputBounded.
-func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io.Writer, maxMemory int64, grouped bool, name string, args ...string) Result {
+// its own that a done context kills whole — see RunOutputBounded. With
+// isolated set, extraEnv is the child's whole environment rather than entries
+// layered onto this process's own.
+func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io.Writer, maxMemory int64, grouped, isolated bool, name string, args ...string) Result {
 	cmd := exec.CommandContext(ctx, resolve(dir, name, extraEnv), args...) // #nosec G204 -- nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- name/args are static, hardcoded tool invocations, or a command from the scanned repository's own declaration; never shell-interpreted
 	cmd.Dir = dir
-	if len(extraEnv) > 0 {
+	switch {
+	case isolated:
+		// A nil Env is os/exec's signal to inherit this process's own.
+		cmd.Env = append([]string{}, extraEnv...)
+	case len(extraEnv) > 0:
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}
 	// Stdout and Stderr being distinct writers makes os/exec copy each stream

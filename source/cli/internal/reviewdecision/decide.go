@@ -57,6 +57,19 @@ type Input struct {
 	// halves hold, and the second is not asked for when the first already
 	// failed.
 	ScanEvidence func() bool
+	// Tags resolves the tag a SHA-pinned action's trailing comment names, and
+	// is nil where nothing can resolve one: every such pin is then
+	// unmeasured.
+	Tags TagResolver
+}
+
+// TagResolver resolves a tag in a hosted repository to the commit it names.
+type TagResolver interface {
+	// ResolveTag returns the commit tag names in repository ("owner/name"):
+	// the peeled commit of an annotated tag, the object a lightweight one
+	// points at. A tag that cannot be resolved — absent, private, unreachable
+	// — is an error, never an empty SHA.
+	ResolveTag(ctx context.Context, repository, tag string) (string, error)
 }
 
 // Result is the decision, and what it was computed from that a caller renders.
@@ -100,9 +113,10 @@ func Decide(ctx context.Context, in Input) (Result, error) {
 		return Result{}, err
 	}
 
-	deltas := measureDependencies(ctx, in.Dir, in.Base, change.Paths)
+	deltas := measureDependencies(ctx, in.Dir, in.Base, change.Paths, in.Tags)
 	evidence := referral.Evidence{
 		PatchAndMinor: versionsPatchAndMinor(deltas) && in.ScanEvidence != nil && in.ScanEvidence(),
+		UsesOnly:      usesOnly(deltas),
 	}
 	decision := referral.Decide(change, file, evidence)
 
@@ -132,15 +146,17 @@ func Decide(ctx context.Context, in Input) (Result, error) {
 
 // DecideFromDiff computes the decision from the diff and the base's exemptions
 // alone: no API-surface comparison, no dependency delta, no declaration, and
-// the zero referral.Evidence, under which every condition fails.
+// the zero referral.Evidence, under which every condition fails and every
+// workflow edit is vetoed, a measured `uses:` bump included.
 //
 // This is the decision a merge-queue entry is recomputed under. The queue's
 // job has none of the toolchain provisioning or worktree machinery a
 // comparison needs, and no scan document a `versions:` condition could be met
 // from; passing nothing is the direction that refers, so an entry whose
-// clearance was given against a condition, a declared break or an added
-// dependency fingerprints differently here and goes back to a person rather
-// than being carried forward on evidence nobody measured.
+// clearance was given against a condition, a workflow's `uses:` bump, a
+// declared break or an added dependency fingerprints differently here and goes
+// back to a person rather than being carried forward on evidence nobody
+// measured.
 func DecideFromDiff(ctx context.Context, dir, base string) (referral.Decision, error) {
 	file, change, err := read(ctx, dir, base)
 	if err != nil {
@@ -326,17 +342,49 @@ func exemptionsAt(ctx context.Context, dir, base string) (referral.File, error) 
 // caller here treats those differently: an absent exemptions file declares no
 // exemptions, an absent manifest states no dependencies, and a read that
 // failed states nothing at all.
+//
+// A path is absent only when git says so: `cat-file -e` exits 128 naming the
+// path as not in the revision. Every other failure — a cancelled context, a
+// git that could not start, a revision that does not exist — is an error,
+// because reading it as absent would measure a lockfile as pinning nothing
+// and an exemptions file as declaring nothing, on evidence nobody read.
 func showAtRevision(ctx context.Context, dir, rev, repoPath string) ([]byte, bool, error) {
-	spec := rev + ":" + repoPath
-	if r := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", spec); !r.Ok() {
-		return nil, false, nil
+	if present, err := existsAtRevision(ctx, dir, rev, repoPath); err != nil || !present {
+		return nil, false, err
 	}
-	r := executil.RunQuiet(ctx, dir, "git", "show", spec)
+	r := executil.RunQuiet(ctx, dir, "git", "show", rev+":"+repoPath)
 	if !r.Ok() {
 		return nil, true, fmt.Errorf("reading %s at %s: %w: %s",
 			repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
 	}
 	return []byte(r.Output), true, nil
+}
+
+// existsAtRevision is showAtRevision's "is it there" half, for a caller that
+// needs nothing of the content: absent only when git names the path as not
+// in a revision that is a commit, and an error for every other failure.
+func existsAtRevision(ctx context.Context, dir, rev, repoPath string) (bool, error) {
+	r := executil.RunQuietEnv(ctx, dir, []string{"LC_ALL=C"}, "git", "cat-file", "-e", rev+":"+repoPath)
+	if r.Ok() {
+		return true, nil
+	}
+	if status, exited := r.ExitStatus(); ctx.Err() == nil && exited && status == 128 && pathMissing(r.Stderr) {
+		// git answers a full-length hex revision naming no object with the
+		// same missing-path message, so the revision is checked on its own.
+		if c := executil.RunQuiet(ctx, dir, "git", "cat-file", "-e", rev+"^{commit}"); !c.Ok() {
+			return false, fmt.Errorf("%s is not a commit: %w: %s", short(rev), c.Err, strings.TrimSpace(c.Stderr))
+		}
+		return false, nil
+	}
+	return false, fmt.Errorf("checking %s at %s: %w: %s",
+		repoPath, short(rev), r.Err, strings.TrimSpace(r.Stderr))
+}
+
+// pathMissing reports whether `git cat-file -e`'s stderr, under LC_ALL=C, is
+// git naming a path the revision does not have — never a revision git could
+// not resolve, which reads "invalid object name".
+func pathMissing(stderr string) bool {
+	return strings.Contains(stderr, "does not exist in") || strings.Contains(stderr, "exists on disk, but not in")
 }
 
 // ListCap bounds every enumeration a decision's evidence carries, and every

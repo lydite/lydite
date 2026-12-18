@@ -100,6 +100,7 @@ and keeps every property of the status; the two are alternatives, not a ladder.`
 				EventPath:     firstNonEmpty(eventPath.Get(inv), os.Getenv("GITHUB_EVENT_PATH")),
 				Reports:       reports.Get(inv),
 				Scan:          commandScanReader{},
+				Tags:          newTagResolver(os.Getenv("GITHUB_SERVER_URL")),
 				TargetURL:     runURL(),
 				StatusOut:     statusOut,
 				Publish:       publish,

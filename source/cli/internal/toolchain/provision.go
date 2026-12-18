@@ -355,7 +355,7 @@ func downloadNode(ctx context.Context, version, staging string) error {
 
 // nodeOS and nodeArch translate Go's platform names into the ones nodejs.org
 // uses in its filenames. Only the pair lydite itself is built for matters —
-// linux/darwin × amd64/arm64, per .goreleaser.yml.
+// linux/darwin × amd64/arm64, per toleo-build.yml.
 func nodeOS() string { return runtime.GOOS }
 
 func nodeArch() string {

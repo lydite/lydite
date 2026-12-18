@@ -1,5 +1,7 @@
 # An added dependency refers, and a version bump is exempt only on a condition
 
+> **Status:** partly superseded by [ADR 0086](0086-every-version-bump-is-measured-from-the-diff-and-a-sha-pin-is-verified-through-its-tag.md): yarn, pnpm and pip are read, `Cargo.toml` has a reader, and an Actions SHA pin reads a tag lookup beside the two trees.
+
 A change that introduces a package the merge-base did not depend on — direct or transitive —
 is **disqualified**, so no exemption can carry it and a person reads it. A change that only
 moves versions of packages already present may match a **version-bump exemption**, and only

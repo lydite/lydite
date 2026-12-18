@@ -21,3 +21,16 @@ func TestTheEquivalentMutantAnnotationIsASuppressionInTypeScript(t *testing.T) {
 		t.Fatalf("got %+v, want one \"suppression added\"", d)
 	}
 }
+
+// Disqualifications itself vetoes every changed path under the workflow
+// directory, whatever the edit: the yield for a measured `uses:` bump is
+// Decide's, from Evidence, and never read off the diff here.
+func TestEveryWorkflowEditIsVetoed(t *testing.T) {
+	d := Disqualifications(Change{
+		Paths: []string{".github/workflows/ci.yml", ".github/actions/setup/action.yml"},
+		Added: []DiffLine{{Path: ".github/workflows/ci.yml", Text: "      - uses: actions/setup-go@v5.0.1"}},
+	}, Disqualifiers{})
+	if len(d) != 1 || d[0].Kind != disqualificationWorkflowEdited || d[0].Path != ".github/workflows/ci.yml" {
+		t.Fatalf("got %+v, want the workflow alone vetoed", d)
+	}
+}
