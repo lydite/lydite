@@ -126,6 +126,21 @@ describe("LedgerState", () => {
   });
 });
 
+describe("LedgerState oversized ledger", () => {
+  it("reports the dropped count instead of an empty ledger", async () => {
+    const empty = history([{ values: [], skipped: 0 }], "main");
+    show(fakeSource({ asOf, data: { ledger: { main: { ...empty, window: { truncated: true, kept: 0, dropped: 1 } } as typeof empty } } }));
+    const panel = await waitFor(() => {
+      const el = document.querySelector('[data-state="oversized"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(panel.textContent).toContain("its newest record was larger");
+    expect(panel.textContent).not.toContain("holds no entries");
+    expect(screen.queryByTestId("chart")).toBeNull();
+  });
+});
+
 describe("LedgerState window", () => {
   const windowed = (window: { start?: string; truncated: boolean; kept: number; dropped: number }) =>
     show(fakeSource({ asOf, data: { ledger: { main: { ...ledger(entry), window } } } }));

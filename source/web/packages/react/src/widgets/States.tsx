@@ -162,6 +162,17 @@ function EmptyLedger({ history }: { history: History }) {
   );
 }
 
+// OversizedLedger is a branch with history whose every kept-candidate record
+// was larger than the page's budget: none was inlined, so the ledger is not
+// empty and no chart can be drawn from it.
+function OversizedLedger({ history, dropped }: { history: History; dropped: number }) {
+  return (
+    <StatePanel state="oversized" title={`No records inlined for ${history.branch}`}>
+      {line(`${history.branch} has history, but ${dropped === 1 ? "its newest record was" : `each of its ${dropped} newest records was`} larger than the page's budget, so none was inlined. No chart is drawn: a blank chart would read as "nothing happened".`)}
+    </StatePanel>
+  );
+}
+
 export type LedgerStateProps = { children: (history: History) => ReactNode };
 
 // LedgerState reads the base branch's ledger and renders children with it only
@@ -178,6 +189,10 @@ export function LedgerState({ children }: LedgerStateProps) {
   }
   if (ledger.status === "failed") {
     return <FailurePanel failure={ledger.failure} />;
+  }
+  const dropped = ledger.data.window?.dropped ?? 0;
+  if (ledger.data.records.length === 0 && dropped > 0) {
+    return <OversizedLedger history={ledger.data} dropped={dropped} />;
   }
   if (ledger.data.records.length === 0) {
     return <EmptyLedger history={ledger.data} />;
