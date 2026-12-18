@@ -230,7 +230,9 @@ to record is a red job, not a red gate on a commit already merged. The `lydite` 
 `record for …` commit per recorded push.
 
 **`lydite report` reads the history off the local branch.** `gitstate`'s `history.go` resolves
-`refs/heads/lydite`, else `refs/remotes/origin/lydite`, and never fetches: a checkout that holds
+`refs/heads/lydite` or `refs/remotes/origin/lydite`, and never fetches. When both exist it reads
+the one that descends from the other, and origin when they have diverged, because a hand-made
+local branch stays frozen while a fetch moves only the remote-tracking ref. A checkout that holds
 neither, a ref with no history, a history it cannot read and a base branch with no record are each
 a state the page and `report.json` name, never an empty chart. The base comparison resolves the
 base branch offline too (`ResolveBaseSHA` fetches, so the report does not call it). The page

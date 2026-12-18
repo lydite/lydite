@@ -33,22 +33,70 @@ type LocalHistory struct {
 	HasOpen bool
 }
 
-// ReadLocalHistory reads branch's history from the checkout's refs/heads/lydite,
-// else refs/remotes/origin/lydite, and never touches the network: a ref the
-// checkout did not fetch reads as no ref. A ref with no history directory is
-// no history, and any other failure is unavailable, never an empty history.
+// ReadLocalHistory reads branch's history from the checkout's copy of the
+// lydite branch, and never touches the network: a ref the checkout did not
+// fetch reads as no ref. When both refs/heads/lydite and
+// refs/remotes/origin/lydite exist, the one that descends from the other is
+// read, and origin when the two have diverged: a local branch created once
+// stays where it was while a fetch moves only the remote-tracking ref, so
+// preferring it unconditionally reports history that has since been
+// superseded. A ref with no history directory is no history, and any other
+// failure is unavailable, never an empty history.
 func ReadLocalHistory(ctx context.Context, dir, branch string) LocalHistory {
-	for _, ref := range []string{"refs/heads/" + BranchName, "refs/remotes/origin/" + BranchName} {
-		r := executil.RunQuiet(ctx, dir, "git", "show-ref", "--verify", "--quiet", ref)
-		if code, ok := r.ExitStatus(); ok && code == 1 {
-			continue
+	local, origin := "refs/heads/"+BranchName, "refs/remotes/origin/"+BranchName
+	hasLocal, fail := refExists(ctx, dir, local)
+	if fail != nil {
+		return *fail
+	}
+	hasOrigin, fail := refExists(ctx, dir, origin)
+	if fail != nil {
+		return *fail
+	}
+	switch {
+	case hasLocal && hasOrigin:
+		// Local is read when it descends from origin; behind or diverged reads origin.
+		localLeads, fail := isAncestor(ctx, dir, origin, local)
+		if fail != nil {
+			return *fail
 		}
-		if !r.Ok() {
-			return unavailable(r.Err, r.Stderr)
+		if localLeads {
+			return readRef(ctx, dir, local, branch)
 		}
-		return readRef(ctx, dir, ref, branch)
+		return readRef(ctx, dir, origin, branch)
+	case hasLocal:
+		return readRef(ctx, dir, local, branch)
+	case hasOrigin:
+		return readRef(ctx, dir, origin, branch)
 	}
 	return LocalHistory{State: contract.HistoryNoRef}
+}
+
+// refExists reports whether ref resolves; a non-nil result is the unavailable
+// outcome for any failure other than the ref being absent.
+func refExists(ctx context.Context, dir, ref string) (bool, *LocalHistory) {
+	r := executil.RunQuiet(ctx, dir, "git", "show-ref", "--verify", "--quiet", ref)
+	if code, ok := r.ExitStatus(); ok && code == 1 {
+		return false, nil
+	}
+	if !r.Ok() {
+		u := unavailable(r.Err, r.Stderr)
+		return false, &u
+	}
+	return true, nil
+}
+
+// isAncestor reports whether ancestor is reachable from descendant, which an
+// equal pair also satisfies; exit status 1 is the answer no.
+func isAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, *LocalHistory) {
+	r := executil.RunQuiet(ctx, dir, "git", "merge-base", "--is-ancestor", ancestor, descendant)
+	if code, ok := r.ExitStatus(); ok && code == 1 {
+		return false, nil
+	}
+	if !r.Ok() {
+		u := unavailable(r.Err, r.Stderr)
+		return false, &u
+	}
+	return true, nil
 }
 
 func unavailable(err error, detail string) LocalHistory {

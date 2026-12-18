@@ -64,6 +64,56 @@ func TestAHistoryIsReadFromTheLocalBranchAndFromOrigin(t *testing.T) {
 	}
 }
 
+// commitOn adds a commit holding a ledger file named name on top of parent
+// (a ref), and points ref at it.
+func commitOn(t *testing.T, dir, parent, ref, name string) {
+	t.Helper()
+	run := gitRunner(t, context.Background())
+	run(dir, "checkout", "--detach", parent)
+	if err := os.WriteFile(filepath.Join(dir, ledger.Dir, name), []byte(recordLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(dir, "add", "-A")
+	run(dir, "commit", "-m", "more state")
+	run(dir, "update-ref", ref, "HEAD")
+	run(dir, "checkout", "main")
+}
+
+func TestWhenBothRefsExistTheOneDescendingFromTheOtherIsRead(t *testing.T) {
+	const local, origin = "refs/heads/lydite", "refs/remotes/origin/lydite"
+	cases := []struct {
+		name    string
+		build   func(t *testing.T, dir string)
+		records int
+	}{
+		{"local behind origin reads origin", func(t *testing.T, dir string) {
+			commitOn(t, dir, local, origin, "2026-10.ndjson")
+		}, 2},
+		{"local ahead of origin reads local", func(t *testing.T, dir string) {
+			run := gitRunner(t, context.Background())
+			run(dir, "update-ref", origin, local)
+			commitOn(t, dir, local, local, "2026-10.ndjson")
+		}, 2},
+		{"diverged reads origin", func(t *testing.T, dir string) {
+			run := gitRunner(t, context.Background())
+			run(dir, "update-ref", "refs/tmp/base", local)
+			commitOn(t, dir, "refs/tmp/base", origin, "2026-10.ndjson")
+			commitOn(t, dir, origin, origin, "2026-11.ndjson")
+			commitOn(t, dir, "refs/tmp/base", local, "2026-12.ndjson")
+		}, 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := historyRepo(t, local, map[string]string{ledger.Dir + "/2026-09.ndjson": recordLine})
+			tc.build(t, dir)
+			got := ReadLocalHistory(context.Background(), dir, "main")
+			if got.State != contract.HistoryRead || len(got.History.Records) != tc.records {
+				t.Fatalf("state %q, %d records (%s), want read with %d", got.State, len(got.History.Records), got.Detail, tc.records)
+			}
+		})
+	}
+}
+
 func TestARefWithoutAHistoryDirectoryReadsAsNoHistory(t *testing.T) {
 	dir := historyRepo(t, "refs/heads/lydite", map[string]string{"v4/x.json": "{}"})
 	if got := ReadLocalHistory(context.Background(), dir, "main"); got.State != contract.HistoryNoHistory {
