@@ -1,4 +1,4 @@
-import { fakeSource, type Failure, history, inlineSource, type Record as LedgerRecord } from "@lydite/sdk";
+import { fakeSource, type Failure, history, inlineSource, type Ledger, type Record as LedgerRecord } from "@lydite/sdk";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { GateDidNotRun, LedgerState } from "../index.ts";
@@ -139,11 +139,23 @@ describe("LedgerState oversized ledger", () => {
     expect(panel.textContent).not.toContain("holds no entries");
     expect(screen.queryByTestId("chart")).toBeNull();
   });
+
+  it("says only the newest record is known to exceed the budget when several were dropped", async () => {
+    const empty = history([{ values: [], skipped: 0 }], "main");
+    show(fakeSource({ asOf, data: { ledger: { main: { ...empty, window: { truncated: true, kept: 0, dropped: 50 } } as Ledger } } }));
+    const panel = await waitFor(() => {
+      const el = document.querySelector('[data-state="oversized"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(panel.textContent).toContain("its newest record was larger than the page's budget, so it and the 49 older records behind it were left out");
+    expect(panel.textContent).not.toContain("each of");
+  });
 });
 
 describe("LedgerState window", () => {
   const windowed = (window: { start?: string; truncated: boolean; kept: number; dropped: number }) =>
-    show(fakeSource({ asOf, data: { ledger: { main: { ...ledger(entry), window } } } }));
+    show(fakeSource({ asOf, data: { ledger: { main: { ...ledger(entry), window } as Ledger } } }));
 
   it("labels the start and says how many older records were left out", async () => {
     windowed({ start: "2026-01-01T00:00:00Z", truncated: true, kept: 1, dropped: 1 });

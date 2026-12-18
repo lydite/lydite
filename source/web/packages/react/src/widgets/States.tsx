@@ -162,13 +162,14 @@ function EmptyLedger({ history }: { history: History }) {
   );
 }
 
-// OversizedLedger is a branch with history whose every kept-candidate record
-// was larger than the page's budget: none was inlined, so the ledger is not
-// empty and no chart can be drawn from it.
+// OversizedLedger is a branch with history whose newest record was larger
+// than the page's budget: the window is a contiguous newest suffix, so it
+// stops at that record and every older one is left out with it. None was
+// inlined, so the ledger is not empty and no chart can be drawn from it.
 function OversizedLedger({ history, dropped }: { history: History; dropped: number }) {
   return (
     <StatePanel state="oversized" title={`No records inlined for ${history.branch}`}>
-      {line(`${history.branch} has history, but ${dropped === 1 ? "its newest record was" : `each of its ${dropped} newest records was`} larger than the page's budget, so none was inlined. No chart is drawn: a blank chart would read as "nothing happened".`)}
+      {line(`${history.branch} has history, but ${dropped === 1 ? "its newest record was larger than the page's budget, so none was inlined." : `its newest record was larger than the page's budget, so it and the ${dropped - 1} older ${dropped === 2 ? "record" : "records"} behind it were left out.`} No chart is drawn: a blank chart would read as "nothing happened".`)}
     </StatePanel>
   );
 }
