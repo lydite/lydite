@@ -57,6 +57,41 @@
         "worst"
       ]
     },
+    "CRAPFunction": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "complexity": {
+          "type": "integer"
+        },
+        "covered": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "line",
+        "complexity",
+        "covered",
+        "total",
+        "score"
+      ]
+    },
     "ComparisonState": {
       "type": "string",
       "enum": [
@@ -117,6 +152,12 @@
         },
         "crap": {
           "$ref": "#/$defs/CRAPEntry"
+        },
+        "crap_functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CRAPFunction"
+          }
         }
       },
       "required": [
@@ -381,6 +422,12 @@
           "format": "date-time"
         },
         "branch": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "head": {
           "type": "string"
         },
         "run": {

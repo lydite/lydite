@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,8 +15,10 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	reportflow "lydite/lydite/internal/flows/report"
+	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/reportbundle"
 	reportstages "lydite/lydite/internal/stages/report"
 	"lydite/lydite/internal/ui"
@@ -69,11 +73,14 @@ func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions)
 	if err != nil {
 		return err
 	}
+	repository, head := reportSource(ctx, opt.dir)
 	r, err := write.Run(ctx, reportflow.Params{
 		Dir:         opt.dir,
 		Reports:     reports,
 		Out:         out,
 		At:          time.Now().UTC(),
+		Repository:  repository,
+		Head:        head,
 		Bundle:      reportbundle.Bundle(),
 		Reader:      reportRunReader{},
 		Diagnostics: stderr,
@@ -147,4 +154,81 @@ func historyValue(b reportstages.Branch) string {
 	default:
 		return string(b.State)
 	}
+}
+
+// githubRemote captures owner and name from a github.com remote; both are held
+// to the characters GitHub names allow, so a query string or fragment never
+// reaches the page. Enterprise managed-user owners carry an underscore.
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/?#]+@)?github\.com/)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
+
+// githubSlug is exactly owner/name in GitHub's name characters.
+var githubSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
+
+// reportSource is the GitHub repository, as owner/name, and the pull request
+// head the page names for dir, both computed from dir's origin remote, dir's
+// checkout and the Actions environment. origin resolves only on github.com;
+// any other host, or no origin at all, leaves it unknown.
+//
+// The head is the event payload's pull request head, and only when dir's
+// checkout is verified to hold it: HEAD is that commit, HEAD's second parent
+// is (a merge of it; on a pull request run HEAD is the event's synthetic merge
+// commit, whose second parent is the head). Otherwise — outside a pull request run, or a
+// checkout whose commits are not the event's — there is no head.
+//
+// The repository is GITHUB_REPOSITORY when origin names it, letter case aside,
+// or when origin is unknown and the head is verified; it counts only when
+// GITHUB_SERVER_URL is empty or github.com and the value is exactly
+// owner/name, with no fallback to origin, since the page builds github.com
+// links. Otherwise the repository is origin's, unknown when origin is, so a
+// push or schedule run over a checkout with no github.com origin names none.
+// When origin names a repository other than GITHUB_REPOSITORY there is no
+// head: the event's head belongs to the event's repository, not origin's.
+func reportSource(ctx context.Context, dir string) (repository, head string) {
+	var origin string
+	if r := executil.RunQuiet(ctx, dir, "git", "remote", "get-url", "origin"); r.Ok() {
+		if m := githubRemote.FindStringSubmatch(strings.TrimSpace(r.Output)); m != nil {
+			origin = m[1] + "/" + m[2]
+		}
+	}
+	if ref, err := forge.LoadPullRequestRef(os.Getenv("GITHUB_EVENT_PATH")); err == nil && ref.SHA != "" && checkoutHolds(ctx, dir, ref.SHA) {
+		head = ref.SHA
+	}
+	env := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY"))
+	if env == "" || !(strings.EqualFold(origin, env) || (origin == "" && head != "")) {
+		if env != "" && origin != "" {
+			head = ""
+		}
+		return origin, head
+	}
+	server := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_SERVER_URL")), "/")
+	if (server == "" || server == defaultServerURL) && githubSlug.MatchString(env) {
+		repository = env
+	}
+	return repository, head
+}
+
+// checkoutHolds reports whether dir's HEAD is sha or has sha as its
+// second parent. The parents are read off the raw commit object rather
+// than through HEAD^2, which fails in a shallow clone — actions/checkout's
+// default depth of one — where HEAD's parents are named but absent.
+func checkoutHolds(ctx context.Context, dir, sha string) bool {
+	r := executil.RunQuiet(ctx, dir, "git", "rev-parse", "HEAD")
+	if !r.Ok() {
+		return false
+	}
+	if strings.TrimSpace(r.Output) == sha {
+		return true
+	}
+	r = executil.RunQuiet(ctx, dir, "git", "cat-file", "commit", "HEAD")
+	if !r.Ok() {
+		return false
+	}
+	header, _, _ := strings.Cut(r.Output, "\n\n")
+	var parents []string
+	for line := range strings.SplitSeq(header, "\n") {
+		if p, ok := strings.CutPrefix(line, "parent "); ok {
+			parents = append(parents, strings.TrimSpace(p))
+		}
+	}
+	return len(parents) > 1 && parents[1] == sha
 }
