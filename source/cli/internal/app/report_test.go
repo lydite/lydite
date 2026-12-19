@@ -384,14 +384,14 @@ func TestReportSourceVerifiesAMergeOfTheHeadInAShallowClone(t *testing.T) {
 	}
 }
 
-func TestReportSourceVerifiesTheHeadThroughTheEventsMergeCommit(t *testing.T) {
+func TestReportSourceNamesNoHeadForACheckoutThatDoesNotHoldIt(t *testing.T) {
 	t.Setenv("GITHUB_SERVER_URL", "")
 	t.Setenv("GITHUB_REPOSITORY", "workflow/own")
 	dir := reportCheckout(t, "m")
 	t.Setenv("GITHUB_SHA", headOf(t, dir))
 	t.Setenv("GITHUB_EVENT_PATH", reportPullRequestEvent(t))
-	if repository, head := reportSource(context.Background(), dir); repository != "workflow/own" || head != "abc123" {
-		t.Errorf("resolved %q head %q, want workflow/own head abc123", repository, head)
+	if repository, head := reportSource(context.Background(), dir); repository != "" || head != "" {
+		t.Errorf("resolved %q head %q, want neither: GITHUB_SHA alone does not verify the head", repository, head)
 	}
 	t.Setenv("GITHUB_EVENT_PATH", "")
 	if repository, head := reportSource(context.Background(), dir); repository != "" || head != "" {

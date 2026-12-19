@@ -171,8 +171,8 @@ var githubSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
 //
 // The head is the event payload's pull request head, and only when dir's
 // checkout is verified to hold it: HEAD is that commit, HEAD's second parent
-// is (a merge of it), or HEAD is GITHUB_SHA (the event's own synthetic merge
-// commit on a pull request run). Otherwise — outside a pull request run, or a
+// is (a merge of it; on a pull request run HEAD is the event's synthetic merge
+// commit, whose second parent is the head). Otherwise — outside a pull request run, or a
 // checkout whose commits are not the event's — there is no head.
 //
 // The repository is GITHUB_REPOSITORY when origin names it, letter case aside,
@@ -207,8 +207,8 @@ func reportSource(ctx context.Context, dir string) (repository, head string) {
 	return repository, head
 }
 
-// checkoutHolds reports whether dir's HEAD is sha, is GITHUB_SHA, or has sha
-// as its second parent. The parents are read off the raw commit object rather
+// checkoutHolds reports whether dir's HEAD is sha or has sha as its
+// second parent. The parents are read off the raw commit object rather
 // than through HEAD^2, which fails in a shallow clone — actions/checkout's
 // default depth of one — where HEAD's parents are named but absent.
 func checkoutHolds(ctx context.Context, dir, sha string) bool {
@@ -216,7 +216,7 @@ func checkoutHolds(ctx context.Context, dir, sha string) bool {
 	if !r.Ok() {
 		return false
 	}
-	if commit := strings.TrimSpace(r.Output); commit == sha || commit == strings.TrimSpace(os.Getenv("GITHUB_SHA")) {
+	if strings.TrimSpace(r.Output) == sha {
 		return true
 	}
 	r = executil.RunQuiet(ctx, dir, "git", "cat-file", "commit", "HEAD")

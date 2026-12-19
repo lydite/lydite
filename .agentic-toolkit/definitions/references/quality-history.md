@@ -246,9 +246,9 @@ that already holds an element with that id is refused. The data also carries `re
 head commit), computed once from `--dir`'s `origin` remote, its checkout and the Actions
 environment; `origin` counts only on github.com and is otherwise unknown. `head` is the event
 payload's pull request head, and only when `--dir`'s checkout is verified to hold it: `HEAD` is
-that commit, `HEAD`'s second parent is (read off the raw commit object, so a shallow
-`actions/checkout` clone whose parents are absent still verifies), or `HEAD` is `GITHUB_SHA`, the
-event's own merge commit. Outside a pull request run, or over a checkout of other commits, there
+that commit, or `HEAD`'s second parent is (read off the raw commit object, so a shallow
+`actions/checkout` clone whose parents are absent still verifies; on a pull request run `HEAD` is
+the event's merge commit, whose second parent is the head). Outside a pull request run, or over a checkout of other commits, there
 is no `head`. `repository` is `GITHUB_REPOSITORY` when `origin` names it, letter case aside, or
 when `origin` is unknown and `head` is verified — counted only when it is exactly owner/name and
 `GITHUB_SERVER_URL` is empty or github.com, and nothing otherwise. In every other case
