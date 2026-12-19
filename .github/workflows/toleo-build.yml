@@ -1,0 +1,196 @@
+# toleo-build — this file is yours.
+# toleo created it once and will never modify or delete it again.
+#
+# The build stage of the toleo pipeline. toleo.yml calls it once for each module the release plan
+# lists, after the build of every module that one requires and before any tag of the module
+# exists, so a build that fails leaves no tag behind. It builds the files a release ships, such as
+# binaries and archives; a module whose release is only the tag builds nothing.
+#
+# toleo-scaffold-contract: 2
+#
+# The contract with toleo.yml:
+#
+# - It keeps `on: workflow_call` and the inputs `module`, `pending`, `unfinished` and `artifact`.
+#   toleo.yml calls it with all four, and fails when one is missing.
+# - It runs without credentials: toleo.yml passes it no secret, and its token holds exactly the
+#   permissions pipeline.stages.build in .toleo.yaml grants, `contents: read` and what that adds.
+#   This file declares no `permissions:` of its own, so it never narrows or widens that grant.
+# - `module` is the path of the module to build. `pending` and `unfinished` are the JSON arrays of
+#   that module's versions to build, the ones with no tag yet and the ones whose tag exists but
+#   whose Release is still a draft or missing. Each entry has `tag`, `module`, `path`, `version`,
+#   `level` and `commit`, the release commit to build at.
+# - It uploads one artifact, named by the input `artifact`, laid out `<tag>/<files>`, such as
+#   `libs/a/v0.2.0/a_linux_amd64.tar.gz`. The tag stage of the module attaches each tag's files to
+#   its draft Release.
+# - It reports the files it uploaded in the workflow output `assets`: a JSON array of their paths
+#   relative to the artifact root (`<tag>/<file>`), `[]` when it uploads nothing. The tag stage
+#   tags nothing unless exactly those files arrived, so a download that failed or came up short
+#   stops the release before any tag exists. A build that declares no output, or whose output is
+#   not a JSON array, is refused the same way. `upload-artifact` skips hidden files by default,
+#   so a dotfile listed here never arrives.
+# - It concludes `success` for every module the plan lists, a module it has nothing to build for
+#   included. The tag stage runs only after the module's build succeeded, so a build whose jobs
+#   all skip stops the module's release as a failed build would.
+#
+# The steps of a build, for one release commit:
+#
+#   - uses: actions/checkout@<sha>
+#     with:
+#       ref: <the entry's commit>
+#       persist-credentials: false
+#   - run: <build every entry into dist/<tag>/>
+#   - uses: actions/upload-artifact@<sha>
+#     with:
+#       name: ${{ inputs.artifact }}
+#       path: dist/
+#   - the job output `assets` set from the files copied into dist/, and the workflow output of
+#     the same name set to `${{ jobs.build.outputs.assets }}`.
+name: toleo-build
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        description: The path of the module to build.
+        type: string
+        required: true
+      pending:
+        description: The versions of the module with no tag yet, as a JSON array.
+        type: string
+        default: '[]'
+      unfinished:
+        description: The tagged versions of the module whose Release is a draft or missing, as a JSON array.
+        type: string
+        default: '[]'
+      artifact:
+        description: The name of the artifact that holds the built files, laid out as <tag>/<files>.
+        type: string
+        required: true
+    outputs:
+      assets:
+        description: The files the build uploaded, as a JSON array of <tag>/<file> paths; [] for none.
+        value: ${{ jobs.build.outputs.assets }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      assets: ${{ steps.stage.outputs.assets }}
+    steps:
+      - id: entry
+        name: Read the release to build
+        env:
+          MODULE: ${{ inputs.module }}
+          PENDING: ${{ inputs.pending }}
+          UNFINISHED: ${{ inputs.unfinished }}
+        run: |
+          entries="$(jq -c -n '(env.PENDING | fromjson) + (env.UNFINISHED | fromjson)')"
+          count="$(jq 'length' <<<"$entries")"
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::the plan lists ${count} releases to build; toleo releases one module, so want exactly one"
+            exit 1
+          fi
+          if [[ "$(jq -r '.[0].path' <<<"$entries")" != "$MODULE" ]]; then
+            echo "::error::the release to build is not of the module ${MODULE//[$'\r\n']/ }"
+            exit 1
+          fi
+          tag="$(jq -r '.[0].tag' <<<"$entries")"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the release tag is not vX.Y.Z"
+            exit 1
+          fi
+          commit="$(jq -r '.[0].commit' <<<"$entries")"
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::the release commit of ${tag} is not a full commit SHA"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.entry.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/cli/go.mod
+          cache: false
+
+      # The dashboard is built here and copied over the placeholder page that
+      # source/cli/internal/reportbundle embeds, so every release binary carries the
+      # real one while a plain `go build` needs no Node (ADR 0089).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Build the dashboard and embed it
+        run: |
+          set -euo pipefail
+          cd source/web
+          npm install --global "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+          pnpm install --frozen-lockfile
+          pnpm -r build
+          cp report/dist/index.html ../cli/internal/reportbundle/index.html
+
+      # A pending release has no tag yet, so a lightweight tag at the release commit, local to this
+      # job and never pushed, stands in for it. An unfinished release is already tagged, and its tag
+      # must be on the release commit. The check runs before anything is built, so a declared break
+      # on a bump that does not admit one (ADR 0045) stops the release before any tag is public.
+      - name: Check the release's declared breaks
+        env:
+          TAG: ${{ steps.entry.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git rev-parse --quiet --verify "refs/tags/${TAG}" >/dev/null; then
+            if [[ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+              echo "::error::${TAG} exists on another commit than the release commit"
+              exit 1
+            fi
+          else
+            git tag "$TAG"
+          fi
+          go -C source/cli run -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python ./cmd/lydite release check --dir ../.. --tag "$TAG"
+
+      # One raw binary per platform, named lydite_<version>_<os>_<arch> with the version
+      # unprefixed: the names `lydite update` and scripts/install.sh look a release's
+      # binary up by. install.sh is staged beside them, so the checksums.txt that
+      # toleo-ship.yml signs lists the SHA-256 of every asset the release carries.
+      #
+      # The grammar_subset tags embed only the four tree-sitter grammars lydite parses
+      # (Rust, TypeScript, TSX, Python). Each grammar_subset_<lang> tag switches one blob
+      # back on, and a language named nowhere here fails at its first parse rather than at
+      # build time; ci-test.yml runs the suite under these same tags.
+      - id: stage
+        name: Build and stage the release assets
+        env:
+          TAG: ${{ steps.entry.outputs.tag }}
+          COMMIT: ${{ steps.entry.outputs.commit }}
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          date="$(git show -s --format=%cI "$COMMIT")"
+          root="${RUNNER_TEMP}/toleo-assets"
+          out="${root}/${TAG}"
+          mkdir -p "$out"
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" go -C source/cli build -trimpath \
+                -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python \
+                -ldflags "-s -w -X main.version=${version} -X main.commit=${COMMIT} -X main.date=${date}" \
+                -o "${out}/lydite_${version}_${os}_${arch}" ./cmd/lydite
+            done
+          done
+          cp scripts/install.sh "${out}/install.sh"
+          (cd "$out" && sha256sum lydite_* install.sh > checksums.txt)
+          echo "dir=${root}" >> "$GITHUB_OUTPUT"
+          echo "assets=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ steps.stage.outputs.dir }}/
+          if-no-files-found: error

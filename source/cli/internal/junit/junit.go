@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"time"
 
 	"lydite/lydite/internal/contract"
 )
@@ -233,6 +235,59 @@ func rank(o Outcome) int {
 	default:
 		return 0
 	}
+}
+
+// ReadSuiteTimesFile reads how long each suite in one JUnit report took.
+func ReadSuiteTimesFile(path string) (map[string]time.Duration, error) {
+	f, err := os.Open(path) // #nosec G304 -- the path is one a runner declared it writes to
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	times, err := ReadSuiteTimes(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return times, nil
+}
+
+// ReadSuiteTimes reads the time each <testsuite> records, keyed by its name.
+//
+// gotestsum writes one suite per package, named by its import path and timed
+// as the package's test binary ran — which is what mutation holds a mutant's
+// own-package phase against. A suite recording no time at all is left out
+// rather than kept as zero: gotestsum writes 0 for a package with no tests and
+// for one whose result came from the test cache, and neither is a measurement
+// of how long the package takes. A caller that reads absence as "unmeasured"
+// then cannot mistake either for a package that runs in no time.
+func ReadSuiteTimes(r io.Reader) (map[string]time.Duration, error) {
+	dec := xml.NewDecoder(r)
+	out := map[string]time.Duration{}
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		t, ok := tok.(xml.StartElement)
+		if !ok || t.Name.Local != "testsuite" {
+			continue
+		}
+		name, raw := attr(t, "name"), attr(t, "time")
+		if name == "" || raw == "" {
+			continue
+		}
+		seconds, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return nil, fmt.Errorf("suite %q records time %q: %w", name, raw, err)
+		}
+		if d := time.Duration(seconds * float64(time.Second)); d > 0 {
+			out[name] = d
+		}
+	}
+	return out, nil
 }
 
 // attr reads one attribute off an element, answering "" for an absent one.

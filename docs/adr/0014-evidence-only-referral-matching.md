@@ -1,5 +1,7 @@
 # Referral matches on evidence, never on what a change says about itself
 
+> **Status:** partly superseded by [ADR 0086](0086-every-version-bump-is-measured-from-the-diff-and-a-sha-pin-is-verified-through-its-tag.md): the built-in workflow-edit disqualifier yields per path to a measured `uses:` bump.
+
 `lydite review` decides whether a change may merge unattended by matching it
 against the exemptions declared in `.lydite.exemptions.yml`. Everything it
 matches on — changed paths, added lines, the base commit's copy of the

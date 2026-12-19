@@ -86,20 +86,21 @@ go run ./cmd/lydite test --dir ../.. --no-coverage  # the fast path: no instrume
 # A `--dir ..` names `source/`, which declares no components, and every gate there
 # reports a repository it never found.
 
-# Release build dry-run (produces dist/); --skip=sign because signing needs minisign and MINISIGN_KEY_FILE:
-go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=sign
+# What the next release would contain, and whether the release pipeline workflows match .toleo.yaml:
+toleo status
+toleo repo check
 ```
 
 ## Layout
 
 ```
 source/cli/          # the Go module (module path lydite/lydite); every go command runs here
-source/web/          # the React dashboard, Vite on pnpm (ADR 0021; see AGENTS.md there)
+source/web/          # the React Report, Vite on pnpm (ADR 0021; see AGENTS.md there)
 source/cloud-services/  # the Workers lydite operates: pr-relay, oauth-exchange (see surface.md)
 assets/, docs/design/   # the shipped logo set and the brand (see design.md)
 docs/adr/, docs/release-notes/  # the decision record; the release notes
 .lydite/              # config.yml, components.yml, exemptions.yml
-.goreleaser.yml, .gt-repo.yaml   # build/release config; repo governance
+.toleo.yaml, .gt-repo.yaml   # release pipeline config; repo governance
 .github/workflows/, .github/actions/  # CI stages and the composites (see ci.md, actions.md)
 scripts/install.sh    # curl|sh installer shipped with every release
 ```
@@ -110,13 +111,13 @@ See [`layout.md`](agentic/references/layout.md) for the full annotated tree — 
 ## Status
 
 Every subcommand `internal/app/app.go` registers — `scan`, `test`, `mutation`, `review`,
-`publish`, `threads`, `clearance`, `release`, `version`, `update` — is fully implemented, and so
+`publish`, `report`, `threads`, `clearance`, `release`, `version`, `update` — is fully implemented, and so
 is each nested one: `test plan`, `test merge`, `test record`, `mutation merge`, `review compare`,
 `clearance queue` and `release check`. Every check is a real tool invocation, not a stub. `lydite coverage` is
 **removed** (see [`coverage.md`](agentic/references/coverage.md)); the relay in
 `source/cloud-services/pr-relay` is deployed and live (see
-[`surface.md`](agentic/references/surface.md)); the quality-history dashboard is a later
-slice: `source/web/` is the scaffolded dashboard shell, with no ledger reader yet (see
+[`surface.md`](agentic/references/surface.md)); `lydite report` writes the run and the local
+`lydite` branch's history as one self-contained page (see
 [`quality-history.md`](agentic/references/quality-history.md)).
 
 ## Conventions
@@ -124,7 +125,7 @@ slice: `source/web/` is the scaffolded dashboard shell, with no ledger reader ye
 - **Version injection:** `cmd/lydite/main.go` exposes `var version = "dev"`, `commit` and `date`,
   overridden at release via `-ldflags "-X main.version=<tag> -X main.commit=<sha> -X main.date=<time>"`.
   Keep those variable names and `package main` stable.
-- **goreleaser & golangci-lint both use the v2 config schema.** In golangci-lint v2, `gosimple` is
+- **golangci-lint uses the v2 config schema.** In golangci-lint v2, `gosimple` is
   part of `staticcheck` — don't add it as a separate linter (it will error).
 - Lint must pass with zero issues; `errcheck` is on, so check returned errors.
 

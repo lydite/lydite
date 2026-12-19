@@ -26,6 +26,9 @@ type DecideIn struct {
 	Reports []string
 	// Scan reads a report directory's scan document.
 	Scan reviewdecision.ScanReader
+	// Tags resolves the tag a SHA-pinned action names, and is nil where
+	// nothing can resolve one.
+	Tags reviewdecision.TagResolver
 }
 
 // DecideOut is the decision, and every warning computing it raised.
@@ -60,6 +63,7 @@ func Decide(ctx context.Context, in DecideIn) (DecideOut, error) {
 			warnings = append(warnings, raised...)
 			return passed
 		},
+		Tags: in.Tags,
 	})
 	if err != nil {
 		return DecideOut{}, err

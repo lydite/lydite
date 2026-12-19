@@ -23,6 +23,11 @@ indentation than the step's own marker. That is enough to tell an
 `name:` key elsewhere in the file without pulling in a YAML library this check
 doesn't otherwise need.
 
+A name that is exactly `${{ inputs.<key> }}`, in a reusable workflow, is resolved from the
+callers of that workflow: each `uses: ./.github/workflows/<file>` job that passes `<key>` as a
+literal supplies one candidate name, and every candidate is decided like any other name. A caller
+that passes an expression, or no caller that passes the key at all, leaves the name undecidable.
+
 A name built from a `${{ … }}` expression is read only up to the point its
 text is still fixed: `proving-ground-reports-nested-${{ matrix.slug }}-a`'s
 fixed prefix is `proving-ground-reports-nested-`, decidable against the
@@ -103,6 +108,42 @@ def collides(name):
     return False
 
 
+INPUT_REFERENCE = re.compile(r"^\$\{\{\s*inputs\.(?P<key>[A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$")
+
+
+def caller_values(workflows_dir, callee, key):
+    """Every value the callers of the reusable workflow `callee` pass as `key` in a `with:` block."""
+    uses = re.compile(r"^(?P<indent>[ \t]*)uses:\s*\./\.github/workflows/" + re.escape(callee) + r"\s*(?:#.*)?$")
+    values = []
+    patterns = [os.path.join(workflows_dir, "*.yml"), os.path.join(workflows_dir, "*.yaml")]
+    for path in sorted({p for pattern in patterns for p in glob.glob(pattern)}):
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+        for i, line in enumerate(lines):
+            match = uses.match(line)
+            if not match:
+                continue
+            indent = len(match.group("indent"))
+            for later in lines[i + 1 :]:
+                if later.strip() and len(later) - len(later.lstrip()) < indent:
+                    break
+                key_match = KEY_LINE.match(later)
+                if key_match and key_match.group("key") == key and len(key_match.group("indent")) > indent:
+                    values.append(unquote(key_match.group("value")))
+    return values
+
+
+def resolved_names(workflows_dir, path, name):
+    """The names `name` can take: itself, or each literal a caller passes for an `inputs.<key>` name."""
+    reference = INPUT_REFERENCE.match(name)
+    if not reference:
+        return [name]
+    values = caller_values(workflows_dir, os.path.basename(path), reference.group("key"))
+    if not values or any("${{" in value for value in values):
+        return [name]
+    return values
+
+
 def uploads_named(path):
     """Return every artifact name this file's steps upload under."""
     with open(path, encoding="utf-8") as fh:
@@ -130,7 +171,12 @@ def check(workflows_dir):
     failures = []
     patterns = [os.path.join(workflows_dir, "*.yml"), os.path.join(workflows_dir, "*.yaml")]
     for path in sorted({p for pattern in patterns for p in glob.glob(pattern)}):
-        for name in uploads_named(path):
+        names = [
+            resolved
+            for declared in uploads_named(path)
+            for resolved in resolved_names(workflows_dir, path, declared)
+        ]
+        for name in names:
             try:
                 collision = collides(name)
             except Undecidable:
@@ -161,6 +207,36 @@ def check(workflows_dir):
 # name here is already `proving-ground-*`, so the real run alone never takes
 # the collision, undecidable or composite-default-prefix branch at all.
 SELFTEST_FIXTURES = {
+    "input-resolved-to-safe-literal": (
+        """
+jobs:
+  call:
+    uses: ./.github/workflows/workflow.yml
+    with:
+      artifact: toleo-assets
+  fake:
+    steps:
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ inputs.artifact }}
+""",
+        False,
+    ),
+    "input-resolved-to-collision": (
+        """
+jobs:
+  call:
+    uses: ./.github/workflows/workflow.yml
+    with:
+      artifact: lydite-reports-x
+  fake:
+    steps:
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ inputs.artifact }}
+""",
+        True,
+    ),
     "collision.yml": (
         """
 jobs:
