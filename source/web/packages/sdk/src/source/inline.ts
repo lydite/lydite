@@ -1,4 +1,4 @@
-import type { Record as LedgerRecord, OpenDocument, Rollup } from "../generated/types.ts";
+import type { Inline, InlineBranch } from "../generated/types.ts";
 import { history, parseInstant } from "../derive/index.ts";
 import type { DataSource, Failure, Result, Run } from "./types.ts";
 
@@ -7,29 +7,17 @@ import type { DataSource, Failure, Result, Run } from "./types.ts";
 export const InlineElementId = "lydite-data";
 
 // InlineData is the document `lydite report` inlines: one run and the history
-// of the branches it is read against.
-export interface InlineData {
-  // at is the run's own time, an RFC 3339 timestamp, and the asOf of every
-  // read: everything inlined was read when the report was written.
-  at: string;
-  // branch is the base branch whose history is inlined, the one a widget reads
-  // the ledger of when it is not told another.
-  branch?: string;
-  run?: Run;
-  branches?: { [branch: string]: InlineBranch };
-}
+// of the branches it is read against. It is the contract's own Inline: `at` is
+// the run's own time, an RFC 3339 timestamp and the asOf of every read, and
+// `branch` is the base branch a widget reads the ledger of when it is not told
+// another.
+export type InlineData = Inline;
 
 // InlineBranch is one branch's history as the report read it. A section
 // absent is a history the report carries none of. failure, when set, is why
-// the report could not read the branch, and answers every read of it.
-export interface InlineBranch {
-  ledger?: LedgerRecord[];
-  // skipped is how many ledger lines would not parse when the report read them.
-  skipped?: number;
-  projection?: Rollup[];
-  findings?: OpenDocument;
-  failure?: Failure;
-}
+// the report could not read the branch, and answers every read of it;
+// skipped is how many ledger lines would not parse when the report read them.
+export type { InlineBranch };
 
 // InlineSource is a DataSource that also names the branch its data inlines.
 // branch is undefined when the report recorded none or the data was unreadable.
@@ -225,7 +213,8 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
           if (b.skipped !== undefined && typeof b.skipped !== "number") {
             return unavailable(`branch "${name}" skipped is not a number`);
           }
-          return history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          const read = history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          return isObject(b.window) ? { ...read, window: b.window } : read;
         }),
       ),
     projection: (name) =>

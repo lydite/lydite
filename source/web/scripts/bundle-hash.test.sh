@@ -9,8 +9,8 @@
 # such as xmp or plaintext, a <base href>, and a page perl could not scan) in
 # every mode that computes the dist
 # digest, clean pages that pass them all, --write refusing a symlinked
-# bundle.sha256 or one that is a directory, and a tsconfig.json edit moving the
-# inputs digest. It needs
+# bundle.sha256 or one that is a directory, a missing or differing embedded copy
+# failing --check, and a tsconfig.json edit moving the inputs digest. It needs
 # bash, git and perl, and no network.
 set -euo pipefail
 
@@ -18,6 +18,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+
+# Each fixture keeps its embedded copy beside its own bundle; the path is
+# relative to the workspace, as the guard resolves it.
+export BUNDLE_EMBED=embed/index.html
 
 # fixture <name> [page] creates a one-package workspace with a bundle (a clean
 # one unless page is given), a recorded digest and a git history, and prints
@@ -276,6 +280,19 @@ if [ "$(cat "$root/bundle.sha256")" != "$before" ]; then
 else
   echo "ok   a page perl could not scan: nothing recorded"
 fi
+
+root="$(fixture embed-missing)"
+rm "$root/embed/index.html"
+expect "a missing embedded copy: --check" fail "$root" "embedded copy embed/index.html is missing" --check
+expect "a missing embedded copy: --write" pass "$root" "" --write
+expect "a missing embedded copy: --check after --write" pass "$root" "" --check
+
+root="$(fixture embed-differs)"
+printf '<p>stale</p>\n' >"$root/embed/index.html"
+expect "a differing embedded copy: --check" fail "$root" "differs from" --check
+expect "a differing embedded copy: --check-against" fail "$root" "differs from" --check-against HEAD
+expect "a differing embedded copy: --write" pass "$root" "" --write
+expect "a differing embedded copy: --check after --write" pass "$root" "" --check
 
 root="$(fixture tsconfig)"
 (

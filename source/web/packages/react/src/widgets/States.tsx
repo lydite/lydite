@@ -1,4 +1,4 @@
-import type { Failure, History } from "@lydite/sdk";
+import type { Failure, History, Ledger } from "@lydite/sdk";
 import { Typography } from "@vipengele/react-ui";
 import type { CSSProperties, ReactNode } from "react";
 import { useLedger } from "../hooks.ts";
@@ -125,6 +125,24 @@ function Gaps({ history }: { history: History }) {
   );
 }
 
+// WindowNote says where the history shown begins and, when the report left
+// older records out, how many. It renders nothing when the source carries no
+// window. The start is inlined text and renders as text.
+function WindowNote({ window }: { window: Ledger["window"] }) {
+  if (window === undefined) {
+    return null;
+  }
+  const dropped = window.truncated || window.dropped > 0;
+  return (
+    <div data-state="window" role="note" style={{ textAlign: "left" }}>
+      <Typography variant="body-md" color="secondary">
+        {window.start === undefined ? "History start unknown" : `History from ${window.start}`}
+        {dropped ? `; ${window.dropped} older ${window.dropped === 1 ? "record was" : "records were"} left out.` : "."}
+      </Typography>
+    </div>
+  );
+}
+
 // EmptyLedger is a ledger that yielded no records for its branch. The branch
 // exists, so it is not the no-history failure. Only a ledger with no skipped
 // lines is known to be empty; otherwise its records may be among the lines that
@@ -144,12 +162,25 @@ function EmptyLedger({ history }: { history: History }) {
   );
 }
 
+// OversizedLedger is a branch with history whose newest record was larger
+// than the page's budget: the window is a contiguous newest suffix, so it
+// stops at that record and every older one is left out with it. None was
+// inlined, so the ledger is not empty and no chart can be drawn from it.
+function OversizedLedger({ history, dropped }: { history: History; dropped: number }) {
+  return (
+    <StatePanel state="oversized" title={`No records inlined for ${history.branch}`}>
+      {line(`${history.branch} has history, but ${dropped === 1 ? "its newest record was larger than the page's budget, so none was inlined." : `its newest record was larger than the page's budget, so it and the ${dropped - 1} older ${dropped === 2 ? "record" : "records"} behind it were left out.`} No chart is drawn: a blank chart would read as "nothing happened".`)}
+    </StatePanel>
+  );
+}
+
 export type LedgerStateProps = { children: (history: History) => ReactNode };
 
 // LedgerState reads the base branch's ledger and renders children with it only
 // when there is history to draw. Every other outcome is its own explicit
 // panel: loading, each failure kind, and a ledger with no records. A ledger
-// holding gap records renders a notice of each beside the children.
+// holding gap records renders a notice of each beside the children, and a
+// window the report kept is labelled with its start and what it dropped.
 export function LedgerState({ children }: LedgerStateProps) {
   const ledger = useLedger();
   if (ledger.status === "loading") {
@@ -160,11 +191,16 @@ export function LedgerState({ children }: LedgerStateProps) {
   if (ledger.status === "failed") {
     return <FailurePanel failure={ledger.failure} />;
   }
+  const dropped = ledger.data.window?.dropped ?? 0;
+  if (ledger.data.records.length === 0 && dropped > 0) {
+    return <OversizedLedger history={ledger.data} dropped={dropped} />;
+  }
   if (ledger.data.records.length === 0) {
     return <EmptyLedger history={ledger.data} />;
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
+      <WindowNote window={ledger.data.window} />
       <Gaps history={ledger.data} />
       {children(ledger.data)}
     </div>

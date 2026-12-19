@@ -13,6 +13,12 @@
 # reviewer owns the dist/ diff whenever it moves. None of this needs Vite or an
 # installed workspace, or depends on Vite producing byte-identical output on
 # two machines, or runs pnpm: the workspace's packages are read from pnpm-workspace.yaml.
+# The Go binary embeds a committed copy of report/dist/index.html at
+# source/cli/internal/reportbundle/index.html; bundle-hash.sh --check also fails
+# when that copy is missing or differs from the bundle, and --write refreshes it.
+# This workflow does not block a merge, so the reportbundle Go test (run by
+# ci-test) is what blocks one: it compares the copy against report/dist/ and
+# against the digest recorded in bundle.sha256.
 # Every mode also refuses a report/dist/ holding a file other than index.html, an
 # index.html over 1 MiB, or a <script src>, <link href> or <img src> outside inline script
 # and style bodies that points at another file or a URL. It does not read CSS url() or
@@ -30,11 +36,13 @@ on:
   pull_request:
     paths:
       - "source/web/**"
+      - "source/cli/internal/reportbundle/**"
       - ".github/workflows/web-bundle.yml"
   push:
     branches: [main]
     paths:
       - "source/web/**"
+      - "source/cli/internal/reportbundle/**"
       - ".github/workflows/web-bundle.yml"
 
 permissions:
