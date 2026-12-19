@@ -2,9 +2,10 @@ package mutationstages
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -77,9 +78,15 @@ func importPaths(byImport map[string]time.Duration) []string {
 
 // lookupEnv keeps the lookup off the network entirely: GOPROXY=off refuses
 // the module proxy, but a module GOPRIVATE or GONOPROXY names bypasses the
-// proxy and is fetched straight from its repository, so both are emptied and
+// proxy and is fetched straight from its repository. Both are set to a
+// pattern no module path matches rather than emptied, because go reads an
+// empty variable as unset and falls back to a value `go env -w` saved; and
 // GOVCS refuses every version-control fetch as well.
-var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=", "GONOPROXY=", "GOVCS=*:off"}
+var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=" + noModule, "GONOPROXY=" + noModule, "GOVCS=*:off"}
+
+// noModule is a module path pattern nothing matches: .invalid is reserved
+// and never resolves.
+const noModule = "lydite.invalid"
 
 // goPackageDirs maps each of importPaths to its directory relative to dir, as
 // `./a/b` or `.`.
@@ -105,13 +112,18 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	// Grouped, so the bound kills anything go list started too: a helper
 	// holding its output pipe open would otherwise outlive the deadline and
 	// hold the component with it.
-	var output bytes.Buffer
-	res := executil.RunOutputBounded(ctx, dir, append(slices.Clone(env), lookupEnv...), &output, 0, "go", args...)
+	res := executil.RunOutputBounded(ctx, dir, append(slices.Clone(env), lookupEnv...), io.Discard, 0, "go", args...)
 	if !res.Ok() {
-		return nil, fmt.Errorf("go list: %v: %s", res.Err, strings.TrimSpace(output.String()))
+		return nil, fmt.Errorf("go list: %v: %s", res.Err, strings.TrimSpace(res.Output))
+	}
+	// Exited zero with something still writing: what was read may be only
+	// part of the answer, and a partial join saved as the baseline's would
+	// hold the missing packages to the whole budget on every resume.
+	if res.OutputHeldOpen {
+		return nil, errors.New("go list exited with its output still held open, so its answer may be incomplete")
 	}
 	out := map[string]string{}
-	lines := bufio.NewScanner(&output)
+	lines := bufio.NewScanner(strings.NewReader(res.Output))
 	for lines.Scan() {
 		importPath, pkgDir, _ := strings.Cut(lines.Text(), "\t")
 		if unit, ok := unitOf(root, pkgDir); ok {

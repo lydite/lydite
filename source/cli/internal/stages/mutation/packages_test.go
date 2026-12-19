@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
@@ -443,12 +445,41 @@ func TestThePackageLookupCarriesTheSuitesFlagsAndStaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(raw)
-	for _, want := range []string{"list -e -tags integration ", "GOPROXY=off GOPRIVATE= GONOPROXY= GOVCS=*:off"} {
+	for _, want := range []string{"list -e -tags integration ", "GOPROXY=off GOPRIVATE=lydite.invalid GONOPROXY=lydite.invalid GOVCS=*:off"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("go list ran as %q, want it to carry %q", got, want)
 		}
 	}
 	if strings.Contains(got, "-toolexec") {
 		t.Errorf("go list was handed a suite name that reads as a flag: %q", got)
+	}
+}
+
+// A private-module pattern saved with `go env -w` comes back when the variable
+// is merely emptied; the lookup's own values have to win over it.
+func TestThePackageLookupsSettingsWinOverSavedGoEnv(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "go.env")
+	writeFile(t, filepath.Dir(saved), "go.env", "GOPRIVATE=example.com/*\nGONOPROXY=example.com/*\nGOPROXY=https://proxy.example.com\n")
+	env := append([]string{"GOENV=" + saved}, lookupEnv...)
+	res := executil.RunOutputBounded(t.Context(), t.TempDir(), env, io.Discard, 0, "go", "env", "GOPRIVATE", "GONOPROXY", "GOPROXY", "GOVCS")
+	if !res.Ok() {
+		t.Fatal(res.Err)
+	}
+	want := noModule + "\n" + noModule + "\noff\n*:off"
+	if got := strings.TrimSpace(res.Output); got != want {
+		t.Errorf("go's effective settings under the lookup =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Output still held open after go list exits zero is no complete answer.
+func TestALookupWhoseOutputIsHeldOpenIsAnError(t *testing.T) {
+	bin := t.TempDir()
+	writeFile(t, bin, "go", "#!/bin/sh\nprintf 'example.com/probe/a\\t%s\\n' \"$PWD\"\n(sleep 30) &\nexit 0\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o700); err != nil { // #nosec G302 -- an executable stub inside the test's own temporary directory
+		t.Fatal(err)
+	}
+	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if _, err := goPackageDirs(t.Context(), t.TempDir(), env, nil, []string{"example.com/probe/a"}); err == nil {
+		t.Fatal("a partial answer from a lookup whose output was held open read as complete")
 	}
 }

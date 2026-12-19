@@ -846,6 +846,8 @@ func TestAMutantsSuiteRunsWithoutTheRaceDetectorAndStopsAtItsFirstFailure(t *tes
 		{[]string{"-failfast=false", "./..."}, "go test -failfast -race=false ./..."},
 		// Everything after -args is the test binary's, -race included.
 		{[]string{"-race", "./...", "-args", "-race", "-v"}, "go test -failfast -race=false ./... -args -race -v"},
+		// -buildvcs is a boolean: the -race after it is a flag of its own.
+		{[]string{"-buildvcs", "-race", "./..."}, "go test -failfast -race=false -buildvcs ./..."},
 		// A flag's value spelled -args is that value, not the separator.
 		{[]string{"./...", "-run", "-args", "-race"}, "go test -failfast -race=false ./... -run -args"},
 	} {

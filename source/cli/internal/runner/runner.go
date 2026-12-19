@@ -735,10 +735,12 @@ var goBuildRejected = func() map[string]bool {
 // goTestValueFlags is the `go test` and build flags whose value may be the
 // argument after them. It is what keeps a flag and its value together when the
 // rerun copies run 1's argv, and a boolean flag left out of it is right: only
-// a flag that takes a value can swallow the argument behind it.
+// a flag that takes a value can swallow the argument behind it. -buildvcs is
+// one of those booleans: bare, it means true, and its other values are only
+// ever spelled inline (`-buildvcs=auto`).
 var goTestValueFlags = map[string]bool{
 	"asmflags": true, "bench": true, "benchtime": true, "blockprofile": true,
-	"blockprofilerate": true, "buildmode": true, "buildvcs": true, "count": true,
+	"blockprofilerate": true, "buildmode": true, "count": true,
 	"covermode": true, "coverpkg": true, "coverprofile": true, "cpu": true,
 	"cpuprofile": true, "exec": true, "fuzz": true, "fuzzcachedir": true, "fuzzminimizetime": true,
 	"fuzztime": true, "gcflags": true, "gocoverdir": true, "ldflags": true,
