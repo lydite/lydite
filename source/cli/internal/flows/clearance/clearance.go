@@ -43,6 +43,9 @@ const (
 	InputToolchains = "Toolchains"
 	// InputProgress is the io.Writer a comparison's own tool reports to.
 	InputProgress = "Progress"
+	// InputTags is the reviewdecision.TagResolver a SHA-pinned action's tag
+	// is resolved through.
+	InputTags = "Tags"
 	// InputVersion is lydite's own version, for a reply's footer.
 	InputVersion = "Version"
 	// InputTargetURL points a recorded status at the job that produced it.
@@ -81,6 +84,7 @@ type Params struct {
 	SurfacesDocument string
 	Toolchains       reviewdecision.Toolchains
 	Progress         io.Writer
+	Tags             reviewdecision.TagResolver
 	Version          string
 	TargetURL        string
 	// StatusOut names where a clearance is rendered instead of posted, and is
@@ -102,6 +106,7 @@ func (p Params) Inputs() flow.Inputs {
 		InputSurfacesDocument: p.SurfacesDocument,
 		InputToolchains:       p.Toolchains,
 		InputProgress:         p.Progress,
+		InputTags:             p.Tags,
 		InputVersion:          p.Version,
 		InputTargetURL:        p.TargetURL,
 		InputStatusOut:        p.StatusOut,
@@ -178,6 +183,7 @@ func New() (*flow.Flow, error) {
 		With("Head", head).
 		With("Toolchains", flow.FromInput(InputToolchains)).
 		With("Progress", flow.FromInput(InputProgress)).
+		With("Tags", flow.FromInput(InputTags)).
 		Stage(StageDescribeClearance, clearancestages.DescribeClearance).
 		When(addressed).When(clears).
 		With("Login", login).

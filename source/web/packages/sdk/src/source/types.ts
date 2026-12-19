@@ -15,7 +15,9 @@ export type Failure =
   | { kind: "rate-limited"; retryAt: string }
   // unavailable: the source could not answer — a network failure, a host
   // outage, data that would not parse — and detail says why, when it can.
-  | { kind: "unavailable"; detail?: string };
+  // malformed is set by the inline source when its own embedded data is not
+  // the shape it reads: no fetch repairs that, only regenerating the report.
+  | { kind: "unavailable"; detail?: string; malformed?: true };
 
 export type FailureKind = Failure["kind"];
 

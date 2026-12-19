@@ -1,0 +1,17 @@
+{
+    "_meta": {
+        "hash": {"sha256": "1111"},
+        "pipfile-spec": 6,
+        "requires": {"python_version": "3.12"},
+        "sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true}]
+    },
+    "default": {
+        "app": {"editable": true, "path": "."},
+        "django": {"hashes": ["sha256:b1"], "index": "pypi", "markers": "python_version >= '3.8'", "version": "==5.0.0"},
+        "requests": {"hashes": ["sha256:b2"], "index": "pypi", "version": "==2.32.4"},
+        "six": {"hashes": ["sha256:b4"], "index": "pypi", "version": "==1.16.0"}
+    },
+    "develop": {
+        "urllib3": {"hashes": ["sha256:b3"], "index": "pypi", "version": "==2.3.0"}
+    }
+}

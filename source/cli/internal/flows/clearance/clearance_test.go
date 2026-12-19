@@ -2,8 +2,11 @@ package clearanceflow
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
+
+	"lydite/lydite/internal/reviewdecision"
 )
 
 // Every binding in the declaration is checked by Build, so a flow that builds
@@ -43,5 +46,18 @@ func TestRenderingIsChosenByNamingAPath(t *testing.T) {
 	}
 	if (Params{StatusOut: "status.json"}).Inputs()[InputRender] != true {
 		t.Error("a run naming a path posts")
+	}
+}
+
+// The decision reads its tag resolver from an input, so a SHA-pinned action is
+// resolved through whatever the caller binds rather than through nothing.
+func TestTheFlowReadsATagResolver(t *testing.T) {
+	f, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	want := reflect.TypeFor[reviewdecision.TagResolver]()
+	if got := f.Inputs()[InputTags]; got != want {
+		t.Errorf("input %q is read as %v, want %v", InputTags, got, want)
 	}
 }

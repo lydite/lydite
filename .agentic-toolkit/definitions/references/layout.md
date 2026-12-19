@@ -118,21 +118,24 @@ source/web/report/                # @lydite/report, the dashboard app and a `rep
                                   #   in src/theme; src/ledger and src/auth are reserved for the
                                   #   browser ledger reader
 source/web/report/dist/           # the committed build, guarded by scripts/bundle-hash.sh and
-                                  #   bundle.sha256 (ADR 0010), checked by web-bundle.yml
+                                  #   bundle.sha256 (ADR 0010), checked by web-bundle.yml; one
+                                  #   self-contained index.html, at most 1 MiB
 source/web/packages/              # the workspace's library packages, one component each;
                                   #   sdk/ is @lydite/sdk, the TypeScript types of lydite's published
-                                  #   documents, generated from source/cli/schema/v0
+                                  #   documents, generated from source/cli/schema/v0;
+                                  #   react/ is @lydite/react, a provider and hooks over a
+                                  #   DataSource (both publishable; no workflow here publishes them)
 source/cloud-services/            # the Workers lydite operates, as one npm workspace and so one
                                   #   component: pr-relay posts the PR comment on a consumer's
                                   #   behalf, oauth-exchange is the dashboard's (see surface.md)
 assets/                           # the shipped logo set, plus the org avatar (see design.md)
 docs/design/source/               # where the brand is authored; the only live <text> in the tree
 docs/design/                      # tokens, surface specs, and the reference prototypes (see design.md)
-docs/release-notes/               # _header.md + one <tag>.md per release that needs one (see release-notes.md)
+docs/release-notes/               # one <tag>.md per release that needs one (see release-notes.md)
 docs/adr/                         # the decision record
 .lydite/                          # every file that configures lydite: config.yml, components.yml,
                                   #   exemptions.yml
-.goreleaser.yml                   # build/release config (v2 schema)
+.toleo.yaml                       # release pipeline config (toleo repo sync renders the toleo*.yml workflows)
 .gt-repo.yaml                     # repo governance; renders .github/dependabot.yml and the gt workflows
 .github/workflows/                # CI stages, the release, the Workers' deploy, lydite-pr.yml —
                                   #   everything lydite says about a PR, as one run (see surface.md) —
