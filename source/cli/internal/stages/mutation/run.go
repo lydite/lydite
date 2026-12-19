@@ -370,6 +370,13 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 		}
 		*want.into = inv
 	}
+	// Before the backend and the state's fingerprint read them, so the
+	// mutants run, and a resumed run's verdicts are keyed by, the commands
+	// actually executed.
+	if t.lang == runner.Go {
+		t.inv = runner.GoMutationBaseline(t.inv)
+		t.suite, t.build = runner.GoMutationSuite(t.suite), runner.GoMutationBuild(t.build)
+	}
 
 	suite := t.suite
 	backend, err := backendFor(t.lang, in.Dir, c.Dir, t.build, suite, in.Files,
@@ -408,6 +415,42 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 	}
 	t.dir = filepath.Join(in.Dir, filepath.FromSlash(c.Dir))
 	return t, ComponentOutcome{}, true
+}
+
+// clearTimingReport clears the JUnit report a Go baseline's per-package times
+// are read from, and answers its path, or "" when no times are to be read.
+//
+// Only a baseline about to be measured clears it, because only that baseline
+// rewrites it: a resumed run reads its times back from the state and leaves
+// the report a previous run wrote alone. Under --timeout, which replaces
+// every budget the times would derive, it is cleared all the same — the
+// baseline still writes it, and a path cleared first is one nothing left
+// behind there redirects — but never read. The times
+// only shorten a budget, so a report that cannot be cleared costs the run
+// nothing but them: it is said in the log and never read, since what is left
+// there is a previous run's.
+func clearTimingReport(in RunMutantsIn, t target, log io.Writer) string {
+	if t.lang != runner.Go || t.inv.JUnitReport == "" {
+		return ""
+	}
+	if err := in.Lifecycle.ClearReport(t.dir, t.inv.JUnitReport); err != nil {
+		_, _ = fmt.Fprintf(log, "per-package budgets unavailable, every phase is held to the whole suite's: %v\n", err)
+		return ""
+	}
+	if in.Timeout > 0 {
+		return ""
+	}
+	return t.inv.JUnitReport
+}
+
+// unitTimeouts is the budget each narrowed phase runs under, from the
+// per-package times a baseline recorded: unitBudget over the unit's own time,
+// which answers zero for a unit with none and so leaves it on the whole
+// budget.
+func unitTimeouts(packages map[string]time.Duration, whole, override time.Duration) func(string) time.Duration {
+	return func(unit string) time.Duration {
+		return unitBudget(packages[unit], whole, override)
+	}
 }
 
 // mutateComponent runs one component's baseline, generates its mutants and
@@ -477,7 +520,9 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 
 	baselineStarted := time.Now()
 	recorded, hit := st.baseline()
+	junitReport := ""
 	if !hit {
+		junitReport = clearTimingReport(in, t, p.Log)
 		// Under the run's slots, because a baseline is a suite execution
 		// exactly as a mutant is. Counting only mutants would let three
 		// components in their baseline run beside a fourth executing four
@@ -516,6 +561,23 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 			return beforeMutants(KindMeasureFailed, err)
 		}
 		recorded.Executed = report.Executed
+		// Before the baseline is saved, and never re-read on a hit: a resumed
+		// run must judge its mutants under the budgets the recorded verdicts
+		// were decided under, and a report file on disk is whatever the last
+		// run of anything left there.
+		if junitReport != "" {
+			times, err := packageTimes(ctx, t.dir, env, runner.GoListFlags(t.inv), junitReport)
+			// A lookup the run's end cut short is a baseline not finished:
+			// saved without its times, every resume of it would hold every
+			// phase to the whole budget for good.
+			if ctx.Err() != nil {
+				return finish(KindBaselineInterrupted, nil)
+			}
+			if err != nil {
+				_, _ = fmt.Fprintf(p.Log, "per-package budgets unavailable, every phase is held to the whole suite's: %v\n", err)
+			}
+			recorded.Packages = times
+		}
 		// Only once the executed lines are read: a recorded baseline is
 		// everything a resumed run derives its mutants and their budget
 		// from, and one missing its lines would generate none.
@@ -545,14 +607,15 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 
 	known := st.verdicts()
 	results, err := mutation.Execute(ctx, t.backend, mutants, mutation.Options{
-		Env:       suiteEnv,
-		Timeout:   timeout,
-		MaxMemory: maxMemory,
-		Workers:   workers,
-		Slots:     slots,
-		Log:       p.Log,
-		Known:     known,
-		Record:    st.recorder(),
+		Env:         suiteEnv,
+		Timeout:     timeout,
+		UnitTimeout: unitTimeouts(recorded.Packages, timeout, in.Timeout),
+		MaxMemory:   maxMemory,
+		Workers:     workers,
+		Slots:       slots,
+		Log:         p.Log,
+		Known:       known,
+		Record:      st.recorder(),
 	})
 	kind := KindCompleted
 	switch {

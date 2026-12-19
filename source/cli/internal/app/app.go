@@ -60,6 +60,7 @@ func commands() []*spec.Command {
 		newThreadsCmd(),
 		newClearanceCmd(),
 		newReleaseCmd(),
+		newReportCmd(),
 		newRemovedCoverageCmd(),
 	}
 }

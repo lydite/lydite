@@ -104,9 +104,12 @@ func TestTheMutantsOwnPackageRunsBeforeTheClosure(t *testing.T) {
 	if !slices.Contains(staged.Phases[1].Args, "./...") {
 		t.Errorf("the second phase runs %v, want the whole closure", staged.Phases[1].Args)
 	}
-	// The declared arguments survive the narrowing: a mutant killed only
-	// under the race detector must still be killed by the phase that runs
-	// first.
+	if staged.Unit != "./internal/a" {
+		t.Errorf("unit = %q, want the narrowed phase's package ./internal/a", staged.Unit)
+	}
+	// The suite's own arguments survive the narrowing: whatever flags the
+	// whole-module phase runs under, the phase that runs first runs under
+	// them too.
 	if !slices.Contains(staged.Phases[0].Args, "-race") {
 		t.Errorf("the first phase runs %v, want the component's declared arguments kept", staged.Phases[0].Args)
 	}
@@ -122,6 +125,9 @@ func TestAMutantAtTheComponentRootNarrowsToTheRootPackage(t *testing.T) {
 	}
 	if !slices.Contains(staged.Phases[0].Args, ".") {
 		t.Errorf("the first phase runs %v, want it narrowed to the root package", staged.Phases[0].Args)
+	}
+	if staged.Unit != "." {
+		t.Errorf("unit = %q, want the root package .", staged.Unit)
 	}
 }
 

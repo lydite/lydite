@@ -345,7 +345,9 @@ const mutantShape = `.+:\d+:\d+: .+ \(.* -> .*\)`
 var startLine = regexp.MustCompile(`^start (` + mutantShape + `)$`)
 
 // finishLine is the line the executor writes once a mutant has an outcome: the
-// mutant, the outcome, and how long it took.
+// mutant, the outcome, and how long it took. A mutant the run cut short is
+// logged as "cut short after", which this does not match, so it reads as in
+// flight — which is what it was when the shard ended.
 var finishLine = regexp.MustCompile(`^(` + mutantShape + `): (` + strings.Join([]string{
 	regexp.QuoteMeta(string(mutation.Killed)),
 	regexp.QuoteMeta(string(mutation.TimedOut)),

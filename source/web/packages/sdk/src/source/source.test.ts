@@ -107,8 +107,20 @@ describe("inlineSource", () => {
   const data: InlineData = {
     at: asOf,
     run: { commit: "bbb" },
-    branches: { main: { ledger: [entry], skipped: 2, projection: [rollup], findings: snapshot } },
+    branches: { main: { ledger: [entry], skipped: 2, window: { start: asOf, truncated: true, kept: 1, dropped: 4 }, projection: [rollup], findings: snapshot } },
   };
+
+  it("answers a recorded failure typed as the contract's InlineBranch", async () => {
+    const failing: InlineData = { at: asOf, branches: { main: { failure: { kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" } } } };
+    expect(await inlineSource(failing).ledger("main")).toEqual({ ok: false, failure: { kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" } });
+  });
+
+  it("answers a read branch that kept no records as ok, with its window", async () => {
+    const window = { start: asOf, truncated: true, kept: 0, dropped: 1 };
+    const result = await inlineSource({ at: asOf, branches: { main: { ledger: [], window } } }).ledger("main");
+    expect(result.ok && result.data.records).toEqual([]);
+    expect(result.ok && result.data.window).toEqual(window);
+  });
 
   it("answers every read with asOf the run's own time", async () => {
     const source = inlineSource(data);
