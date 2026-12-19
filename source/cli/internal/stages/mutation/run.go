@@ -448,6 +448,20 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 	if err := in.Lifecycle.ClearReport(t.dir, t.inv.CoverageReport); err != nil {
 		return finish(KindClearReportFailed, err)
 	}
+	// The per-package times a Go mutant's own-package phase is budgeted from
+	// come off the baseline's JUnit report, so a report a previous run left
+	// behind has to go before this one is written, or its times would be
+	// read as this baseline's. They only shorten a budget, so a report that
+	// cannot be cleared costs the run nothing but that: it is said in the
+	// log and never read.
+	junitReport := ""
+	if t.lang == runner.Go && t.inv.JUnitReport != "" {
+		if err := in.Lifecycle.ClearReport(t.dir, t.inv.JUnitReport); err != nil {
+			_, _ = fmt.Fprintf(p.Log, "per-package budgets unavailable, every phase is held to the whole suite's: %v\n", err)
+		} else {
+			junitReport = t.inv.JUnitReport
+		}
+	}
 	if err := in.Lifecycle.Prepare(ctx, c.Name, t.inv, t.dir, in.Dir, in.Config, tc); err != nil {
 		return beforeMutants(KindBlocked, err)
 	}
@@ -516,6 +530,17 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 			return beforeMutants(KindMeasureFailed, err)
 		}
 		recorded.Executed = report.Executed
+		// Before the baseline is saved, and never re-read on a hit: a resumed
+		// run must judge its mutants under the budgets the recorded verdicts
+		// were decided under, and a report file on disk is whatever the last
+		// run of anything left there.
+		if junitReport != "" {
+			times, err := packageTimes(ctx, t.dir, env, junitReport)
+			if err != nil {
+				_, _ = fmt.Fprintf(p.Log, "per-package budgets unavailable, every phase is held to the whole suite's: %v\n", err)
+			}
+			recorded.Packages = times
+		}
 		// Only once the executed lines are read: a recorded baseline is
 		// everything a resumed run derives its mutants and their budget
 		// from, and one missing its lines would generate none.
@@ -545,8 +570,11 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 
 	known := st.verdicts()
 	results, err := mutation.Execute(ctx, t.backend, mutants, mutation.Options{
-		Env:       suiteEnv,
-		Timeout:   timeout,
+		Env:     suiteEnv,
+		Timeout: timeout,
+		UnitTimeout: func(unit string) time.Duration {
+			return unitBudget(recorded.Packages[unit], timeout, in.Timeout)
+		},
 		MaxMemory: maxMemory,
 		Workers:   workers,
 		Slots:     slots,

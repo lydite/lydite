@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"lydite/lydite/internal/contract"
 )
@@ -509,5 +510,42 @@ func TestReadFileNamesAReportThatIsNotThere(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "junit.xml") {
 		t.Errorf("error = %q, want it to name the report", err)
+	}
+}
+
+func TestEachPackageSuiteIsTimedByItsImportPath(t *testing.T) {
+	times, err := ReadSuiteTimesFile(filepath.Join("testdata", "gotestsum-suite.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]time.Duration{
+		"example.com/probe/a": 846 * time.Millisecond,
+		"example.com/probe/b": 1020 * time.Millisecond,
+	}
+	if !maps.Equal(times, want) {
+		t.Errorf("times = %v, want %v — a package with no tests records no time and is left out", times, want)
+	}
+}
+
+func TestACachedPackageIsNotAMeasurement(t *testing.T) {
+	times, err := ReadSuiteTimesFile(filepath.Join("testdata", "gotestsum-cached.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(times) != 0 {
+		t.Errorf("times = %v, want none: a result read from the test cache took no time to measure", times)
+	}
+}
+
+func TestASuiteTimeThatIsNotANumberIsAnError(t *testing.T) {
+	_, err := ReadSuiteTimes(strings.NewReader(`<testsuites><testsuite name="p" time="soon"></testsuite></testsuites>`))
+	if err == nil {
+		t.Fatal("a suite time that is not a number was read as one")
+	}
+}
+
+func TestReadSuiteTimesRejectsADocumentThatIsNotXML(t *testing.T) {
+	if _, err := ReadSuiteTimes(strings.NewReader("<testsuites><testsuite")); err == nil {
+		t.Fatal("a truncated document was read")
 	}
 }

@@ -194,6 +194,87 @@ func TestASuiteThatHangsTimesOutAndCountsAsKilled(t *testing.T) {
 	}
 }
 
+func TestAHangInTheNarrowedPhaseTimesOutAtItsUnitsOwnBudget(t *testing.T) {
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("exit 0"),
+			Phases: []runner.Invocation{shell("sleep 30"), shell("exit 0")},
+			Unit:   "./a",
+		}
+	}}
+	unit := func(u string) time.Duration {
+		if u == "./a" {
+			return 100 * time.Millisecond
+		}
+		return 0
+	}
+	started := time.Now()
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: time.Minute, UnitTimeout: unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != TimedOut {
+		t.Fatalf("outcome = %q, want %q", results[0].Outcome, TimedOut)
+	}
+	if want := "no result within 100ms"; results[0].Detail != want {
+		t.Errorf("detail = %q, want %q — it names the budget the phase was actually held to", results[0].Detail, want)
+	}
+	if elapsed := time.Since(started); elapsed > 20*time.Second {
+		t.Errorf("the hang ran %s, held to the whole budget rather than its unit's", elapsed)
+	}
+}
+
+func TestTheBuildAndTheWidestPhaseKeepTheWholeBudget(t *testing.T) {
+	// Both take longer than the unit's budget and well under the whole one,
+	// so a survivor is what says neither was held to the unit's.
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("sleep 0.5"),
+			Phases: []runner.Invocation{shell("exit 0"), shell("sleep 0.5")},
+			Unit:   "./a",
+		}
+	}}
+	unit := func(string) time.Duration { return 100 * time.Millisecond }
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: time.Minute, UnitTimeout: unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != Survived {
+		t.Errorf("outcome = %q (%s), want %q", results[0].Outcome, results[0].Detail, Survived)
+	}
+}
+
+func TestANarrowedPhaseFallsBackToTheWholeBudgetWhenItsUnitHasNone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unit    string
+		measure func(string) time.Duration
+	}{
+		"a unit nothing measured": {unit: "./a", measure: func(string) time.Duration { return 0 }},
+		"no unit named":           {unit: "", measure: func(string) time.Duration { return 100 * time.Millisecond }},
+		"no unit budgets at all":  {unit: "./a", measure: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{plan: func(Mutant) Staged {
+				return Staged{
+					Build:  shell("exit 0"),
+					Phases: []runner.Invocation{shell("sleep 0.5"), shell("exit 0")},
+					Unit:   tc.unit,
+				}
+			}}
+			results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+				Options{Workers: 1, Timeout: time.Minute, UnitTimeout: tc.measure})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if results[0].Outcome != Survived {
+				t.Errorf("outcome = %q (%s), want %q", results[0].Outcome, results[0].Detail, Survived)
+			}
+		})
+	}
+}
+
 // allocEnv carries the size, in MiB, the helper child below allocates. Its
 // presence is also what tells that child apart from an ordinary run of this
 // test binary.
