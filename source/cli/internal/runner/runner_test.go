@@ -877,6 +877,15 @@ func TestTheMutationBaselineRunsWithoutTheRaceDetector(t *testing.T) {
 	}
 }
 
+// A wrapper whose argv opens on its `--` still has every flag behind it read
+// as go test's.
+func TestABaselineWithNoWrapperFlagsStillRunsWithoutTheRaceDetector(t *testing.T) {
+	got := GoMutationBaseline(Invocation{Name: gotestsumName, Args: []string{"--", "-race", "./..."}})
+	if want := []string{"--", "-race=false", "./..."}; !slices.Equal(got.Args, want) {
+		t.Errorf("GoMutationBaseline = %v, want %v", got.Args, want)
+	}
+}
+
 func TestOnlyAGoInvocationIsRewrittenForAMutant(t *testing.T) {
 	for _, inv := range []Invocation{
 		{Name: "sh", Args: []string{"-c", "go test -race ./..."}},
@@ -906,6 +915,22 @@ func TestGoListCarriesTheSuitesBuildSelectionFlags(t *testing.T) {
 	}
 	if got, want := GoListFlags(argv(t, GoTest, Plain, "-tags=e2e", "./...")), []string{"-tags=e2e"}; !slices.Equal(got, want) {
 		t.Errorf("GoListFlags over a bare go test = %v, want %v", got, want)
+	}
+	if got := GoListFlags(Invocation{Name: "go"}); len(got) != 0 {
+		t.Errorf("GoListFlags over an empty argv = %v, want none", got)
+	}
+}
+
+// Only the flags behind the wrapper's `--` are go test's: one in front of it,
+// whatever it is spelled as, is the wrapper's and never reaches go list.
+func TestGoListReadsOnlyTheFlagsBehindTheWrappersSeparator(t *testing.T) {
+	for _, args := range [][]string{
+		{"--", "-tags=e2e", "./..."},
+		{"-tags=wrapper", "--", "-tags=e2e", "./..."},
+	} {
+		if got, want := GoListFlags(Invocation{Name: gotestsumName, Args: args}), []string{"-tags=e2e"}; !slices.Equal(got, want) {
+			t.Errorf("GoListFlags(%v) = %v, want %v", args, got, want)
+		}
 	}
 }
 

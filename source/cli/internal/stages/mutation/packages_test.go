@@ -499,3 +499,53 @@ func TestTheNoModulePatternMatchesNoModulePath(t *testing.T) {
 		t.Errorf("%q is a valid module path, so a module could be named by it", noModule)
 	}
 }
+
+// go list reports a package's directory with every symlink resolved, so the
+// component's own directory is resolved the same way before the two are
+// compared.
+func TestAComponentDirectoryIsResolvedThroughItsSymlinks(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolvedDir(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != real {
+		t.Errorf("resolvedDir(%s) = %s, want %s", link, got, real)
+	}
+}
+
+// No report path is answered for a baseline whose times are not to be read:
+// a component that is not Go or writes no report, a report that could not be
+// cleared, and a run under --timeout.
+func TestNoReportIsReadWhereNoTimesAreWanted(t *testing.T) {
+	in, _ := goFixture(t, true)
+	goTarget := target{lang: runner.Go, inv: runner.Invocation{JUnitReport: "junit.xml"}, dir: t.TempDir()}
+	for name, tc := range map[string]struct {
+		t       target
+		timeout time.Duration
+		fail    error
+	}{
+		"not go":      {t: target{lang: runner.TypeScript, inv: goTarget.inv, dir: goTarget.dir}},
+		"no report":   {t: target{lang: runner.Go, dir: goTarget.dir}},
+		"not cleared": {t: goTarget, fail: errors.New("read-only")},
+		"--timeout":   {t: goTarget, timeout: time.Minute},
+	} {
+		in.Timeout = tc.timeout
+		clears(in, tc.fail)
+		if got := clearTimingReport(in, tc.t, io.Discard); got != "" {
+			t.Errorf("%s: the report %q is read", name, got)
+		}
+	}
+	in.Timeout = 0
+	clears(in, nil)
+	if got := clearTimingReport(in, goTarget, io.Discard); got != "junit.xml" {
+		t.Errorf("a baseline about to be measured reads %q, want its report", got)
+	}
+}

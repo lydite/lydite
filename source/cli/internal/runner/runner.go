@@ -594,7 +594,9 @@ func GoMutationBaseline(inv Invocation) Invocation {
 // GoListFlags is the build-selection flags a `go list` has to carry to see the
 // packages a `go test` invocation built: its tags and its module mode. A
 // package whose files all sit behind a tag is otherwise one go list cannot
-// place. It reads a gotestsum invocation's `go test` flags behind its `--`.
+// place. It reads a gotestsum invocation's `go test` flags behind its `--`;
+// the flags in front of it are the wrapper's own. A bare `go test`'s
+// subcommand is a word, dropped with the package patterns.
 func GoListFlags(inv Invocation) []string {
 	args := inv.Args
 	if inv.Name == gotestsumName {
@@ -603,8 +605,6 @@ func GoListFlags(inv Invocation) []string {
 			return nil
 		}
 		args = args[sep+1:]
-	} else if len(args) > 0 {
-		args = args[1:]
 	}
 	flags, _ := splitTestBinaryArgs(args)
 	return dropFlags(flags, false, notListFlags(flags))
