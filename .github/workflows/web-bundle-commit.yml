@@ -210,8 +210,11 @@ jobs:
           token="$(openssl rand -hex 16)"
           echo "::stop-commands::${token}"
           rc=0
-          { cp ../bundle-hash.main.sh source/web/scripts/bundle-hash.sh && bash source/web/scripts/bundle-hash.sh --write && bash source/web/scripts/bundle-hash.sh --check; git checkout -- source/web/scripts/bundle-hash.sh; } || rc=$?
+          cp ../bundle-hash.main.sh source/web/scripts/bundle-hash.sh
+          { bash source/web/scripts/bundle-hash.sh --write && bash source/web/scripts/bundle-hash.sh --check; } || rc=$?
           echo "::${token}::"
+          # Restored after the status is taken, so restoring cannot stand in for it.
+          git checkout -- source/web/scripts/bundle-hash.sh
           if [[ "$rc" != 0 ]]; then
             echo "::error::bundle-hash.sh refused the rebuilt bundle (output above)"
             exit "$rc"
@@ -236,10 +239,21 @@ jobs:
             echo "push=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          if [[ -z "$(git status --porcelain -- source/web/bundle.sha256 source/web/report/dist/index.html)" ]]; then
+          status="$(git status --porcelain -- source/web/bundle.sha256 source/web/report/dist/index.html)"
+          if [[ -z "$status" ]]; then
             echo "::notice::the committed bundle and digests already match the build"
             echo "push=false" >>"$GITHUB_OUTPUT"
             exit 0
+          fi
+          # A build that does not come out the same twice would push on every run.
+          # The rebuild commits on this pull request are counted from the API; a
+          # fourth fails the job where it is seen instead of pushing again. A
+          # branch Dependabot recreates starts the count over.
+          gh api --paginate "repos/${REPO}/pulls/${NUMBER}/commits" --jq '.[].commit.message | split("\n")[0]' >../subjects.txt
+          rebuilds="$(grep -cxF 'chore(web): rebuild the dashboard bundle' ../subjects.txt || true)"
+          if (( rebuilds >= 3 )); then
+            echo "::error::#${NUMBER} already carries ${rebuilds} rebuild commits and the build still differs from them: the build is not reproducible, or the rebuilds are being overwritten; not pushing another"
+            exit 1
           fi
           echo "push=true" >>"$GITHUB_OUTPUT"
 
@@ -275,20 +289,36 @@ jobs:
           VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # 0: still the validated pull request and an unchanged workspace on main;
+          # 10: it moved, which is an outcome; anything else is a failure to read,
+          # and fails the step rather than reading as either.
           settled() {
-            local pr
-            pr="$(GH_TOKEN="$PUSH_TOKEN" gh api "repos/${REPO}/pulls/${NUMBER}")"
-            git fetch --no-tags origin main
-            jq -e --arg sha "$VALIDATED_SHA" '.state == "open" and .base.ref == "main" and .head.sha == $sha' <<<"$pr" >/dev/null \
-              && git diff --no-renames --quiet "$(git merge-base origin/main "$VALIDATED_SHA")" origin/main -- source/web
+            local pr base rc
+            git fetch --no-tags origin main || return 2
+            pr="$(GH_TOKEN="$PUSH_TOKEN" gh api "repos/${REPO}/pulls/${NUMBER}")" || return 2
+            jq -e --arg sha "$VALIDATED_SHA" '.state == "open" and .base.ref == "main" and .head.sha == $sha' <<<"$pr" >/dev/null || return 10
+            base="$(git merge-base origin/main "$VALIDATED_SHA")" || return 2
+            rc=0
+            git diff --no-renames --quiet "$base" origin/main -- source/web || rc=$?
+            case "$rc" in 0) return 0 ;; 1) return 11 ;; *) return 2 ;; esac
           }
-          settled || { echo "::notice::the pull request or main moved under source/web since it was validated; nothing pushed"; exit 0; }
+          check() {
+            local rc=0
+            settled || rc=$?
+            case "$rc" in
+              0) return 0 ;;
+              10) echo "::notice::the pull request moved since it was validated; nothing pushed"; exit 0 ;;
+              11) echo "::warning::main changed source/web since this branch left it, so the digests recorded here would not be the merge tree's and nothing is pushed. Bring the branch up to date with main; its next build comes back here."; exit 0 ;;
+              *) echo "::error::could not read the pull request or main"; exit 1 ;;
+            esac
+          }
+          check
           id="$(GH_TOKEN="$PUSH_TOKEN" gh api "users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git add source/web/bundle.sha256 source/web/report/dist/index.html
           git commit -m "chore(web): rebuild the dashboard bundle"
-          settled || { echo "::notice::the pull request or main moved under source/web since it was validated; nothing pushed"; exit 0; }
+          check
           # The lease names the head that was validated: a branch that was reset,
           # advanced or deleted since is refused, never recreated or rewound.
           auth="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
