@@ -243,18 +243,11 @@ starts and how many records it left out ([ADR 0087](../../docs/adr/0087-the-repo
 The page is the embedded bundle with the data inlined as an escaped
 `<script type="application/json" id="lydite-data">` before the first script start tag; a bundle
 that already holds an element with that id is refused. The data also carries `repository` (owner/name on github.com) and `head` (the pull request's
-head commit), computed once from `--dir`'s `origin` remote, its checkout and the Actions
-environment; `origin` counts only on github.com and is otherwise unknown. `head` is the event
-payload's pull request head, and only when `--dir`'s checkout is verified to hold it: `HEAD` is
-that commit, or `HEAD`'s second parent is (read off the raw commit object, so a shallow
-`actions/checkout` clone whose parents are absent still verifies; on a pull request run `HEAD` is
-the event's merge commit, whose second parent is the head). Outside a pull request run, or over a checkout of other commits, there
-is no `head`. `repository` is `GITHUB_REPOSITORY` when `origin` names it, letter case aside, or
-when `origin` is unknown and `head` is verified — counted only when it is exactly owner/name and
-`GITHUB_SERVER_URL` is empty or github.com, and nothing otherwise. In every other case
-`repository` is `origin`'s, so a push or scheduled run over a checkout with no github.com `origin`
-names no repository at all. `head` names a commit that exists on a branch, which the synthetic
-merge commit a pull request run checks out does not. `report.html` and `report.json` are each
+head commit). Under GitHub Actions (`GITHUB_ACTIONS=true`) `repository` is `GITHUB_REPOSITORY`,
+counted only when it is exactly owner/name and `GITHUB_SERVER_URL` is empty or github.com, and
+`head` is the pull request head in the event payload. Otherwise `repository` is `--dir`'s `origin`
+remote when that is on github.com, and there is no `head`. `head` names a commit that exists on a
+branch, which the synthetic merge commit a pull request run checks out does not. `report.html` and `report.json` are each
 written through a temporary file and a rename, the page first, and `lydite publish`'s document
 reader skips `report.json`.
 
