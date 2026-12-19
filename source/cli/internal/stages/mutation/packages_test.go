@@ -1,10 +1,13 @@
 package mutationstages
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +46,7 @@ func TestEachPackagesTimeIsKeyedAsTheGoBackendNamesItsUnit(t *testing.T) {
 		"example.com/elsewhere":    "9.000000",
 	}))
 
-	times, err := packageTimes(t.Context(), dir, nil, "junit.xml")
+	times, err := packageTimes(t.Context(), dir, nil, nil, "junit.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +66,7 @@ func TestAComponentBelowItsModuleRootKeysPackagesFromItsOwnDirectory(t *testing.
 	writeFile(t, root, "sub/x/x.go", "package x\n")
 	writeFile(t, root, "sub/junit.xml", suiteReport(map[string]string{"example.com/probe/sub/x": "0.5"}))
 
-	times, err := packageTimes(t.Context(), filepath.Join(root, "sub"), nil, "junit.xml")
+	times, err := packageTimes(t.Context(), filepath.Join(root, "sub"), nil, nil, "junit.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +80,7 @@ func TestAReportThatTimesNothingNeedsNoPackageList(t *testing.T) {
 	// was never asked.
 	dir := t.TempDir()
 	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{"example.com/probe/a": "0.000000"}))
-	times, err := packageTimes(t.Context(), dir, nil, "junit.xml")
+	times, err := packageTimes(t.Context(), dir, nil, nil, "junit.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +90,7 @@ func TestAReportThatTimesNothingNeedsNoPackageList(t *testing.T) {
 }
 
 func TestAMissingReportIsAnError(t *testing.T) {
-	if _, err := packageTimes(t.Context(), t.TempDir(), nil, "junit.xml"); err == nil {
+	if _, err := packageTimes(t.Context(), t.TempDir(), nil, nil, "junit.xml"); err == nil {
 		t.Fatal("a report that was never written was read")
 	}
 }
@@ -177,8 +180,8 @@ func TestABaselineWithNoReportStillRunsEveryMutantUnderTheWholeBudget(t *testing
 }
 
 // A Go component's mutants run its suite without the race detector and stop
-// at their first failing test, and the build check compiles the same thing;
-// the baseline is the declared suite, untouched.
+// at their first failing test, and the build check and the baseline run under
+// the same race mode.
 func TestAGoComponentsMutantsRunWithoutTheRaceDetector(t *testing.T) {
 	in, _ := goFixture(t, true)
 	shape := in.Shape.(*fakeShape)
@@ -191,14 +194,16 @@ func TestAGoComponentsMutantsRunWithoutTheRaceDetector(t *testing.T) {
 	if !ok {
 		t.Fatalf("not mutable: %s (%v)", stopped.Kind, stopped.Err)
 	}
-	if got, want := strings.Join(tgt.suite.Args, " "), "test -failfast ./..."; got != want {
+	if got, want := strings.Join(tgt.suite.Args, " "), "test -failfast -race=false ./..."; got != want {
 		t.Errorf("suite = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(tgt.build.Args, " "), "build ./..."; got != want {
+	if got, want := strings.Join(tgt.build.Args, " "), "build -race=false ./..."; got != want {
 		t.Errorf("build = %q, want %q", got, want)
 	}
-	if !slices.Contains(tgt.inv.Args, "-race") {
-		t.Errorf("baseline = %v, want the declared -race kept", tgt.inv.Args)
+	// The baseline proves the suite passes under the race mode its mutants
+	// run in.
+	if slices.Contains(tgt.inv.Args, "-race") || !slices.Contains(tgt.inv.Args, "-race=false") {
+		t.Errorf("baseline = %v, want the race detector off", tgt.inv.Args)
 	}
 }
 
@@ -212,7 +217,7 @@ func TestARelativeComponentDirectoryStillKeysItsPackages(t *testing.T) {
 	writeFile(t, root, "cli/junit.xml", suiteReport(map[string]string{"example.com/probe/a": "0.5"}))
 	t.Chdir(root)
 
-	times, err := packageTimes(t.Context(), "cli", nil, "junit.xml")
+	times, err := packageTimes(t.Context(), "cli", nil, nil, "junit.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +231,175 @@ func TestAReportTimingNoneOfTheComponentsPackagesIsAnError(t *testing.T) {
 	writeFile(t, dir, "go.mod", "module example.com/probe\n\ngo 1.24\n")
 	writeFile(t, dir, "a/a.go", "package a\n")
 	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{"example.com/elsewhere/a": "0.5"}))
-	if _, err := packageTimes(t.Context(), dir, nil, "junit.xml"); err == nil {
+	if _, err := packageTimes(t.Context(), dir, nil, nil, "junit.xml"); err == nil {
 		t.Fatal("a report whose packages matched nothing read as a component with no tests")
+	}
+}
+
+func TestAPackageBehindABuildTagIsKeyedUnderTheSuitesFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/probe\n\ngo 1.24\n")
+	writeFile(t, dir, "plain/plain.go", "package plain\n")
+	writeFile(t, dir, "tagged/tagged.go", "//go:build integration\n\npackage tagged\n")
+	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{
+		"example.com/probe/plain":  "0.5",
+		"example.com/probe/tagged": "0.7",
+	}))
+	times, err := packageTimes(t.Context(), dir, nil, []string{"-tags", "integration"}, "junit.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]time.Duration{"./plain": 500 * time.Millisecond, "./tagged": 700 * time.Millisecond}
+	if !maps.Equal(times, want) {
+		t.Errorf("times = %v, want %v", times, want)
+	}
+}
+
+func TestAPackageListThatFailsIsAnError(t *testing.T) {
+	// No go.mod and a path that is no package: go list answers an error,
+	// which costs the run its per-package budgets and nothing else.
+	dir := t.TempDir()
+	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{"example.com/probe/a": "0.5"}))
+	if _, err := packageTimes(t.Context(), dir, nil, []string{"-mod=nonsense"}, "junit.xml"); err == nil {
+		t.Fatal("a go list that failed read as a join")
+	}
+}
+
+func TestAUnitsBudgetComesFromItsRecordedTime(t *testing.T) {
+	unit := unitTimeouts(map[string]time.Duration{"./a": 2 * time.Minute}, 15*time.Minute, 0)
+	if got, want := unit("./a"), 2*time.Minute*budgetFactor; got != want {
+		t.Errorf("a recorded unit's budget = %s, want %s", got, want)
+	}
+	if got := unit("./b"); got != 0 {
+		t.Errorf("an unrecorded unit's budget = %s, want none, which holds it to the whole budget", got)
+	}
+	if got := unitTimeouts(nil, 15*time.Minute, 7*time.Second)("./a"); got != 7*time.Second {
+		t.Errorf("--timeout gave a unit %s, want the override", got)
+	}
+}
+
+// clears counts each ClearReport call the fixture's lifecycle answers for the
+// JUnit report, and lets the test fail one.
+func clears(in RunMutantsIn, fail error) *int {
+	n := new(int)
+	lc := in.Lifecycle.(*fakeLifecycle)
+	prev := lc.clearReport
+	lc.clearReport = func(dir, report string) error {
+		if report == "junit.xml" {
+			*n++
+			return fail
+		}
+		return prev(dir, report)
+	}
+	return n
+}
+
+func TestAResumedRunLeavesTheReportAlone(t *testing.T) {
+	in, _ := goFixture(t, true)
+	n := clears(in, nil)
+	runToSummary(t, in)
+	runToSummary(t, in)
+	if *n != 1 {
+		t.Errorf("the report was cleared %d time(s), want once: a resumed run does not rewrite it", *n)
+	}
+}
+
+func TestUnderAnOverrideNoReportIsClearedOrRead(t *testing.T) {
+	in, _ := goFixture(t, true)
+	in.Timeout = time.Minute
+	n := clears(in, nil)
+	runToSummary(t, in)
+	if *n != 0 {
+		t.Errorf("the report was cleared %d time(s) under --timeout, which replaces every budget it derives", *n)
+	}
+	if len(recordedBaseline(t, in).Packages) != 0 {
+		t.Error("per-package times were read under --timeout")
+	}
+}
+
+func TestAReportThatCannotBeClearedIsNeverRead(t *testing.T) {
+	in, log := goFixture(t, true)
+	clears(in, errors.New("read-only"))
+	runToSummary(t, in)
+	if len(recordedBaseline(t, in).Packages) != 0 {
+		t.Error("a report that could not be cleared was read as this baseline's")
+	}
+	if !strings.Contains(log.String(), "read-only") {
+		t.Errorf("the log does not say why the budgets fell back:\n%s", log.String())
+	}
+}
+
+func TestAComponentDirectoryThatDoesNotExistIsAnError(t *testing.T) {
+	if _, err := goPackageDirs(t.Context(), filepath.Join(t.TempDir(), "gone"), nil, nil, []string{"example.com/a"}); err == nil {
+		t.Fatal("a component directory that does not exist was listed")
+	}
+}
+
+func TestOnlyADirectoryUnderTheComponentIsAUnit(t *testing.T) {
+	root, err := resolvedDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "a/a.go", "package a\n")
+	elsewhere := t.TempDir()
+	for name, tc := range map[string]struct {
+		dir, want string
+		ok        bool
+	}{
+		"the component's own":     {dir: root, want: ".", ok: true},
+		"a package under it":      {dir: filepath.Join(root, "a"), want: "./a", ok: true},
+		"a directory outside it":  {dir: elsewhere},
+		"a directory that is not": {dir: filepath.Join(root, "gone")},
+		"no directory at all":     {dir: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, ok := unitOf(root, tc.dir)
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("unitOf(%s) = %q, %v; want %q, %v", tc.dir, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+// A lookup the run's end cuts short leaves the baseline unsaved and reported
+// as interrupted, so a resume measures it again rather than holding every
+// phase to the whole budget for good. The go on PATH here hangs at the
+// lookup's `go list -e` and says when it got there, so the test ends the run
+// exactly then.
+func TestARunEndedDuringThePackageLookupSavesNoBaseline(t *testing.T) {
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go on PATH")
+	}
+	bin := t.TempDir()
+	reached := filepath.Join(t.TempDir(), "listing")
+	writeFile(t, bin, "go", "#!/bin/sh\nif [ \"$1 $2\" = 'list -e' ]; then touch '"+reached+"'; exec sleep 30; fi\nexec '"+realGo+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o700); err != nil { // #nosec G302 -- an executable stub inside the test's own temporary directory
+		t.Fatal(err)
+	}
+	in, _ := goFixture(t, true)
+	in.Shape.(*fakeShape).env = func(*toolchain.Env, component.Component, runner.Invocation) []string {
+		return []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(reached); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	out, err := RunMutants(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Components[0].Kind; got != KindBaselineInterrupted {
+		t.Errorf("kind = %s, want %s", got, KindBaselineInterrupted)
+	}
+	if _, err := os.Stat(filepath.Join(mutation.StateDir(in.StateDir, in.Selected[0].Name), "baseline.json")); err == nil {
+		t.Error("a baseline whose lookup was cut short was saved")
 	}
 }

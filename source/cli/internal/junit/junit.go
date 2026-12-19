@@ -281,7 +281,7 @@ func ReadSuiteTimes(r io.Reader) (map[string]time.Duration, error) {
 		}
 		seconds, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
-			return nil, fmt.Errorf("suite %s records time %q: %w", name, raw, err)
+			return nil, fmt.Errorf("suite %q records time %q: %w", name, raw, err)
 		}
 		if d := time.Duration(seconds * float64(time.Second)); d > 0 {
 			out[name] = d

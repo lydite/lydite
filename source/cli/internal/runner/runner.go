@@ -40,6 +40,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -519,15 +520,21 @@ func goTestUninstrumented(args []string) []string { return dropFlags(args, true,
 func goBuildArgs(args []string) []string { return dropFlags(args, true, goBuildRejected) }
 
 // GoMutationSuite is the plain suite a Go mutant's phases run: the declared
-// arguments without the race detector, and with -failfast.
+// arguments with the race detector explicitly off, and with -failfast.
 //
 // Mutation asks whether the tests notice a behaviour change, once per mutant,
 // so whatever a run pays for that does not answer that question is paid
-// hundreds of times. The race detector is most of it — it multiplies a
-// suite's time several-fold to find data races, which no mutation operator
-// sets out to introduce — and a mutant killed only by a race report is the one
-// thing given up, which reads as a survivor: the cautious direction. -failfast
-// stops a package's run at its first failing test, which is all a kill needs.
+// hundreds of times. The race detector is most of it: it multiplies a suite's
+// time several-fold to find data races, which no mutation operator sets out
+// to introduce, and a mutant killed only by a race report reads as a survivor
+// — the cautious direction. -failfast stops a package's run at its first
+// failing test, which is all a kill needs, and it is enforced over any
+// declared spelling so a later hanging test cannot turn a kill into a
+// timeout.
+//
+// The race detector is switched off with an explicit -race=false rather than
+// only by dropping the declared flag, because a component can also enable it
+// through GOFLAGS, which a flag on the command line overrides.
 //
 // Only mutation's: Plain is also `lydite test --no-coverage`, which runs the
 // suite as the component declared it. Everything from -args on belongs to the
@@ -538,17 +545,14 @@ func GoMutationSuite(inv Invocation) Invocation {
 		return inv
 	}
 	flags, binary := splitTestBinaryArgs(inv.Args[1:])
-	kept := dropFlags(flags, true, raceFlag)
-	if !hasFlag(kept, "failfast") {
-		kept = append([]string{"-failfast"}, kept...)
-	}
+	kept := append([]string{"-failfast", "-race=false"}, dropFlags(flags, true, mutationFlags)...)
 	out := inv
 	out.Args = append(append([]string{"test"}, kept...), binary...)
 	return out
 }
 
-// GoMutationBuild is the build check a Go mutant compiles under, without the
-// race detector GoMutationSuite drops: the check compiles exactly what the
+// GoMutationBuild is the build check a Go mutant compiles under, with the race
+// detector off as GoMutationSuite runs it: the check compiles exactly what the
 // phases then run, so their build cache is the one it just filled. An
 // invocation that is not `go build` is returned unchanged.
 func GoMutationBuild(inv Invocation) Invocation {
@@ -556,13 +560,83 @@ func GoMutationBuild(inv Invocation) Invocation {
 		return inv
 	}
 	out := inv
-	out.Args = append([]string{"build"}, dropFlags(inv.Args[1:], true, raceFlag)...)
+	out.Args = append([]string{"build", "-race=false"}, dropFlags(inv.Args[1:], true, mutationFlags)...)
 	return out
 }
 
-// raceFlag is the one flag a mutant's own runs drop beside what their variant
-// already dropped.
+// GoMutationBaseline is the instrumented suite mutation's baseline runs: the
+// same `go test` behind gotestsum's `--`, with the race detector off as a
+// mutant's runs have it.
+//
+// The baseline is what proves the suite passes unmutated, so it has to select
+// the tests a mutant then runs: a test file built only without the race
+// detector (`//go:build !race`) that already fails would otherwise never run
+// in a baseline that passes, and would then kill every mutant in its package.
+// It is also what the per-package budgets and the memory bound are measured
+// off, which should describe the runs they bound. -failfast is not added: a
+// baseline that fails is reported whole. An invocation that is not the
+// gotestsum wrapper over `go test` flags is returned unchanged.
+func GoMutationBaseline(inv Invocation) Invocation {
+	if inv.Name != gotestsumName {
+		return inv
+	}
+	sep := slices.Index(inv.Args, "--")
+	if sep < 0 {
+		return inv
+	}
+	flags, binary := splitTestBinaryArgs(inv.Args[sep+1:])
+	out := inv
+	out.Args = append(append(append(slices.Clone(inv.Args[:sep+1]), "-race=false"),
+		dropFlags(flags, true, raceFlag)...), binary...)
+	return out
+}
+
+// GoListFlags is the build-selection flags a `go list` has to carry to see the
+// packages a `go test` invocation built: its tags and its module mode. A
+// package whose files all sit behind a tag is otherwise one go list cannot
+// place. It reads a gotestsum invocation's `go test` flags behind its `--`.
+func GoListFlags(inv Invocation) []string {
+	args := inv.Args
+	if inv.Name == gotestsumName {
+		sep := slices.Index(args, "--")
+		if sep < 0 {
+			return nil
+		}
+		args = args[sep+1:]
+	} else if len(args) > 0 {
+		args = args[1:]
+	}
+	flags, _ := splitTestBinaryArgs(args)
+	return dropFlags(flags, false, notListFlags(flags))
+}
+
+// notListFlags names every flag in args that go list does not share with go
+// test, which is all of them but the build-selection ones.
+func notListFlags(args []string) map[string]bool {
+	drop := map[string]bool{}
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !listFlags[name] {
+			drop[name] = true
+		}
+	}
+	return drop
+}
+
+// listFlags is the build flags that decide which files and module a package is
+// read from, and so where go list finds it.
+var listFlags = map[string]bool{"tags": true, "mod": true, "modfile": true}
+
+// raceFlag is the flag every mutation rewrite drops before switching the race
+// detector off explicitly, so no declared spelling can turn it back on.
 var raceFlag = map[string]bool{"race": true}
+
+// mutationFlags is raceFlag plus -failfast, which GoMutationSuite enforces in
+// place of any declared spelling.
+var mutationFlags = map[string]bool{"race": true, "failfast": true}
 
 // splitTestBinaryArgs splits a `go test` argv at -args, after which every
 // argument is the test binary's own and none is a flag of `go test`.
@@ -573,19 +647,6 @@ func splitTestBinaryArgs(args []string) (flags, binary []string) {
 		}
 	}
 	return args, nil
-}
-
-// hasFlag reports whether args spell name as a flag, in any form.
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			continue
-		}
-		if flag, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); flag == name {
-			return true
-		}
-	}
-	return false
 }
 
 // dropFlags is the scan every spelling shares: one pass, because deciding

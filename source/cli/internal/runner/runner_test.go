@@ -828,21 +828,24 @@ func TestThePlainVariantStaysBareGoTest(t *testing.T) {
 	}
 }
 
-// A mutant's own suite drops the race detector and stops at its first failing
-// test, and keeps every other declared argument where it was.
+// A mutant's own suite switches the race detector off and stops at its first
+// failing test, whatever the component declared, and keeps every other
+// declared argument where it was.
 func TestAMutantsSuiteRunsWithoutTheRaceDetectorAndStopsAtItsFirstFailure(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"-race", "-timeout", "30m", "./..."}, "go test -failfast -timeout 30m ./..."},
-		{[]string{"-race=true", "./..."}, "go test -failfast ./..."},
-		{[]string{"./..."}, "go test -failfast ./..."},
-		// Declared already, in any spelling: not added a second time.
-		{[]string{"-failfast", "-race", "./..."}, "go test -failfast ./..."},
-		{[]string{"-failfast=false", "./..."}, "go test -failfast=false ./..."},
+		{[]string{"-race", "-timeout", "30m", "./..."}, "go test -failfast -race=false -timeout 30m ./..."},
+		{[]string{"-race=true", "./..."}, "go test -failfast -race=false ./..."},
+		// Switched off explicitly even when nothing declared it, because
+		// GOFLAGS can turn it on and a command-line flag overrides GOFLAGS.
+		{[]string{"./..."}, "go test -failfast -race=false ./..."},
+		// Enforced over any declared spelling, a disabling one included.
+		{[]string{"-failfast", "-race", "./..."}, "go test -failfast -race=false ./..."},
+		{[]string{"-failfast=false", "./..."}, "go test -failfast -race=false ./..."},
 		// Everything after -args is the test binary's, -race included.
-		{[]string{"-race", "./...", "-args", "-race", "-v"}, "go test -failfast ./... -args -race -v"},
+		{[]string{"-race", "./...", "-args", "-race", "-v"}, "go test -failfast -race=false ./... -args -race -v"},
 	} {
 		got := line(GoMutationSuite(argv(t, GoTest, Plain, tc.args...)))
 		if got != tc.want {
@@ -853,23 +856,52 @@ func TestAMutantsSuiteRunsWithoutTheRaceDetectorAndStopsAtItsFirstFailure(t *tes
 
 func TestAMutantsBuildCheckCompilesWhatItsSuiteRuns(t *testing.T) {
 	got := line(GoMutationBuild(argv(t, GoTest, BuildOnly, "-race", "-tags", "e2e", "-timeout", "30m", "./...")))
-	if want := "go build -tags e2e ./..."; got != want {
+	if want := "go build -race=false -tags e2e ./..."; got != want {
 		t.Errorf("GoMutationBuild = %q, want %q", got, want)
 	}
 }
 
-func TestOnlyAGoTestOrBuildIsRewrittenForAMutant(t *testing.T) {
+// The baseline proves the suite passes unmutated under the same race mode the
+// mutants run in, so a test built only without the race detector is one it
+// ran too.
+func TestTheMutationBaselineRunsWithoutTheRaceDetector(t *testing.T) {
+	got := line(GoMutationBaseline(argv(t, GoTest, Instrumented, "-race", "-timeout", "30m", "./...")))
+	want := "gotestsum --format pkgname --junitfile .lydite-reports/junit.xml -- -race=false " +
+		"-coverprofile=.lydite-reports/coverage/coverage.out -coverpkg=./... -timeout 30m ./..."
+	if got != want {
+		t.Errorf("GoMutationBaseline =\n  %q\nwant\n  %q", got, want)
+	}
+}
+
+func TestOnlyAGoInvocationIsRewrittenForAMutant(t *testing.T) {
 	for _, inv := range []Invocation{
 		{Name: "sh", Args: []string{"-c", "go test -race ./..."}},
 		{Name: "go", Args: []string{"vet", "-race"}},
 		{Name: "go"},
+		{Name: gotestsumName, Args: []string{"--format", "pkgname"}},
 	} {
-		if got := GoMutationSuite(inv); !slices.Equal(got.Args, inv.Args) {
-			t.Errorf("GoMutationSuite rewrote %v to %v", inv.Args, got.Args)
+		for name, rewrite := range map[string]func(Invocation) Invocation{
+			"GoMutationSuite": GoMutationSuite, "GoMutationBuild": GoMutationBuild, "GoMutationBaseline": GoMutationBaseline,
+		} {
+			if got := rewrite(inv); !slices.Equal(got.Args, inv.Args) {
+				t.Errorf("%s rewrote %s %v to %v", name, inv.Name, inv.Args, got.Args)
+			}
 		}
-		if got := GoMutationBuild(inv); !slices.Equal(got.Args, inv.Args) {
-			t.Errorf("GoMutationBuild rewrote %v to %v", inv.Args, got.Args)
-		}
+	}
+}
+
+// go list has to see the packages the suite built, so it carries the suite's
+// tags and module mode, and nothing that only means something to a test run.
+func TestGoListCarriesTheSuitesBuildSelectionFlags(t *testing.T) {
+	inv := argv(t, GoTest, Instrumented, "-race", "-tags", "e2e", "-mod=vendor", "-timeout", "30m", "./...", "-args", "-tags", "x")
+	if got, want := GoListFlags(inv), []string{"-tags", "e2e", "-mod=vendor"}; !slices.Equal(got, want) {
+		t.Errorf("GoListFlags = %v, want %v", got, want)
+	}
+	if got := GoListFlags(Invocation{Name: gotestsumName, Args: []string{"--format", "pkgname"}}); got != nil {
+		t.Errorf("GoListFlags with no go test behind the wrapper = %v, want none", got)
+	}
+	if got, want := GoListFlags(argv(t, GoTest, Plain, "-tags=e2e", "./...")), []string{"-tags=e2e"}; !slices.Equal(got, want) {
+		t.Errorf("GoListFlags over a bare go test = %v, want %v", got, want)
 	}
 }
 

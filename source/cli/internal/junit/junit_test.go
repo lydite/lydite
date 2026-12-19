@@ -549,3 +549,25 @@ func TestReadSuiteTimesRejectsADocumentThatIsNotXML(t *testing.T) {
 		t.Fatal("a truncated document was read")
 	}
 }
+
+func TestASuiteWithNoNameOrNoTimeIsLeftOut(t *testing.T) {
+	times, err := ReadSuiteTimes(strings.NewReader(
+		`<testsuites><testsuite time="1.5"></testsuite><testsuite name="p"></testsuite><testsuite name="q" time="2"></testsuite></testsuites>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]time.Duration{"q": 2 * time.Second}; !maps.Equal(times, want) {
+		t.Errorf("times = %v, want %v", times, want)
+	}
+}
+
+func TestASuiteTimeFileThatIsNotXMLNamesItsPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "junit.xml")
+	if err := os.WriteFile(path, []byte("<testsuites><testsuite"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadSuiteTimesFile(path)
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v, want it to name %s", err, path)
+	}
+}

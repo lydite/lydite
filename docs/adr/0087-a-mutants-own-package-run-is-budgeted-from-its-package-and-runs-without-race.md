@@ -41,15 +41,21 @@ saved, and a resumed run reads them back from the state. Re-deriving them from a
 would let a resumed run judge its mutants under a budget other than the one its recorded verdicts
 were decided under.
 
-The cost-projection line is unchanged. It still states the whole-suite budget, which stays a true
-ceiling for any one mutant, and `lydite mutation merge` reads it back by its exact wording.
+The cost-projection line is unchanged, and `lydite mutation merge` reads it back by its exact
+wording. It states the whole-suite budget per mutant. Each command a mutant runs (the build and each
+phase) has a timer of its own, so the figure is a projection, not a strict ceiling.
 
-### A mutant's suite and build check drop `-race`, and the suite adds `-failfast`
+### A mutant's suite, build check and baseline run with `-race=false`, and the suite with `-failfast`
 
 Mutation asks whether the tests notice a behaviour change, and it asks once per mutant. The race
 detector multiplies a suite's time several-fold to find data races, which no mutation operator sets
 out to introduce. `-failfast` stops a package at its first failing test, which is all a kill needs.
-The build check drops `-race` too, so it compiles what the phases then run, and they reuse its cache.
+Every declared spelling of either flag is replaced, and the race detector is switched off with an
+explicit `-race=false` because a component can also set it through `GOFLAGS`. The build check runs
+with `-race=false` too, so it compiles what the phases then run and they reuse its cache. So does
+mutation's baseline: it proves that the test selection a mutant runs passes unmutated, including a
+file built only without the race detector (`//go:build !race`) that a race-enabled baseline would
+never have run.
 
 The change is mutation's alone. `lydite test`, its `--no-coverage` path (which runs the same plain
 variant), the flaky gate and its reruns all run the suite as the component declared it.
