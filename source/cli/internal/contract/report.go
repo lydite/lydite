@@ -130,9 +130,8 @@ type InlineFailure struct {
 // InlineRun is the run an inlined report is written from.
 type InlineRun struct {
 	// Commit is the checked-out HEAD, the synthetic merge commit on a
-	// pull_request run. A link to one of the run's files uses Inline.Head,
-	// else Commit when the checkout is not a pull-request merge; with
-	// neither the file is shown as text.
+	// pull_request run, which exists on no branch. Inline.Head is the pull
+	// request's head commit where one is known.
 	Commit       string        `json:"commit,omitempty"`
 	Documents    []RunDocument `json:"documents,omitempty"`
 	Measurements *Measurements `json:"measurements,omitempty"`
