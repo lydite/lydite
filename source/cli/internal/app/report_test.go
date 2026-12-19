@@ -62,6 +62,11 @@ func pageData(t *testing.T, path string) contract.Inline {
 func TestReportWritesThePageAndItsDescription(t *testing.T) {
 	message := "</script><script>alert(1)</script> <!-- \u2028"
 	dir := reportCheckout(t, message)
+	event := filepath.Join(t.TempDir(), "event.json")
+	write(t, filepath.Dir(event), "event.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
+	t.Setenv("GITHUB_SERVER_URL", "")
+	t.Setenv("GITHUB_REPOSITORY", "owner/name")
+	t.Setenv("GITHUB_EVENT_PATH", event)
 	run := executeCmd(context.Background(), newReportCmd(), "report", "--dir", dir)
 	if run.Code != 0 {
 		t.Fatalf("exit %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
@@ -69,6 +74,9 @@ func TestReportWritesThePageAndItsDescription(t *testing.T) {
 	reports := filepath.Join(dir, ".lydite-reports")
 
 	data := pageData(t, filepath.Join(reports, reportstages.PageName))
+	if data.Repository != "owner/name" || data.Head != "abc123" {
+		t.Errorf("repository %q head %q, want owner/name and abc123", data.Repository, data.Head)
+	}
 	if data.Run == nil || len(data.Run.Documents) != 1 || len(data.Run.Documents[0].Findings) != 1 {
 		t.Fatalf("run = %+v", data.Run)
 	}
