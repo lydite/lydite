@@ -1,0 +1,173 @@
+# The trusted half of `web-bundle-rebuild.yml`: takes the index.html its build
+# job produced on a Dependabot pull request, records the bundle digests, and
+# pushes both to the pull request's branch as the gt GitHub App.
+#
+# This runs from the default branch's copy of the file, in the gt-bot
+# environment (whose deployment branches are limited to the default branch), so
+# the App key is never readable from a branch someone can push. It executes none
+# of the pull request's code: the artifact is a single file read as data, and
+# the only script it runs, bundle-hash.sh, is checked out with the branch only
+# after the branch is shown to differ from its merge base in manifests and the
+# lockfile alone.
+#
+# The push is made with the App's token because a GITHUB_TOKEN push starts no
+# workflow runs, so the checks would never run on the rebuilt branch.
+name: web bundle commit
+
+on:
+  workflow_run:
+    workflows: ["web bundle rebuild"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-bundle-commit-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    name: commit rebuilt bundle
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: gt-bot
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - name: resolve the pull request the build ran for
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+          number="$(jq -r 'if length == 1 then .[0].number else empty end' <<<"$RUN_PRS")"
+          if [[ -z "$number" ]]; then
+            echo "::notice::the build run names no single pull request; nothing to commit"
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pr="$(gh api "repos/${REPO}/pulls/${number}")"
+          # Read from the API rather than the event, which the pull request's
+          # author does not control but which can be stale by now.
+          if ! jq -e --arg sha "$RUN_HEAD_SHA" --arg repo "$REPO" '
+                .state == "open" and .user.login == "dependabot[bot]"
+                and .head.sha == $sha and .head.repo.full_name == $repo
+                and .base.ref == "main"' <<<"$pr" >/dev/null; then
+            echo "::notice::#${number} is not an open Dependabot pull request still at the built head; nothing to commit"
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "proceed=true"
+            echo "number=${number}"
+            echo "branch=$(jq -r .head.ref <<<"$pr")"
+            echo "sha=${RUN_HEAD_SHA}"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: download the built bundle
+        if: steps.pr.outputs.proceed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-bundle-dist
+          path: built
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: refuse anything but one regular index.html
+        if: steps.pr.outputs.proceed == 'true'
+        run: |
+          set -euo pipefail
+          listing="$(find built -mindepth 1 -printf '%y %P\n')"
+          if [[ "$listing" != "f index.html" ]]; then
+            echo "::error::the artifact is not exactly one regular file named index.html:"
+            echo "$listing"
+            exit 1
+          fi
+
+      - name: mint a token from the GitHub App
+        if: steps.pr.outputs.proceed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: check out the branch at the built head
+        if: steps.pr.outputs.proceed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          path: branch
+
+      - name: refuse a branch that changes more than Dependabot's files
+        if: steps.pr.outputs.proceed == 'true'
+        working-directory: branch
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          base="$(git merge-base origin/main HEAD)"
+          bad="$(git diff --name-only "$base" HEAD | grep -Ev '^source/web/(.+/)?package\.json$|^source/web/(pnpm-lock|pnpm-workspace)\.yaml$|^source/web/bundle\.sha256$|^source/web/report/dist/index\.html$' || true)"
+          if [[ -n "$bad" ]]; then
+            echo "::warning::the branch changes files beyond manifests and the lockfile, so it is not rebuilt here; rebuild it by hand:"
+            echo "$bad"
+            exit 0
+          fi
+          echo "eligible=true" >>"$GITHUB_ENV"
+
+      # The App's own rebuild commit starts another build run; a bundle that
+      # does not come out byte for byte the same twice would otherwise chase
+      # itself. A later Dependabot push or a merge of the base makes the head
+      # something else, which is rebuilt again.
+      - name: stop at the App's own rebuild commit
+        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
+        working-directory: branch
+        run: |
+          set -euo pipefail
+          if [[ "$(git log -1 --format=%s)" == "chore(web): rebuild the dashboard bundle" ]]; then
+            echo "::notice::the head is already a rebuild commit"
+            echo "eligible=false" >>"$GITHUB_ENV"
+          fi
+
+      - name: record the bundle and its digests
+        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
+        working-directory: branch
+        run: |
+          set -euo pipefail
+          mkdir -p source/web/report/dist
+          cp ../built/index.html source/web/report/dist/index.html
+          bash source/web/scripts/bundle-hash.sh --write
+          bash source/web/scripts/bundle-hash.sh --check
+
+      - name: push the rebuild to the branch
+        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
+        working-directory: branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$(git status --porcelain -- source/web)" ]]; then
+            echo "::notice::the committed bundle already matches the build"
+            exit 0
+          fi
+          id="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git add source/web/bundle.sha256 source/web/report/dist/index.html
+          git commit -m "chore(web): rebuild the dashboard bundle"
+          # A plain push: a branch that moved since the build is refused rather
+          # than overwritten, and the next build run starts from its new head.
+          git push origin "HEAD:refs/heads/${BRANCH}"

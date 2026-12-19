@@ -1,0 +1,77 @@
+# Rebuilds the committed dashboard bundle on a Dependabot pull request that
+# changes what source/web is built from, so `web-bundle.yml`'s guard has a
+# bundle and a recorded digest to check instead of failing on every bump.
+#
+# Two workflows' worth of trust, split across two jobs in two runs:
+#
+#   build   runs on the pull request with a read-only token and no secret, and
+#           is the only place the bumped dependencies' code executes. It
+#           uploads the one file it produced, report/dist/index.html.
+#   commit  runs from the default branch on `workflow_run`, in the gt-bot
+#           environment that holds the App key, and never executes the
+#           pull request's code. It takes the uploaded file as data, refuses
+#           anything but a single regular index.html, records the digests with
+#           bundle-hash.sh --write, and pushes the result to the branch as the
+#           App, so the push starts CI (a GITHUB_TOKEN push would not).
+#
+# The commit job refuses a pull request that touches anything beyond the
+# manifests and the lockfile of the workspace: dependabot changes nothing else,
+# so a branch carrying other changes (a person's, or a fix) is not rebuilt here,
+# and the guard stays red on it until someone rebuilds it by hand.
+#
+# The rebuild commit is the App's, not Dependabot's. dependabot-auto-merge's
+# referral bypass therefore does not merge it: the dist/ diff is the reviewer's
+# to own (ADR 0010), and the pull request waits for a person.
+name: web bundle rebuild
+
+on:
+  pull_request:
+    paths:
+      - "source/web/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-bundle-rebuild-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build bundle
+    # Dependabot's own pull requests from this repository only. The same
+    # condition guards the commit workflow, which re-reads it from the API.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: build the bundle
+        working-directory: source/web
+        run: |
+          set -euo pipefail
+          npm install --global "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+          pnpm install --frozen-lockfile
+          pnpm -r build
+
+      - name: stage the one file the bundle is
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp source/web/report/dist/index.html out/index.html
+
+      # Not named lydite-reports-*: publish folds every artifact matching that
+      # glob into the repository's verdict.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-bundle-dist
+          path: out/index.html
+          if-no-files-found: error
+          retention-days: 1

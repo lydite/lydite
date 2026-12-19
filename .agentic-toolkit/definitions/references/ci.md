@@ -57,6 +57,9 @@ visible on the pull request but does not block a merge. That is also why the pat
 safe — a filtered workflow that branch protection required would leave every pull request
 not touching `source/web` waiting on a check that never reports.
 
+**`web-bundle-rebuild.yml` and `web-bundle-commit.yml` give a Dependabot bump of `source/web` the bundle that guard checks.**
+The first builds the bundle on the pull request with a read-only token and no secret, which is the only place the bumped dependencies' code runs, and uploads `index.html` as `web-bundle-dist`. The second runs from the default branch on `workflow_run` in the `gt-bot` environment, refuses an artifact that is not one regular `index.html`, refuses a branch that differs from its merge base in anything beyond manifests, the lockfile, `bundle.sha256` and `dist/index.html`, runs `bundle-hash.sh --write`, and pushes the rebuild as the App so CI starts on it. The commit is the App's, so `dependabot-auto-merge`'s referral bypass does not merge it: the `dist/` diff stays the reviewer's. A head that is already the rebuild commit is not rebuilt again.
+
 The rest of this section describes what `lydite-pr.yml` and `lydite-baseline.yml` did — neither
 exists in this repository any more, both superseded by the lydite stage above — kept for
 whatever replaces them to be checked against.
