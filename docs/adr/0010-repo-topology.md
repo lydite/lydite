@@ -41,6 +41,8 @@ the embedded dashboard are all still moving. Publishing later is additive; retra
 
 ## The dashboard bundle is committed, and guarded
 
+> **Superseded by [ADR 0089](0089-the-report-bundle-is-built-in-the-release-and-a-placeholder-is-committed.md).** The bundle is built in the release and a placeholder is committed.
+
 `web` builds the Vite bundle and does nothing else. Copying its output into the embedding package
 is a separate, explicit step, and the built bundle is committed — so `go build` never needs Node,
 goreleaser is unchanged, and contributors without a Node toolchain can build.

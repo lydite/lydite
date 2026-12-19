@@ -17,47 +17,12 @@ repository is a plain consumer of it (ADR 0051).
 `ci-test.yml` keeps the plain `go build` and `go test -race`, which is what `ci-gate` blocks a
 merge on.
 
-**`web-bundle.yml` guards the committed Report bundle, outside the gt pipeline.**
-`source/web/bundle.sha256` records two digests, one per line as `inputs <hex>` and `dist <hex>`:
-one over every workspace package's `package.json`, `src/**`, `index.html`, `vite.config.ts`,
-`tsconfig.json` and `tsconfig.build.json` plus the lockfile, and one over every file under `dist/`, the bytes that
-ship. Every mode refuses a `dist/` holding another file than `index.html`, an `index.html` over
-1 MiB, or a `<script src>`, `<link href>` or `<img src>` outside inline script, style, title and
-textarea bodies that points at another file or a URL, reading each tag's attributes one
-name-value pair at a time and only the first of a duplicated name, as HTML does (a quote opens a
-value only after a name and `=`). Each of those bodies ends at the first close tag of its own name
-followed by whitespace, `/` or `>`, as HTML ends it. It refuses any HTML comment outside those
-bodies and quoted attribute values rather than parse where the comment ends, and likewise any
-`xmp`, `iframe`, `noembed`, `noframes`, `noscript` or `plaintext` element, any end tag carrying
-attributes, and any tag it cannot read the way HTML does (a quote in an attribute name, an
-unterminated quoted value). It refuses any `<base href>`, because a base
-redirects every in-page and relative reference on the page. `--write` refuses a symlinked
-`bundle.sha256` and replaces the file with a `rename(2)` of a temp file rather than writing into
-it. It does not read CSS `url()` or `@import`, `style`
-attributes, or the `src` or `srcset` of any other element, so the reviewer owns those in the
-`dist/` diff. `scripts/bundle-hash.test.sh` exercises each refusal and the workflow runs
-it first. `source/web/scripts/bundle-hash.sh --check` recomputes both
-and fails when either differs from its recorded one — an input changed without a rebuild, or
-`dist/` changed without a re-record — and requires `dist/index.html` to exist. A hand edit to the
-bundle followed by `--write` agrees with itself, so on `pull_request` the workflow runs
-`--check-against` the merge-base of `github.event.pull_request.base.sha` and the head instead
-(checked out with `fetch-depth: 0`, the base sha passed through `env:`): that also reads
-`bundle.sha256` as recorded at the merge-base and fails when the recorded `dist` digest moved
-while the recorded `inputs` digest did not, since a legitimate rebuild always follows a change to
-something the bundle is built from. When the inputs changed too, nothing verifies that `dist/` is
-what they produce — that needs a rebuild, which ADR 0010 rules out — so the reviewer owns the
-`dist/` diff whenever it moves. A merge-base with no `bundle.sha256`, or one recording no
-`dist` digest, has nothing to compare against, and that comparison is skipped with a message
-saying so. On `push` to `main` it runs `--check`. `--write` and `--check` also tie `source/cli/internal/reportbundle/index.html`, the copy the binary
-embeds, to `dist/index.html`. The blocking guard for that copy is `reportbundle`'s Go test, which
-`ci-test.yml` runs, since this workflow is not in `ci-gate`'s `needs` (ADR 0088). None of it needs
-Node, since `dist/` is committed so `go build` never does, nor rebuilds the bundle, so nothing depends on Vite being
-byte-reproducible (ADR 0010). It triggers on `pull_request` and on
-`push` to `main`, both path-filtered to `source/web/**` and the workflow itself. It is not a gt
-stage, so it reports a check of its own and is not in `ci-gate`'s `needs`: a red result is
-visible on the pull request but does not block a merge. That is also why the path filter is
-safe — a filtered workflow that branch protection required would leave every pull request
-not touching `source/web` waiting on a check that never reports.
+**The Report bundle is built in the release, not guarded.** `toleo-build.yml` builds the web
+workspace (`pnpm install --frozen-lockfile && pnpm -r build`) and copies
+`source/web/report/dist/index.html` over the placeholder at
+`source/cli/internal/reportbundle/index.html` before it compiles the release binaries, so every
+release binary carries the real dashboard and a plain `go build` needs no Node (ADR 0089). Nothing
+is committed to check: a bump of a `source/web` dependency moves the lockfile and nothing else.
 
 The rest of this section describes what `lydite-pr.yml` and `lydite-baseline.yml` did — neither
 exists in this repository any more, both superseded by the lydite stage above — kept for
