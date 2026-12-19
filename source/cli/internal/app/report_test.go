@@ -265,6 +265,10 @@ func TestReportRepositoryResolvesTheOrigin(t *testing.T) {
 		"https://github.com.evil.io/o/n":            "",
 		"https://github.com/o/n.git?access_token=X": "",
 		"https://github.com/o/n#frag":               "",
+		"git@github.com:mona-cat_octo/app.git":      "mona-cat_octo/app",
+		"https://user@github.com/o/n":               "o/n",
+		"https://evil.example?x@github.com/o/n":     "",
+		"https://evil.example#@github.com/o/n":      "",
 	} {
 		dir := reportCheckout(t, "m")
 		gitIn(t, dir, "remote", "add", "origin", remote)
@@ -300,6 +304,7 @@ func TestReportRepositoryEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
 		{"https://github.com", "team/app", "team/app"},
 		{"https://github.com/", "team/app", "team/app"},
 		{"", "team/app", "team/app"},
+		{"", "mona-cat_octo/app", "mona-cat_octo/app"},
 	} {
 		t.Setenv("GITHUB_SERVER_URL", c.server)
 		t.Setenv("GITHUB_REPOSITORY", c.repo)

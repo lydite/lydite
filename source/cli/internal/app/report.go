@@ -157,11 +157,11 @@ func historyValue(b reportstages.Branch) string {
 
 // githubRemote captures owner and name from a github.com remote; both are held
 // to the characters GitHub names allow, so a query string or fragment never
-// reaches the page.
-var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/]+@)?github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
+// reaches the page. Enterprise managed-user owners carry an underscore.
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/?#]+@)?github\.com/)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
 
 // githubSlug is exactly owner/name in GitHub's name characters.
-var githubSlug = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+var githubSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
 
 // reportRepository is the GitHub repository as owner/name: GITHUB_REPOSITORY
 // when set, else the origin remote of dir. The page builds github.com links, so
