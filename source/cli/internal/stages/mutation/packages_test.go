@@ -201,3 +201,32 @@ func TestAGoComponentsMutantsRunWithoutTheRaceDetector(t *testing.T) {
 		t.Errorf("baseline = %v, want the declared -race kept", tgt.inv.Args)
 	}
 }
+
+// `lydite mutation --dir .` hands a component its directory relative to the
+// working directory, while go list reports every package's absolutely: the
+// two have to meet as absolute paths, or no package is anybody's unit.
+func TestARelativeComponentDirectoryStillKeysItsPackages(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "cli/go.mod", "module example.com/probe\n\ngo 1.24\n")
+	writeFile(t, root, "cli/a/a.go", "package a\n")
+	writeFile(t, root, "cli/junit.xml", suiteReport(map[string]string{"example.com/probe/a": "0.5"}))
+	t.Chdir(root)
+
+	times, err := packageTimes(t.Context(), "cli", nil, "junit.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]time.Duration{"./a": 500 * time.Millisecond}; !maps.Equal(times, want) {
+		t.Errorf("times = %v, want %v", times, want)
+	}
+}
+
+func TestAReportTimingNoneOfTheComponentsPackagesIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/probe\n\ngo 1.24\n")
+	writeFile(t, dir, "a/a.go", "package a\n")
+	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{"example.com/elsewhere/a": "0.5"}))
+	if _, err := packageTimes(t.Context(), dir, nil, "junit.xml"); err == nil {
+		t.Fatal("a report whose packages matched nothing read as a component with no tests")
+	}
+}

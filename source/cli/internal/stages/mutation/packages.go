@@ -44,6 +44,12 @@ func packageTimes(ctx context.Context, dir string, env []string, report string) 
 			out[unit] = d
 		}
 	}
+	// A report that timed packages none of which is the component's is a
+	// join that failed, not a component without tests, and a silent fall
+	// back to the whole budget would hide it for good.
+	if len(out) == 0 {
+		return nil, fmt.Errorf("none of the %d package(s) the report times is under %s", len(byImport), dir)
+	}
 	return out, nil
 }
 
@@ -54,7 +60,15 @@ func goPackageDirs(ctx context.Context, dir string, env []string) (map[string]st
 	if !res.Ok() {
 		return nil, fmt.Errorf("go list: %v: %s", res.Err, strings.TrimSpace(res.Stderr))
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	// Absolute, because go list reports every directory absolutely and a
+	// component's own directory arrives relative to the working directory
+	// under `--dir .`; a relative root and an absolute directory share no
+	// path filepath.Rel can find.
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return nil, err
 	}
