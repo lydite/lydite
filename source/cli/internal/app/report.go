@@ -155,7 +155,13 @@ func historyValue(b reportstages.Branch) string {
 	}
 }
 
-var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/]+@)?github\.com/)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
+// githubRemote captures owner and name from a github.com remote; both are held
+// to the characters GitHub names allow, so a query string or fragment never
+// reaches the page.
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/]+@)?github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
+
+// githubSlug is exactly owner/name in GitHub's name characters.
+var githubSlug = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
 // reportRepository is the GitHub repository as owner/name: GITHUB_REPOSITORY
 // when set, else the origin remote of dir. The page builds github.com links, so
@@ -165,9 +171,7 @@ var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[
 func reportRepository(ctx context.Context, dir string) string {
 	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" {
 		server := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_SERVER_URL")), "/")
-		owner, name, ok := strings.Cut(r, "/")
-		if (server != "" && server != defaultServerURL) || !ok || owner == "" || name == "" ||
-			strings.ContainsAny(name, "/ \t\r\n") || strings.ContainsAny(owner, " \t\r\n") {
+		if (server != "" && server != defaultServerURL) || !githubSlug.MatchString(r) {
 			return ""
 		}
 		return r

@@ -248,13 +248,15 @@ func TestReportRunReaderReEncodesTheMeasurementAndMutantDocuments(t *testing.T) 
 func TestReportRepositoryResolvesTheOrigin(t *testing.T) {
 	t.Setenv("GITHUB_REPOSITORY", "")
 	for remote, want := range map[string]string{
-		"git@github.com:o/n.git":         "o/n",
-		"git@github.com:o/n":             "o/n",
-		"https://github.com/o/n.git":     "o/n",
-		"https://github.com/o/n":         "o/n",
-		"git@gitlab.com:o/n.git":         "",
-		"https://example.com/o/n.git":    "",
-		"https://github.com.evil.io/o/n": "",
+		"git@github.com:o/n.git":                    "o/n",
+		"git@github.com:o/n":                        "o/n",
+		"https://github.com/o/n.git":                "o/n",
+		"https://github.com/o/n":                    "o/n",
+		"git@gitlab.com:o/n.git":                    "",
+		"https://example.com/o/n.git":               "",
+		"https://github.com.evil.io/o/n":            "",
+		"https://github.com/o/n.git?access_token=X": "",
+		"https://github.com/o/n#frag":               "",
 	} {
 		dir := reportCheckout(t, "m")
 		gitIn(t, dir, "remote", "add", "origin", remote)
@@ -284,6 +286,9 @@ func TestReportRepositoryEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
 		{"", "/name", ""},
 		{"", "owner/", ""},
 		{"", "a b/c", ""},
+		{"", "team/app?x=1", ""},
+		{"", "team/app#frag", ""},
+		{"", "te?am/app", ""},
 		{"https://github.com", "team/app", "team/app"},
 		{"https://github.com/", "team/app", "team/app"},
 		{"", "team/app", "team/app"},
