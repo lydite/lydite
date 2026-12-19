@@ -828,6 +828,51 @@ func TestThePlainVariantStaysBareGoTest(t *testing.T) {
 	}
 }
 
+// A mutant's own suite drops the race detector and stops at its first failing
+// test, and keeps every other declared argument where it was.
+func TestAMutantsSuiteRunsWithoutTheRaceDetectorAndStopsAtItsFirstFailure(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-race", "-timeout", "30m", "./..."}, "go test -failfast -timeout 30m ./..."},
+		{[]string{"-race=true", "./..."}, "go test -failfast ./..."},
+		{[]string{"./..."}, "go test -failfast ./..."},
+		// Declared already, in any spelling: not added a second time.
+		{[]string{"-failfast", "-race", "./..."}, "go test -failfast ./..."},
+		{[]string{"-failfast=false", "./..."}, "go test -failfast=false ./..."},
+		// Everything after -args is the test binary's, -race included.
+		{[]string{"-race", "./...", "-args", "-race", "-v"}, "go test -failfast ./... -args -race -v"},
+	} {
+		got := line(GoMutationSuite(argv(t, GoTest, Plain, tc.args...)))
+		if got != tc.want {
+			t.Errorf("GoMutationSuite(%v) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestAMutantsBuildCheckCompilesWhatItsSuiteRuns(t *testing.T) {
+	got := line(GoMutationBuild(argv(t, GoTest, BuildOnly, "-race", "-tags", "e2e", "-timeout", "30m", "./...")))
+	if want := "go build -tags e2e ./..."; got != want {
+		t.Errorf("GoMutationBuild = %q, want %q", got, want)
+	}
+}
+
+func TestOnlyAGoTestOrBuildIsRewrittenForAMutant(t *testing.T) {
+	for _, inv := range []Invocation{
+		{Name: "sh", Args: []string{"-c", "go test -race ./..."}},
+		{Name: "go", Args: []string{"vet", "-race"}},
+		{Name: "go"},
+	} {
+		if got := GoMutationSuite(inv); !slices.Equal(got.Args, inv.Args) {
+			t.Errorf("GoMutationSuite rewrote %v to %v", inv.Args, got.Args)
+		}
+		if got := GoMutationBuild(inv); !slices.Equal(got.Args, inv.Args) {
+			t.Errorf("GoMutationBuild rewrote %v to %v", inv.Args, got.Args)
+		}
+	}
+}
+
 // The wrapper is installed for whatever actually runs it, and both of the
 // gate's invocations do.
 func TestTheGatesInvocationsRunTheWrapper(t *testing.T) {

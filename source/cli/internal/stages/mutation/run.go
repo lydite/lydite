@@ -370,6 +370,12 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 		}
 		*want.into = inv
 	}
+	// Before the backend and the state's fingerprint read them, so the
+	// mutants run, and a resumed run's verdicts are keyed by, the commands
+	// actually executed.
+	if t.lang == runner.Go {
+		t.suite, t.build = runner.GoMutationSuite(t.suite), runner.GoMutationBuild(t.build)
+	}
 
 	suite := t.suite
 	backend, err := backendFor(t.lang, in.Dir, c.Dir, t.build, suite, in.Files,

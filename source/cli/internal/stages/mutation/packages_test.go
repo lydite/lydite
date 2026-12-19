@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +173,31 @@ func TestABaselineWithNoReportStillRunsEveryMutantUnderTheWholeBudget(t *testing
 	}
 	if !strings.Contains(log.String(), "per-package budgets unavailable") {
 		t.Errorf("the log does not say the budgets fell back:\n%s", log.String())
+	}
+}
+
+// A Go component's mutants run its suite without the race detector and stop
+// at their first failing test, and the build check compiles the same thing;
+// the baseline is the declared suite, untouched.
+func TestAGoComponentsMutantsRunWithoutTheRaceDetector(t *testing.T) {
+	in, _ := goFixture(t, true)
+	shape := in.Shape.(*fakeShape)
+	shape.invocation = func(c component.Component, v runner.Variant) (runner.Invocation, error) {
+		r, _ := runner.Lookup(runner.GoTest)
+		inv, _ := r.Build(v, []string{"-race", "./..."})
+		return inv, nil
+	}
+	tgt, stopped, ok := prepareTarget(in, Planned{Component: in.Selected[0]}, nil)
+	if !ok {
+		t.Fatalf("not mutable: %s (%v)", stopped.Kind, stopped.Err)
+	}
+	if got, want := strings.Join(tgt.suite.Args, " "), "test -failfast ./..."; got != want {
+		t.Errorf("suite = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(tgt.build.Args, " "), "build ./..."; got != want {
+		t.Errorf("build = %q, want %q", got, want)
+	}
+	if !slices.Contains(tgt.inv.Args, "-race") {
+		t.Errorf("baseline = %v, want the declared -race kept", tgt.inv.Args)
 	}
 }

@@ -206,7 +206,8 @@ func memoryFits(peak, bound int64) bool { return peak*memoryHeadroom <= bound }
 //
 // The baseline is the *instrumented* variant, which is the slower of the two —
 // Go's -coverpkg=./... recompiles every package per test binary — so three
-// times it is generous against the plain variant a mutant actually runs. What
+// times it is generous against the plain variant a mutant actually runs, which
+// for Go also leaves out the race detector (runner.GoMutationSuite). What
 // it has to separate is a suite that is merely slower under a mutation from
 // one that is not going to finish.
 const budgetFactor = 3
