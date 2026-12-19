@@ -491,7 +491,16 @@ func execute(ctx context.Context, dir string, inv runner.Invocation, timeout tim
 // is named in its row, and a kill needs no explanation.
 func log(opts Options, m Mutant, r Result, started time.Time) Result {
 	out := logOf(opts)
-	_, _ = fmt.Fprintf(out, "%s: %s in %s\n", m, r.Outcome, time.Since(started).Round(time.Millisecond))
+	took := time.Since(started).Round(time.Millisecond)
+	if r.CutShort {
+		// Not its outcome: a mutant the run ended under has none, and its
+		// Unviable is only a placeholder nothing records. Logged as one it
+		// reads as a mutant that would not compile — after however long it had
+		// been running when the deadline or an interrupt arrived.
+		_, _ = fmt.Fprintf(out, "%s: cut short after %s\n", m, took)
+	} else {
+		_, _ = fmt.Fprintf(out, "%s: %s in %s\n", m, r.Outcome, took)
+	}
 	if r.Outcome == Unviable && r.Detail != "" {
 		_, _ = fmt.Fprintln(out, r.Detail)
 	}
