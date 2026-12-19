@@ -267,6 +267,14 @@ cached result for the package they share. Per-mutant cost is **bimodal**, and th
 not how many dependents a package has but whether the repository's slowest suite is among them: 5
 dependents cost 1.67s and 8 cost 76s, of which 73 is one suite.
 
+**A Go mutant runs without the race detector, and stops at its first failing test.** The suite its
+phases run is the plain variant through `runner.GoMutationSuite`: the declared `-race` is dropped and
+`-failfast` added, and the build check (`runner.GoMutationBuild`) drops `-race` too, so it compiles
+what the phases run. The race detector multiplies a suite's time several-fold for a question no
+mutation operator asks. What it costs is a mutant only a race report would have killed, which now
+reads as a survivor: the cautious direction. Only mutation's commands change; `lydite test`, its
+`--no-coverage` path, the flaky gate and its reruns all run the suite as declared.
+
 The narrowing rewrites the package patterns in the component's own argv and leaves every other
 argument alone, so a flag and its separately written value survive. What makes that safe rather
 than merely usually right is that **the narrowed run is never authoritative**: a mutant it fails to
@@ -411,6 +419,30 @@ stopped before the first one: a build, an install or a baseline that never retur
 The **per-mutant** timeout is a different thing, and is a multiple of what this run measured: three
 times the component's own observed baseline, with a 60-second floor for a suite too fast to measure
 and `--timeout` overriding. Without one, `TimedOut` is an outcome nothing can produce.
+
+**A Go mutant's own-package phase is held to its own package's measure, not the whole suite's**
+([ADR 0087](../../docs/adr/0087-a-mutants-own-package-run-is-budgeted-from-its-package-and-runs-without-race.md)).
+The narrowed phase runs one package, whose tests take seconds, so a mutant that loops forever there
+held a worker for three times the *whole* suite (13m35s on this repository's cli component) until
+it was. The baseline's gotestsum JUnit report times every package. Those times are read into the
+recorded baseline as `Baseline.Packages`, keyed by the package's directory relative to the component
+(`./internal/a`, `.` for its own) — the spelling the Go backend names `Staged.Unit` by — joined to the
+report's import paths through `go list`. The narrowed phase then runs under
+`min(max(3 × the package's time, 60s), the whole budget)`. The 60-second floor covers what the
+measurement leaves out: compiling and linking the mutated test binary, a few seconds even for
+`internal/app` against the cache the build check has just warmed.
+
+What keeps the whole budget:
+
+- the build check and the module-wide phase;
+- a package the report gives no time — no tests, or a result read from the test cache, both of which
+  gotestsum writes as `0`;
+- every phase when the report is missing or unreadable, which is a log line and never a failure.
+
+`--timeout` still overrides both. The times are read only when a baseline is measured, before it is
+saved, and never off a report on disk on a hit, so a resumed run judges its mutants under the budgets
+its recorded verdicts were decided under. The cost-projection line still states the whole budget,
+which stays a true ceiling.
 
 **A mutant's suite runs as the leader of a process group of its own, and a timed-out context kills
 the whole group, not only the process the executor started.** A suite is a tree — npx, node, its own
