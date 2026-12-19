@@ -432,7 +432,7 @@ own time rather than the whole suite's. The baseline's gotestsum JUnit report ti
 recorded baseline as `Baseline.Packages`, keyed by the package's directory relative to the component
 (`./internal/a`, `.` for its own) — the spelling the Go backend names `Staged.Unit` by — joined to the
 report's import paths through a `go list -e` of exactly the timed packages. That lookup carries the
-suite's `-tags` and module flags, runs with `GOPROXY=off`, `GOPRIVATE` and `GONOPROXY` set to a pattern no module matches (an emptied one would fall back to a value `go env -w` saved), and `GOVCS=*:off`, so it never fetches. A lookup whose output is still held open after go list exits is treated as failed, since its answer may be partial,, and is bounded at two
+suite's `-tags` and module flags, runs with `GOPROXY=off`, `GOPRIVATE` and `GONOPROXY` set to `#lydite-offline`, a pattern no module path can match (an emptied one would fall back to a value `go env -w` saved), and `GOVCS=*:off`, so it never fetches. A lookup whose output is still held open after go list exits is treated as failed, since its answer may be partial,, and is bounded at two
 minutes. The narrowed phase then runs under
 `min(max(3 × the package's time, 60s), the whole budget)`. The 60-second floor covers what the
 measurement leaves out: compiling and linking the mutated test binary, a few seconds even for

@@ -9,11 +9,14 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/mod/module"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/executil"
@@ -445,7 +448,7 @@ func TestThePackageLookupCarriesTheSuitesFlagsAndStaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(raw)
-	for _, want := range []string{"list -e -tags integration ", "GOPROXY=off GOPRIVATE=lydite.invalid GONOPROXY=lydite.invalid GOVCS=*:off"} {
+	for _, want := range []string{"list -e -race=false -tags integration ", "GOPROXY=off GOPRIVATE=#lydite-offline GONOPROXY=#lydite-offline GOVCS=*:off"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("go list ran as %q, want it to carry %q", got, want)
 		}
@@ -481,5 +484,18 @@ func TestALookupWhoseOutputIsHeldOpenIsAnError(t *testing.T) {
 	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
 	if _, err := goPackageDirs(t.Context(), t.TempDir(), env, nil, []string{"example.com/probe/a"}); err == nil {
 		t.Fatal("a partial answer from a lookup whose output was held open read as complete")
+	}
+}
+
+// The pattern standing in for "no private module" must match no module path
+// prefix at all, its own spelling included as a path.
+func TestTheNoModulePatternMatchesNoModulePath(t *testing.T) {
+	for _, modulePath := range []string{"example.com", "github.com/a/b", "lydite.invalid", "lydite-offline", "golang.org/x/mod"} {
+		if ok, err := path.Match(noModule, modulePath); err != nil || ok {
+			t.Errorf("path.Match(%q, %q) = %v, %v; want no match", noModule, modulePath, ok, err)
+		}
+	}
+	if err := module.CheckPath(noModule); err == nil {
+		t.Errorf("%q is a valid module path, so a module could be named by it", noModule)
 	}
 }

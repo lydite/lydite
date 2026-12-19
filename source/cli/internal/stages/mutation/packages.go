@@ -84,9 +84,9 @@ func importPaths(byImport map[string]time.Duration) []string {
 // GOVCS refuses every version-control fetch as well.
 var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=" + noModule, "GONOPROXY=" + noModule, "GOVCS=*:off"}
 
-// noModule is a module path pattern nothing matches: .invalid is reserved
-// and never resolves.
-const noModule = "lydite.invalid"
+// noModule is a module path pattern nothing matches: '#' is not a character
+// a module path may hold, so no prefix of one can equal it.
+const noModule = "#lydite-offline"
 
 // goPackageDirs maps each of importPaths to its directory relative to dir, as
 // `./a/b` or `.`.
@@ -107,7 +107,9 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	}
 	ctx, cancel := context.WithTimeout(ctx, packageListTimeout)
 	defer cancel()
-	args := append(append([]string{"list", "-e"}, listFlags...), "-f", "{{.ImportPath}}\t{{.Dir}}")
+	// -race=false as the baseline ran, so the lookup selects the files the
+	// timed run built even when GOFLAGS asks for the race detector.
+	args := append(append([]string{"list", "-e", "-race=false"}, listFlags...), "-f", "{{.ImportPath}}\t{{.Dir}}")
 	args = append(args, importPaths...)
 	// Grouped, so the bound kills anything go list started too: a helper
 	// holding its output pipe open would otherwise outlive the deadline and
