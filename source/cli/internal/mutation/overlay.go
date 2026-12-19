@@ -157,8 +157,10 @@ func (w *goWorker) Stage(m Mutant) (Staged, error) {
 	// common outcome in a tested repository; a survivor pays nothing for the
 	// second run, which reads the first's cached result for the package the
 	// two share.
-	if unit, ok := narrow(staged.Phases[0], goPackage(m.Path)); ok {
+	pkg := goPackage(m.Path)
+	if unit, ok := narrow(staged.Phases[0], pkg); ok {
 		staged.Phases = []runner.Invocation{unit, staged.Phases[0]}
+		staged.Unit = pkg
 	}
 	return staged, nil
 }
