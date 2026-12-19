@@ -304,13 +304,15 @@ func TestAResumedRunLeavesTheReportAlone(t *testing.T) {
 	}
 }
 
-func TestUnderAnOverrideNoReportIsClearedOrRead(t *testing.T) {
+// The baseline still writes the report under --timeout, so it is cleared all
+// the same, and only the reading is skipped.
+func TestUnderAnOverrideTheReportIsClearedAndNeverRead(t *testing.T) {
 	in, _ := goFixture(t, true)
 	in.Timeout = time.Minute
 	n := clears(in, nil)
 	runToSummary(t, in)
-	if *n != 0 {
-		t.Errorf("the report was cleared %d time(s) under --timeout, which replaces every budget it derives", *n)
+	if *n != 1 {
+		t.Errorf("the report was cleared %d time(s) under --timeout, want once: the baseline still writes it", *n)
 	}
 	if len(recordedBaseline(t, in).Packages) != 0 {
 		t.Error("per-package times were read under --timeout")
@@ -401,5 +403,52 @@ func TestARunEndedDuringThePackageLookupSavesNoBaseline(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(mutation.StateDir(in.StateDir, in.Selected[0].Name), "baseline.json")); err == nil {
 		t.Error("a baseline whose lookup was cut short was saved")
+	}
+}
+
+// recordingGo puts a go on PATH that appends each `go list` argv, and the
+// environment it ran under, to a file, then runs the real go.
+func recordingGo(t *testing.T) (env []string, record string) {
+	t.Helper()
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go on PATH")
+	}
+	bin := t.TempDir()
+	record = filepath.Join(t.TempDir(), "argv")
+	writeFile(t, bin, "go", "#!/bin/sh\nif [ \"$1\" = list ]; then echo \"$* GOPROXY=$GOPROXY GOPRIVATE=$GOPRIVATE GONOPROXY=$GONOPROXY GOVCS=$GOVCS\" >> '"+record+"'; fi\nexec '"+realGo+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o700); err != nil { // #nosec G302 -- an executable stub inside the test's own temporary directory
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "GOPRIVATE=example.com/*"}, record
+}
+
+// The lookup carries the suite's build-selection flags, runs with every
+// network route closed, and never hands go list a name it would read as a
+// flag.
+func TestThePackageLookupCarriesTheSuitesFlagsAndStaysOffline(t *testing.T) {
+	env, record := recordingGo(t)
+	dir := t.TempDir()
+	writeFile(t, dir, "go.mod", "module example.com/probe\n\ngo 1.24\n")
+	writeFile(t, dir, "plain/plain.go", "package plain\n")
+	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{
+		"example.com/probe/plain": "0.5",
+		"-toolexec=evil":          "0.5",
+	}))
+	if _, err := packageTimes(t.Context(), dir, env, []string{"-tags", "integration"}, "junit.xml"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(record) // #nosec G304 -- the test's own temporary file
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	for _, want := range []string{"list -e -tags integration ", "GOPROXY=off GOPRIVATE= GONOPROXY= GOVCS=*:off"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("go list ran as %q, want it to carry %q", got, want)
+		}
+	}
+	if strings.Contains(got, "-toolexec") {
+		t.Errorf("go list was handed a suite name that reads as a flag: %q", got)
 	}
 }

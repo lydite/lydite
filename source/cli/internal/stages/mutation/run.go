@@ -422,17 +422,22 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 //
 // Only a baseline about to be measured clears it, because only that baseline
 // rewrites it: a resumed run reads its times back from the state and leaves
-// the report a previous run wrote alone. Nor is it cleared or read under
-// --timeout, which replaces every budget the times would derive. The times
+// the report a previous run wrote alone. Under --timeout, which replaces
+// every budget the times would derive, it is cleared all the same — the
+// baseline still writes it, and a path cleared first is one nothing left
+// behind there redirects — but never read. The times
 // only shorten a budget, so a report that cannot be cleared costs the run
 // nothing but them: it is said in the log and never read, since what is left
 // there is a previous run's.
 func clearTimingReport(in RunMutantsIn, t target, log io.Writer) string {
-	if t.lang != runner.Go || t.inv.JUnitReport == "" || in.Timeout > 0 {
+	if t.lang != runner.Go || t.inv.JUnitReport == "" {
 		return ""
 	}
 	if err := in.Lifecycle.ClearReport(t.dir, t.inv.JUnitReport); err != nil {
 		_, _ = fmt.Fprintf(log, "per-package budgets unavailable, every phase is held to the whole suite's: %v\n", err)
+		return ""
+	}
+	if in.Timeout > 0 {
 		return ""
 	}
 	return t.inv.JUnitReport

@@ -41,8 +41,8 @@ saved, and a resumed run reads them back from the state. Re-deriving them from a
 would let a resumed run judge its mutants under a budget other than the one its recorded verdicts
 were decided under.
 
-The cost-projection line is unchanged, and `lydite mutation merge` reads it back by its exact
-wording. It states the whole-suite budget per mutant. Each command a mutant runs (the build and each
+`lydite mutation merge` reads the cost-projection line back by its exact wording, so its format
+does not move with the budgets. It states the whole-suite budget per mutant. Each command a mutant runs (the build and each
 phase) has a timer of its own, so the figure is a projection, not a strict ceiling.
 
 ### A mutant's suite, build check and baseline run with `-race=false`, and the suite with `-failfast`

@@ -846,6 +846,8 @@ func TestAMutantsSuiteRunsWithoutTheRaceDetectorAndStopsAtItsFirstFailure(t *tes
 		{[]string{"-failfast=false", "./..."}, "go test -failfast -race=false ./..."},
 		// Everything after -args is the test binary's, -race included.
 		{[]string{"-race", "./...", "-args", "-race", "-v"}, "go test -failfast -race=false ./... -args -race -v"},
+		// A flag's value spelled -args is that value, not the separator.
+		{[]string{"./...", "-run", "-args", "-race"}, "go test -failfast -race=false ./... -run -args"},
 	} {
 		got := line(GoMutationSuite(argv(t, GoTest, Plain, tc.args...)))
 		if got != tc.want {

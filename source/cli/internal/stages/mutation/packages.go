@@ -2,6 +2,7 @@ package mutationstages
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -42,7 +43,7 @@ func packageTimes(ctx context.Context, dir string, env, listFlags []string, repo
 	if len(byImport) == 0 {
 		return nil, nil
 	}
-	dirs, err := goPackageDirs(ctx, dir, env, listFlags, slices.Sorted(maps.Keys(byImport)))
+	dirs, err := goPackageDirs(ctx, dir, env, listFlags, importPaths(byImport))
 	if err != nil {
 		return nil, err
 	}
@@ -61,13 +62,32 @@ func packageTimes(ctx context.Context, dir string, env, listFlags []string, repo
 	return out, nil
 }
 
+// importPaths is the report's suite names that can be import paths, sorted.
+// A name starting with a dash cannot be one, and on go list's command line it
+// would be read as a flag, so it is left out.
+func importPaths(byImport map[string]time.Duration) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(byImport)) {
+		if !strings.HasPrefix(name, "-") {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// lookupEnv keeps the lookup off the network entirely: GOPROXY=off refuses
+// the module proxy, but a module GOPRIVATE or GONOPROXY names bypasses the
+// proxy and is fetched straight from its repository, so both are emptied and
+// GOVCS refuses every version-control fetch as well.
+var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=", "GONOPROXY=", "GOVCS=*:off"}
+
 // goPackageDirs maps each of importPaths to its directory relative to dir, as
 // `./a/b` or `.`.
 //
 // The lookup never fetches anything: every package it is asked about is one
 // the baseline just built, so its module is already in the cache, and with
-// GOPROXY=off a package that somehow is not answers an error instead of a
-// request to the module proxy. -e keeps a package go list cannot load in the
+// lookupEnv a package that somehow is not answers an error instead of a
+// request to anywhere. -e keeps a package go list cannot load in the
 // answer with its directory.
 func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths []string) (map[string]string, error) {
 	// Absolute, because go list reports every directory absolutely and a
@@ -82,12 +102,16 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	defer cancel()
 	args := append(append([]string{"list", "-e"}, listFlags...), "-f", "{{.ImportPath}}\t{{.Dir}}")
 	args = append(args, importPaths...)
-	res := executil.RunQuietEnv(ctx, dir, append(slices.Clone(env), "GOPROXY=off"), "go", args...)
+	// Grouped, so the bound kills anything go list started too: a helper
+	// holding its output pipe open would otherwise outlive the deadline and
+	// hold the component with it.
+	var output bytes.Buffer
+	res := executil.RunOutputBounded(ctx, dir, append(slices.Clone(env), lookupEnv...), &output, 0, "go", args...)
 	if !res.Ok() {
-		return nil, fmt.Errorf("go list: %v: %s", res.Err, strings.TrimSpace(res.Stderr))
+		return nil, fmt.Errorf("go list: %v: %s", res.Err, strings.TrimSpace(output.String()))
 	}
 	out := map[string]string{}
-	lines := bufio.NewScanner(strings.NewReader(res.Output))
+	lines := bufio.NewScanner(&output)
 	for lines.Scan() {
 		importPath, pkgDir, _ := strings.Cut(lines.Text(), "\t")
 		if unit, ok := unitOf(root, pkgDir); ok {

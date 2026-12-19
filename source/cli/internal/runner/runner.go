@@ -640,10 +640,23 @@ var mutationFlags = map[string]bool{"race": true, "failfast": true}
 
 // splitTestBinaryArgs splits a `go test` argv at -args, after which every
 // argument is the test binary's own and none is a flag of `go test`.
+//
+// The scan pairs each flag with a separately passed value as it goes, the way
+// dropFlags does, because `-run -args` passes `-args` as -run's pattern: a
+// scan that took that value for the separator would leave every flag after it
+// on the test binary's side, out of reach of the rewrite.
 func splitTestBinaryArgs(args []string) (flags, binary []string) {
-	for i, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if a == "-args" || a == "--args" {
 			return args[:i], args[i:]
+		}
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		name, _, inline := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !inline && goTestValueFlags[name] {
+			i++
 		}
 	}
 	return args, nil

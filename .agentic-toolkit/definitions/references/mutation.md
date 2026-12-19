@@ -432,7 +432,7 @@ own time rather than the whole suite's. The baseline's gotestsum JUnit report ti
 recorded baseline as `Baseline.Packages`, keyed by the package's directory relative to the component
 (`./internal/a`, `.` for its own) — the spelling the Go backend names `Staged.Unit` by — joined to the
 report's import paths through a `go list -e` of exactly the timed packages. That lookup carries the
-suite's `-tags` and module flags, runs with `GOPROXY=off` so it never fetches, and is bounded at two
+suite's `-tags` and module flags, runs with `GOPROXY=off`, `GOPRIVATE` and `GONOPROXY` emptied and `GOVCS=*:off` so it never fetches, and is bounded at two
 minutes. The narrowed phase then runs under
 `min(max(3 × the package's time, 60s), the whole budget)`. The 60-second floor covers what the
 measurement leaves out: compiling and linking the mutated test binary, a few seconds even for
@@ -445,7 +445,7 @@ What keeps the whole budget:
   gotestsum writes as `0`;
 - every phase when the report is missing or unreadable, which is a log line and never a failure.
 
-`--timeout` overrides both, and under it the report is neither cleared nor read. The report is
+`--timeout` overrides both. Under it the report is still cleared, because the baseline still writes it, but it is never read. The report is
 cleared and read only when a baseline is measured, before that baseline is saved. A run the deadline
 or an interrupt ends during the lookup is reported as an interrupted baseline and saves nothing. A
 resumed run therefore reads its times back from the state, judges its mutants under the budgets its
