@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,8 +15,10 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	reportflow "lydite/lydite/internal/flows/report"
+	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/reportbundle"
 	reportstages "lydite/lydite/internal/stages/report"
 	"lydite/lydite/internal/ui"
@@ -74,6 +78,8 @@ func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions)
 		Reports:     reports,
 		Out:         out,
 		At:          time.Now().UTC(),
+		Repository:  reportRepository(ctx, opt.dir),
+		Head:        reportHead(),
 		Bundle:      reportbundle.Bundle(),
 		Reader:      reportRunReader{},
 		Diagnostics: stderr,
@@ -147,4 +153,33 @@ func historyValue(b reportstages.Branch) string {
 	default:
 		return string(b.State)
 	}
+}
+
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/]+@)?github\.com/)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
+
+// reportRepository is the GitHub repository as owner/name: GITHUB_REPOSITORY
+// when set, else the origin remote of dir. A remote on any host but github.com
+// resolves to nothing, because the page builds github.com links.
+func reportRepository(ctx context.Context, dir string) string {
+	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" {
+		return r
+	}
+	r := executil.RunQuiet(ctx, dir, "git", "remote", "get-url", "origin")
+	if !r.Ok() {
+		return ""
+	}
+	if m := githubRemote.FindStringSubmatch(strings.TrimSpace(r.Output)); m != nil {
+		return m[1] + "/" + m[2]
+	}
+	return ""
+}
+
+// reportHead is the pull request's head commit read from the event payload,
+// empty when the run is not a pull request's.
+func reportHead() string {
+	ref, err := forge.LoadPullRequestRef(os.Getenv("GITHUB_EVENT_PATH"))
+	if err != nil {
+		return ""
+	}
+	return ref.SHA
 }

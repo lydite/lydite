@@ -105,8 +105,11 @@ type Report struct {
 	At time.Time `json:"at"`
 	// Branch is the branch the run was on, and Base the one whose history the
 	// page reads by default.
-	Branch    string                  `json:"branch,omitempty"`
-	Base      string                  `json:"base,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Base   string `json:"base,omitempty"`
+	// Commit is the checked-out HEAD. On a pull_request run that is the
+	// synthetic merge commit, which exists on no branch, so a link to a
+	// file at it does not resolve there.
 	Commit    string                  `json:"commit,omitempty"`
 	Bundle    ReportBundle            `json:"bundle"`
 	Documents ReportDocuments         `json:"documents"`
@@ -126,6 +129,10 @@ type InlineFailure struct {
 
 // InlineRun is the run an inlined report is written from.
 type InlineRun struct {
+	// Commit is the checked-out HEAD, the synthetic merge commit on a
+	// pull_request run. A link to one of the run's files uses Inline.Head,
+	// else Commit when the checkout is not a pull-request merge; with
+	// neither the file is shown as text.
 	Commit       string        `json:"commit,omitempty"`
 	Documents    []RunDocument `json:"documents,omitempty"`
 	Measurements *Measurements `json:"measurements,omitempty"`
@@ -152,7 +159,13 @@ type Inline struct {
 	// At is the time everything inlined was read.
 	At time.Time `json:"at"`
 	// Branch is the base branch whose history a widget reads by default.
-	Branch   string                  `json:"branch,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	// Repository is the GitHub repository as owner/name, absent when it
+	// cannot be resolved to one on github.com.
+	Repository string `json:"repository,omitempty"`
+	// Head is the pull request's head commit, absent outside a pull request
+	// run.
+	Head     string                  `json:"head,omitempty"`
 	Run      *InlineRun              `json:"run,omitempty"`
 	Branches map[string]InlineBranch `json:"branches,omitempty"`
 	// Comparison is the run's base commit and whether Branch's history

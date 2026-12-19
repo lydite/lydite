@@ -410,3 +410,22 @@ func TestCommentEndAndBogusEndAnswerTheOffsetPastTheirClose(t *testing.T) {
 		t.Errorf("bogusEnd = %d, want the document's length", got)
 	}
 }
+
+func TestRenderInlinesRepositoryAndHead(t *testing.T) {
+	out, err := Render(context.Background(), RenderIn{Bundle: []byte("<script></script>"), Repository: "o/n", Head: "abc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"repository":"o/n"`, `"head":"abc"`} {
+		if !strings.Contains(string(out.Page), want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	bare, err := Render(context.Background(), RenderIn{Bundle: []byte("<script></script>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(bare.Page), `"repository"`) || strings.Contains(string(bare.Page), `"head"`) {
+		t.Error("an unknown repository and head are inlined")
+	}
+}

@@ -244,3 +244,55 @@ func TestReportRunReaderReEncodesTheMeasurementAndMutantDocuments(t *testing.T) 
 		}
 	}
 }
+
+func TestReportRepositoryResolvesTheOrigin(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "")
+	for remote, want := range map[string]string{
+		"git@github.com:o/n.git":         "o/n",
+		"git@github.com:o/n":             "o/n",
+		"https://github.com/o/n.git":     "o/n",
+		"https://github.com/o/n":         "o/n",
+		"git@gitlab.com:o/n.git":         "",
+		"https://example.com/o/n.git":    "",
+		"https://github.com.evil.io/o/n": "",
+	} {
+		dir := reportCheckout(t, "m")
+		gitIn(t, dir, "remote", "add", "origin", remote)
+		if got := reportRepository(context.Background(), dir); got != want {
+			t.Errorf("origin %q resolved %q, want %q", remote, got, want)
+		}
+	}
+	if got := reportRepository(context.Background(), reportCheckout(t, "m")); got != "" {
+		t.Errorf("no origin resolved %q", got)
+	}
+}
+
+func TestReportRepositoryPrefersTheEnvironment(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "env/repo")
+	dir := reportCheckout(t, "m")
+	gitIn(t, dir, "remote", "add", "origin", "git@github.com:o/n.git")
+	if got := reportRepository(context.Background(), dir); got != "env/repo" {
+		t.Fatalf("resolved %q, want env/repo", got)
+	}
+}
+
+func TestReportHeadIsThePullRequestHeadOnly(t *testing.T) {
+	dir := t.TempDir()
+	pr := filepath.Join(dir, "pr.json")
+	write(t, dir, "pr.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
+	push := filepath.Join(dir, "push.json")
+	write(t, dir, "push.json", `{"ref":"refs/heads/main","after":"def456"}`)
+	t.Setenv("GITHUB_SHA", "merge999")
+	t.Setenv("GITHUB_EVENT_PATH", pr)
+	if got := reportHead(); got != "abc123" {
+		t.Errorf("pull request head = %q", got)
+	}
+	t.Setenv("GITHUB_EVENT_PATH", push)
+	if got := reportHead(); got != "" {
+		t.Errorf("push head = %q, want none", got)
+	}
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	if got := reportHead(); got != "" {
+		t.Errorf("no event head = %q, want none", got)
+	}
+}
