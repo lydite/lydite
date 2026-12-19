@@ -14,8 +14,11 @@
 #           `workflow_run`, in the gt-bot environment that holds the App key,
 #           and never executes the pull request's code.
 #
-# A head that already is a valid rebuild commit uploads nothing, so the App's own
-# push does not start a second full build.
+# Every head is built, the App's own rebuild commits included: whether a head is
+# one the App wrote cannot be established from the branch (an author and a subject
+# are whatever their pusher chose), and a build skipped on that say-so would leave
+# a hand-edited bundle in place. The commit workflow pushes only when the built
+# bytes differ from the committed ones.
 name: web bundle rebuild
 
 on:
@@ -42,30 +45,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          fetch-depth: 2
-
-      # A rebuild commit is the App's single commit confined to the two
-      # generated files, whose recorded digests match the tree it sits in. Only
-      # that is skipped; a head that merely carries the subject is built.
-      - name: recognise an up-to-date rebuild commit
-        id: pre
-        run: |
-          set -euo pipefail
-          skip=false
-          if [[ "$(git log -1 --format=%s)" == "chore(web): rebuild the dashboard bundle" ]] \
-            && [[ "$(git diff --no-renames --name-only HEAD^ HEAD | sort | tr '\n' ' ')" == "source/web/bundle.sha256 source/web/report/dist/index.html " ]] \
-            && bash source/web/scripts/bundle-hash.sh --check >/dev/null 2>&1; then
-            skip=true
-          fi
-          echo "skip=${skip}" >>"$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.pre.outputs.skip != 'true'
         with:
           node-version: "24"
 
       - name: build the bundle
-        if: steps.pre.outputs.skip != 'true'
         working-directory: source/web
         run: |
           set -euo pipefail
@@ -75,7 +60,6 @@ jobs:
 
       # The guard's own limits, applied before the file is staged and uploaded.
       - name: stage the one file the bundle is
-        if: steps.pre.outputs.skip != 'true'
         run: |
           set -euo pipefail
           src=source/web/report/dist/index.html
@@ -93,7 +77,6 @@ jobs:
       # Not named lydite-reports-*: publish folds every artifact matching that
       # glob into the repository's verdict.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.pre.outputs.skip != 'true'
         with:
           name: web-bundle-dist
           path: out/index.html

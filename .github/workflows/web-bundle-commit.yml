@@ -76,45 +76,65 @@ jobs:
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          # A build that found the head an up-to-date rebuild uploads nothing.
-          count="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "web-bundle-dist")] | length')"
-          if [[ "$count" != "1" ]]; then
-            echo "::notice::the build uploaded no bundle for this head; nothing to commit"
+          # The artifact is read from the run's listing, never fetched until its
+          # compressed size is known to be within the bundle limit.
+          artifact="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "web-bundle-dist")]')"
+          if [[ "$(jq length <<<"$artifact")" != "1" ]]; then
+            echo "::notice::the build uploaded no single web-bundle-dist artifact; nothing to commit"
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             exit 0
+          fi
+          if ! jq -e '.[0] | .expired == false and .size_in_bytes <= 1048576' <<<"$artifact" >/dev/null; then
+            echo "::error::the web-bundle-dist artifact is expired or over 1 MiB compressed"
+            exit 1
           fi
           {
             echo "proceed=true"
             echo "number=${number}"
             echo "branch=$(jq -r .head.ref <<<"$pr")"
+            echo "artifact_id=$(jq -r '.[0].id' <<<"$artifact")"
           } >>"$GITHUB_OUTPUT"
 
-      - name: download the built bundle
+      # Fetched as the raw archive and read here, never extracted by an action:
+      # the archive's own listing is checked, and the one accepted entry is read
+      # with a byte bound, before anything reaches the disk.
+      - name: read the built bundle out of its archive
         if: steps.pr.outputs.proceed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-bundle-dist
-          path: built
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-
-      - name: refuse anything but one regular index.html within the size limit
-        if: steps.pr.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARTIFACT_ID: ${{ steps.pr.outputs.artifact_id }}
         run: |
           set -euo pipefail
+          gh api "repos/${REPO}/actions/artifacts/${ARTIFACT_ID}/zip" >artifact.zip
+          mkdir built
           token="$(openssl rand -hex 16)"
           echo "::stop-commands::${token}"
-          listing="$(find built -mindepth 1 -printf '%y %P\n')"
-          ok=true
-          [[ "$listing" == "f index.html" ]] || ok=false
-          if [[ "$ok" == true ]] && (( $(stat -c %s built/index.html) > 1048576 )); then ok=false; fi
-          if [[ "$ok" != true ]]; then
-            echo "the artifact is not exactly one regular index.html of at most 1 MiB:"
-            printf '%s\n' "$listing"
-          fi
+          rc=0
+          python3 -I - <<'PY' || rc=$?
+          import sys, zipfile
+          limit = 1048576
+          with zipfile.ZipFile("artifact.zip") as z:
+              infos = z.infolist()
+              if [i.filename for i in infos] != ["index.html"]:
+                  print("the artifact is not exactly one entry named index.html:", [i.filename for i in infos])
+                  sys.exit(1)
+              info = infos[0]
+              if info.is_dir() or info.file_size > limit:
+                  print("index.html is a directory or over 1 MiB")
+                  sys.exit(1)
+              with z.open(info) as src:
+                  data = src.read(limit + 1)
+              if len(data) > limit:
+                  print("index.html expands past 1 MiB")
+                  sys.exit(1)
+              with open("built/index.html", "xb") as out:
+                  out.write(data)
+          PY
           echo "::${token}::"
-          if [[ "$ok" != true ]]; then
-            echo "::error::the artifact is not exactly one regular index.html of at most 1 MiB"
+          rm -f artifact.zip
+          if [[ "$rc" != 0 ]]; then
+            echo "::error::the artifact is not one index.html of at most 1 MiB (output above)"
             exit 1
           fi
 
@@ -151,12 +171,11 @@ jobs:
               exit 0
             fi
           done <../changed.z
-          # The pull request's merge tree is what the guard checks. When main has
-          # changed the workspace since this branch left it, the digests recorded
-          # here would not be the merge tree's: the rebuild waits for the branch
-          # to take main in, which starts a build of its own.
-          if ! git diff --no-renames --quiet "$base" origin/main -- source/web; then
-            echo "::notice::main changed source/web since this branch left it; the rebuild waits for the branch to take main in"
+          # A build that did not come out byte for byte the same twice would
+          # chase itself with pushes. Two rebuild commits in a row at the tip
+          # end it; a head someone else wrote is rebuilt again.
+          if [[ "$(git log -2 --format=%s | sort -u)" == "chore(web): rebuild the dashboard bundle" ]]; then
+            echo "::warning::the last two commits are rebuild commits and the build still differs; not pushing another"
             echo "go=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -194,56 +213,80 @@ jobs:
             exit "$rc"
           fi
 
-      - name: nothing to push when the bundle already matches
-        id: changed
-        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
-        working-directory: branch
-        run: |
-          set -euo pipefail
-          if [[ -z "$(git status --porcelain -- source/web)" ]]; then
-            echo "::notice::the committed bundle already matches the build"
-            echo "push=false" >>"$GITHUB_OUTPUT"
-          else
-            echo "push=true" >>"$GITHUB_OUTPUT"
-          fi
-
-      # Minted only now, for the push alone: contents write and nothing else.
+      # Minted only now, each for one act and nothing more: a leased push needs
+      # contents write; taking main into the branch needs that and pull requests
+      # write.
       - name: mint a push token from the GitHub App
-        id: app-token
-        if: steps.changed.outputs.push == 'true'
+        id: push-token
+        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: write
 
-      - name: push the rebuild to the branch
-        if: steps.changed.outputs.push == 'true'
+      - name: mint a branch-update token from the GitHub App
+        id: update-token
+        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The base is read again at the last moment, and the pull request after the
+      # commit exists, so the window between the final read and the push is the
+      # API round trip. GitHub offers no way to make that push conditional on the
+      # pull request's state, so that window remains; the lease holds the branch
+      # to the validated head, and a branch whose pull request was closed in it
+      # carries one extra commit that touches nothing but the two generated files.
+      #
+      # When main changed source/web since the branch left it, the digests
+      # recorded here would not be the merge tree's, so the branch takes main in
+      # instead; that merge starts a build of its own, which comes back here.
+      - name: push the rebuild, or take main into the branch
+        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
         working-directory: branch
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          PUSH_TOKEN: ${{ steps.push-token.outputs.token }}
+          UPDATE_TOKEN: ${{ steps.update-token.outputs.token }}
+          APP_SLUG: ${{ steps.push-token.outputs.app-slug }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ steps.pr.outputs.number }}
           BRANCH: ${{ steps.pr.outputs.branch }}
           VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          # The pull request is read again at the last moment: a branch closed
-          # or retargeted since the first read is left alone.
-          gh api "repos/${REPO}/pulls/${NUMBER}" | jq -e --arg sha "$VALIDATED_SHA" '
-            .state == "open" and .base.ref == "main" and .head.sha == $sha' >/dev/null || {
-            echo "::notice::the pull request moved since it was validated; nothing pushed"
-            exit 0
+          open_at_head() {
+            GH_TOKEN="$PUSH_TOKEN" gh api "repos/${REPO}/pulls/${NUMBER}" | jq -e --arg sha "$VALIDATED_SHA" '
+              .state == "open" and .base.ref == "main" and .head.sha == $sha' >/dev/null
           }
-          id="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
+          open_at_head || { echo "::notice::the pull request moved since it was validated; nothing pushed"; exit 0; }
+
+          git fetch --no-tags origin main
+          base="$(git merge-base origin/main HEAD)"
+          if ! git diff --no-renames --quiet "$base" origin/main -- source/web; then
+            echo "::notice::main changed source/web since this branch left it; taking main into the branch"
+            GH_TOKEN="$UPDATE_TOKEN" gh api -X PUT "repos/${REPO}/pulls/${NUMBER}/update-branch" \
+              -f expected_head_sha="$VALIDATED_SHA" --silent
+            exit 0
+          fi
+
+          if [[ -z "$(git status --porcelain -- source/web)" ]]; then
+            echo "::notice::the committed bundle already matches the build"
+            exit 0
+          fi
+          id="$(GH_TOKEN="$PUSH_TOKEN" gh api "users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git add source/web/bundle.sha256 source/web/report/dist/index.html
           git commit -m "chore(web): rebuild the dashboard bundle"
+
+          open_at_head || { echo "::notice::the pull request moved since it was validated; nothing pushed"; exit 0; }
           # The lease names the head that was validated: a branch that was reset,
           # advanced or deleted since is refused, never recreated or rewound.
-          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          auth="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           echo "::add-mask::${auth}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
             push --force-with-lease="refs/heads/${BRANCH}:${VALIDATED_SHA}" \
