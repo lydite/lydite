@@ -1,5 +1,7 @@
 # The Report bundle is embedded as a committed copy
 
+> **Superseded by [ADR 0089](0089-the-report-bundle-is-built-in-the-release-and-a-placeholder-is-committed.md).** The bundle is built in the release and a placeholder is committed.
+
 `lydite report` writes a page built from the Report app in `source/web/report`, a Vite and React
 project. The page is the built bundle with the run's data inlined, so the binary has to carry the
 bundle. [ADR 0010](0010-repo-topology.md) fixes that `go build` needs no Node, and a binary built

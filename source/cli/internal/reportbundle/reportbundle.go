@@ -1,10 +1,10 @@
 // Package reportbundle embeds the single-file Report page `lydite report`
 // serves, so building the binary needs no Node.
 //
-// index.html is a committed copy of source/web/report/dist/index.html, written
-// by source/web/scripts/bundle-hash.sh --write. The package test fails when the
-// copy, the digest recorded in source/web/bundle.sha256 or the size cap
-// disagree.
+// index.html in this directory is a small placeholder page, so a plain
+// `go build` or `go test` works on a fresh clone. The release build replaces it
+// with source/web/report/dist/index.html before compiling, so a release binary
+// carries the real dashboard and any other build carries the placeholder.
 package reportbundle
 
 import _ "embed"
