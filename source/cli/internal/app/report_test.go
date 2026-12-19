@@ -66,7 +66,6 @@ func TestReportWritesThePageAndItsDescription(t *testing.T) {
 	write(t, filepath.Dir(event), "event.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
 	t.Setenv("GITHUB_SERVER_URL", "")
 	t.Setenv("GITHUB_REPOSITORY", "owner/name")
-	t.Setenv("GITHUB_WORKSPACE", "")
 	t.Setenv("GITHUB_EVENT_PATH", event)
 	run := executeCmd(context.Background(), newReportCmd(), "report", "--dir", dir)
 	if run.Code != 0 {
@@ -254,8 +253,17 @@ func TestReportRunReaderReEncodesTheMeasurementAndMutantDocuments(t *testing.T) 
 	}
 }
 
-func TestReportRepositoryResolvesTheOrigin(t *testing.T) {
+// reportPullRequestEvent is an event payload for a pull request whose head is abc123.
+func reportPullRequestEvent(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, "event.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
+	return filepath.Join(dir, "event.json")
+}
+
+func TestReportSourceResolvesTheOriginOutsideActions(t *testing.T) {
 	t.Setenv("GITHUB_REPOSITORY", "")
+	t.Setenv("GITHUB_EVENT_PATH", reportPullRequestEvent(t))
 	for remote, want := range map[string]string{
 		"git@github.com:o/n.git":                    "o/n",
 		"git@github.com:o/n":                        "o/n",
@@ -273,26 +281,56 @@ func TestReportRepositoryResolvesTheOrigin(t *testing.T) {
 	} {
 		dir := reportCheckout(t, "m")
 		gitIn(t, dir, "remote", "add", "origin", remote)
-		if got := reportRepository(context.Background(), dir); got != want {
-			t.Errorf("origin %q resolved %q, want %q", remote, got, want)
+		if repository, head := reportSource(context.Background(), dir); repository != want || head != "" {
+			t.Errorf("origin %q resolved %q head %q, want %q and no head", remote, repository, head, want)
 		}
 	}
-	if got := reportRepository(context.Background(), reportCheckout(t, "m")); got != "" {
-		t.Errorf("no origin resolved %q", got)
+	if repository, head := reportSource(context.Background(), reportCheckout(t, "m")); repository != "" || head != "" {
+		t.Errorf("no origin resolved %q head %q", repository, head)
 	}
 }
 
-func TestReportRepositoryPrefersTheEnvironment(t *testing.T) {
-	t.Setenv("GITHUB_REPOSITORY", "env/repo")
-	t.Setenv("GITHUB_WORKSPACE", "")
-	dir := reportCheckout(t, "m")
-	gitIn(t, dir, "remote", "add", "origin", "git@github.com:o/n.git")
-	if got := reportRepository(context.Background(), dir); got != "env/repo" {
-		t.Fatalf("resolved %q, want env/repo", got)
+func TestReportSourceTakesTheEventOnlyForTheEventsOwnRepository(t *testing.T) {
+	t.Setenv("GITHUB_SERVER_URL", "")
+	t.Setenv("GITHUB_EVENT_PATH", reportPullRequestEvent(t))
+	for name, c := range map[string]struct {
+		env, origin      string
+		subdir           bool
+		workspace        bool
+		repository, head string
+	}{
+		"origin names the event's repository in another case": {env: "workflow/own", origin: "git@github.com:Workflow/Own.git", subdir: true, repository: "workflow/own", head: "abc123"},
+		"no origin":                           {env: "workflow/own", repository: "workflow/own", head: "abc123"},
+		"origin names another repository":     {env: "workflow/own", origin: "https://github.com/other/library.git", repository: "other/library"},
+		"another repository at the workspace": {env: "workflow/own", origin: "https://github.com/other/library.git", workspace: true, repository: "other/library"},
+		"origin off github.com":               {env: "workflow/own", origin: "git@gitlab.com:other/library.git", repository: "workflow/own", head: "abc123"},
+		"no GITHUB_REPOSITORY":                {origin: "git@github.com:other/library.git", repository: "other/library"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GITHUB_REPOSITORY", c.env)
+			dir := reportCheckout(t, "m")
+			t.Setenv("GITHUB_WORKSPACE", "")
+			if c.workspace {
+				t.Setenv("GITHUB_WORKSPACE", dir)
+			}
+			if c.origin != "" {
+				gitIn(t, dir, "remote", "add", "origin", c.origin)
+			}
+			if c.subdir {
+				dir = filepath.Join(dir, "sub")
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if repository, head := reportSource(context.Background(), dir); repository != c.repository || head != c.head {
+				t.Errorf("resolved %q head %q, want %q head %q", repository, head, c.repository, c.head)
+			}
+		})
 	}
 }
 
-func TestReportRepositoryEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
+func TestReportSourceEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
+	t.Setenv("GITHUB_EVENT_PATH", "")
 	for _, c := range []struct{ server, repo, want string }{
 		{"https://ghe.corp", "team/app", ""},
 		{"", "noslash", ""},
@@ -310,63 +348,29 @@ func TestReportRepositoryEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
 	} {
 		t.Setenv("GITHUB_SERVER_URL", c.server)
 		t.Setenv("GITHUB_REPOSITORY", c.repo)
-		t.Setenv("GITHUB_WORKSPACE", "")
-		dir := reportCheckout(t, "m")
-		gitIn(t, dir, "remote", "add", "origin", "git@github.com:o/n.git")
-		if got := reportRepository(context.Background(), dir); got != c.want {
+		if got, _ := reportSource(context.Background(), reportCheckout(t, "m")); got != c.want {
 			t.Errorf("server %q repository %q resolved %q, want %q", c.server, c.repo, got, c.want)
 		}
 	}
 }
 
-// A job that checks a second repository out beside its own and reports on it
-// names that checkout's repository, not the workflow's, and no pull request head.
-func TestReportOnAnotherCheckoutThanTheWorkspaceIgnoresTheEvent(t *testing.T) {
-	workspace := reportCheckout(t, "m")
-	gitIn(t, workspace, "remote", "add", "origin", "git@github.com:workflow/own.git")
-	library := reportCheckout(t, "m")
-	gitIn(t, library, "remote", "add", "origin", "https://github.com/other/library.git")
-	write(t, workspace, "event.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
+func TestReportSourceHeadIsThePullRequestHeadOnly(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	push := filepath.Join(t.TempDir(), "push.json")
+	write(t, filepath.Dir(push), "push.json", `{"ref":"refs/heads/main","after":"def456"}`)
 	t.Setenv("GITHUB_SERVER_URL", "")
-	t.Setenv("GITHUB_REPOSITORY", "workflow/own")
-	t.Setenv("GITHUB_EVENT_PATH", filepath.Join(workspace, "event.json"))
-	t.Setenv("GITHUB_WORKSPACE", workspace)
-
-	if run := executeCmd(context.Background(), newReportCmd(), "report", "--dir", library); run.Code != 0 {
-		t.Fatalf("exit %d: %v\n%s", run.Code, run.Err, run.Stderr)
-	}
-	data := pageData(t, filepath.Join(library, ".lydite-reports", reportstages.PageName))
-	if data.Repository != "other/library" || data.Head != "" {
-		t.Errorf("repository %q head %q, want other/library and no head", data.Repository, data.Head)
-	}
-
-	if run := executeCmd(context.Background(), newReportCmd(), "report", "--dir", workspace); run.Code != 0 {
-		t.Fatalf("exit %d: %v\n%s", run.Code, run.Err, run.Stderr)
-	}
-	data = pageData(t, filepath.Join(workspace, ".lydite-reports", reportstages.PageName))
-	if data.Repository != "workflow/own" || data.Head != "abc123" {
-		t.Errorf("repository %q head %q, want workflow/own and abc123", data.Repository, data.Head)
-	}
-}
-
-func TestReportHeadIsThePullRequestHeadOnly(t *testing.T) {
-	dir := t.TempDir()
-	pr := filepath.Join(dir, "pr.json")
-	write(t, dir, "pr.json", `{"number":3,"pull_request":{"number":3,"head":{"sha":"abc123"}}}`)
-	push := filepath.Join(dir, "push.json")
-	write(t, dir, "push.json", `{"ref":"refs/heads/main","after":"def456"}`)
+	t.Setenv("GITHUB_REPOSITORY", "owner/name")
 	t.Setenv("GITHUB_SHA", "merge999")
-	t.Setenv("GITHUB_WORKSPACE", "")
-	t.Setenv("GITHUB_EVENT_PATH", pr)
-	if got := reportHead(context.Background(), dir); got != "abc123" {
-		t.Errorf("pull request head = %q", got)
+	t.Setenv("GITHUB_EVENT_PATH", reportPullRequestEvent(t))
+	if _, head := reportSource(context.Background(), dir); head != "abc123" {
+		t.Errorf("pull request head = %q", head)
 	}
 	t.Setenv("GITHUB_EVENT_PATH", push)
-	if got := reportHead(context.Background(), dir); got != "" {
-		t.Errorf("push head = %q, want none", got)
+	if _, head := reportSource(context.Background(), dir); head != "" {
+		t.Errorf("push head = %q, want none", head)
 	}
 	t.Setenv("GITHUB_EVENT_PATH", "")
-	if got := reportHead(context.Background(), dir); got != "" {
-		t.Errorf("no event head = %q, want none", got)
+	if _, head := reportSource(context.Background(), dir); head != "" {
+		t.Errorf("no event head = %q, want none", head)
 	}
 }

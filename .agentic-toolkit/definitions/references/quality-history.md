@@ -242,14 +242,14 @@ fits 400 KiB, whole records dropped from the oldest end, with the page naming wh
 starts and how many records it left out ([ADR 0087](../../docs/adr/0087-the-reports-history-window-is-a-byte-budgeted-newest-suffix.md)).
 The page is the embedded bundle with the data inlined as an escaped
 `<script type="application/json" id="lydite-data">` before the first script start tag; a bundle
-that already holds an element with that id is refused. The data also carries `repository` (owner/name on github.com: `GITHUB_REPOSITORY` when it is set, exactly owner/name and
-`GITHUB_SERVER_URL` is empty or github.com, and nothing when it is set on any other server; the
-`origin` remote is read only when `GITHUB_REPOSITORY` is unset or does not apply, and only a github.com one resolves) and
-`head` (the pull request's head commit from the event payload, absent outside a pull request run).
-Both event-derived values describe the workflow's own checkout, so when `GITHUB_WORKSPACE` is set
-they apply only when `--dir`'s repository top level is that directory, symlinks evaluated on both
-sides; a report on any other checkout reads `repository` from that checkout's `origin` remote and
-carries no `head`. The `head` lets the page link a file at a commit that exists on a branch rather than at the synthetic merge
+that already holds an element with that id is refused. The data also carries `repository` (owner/name on github.com) and `head` (the pull request's
+head commit), computed once from `--dir`'s `origin` remote, which counts only on github.com and is
+otherwise unknown. The Actions event describes `--dir` when `GITHUB_REPOSITORY` is set and
+`origin` is unknown or names that repository, letter case aside: `repository` is then
+`GITHUB_REPOSITORY` when it is exactly owner/name and `GITHUB_SERVER_URL` is empty or github.com,
+and nothing otherwise, and `head` is read from the event payload, absent outside a pull request
+run. With `GITHUB_REPOSITORY` unset, or an `origin` naming another repository, `repository` is
+`origin`'s and there is no `head`. The `head` lets the page link a file at a commit that exists on a branch rather than at the synthetic merge
 commit. `report.html` and `report.json` are each
 written through a temporary file and a rename, the page first, and `lydite publish`'s document
 reader skips `report.json`.
