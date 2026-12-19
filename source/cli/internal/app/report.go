@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -79,7 +80,7 @@ func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions)
 		Out:         out,
 		At:          time.Now().UTC(),
 		Repository:  reportRepository(ctx, opt.dir),
-		Head:        reportHead(),
+		Head:        reportHead(ctx, opt.dir),
 		Bundle:      reportbundle.Bundle(),
 		Reader:      reportRunReader{},
 		Diagnostics: stderr,
@@ -164,12 +165,13 @@ var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[
 var githubSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
 
 // reportRepository is the GitHub repository as owner/name: GITHUB_REPOSITORY
-// when set, else the origin remote of dir. The page builds github.com links, so
-// GITHUB_REPOSITORY counts only when GITHUB_SERVER_URL is empty or github.com
-// and the value is exactly owner/name; otherwise nothing resolves, with no
-// fallback to the remote. A remote on any host but github.com resolves to nothing.
+// when set and dir is the workflow's own checkout, else the origin remote of
+// dir. The page builds github.com links, so GITHUB_REPOSITORY counts only when
+// GITHUB_SERVER_URL is empty or github.com and the value is exactly owner/name;
+// otherwise nothing resolves, with no fallback to the remote. A remote on any
+// host but github.com resolves to nothing.
 func reportRepository(ctx context.Context, dir string) string {
-	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" {
+	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" && workflowCheckout(ctx, dir) {
 		server := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_SERVER_URL")), "/")
 		if (server != "" && server != defaultServerURL) || !githubSlug.MatchString(r) {
 			return ""
@@ -187,11 +189,37 @@ func reportRepository(ctx context.Context, dir string) string {
 }
 
 // reportHead is the pull request's head commit read from the event payload,
-// empty when the run is not a pull request's.
-func reportHead() string {
+// empty when the run is not a pull request's or dir is not the workflow's own
+// checkout, whose commits the event does not describe.
+func reportHead(ctx context.Context, dir string) string {
+	if !workflowCheckout(ctx, dir) {
+		return ""
+	}
 	ref, err := forge.LoadPullRequestRef(os.Getenv("GITHUB_EVENT_PATH"))
 	if err != nil {
 		return ""
 	}
 	return ref.SHA
+}
+
+// workflowCheckout reports whether dir belongs to the checkout the workflow's
+// event describes: true when GITHUB_WORKSPACE is unset, else whether dir's
+// repository top level is GITHUB_WORKSPACE, both with symlinks evaluated. A
+// second repository checked out under the workspace is a top level of its own,
+// so the event's repository and head never reach a page reporting on it.
+func workflowCheckout(ctx context.Context, dir string) bool {
+	workspace := strings.TrimSpace(os.Getenv("GITHUB_WORKSPACE"))
+	if workspace == "" {
+		return true
+	}
+	top := dir
+	if r := executil.RunQuiet(ctx, dir, "git", "rev-parse", "--show-toplevel"); r.Ok() {
+		top = strings.TrimSpace(r.Output)
+	}
+	top, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return false
+	}
+	workspace, err = filepath.EvalSymlinks(workspace)
+	return err == nil && top == workspace
 }
