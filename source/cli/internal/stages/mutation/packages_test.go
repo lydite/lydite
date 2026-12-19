@@ -572,8 +572,11 @@ func TestAPackageUnderADirectoryWithANewlineInItsNameIsKeyed(t *testing.T) {
 
 func TestALineThatIsNoRecordIsSkipped(t *testing.T) {
 	for _, line := range []string{"go: warning", "\"a\"\tb", "a\t\"b\""} {
-		if _, _, ok := unquotedPair(line); ok {
-			t.Errorf("unquotedPair(%q) read a record", line)
+		if first, second, ok := unquotedPair(line); ok || first != "" || second != "" {
+			t.Errorf("unquotedPair(%q) = %q, %q, %v; want nothing read", line, first, second, ok)
 		}
+	}
+	if first, second, ok := unquotedPair("\"a\"\t\"b\\nc\""); !ok || first != "a" || second != "b\nc" {
+		t.Errorf("unquotedPair of a record = %q, %q, %v; want a, b\\nc, true", first, second, ok)
 	}
 }

@@ -143,8 +143,9 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	return out, lines.Err()
 }
 
-// unquotedPair is a lookup record's two quoted fields, and false for a line
-// that is not one, such as a warning go printed beside the answer.
+// unquotedPair is a lookup record's two quoted fields, and two empty fields
+// and false for a line that is not one, such as a warning go printed beside
+// the answer.
 func unquotedPair(line string) (string, string, bool) {
 	a, b, ok := strings.Cut(line, "\t")
 	if !ok {
