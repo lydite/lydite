@@ -237,3 +237,27 @@ func TestTheWindowKeepsWhatFitsTheBudgetExactlyAndDropsWhatExceedsItByOneByte(t 
 		})
 	}
 }
+
+func TestAnOpenFindingsSnapshotIsInlinedWithTheBranch(t *testing.T) {
+	dir := repo(t, `{"kind":"entry","at":"2026-01-01T00:00:00Z","commit":"a","branch":"main"}`+"\n")
+	git(t, dir, "checkout", "-q", "lydite")
+	p := filepath.Join(dir, "snapshot", "v1", "main", "findings.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"branch":"main","commit":"abc","at":"2026-01-01T00:00:00Z","part":0,"parts":1,"findings":[]}`
+	if err := os.WriteFile(p, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "snapshot")
+	git(t, dir, "checkout", "-q", "main")
+	out, err := ReadHistory(context.Background(), ReadHistoryIn{Dir: dir, Branch: "main", Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := out.Branches["main"].Findings
+	if f == nil || f.Commit != "abc" || f.Parts != 1 {
+		t.Fatalf("findings = %+v", f)
+	}
+}

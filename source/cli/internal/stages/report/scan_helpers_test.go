@@ -78,3 +78,12 @@ func TestIsLetterIsExactlyAsciiLetters(t *testing.T) {
 		}
 	}
 }
+
+func TestABogusCommentEndingAtItsFirstByteEndsThere(t *testing.T) {
+	if got := bogusEnd([]byte("<!><b>"), 2); got != 3 {
+		t.Fatalf("bogusEnd = %d, want 3", got)
+	}
+	if got := bogusEnd([]byte("<!"), 2); got != 2 {
+		t.Fatalf("bogusEnd with no '>' = %d, want len", got)
+	}
+}
