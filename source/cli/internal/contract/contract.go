@@ -28,4 +28,9 @@ type Contract struct {
 	// Surfaces is the hand-off `review compare` writes and `review
 	// --surfaces` reads: each opted-in component's public-API comparison.
 	Surfaces SurfaceDocument `json:"surfaces"`
+	// Report describes one `lydite report` page: its window, bundle, which
+	// documents it read and the state of each branch's history.
+	Report Report `json:"report"`
+	// Inline is the data envelope a report page embeds.
+	Inline Inline `json:"inline"`
 }

@@ -16,6 +16,11 @@ source/cli/internal/stages/       # per-concern stage packages a flow definition
                                   #   generic (trust, scm) and domain (clearance, scan, review) alike (see architecture.md)
 source/cli/internal/flows/        # one package per command's flow declaration, e.g. clearance, scan, review
                                   #   (see architecture.md)
+source/cli/internal/stages/report/ # read-run, locate, read-history, render, write: lydite
+                                  #   report's five stages (see quality-history.md)
+source/cli/internal/flows/report/ # the report flow declaration (see architecture.md)
+source/cli/internal/reportbundle/ # the page the binary embeds: a placeholder, replaced by the release
+                                  #   build with source/web/report/dist/index.html (ADR 0089)
 source/cli/internal/stages/publish/ # gather-reports, build-comment, write-comment: lydite
                                   #   publish's three stages (see architecture.md and surface.md)
 source/cli/internal/flows/publish/ # the publish flow declaration (see architecture.md)
@@ -100,9 +105,11 @@ source/cli/internal/finding/      # the located claims a gate makes, as data: th
 source/cli/internal/annotation/   # the exclusion declaration: the [lydite:exclude_from_<gate>]
                                   #   token for mutation, crap and coverage, and how a comment
                                   #   carrying one is read. A leaf, so referral can link it
-source/cli/internal/gitstate/     # the base branch, and lydite branch read/write (see coverage.md)
+source/cli/internal/gitstate/     # the base branch, and lydite branch read/write; history.go reads a
+                                  #   branch's records off the local ref without fetching
+                                  #   (see coverage.md and quality-history.md)
 source/cli/internal/ledger/       # the quality history: append-only NDJSON, the daily
-                                  #   projection the dashboard reads, and the open-findings
+                                  #   projection the Report reads, and the open-findings
                                   #   snapshot (see quality-history.md)
 source/cli/internal/junit/        # the test counts every runner's JUnit report holds
 source/cli/internal/flaky/        # which tests a change declares as new, and what two JUnit
@@ -113,13 +120,11 @@ source/cli/internal/executil/     # shared external-command runner every scanner
 source/cli/.golangci.yml          # lint config (v2 schema)
 source/web/                       # the front-end pnpm workspace (see ADR 0021 for the source/ root);
                                   #   AGENTS.md there names what governs it
-source/web/report/                # @lydite/report, the dashboard app and a `report` component; mounts
+source/web/report/                # @lydite/report, the Report app and a `report` component; mounts
                                   #   through <Vipengele> (src/theme/LyditeRoot.tsx), dark-only tokens
-                                  #   in src/theme; src/ledger and src/auth are reserved for the
-                                  #   browser ledger reader
-source/web/report/dist/           # the committed build, guarded by scripts/bundle-hash.sh and
-                                  #   bundle.sha256 (ADR 0010), checked by web-bundle.yml; one
-                                  #   self-contained index.html, at most 1 MiB
+                                  #   in src/theme
+source/web/report/dist/           # the build output, not committed; the release copies its
+                                  #   index.html into internal/reportbundle
 source/web/packages/              # the workspace's library packages, one component each;
                                   #   sdk/ is @lydite/sdk, the TypeScript types of lydite's published
                                   #   documents, generated from source/cli/schema/v0;

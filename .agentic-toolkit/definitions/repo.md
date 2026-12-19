@@ -95,7 +95,7 @@ toleo repo check
 
 ```
 source/cli/          # the Go module (module path lydite/lydite); every go command runs here
-source/web/          # the React dashboard, Vite on pnpm (ADR 0021; see AGENTS.md there)
+source/web/          # the React Report, Vite on pnpm (ADR 0021; see AGENTS.md there)
 source/cloud-services/  # the Workers lydite operates: pr-relay, oauth-exchange (see surface.md)
 assets/, docs/design/   # the shipped logo set and the brand (see design.md)
 docs/adr/, docs/release-notes/  # the decision record; the release notes
@@ -111,13 +111,13 @@ See [`layout.md`](agentic/references/layout.md) for the full annotated tree — 
 ## Status
 
 Every subcommand `internal/app/app.go` registers — `scan`, `test`, `mutation`, `review`,
-`publish`, `threads`, `clearance`, `release`, `version`, `update` — is fully implemented, and so
+`publish`, `report`, `threads`, `clearance`, `release`, `version`, `update` — is fully implemented, and so
 is each nested one: `test plan`, `test merge`, `test record`, `mutation merge`, `review compare`,
 `clearance queue` and `release check`. Every check is a real tool invocation, not a stub. `lydite coverage` is
 **removed** (see [`coverage.md`](agentic/references/coverage.md)); the relay in
 `source/cloud-services/pr-relay` is deployed and live (see
-[`surface.md`](agentic/references/surface.md)); the quality-history dashboard is a later
-slice: `source/web/` is the scaffolded dashboard shell, with no ledger reader yet (see
+[`surface.md`](agentic/references/surface.md)); `lydite report` writes the run and the local
+`lydite` branch's history as one self-contained page (see
 [`quality-history.md`](agentic/references/quality-history.md)).
 
 ## Conventions

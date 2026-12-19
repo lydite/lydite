@@ -11,6 +11,8 @@ export type FindingTransition = "appeared" | "resolved";
 export type Verdict = "pass" | "fail" | "refer" | "incomplete";
 export type Status = "pass" | "fail" | "refer" | "unmeasured" | "dropped" | "new" | "context" | "declined";
 export type Anchor = "" | "file" | "line";
+export type HistoryState = "read" | "no-ref" | "no-history" | "not-fetched" | "unavailable";
+export type ComparisonState = "recorded" | "no-record" | "unresolved";
 
 export interface Contract {
   record: Record;
@@ -21,6 +23,8 @@ export interface Contract {
   mutants: Mutants;
   thread_ops: ThreadOps;
   surfaces: SurfaceDocument;
+  report: Report;
+  inline: Inline;
 }
 export interface Record {
   kind: Kind;
@@ -258,4 +262,68 @@ export interface SurfaceComparison {
   findings?: Finding[];
   uncomputable?: string;
   skipped?: string[];
+}
+export interface Report {
+  at: string;
+  branch?: string;
+  base?: string;
+  commit?: string;
+  bundle: ReportBundle;
+  documents: ReportDocuments;
+  history?: {
+    [k: string]: ReportBranch;
+  };
+  comparison: BaseComparison;
+}
+export interface ReportBundle {
+  sha256: string;
+  size: number;
+}
+export interface ReportDocuments {
+  read?: string[];
+  missing?: string[];
+}
+export interface ReportBranch {
+  state: HistoryState;
+  detail?: string;
+  window?: Window;
+  skipped?: number;
+}
+export interface Window {
+  start?: string;
+  truncated: boolean;
+  kept: number;
+  dropped: number;
+}
+export interface BaseComparison {
+  base_commit?: string;
+  state: ComparisonState;
+}
+export interface Inline {
+  at: string;
+  branch?: string;
+  run?: InlineRun;
+  branches?: {
+    [k: string]: InlineBranch;
+  };
+  comparison?: BaseComparison;
+}
+export interface InlineRun {
+  commit?: string;
+  documents?: RunDocument[];
+  measurements?: Measurements;
+  mutants?: Mutants;
+}
+export interface InlineBranch {
+  ledger?: Record[];
+  skipped?: number;
+  window?: Window;
+  projection?: Rollup[];
+  findings?: OpenDocument;
+  failure?: InlineFailure;
+}
+export interface InlineFailure {
+  kind: string;
+  retryAt?: string;
+  detail?: string;
 }

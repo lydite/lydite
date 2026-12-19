@@ -7,11 +7,10 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   `<Vipengele>` from `@vipengele/react` (wrapper `report/src/theme/LyditeRoot.tsx`), builds on
   `@vipengele/react-ui`, and takes its dark-only tokens from `docs/design/tokens.md`
   (`report/src/theme/tokens.ts`, `theme.ts`). Geist and JetBrains Mono are self-hosted through
-  `@fontsource-variable/*`. `report/src/ledger/` and `report/src/auth/` are reserved for the
-  browser ledger reader. It is private and never published; its build is `report/dist/`.
+  `@fontsource-variable/*`. It is private and never published; its build is `report/dist/`, which is not committed.
 - `packages/` — libraries the Report renders through, one directory per package, each with its own
   `package.json`, `src/` and suite. A package added there joins the
-  workspace and the bundle guard's inputs without any list being edited. `sdk/` is
+  workspace without any list being edited. `sdk/` is
   `@lydite/sdk`: the TypeScript types of the documents lydite publishes, generated from
   the JSON Schema in `source/cli/schema/v0`, with their derivations. It is lydite-specific because it
   models lydite's own wire documents; its Result/failure shape is a candidate for
@@ -31,46 +30,25 @@ Read, before changing:
 - [`design.md`](../../agentic/references/design.md) — the brand and tokens the UI follows.
 - [`components.md`](../../agentic/references/components.md) — how the workspace's components are declared,
   installed (through `nodedeps`) and gated.
-- [`quality-history.md`](../../agentic/references/quality-history.md) — the ledger the dashboard
-  reads.
+- [`quality-history.md`](../../agentic/references/quality-history.md) — the ledger the Report
+  shows.
 - [`toolchains.md`](../../agentic/references/toolchains.md) — the Node and pnpm runtimes lydite
   provisions.
-- [`ci.md`](../../agentic/references/ci.md) — `web-bundle.yml`, which checks the committed bundle.
+- [`ci.md`](../../agentic/references/ci.md) — `toleo-build.yml`, which builds the bundle into the release binaries.
 
-The Report builds to one `report/dist/index.html`, its script, styles and data
-inlined, and that bundle is committed and guarded by `scripts/bundle-hash.sh`
-and `bundle.sha256` ([ADR 0010](../../docs/adr/0010-repo-topology.md)), which records two digests,
-`inputs <hex>` and `dist <hex>`. The inputs digest covers `pnpm-workspace.yaml`, the root
-`package.json` and `pnpm-lock.yaml`, plus, for every package `pnpm-workspace.yaml`'s `packages:` globs name (read from the file, never by running pnpm), its
-`package.json`, `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json` and `tsconfig.build.json` where present — so an edit under any
-package's `src/`, a test included, needs a rebuild and a re-record. Every mode also refuses a `dist/`
-holding a file other than `index.html`, an `index.html` over 1 MiB, or a `<script src>`,
-`<link href>` or `<img src>` outside inline script, style, title and textarea bodies that points
-at another file or a URL, reading each tag's attributes one name-value pair at a time and only the
-first of a duplicated name, as HTML does (a quote opens a value only after a name and `=`). Each of
-those bodies ends at the first close tag of its own name followed by whitespace, `/` or `>`, as
-HTML ends it. It refuses any HTML comment outside those bodies and quoted attribute values rather
-than parse where the comment ends, and likewise any `xmp`, `iframe`, `noembed`, `noframes`,
-`noscript` or `plaintext` element, any end tag carrying attributes, and any tag it cannot read the
-way HTML does (a quote in an attribute name, an unterminated quoted value). It refuses any `<base href>`, because a base redirects every in-page and relative
-reference on the page. `--write` refuses a symlinked `bundle.sha256` and replaces the file with a
-`rename(2)` of a temp file rather than writing into it. It does not read CSS `url()` or `@import`, `style` attributes, or the `src` or `srcset` of
-any other element, so the reviewer owns those in the `dist/` diff. `scripts/bundle-hash.test.sh`
-exercises each refusal and `web-bundle.yml` runs it. The dist digest covers every
-file under `report/dist/`, so `dist/` changes only by rebuilding: a hand edit not re-recorded fails
-`--check`, and CI's `--check-against` also rejects a recorded dist digest that moved while the
-inputs digest did not. When the inputs changed too, nothing verifies that `dist/` is what they
-produce (that needs a rebuild, which ADR 0010 rules out), so the reviewer owns the `dist/` diff
-whenever it moves.
+The Report builds to one `report/dist/index.html`, its script, styles and data inlined. It is not
+committed. `source/cli/internal/reportbundle` embeds a placeholder page, and the release build
+(`toleo-build.yml`) copies the built file over it before compiling, so a release binary carries the
+real dashboard and any other build carries the placeholder
+([ADR 0089](../../docs/adr/0089-the-report-bundle-is-built-in-the-release-and-a-placeholder-is-committed.md)).
+To see the real dashboard from a local build, build the workspace and copy `report/dist/index.html`
+to `source/cli/internal/reportbundle/index.html`; do not commit that copy.
 
 ```sh
 pnpm install --frozen-lockfile  # from source/web: one install for every package
 pnpm -r test                    # vitest run in each package
 pnpm -r typecheck               # tsc --noEmit in each package
-pnpm --filter @lydite/report build  # writes report/dist/
-scripts/bundle-hash.sh --write  # re-record both digests in bundle.sha256 after a build
-scripts/bundle-hash.sh --check  # fail unless both recorded digests match; CI on main
-scripts/bundle-hash.sh --check-against origin/main  # --check, then fail if dist moved alone; CI on a PR
+pnpm --filter @lydite/report build  # writes report/dist/, which is not committed
 ```
 
 Front-end and library code reuses the vipengele platform; see

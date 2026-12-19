@@ -425,12 +425,9 @@ updates:
   # package's manifest against that one lockfile, so this entry covers
   # them all and no per-package entry exists.
   #
-  # Not a tool pin: a bump here changes the bundle committed under
-  # report/dist/, so a dependency pull request must carry a rebuilt bundle
-  # and a re-recorded bundle.sha256 to pass web-bundle.yml. That workflow
-  # verifies digests and never rebuilds, so it cannot prove the committed
-  # report/dist/ is what the new lockfile builds: the reviewer owns the
-  # report/dist/ diff.
+  # Not a tool pin: a bump here changes what the Report is built from, and the
+  # release build rebuilds the bundle from the lockfile (ADR 0089), so a
+  # dependency pull request carries nothing but the manifest and the lockfile.
   #
   # vitest and its coverage provider are grouped for the reason
   # /source/cloud-services groups them: @vitest/coverage-v8 declares an exact
