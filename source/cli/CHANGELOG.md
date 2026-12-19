@@ -1,0 +1,53 @@
+# Changelog
+
+## v0.5.1 - 2026-12-19
+
+### Breaking changes
+
+- **cli:** move commands onto vipengele cli/core and exit 4 on a referral (#453) (ccc0682)
+
+### Features
+
+- **report:** add lydite report writing the Report with its data inlined (#519) (e936124)
+- **referral:** measure every ecosystem's dependency bump so a routine one clears (#513) (58c5c06)
+- **ledger:** derive breaks, open findings and run-against-base on the read side (#471) (b74c5c0)
+- **contract:** generate and guard a json schema for the data lydite writes (#470) (d0d5ff5)
+- **finding:** a finding carries lydite's own fix per gate (#454) (092e3f1)
+- **ruleset:** record the ruleset identity in every ledger record and report document (#443) (8c0df65)
+
+### Other changes
+
+- **web:** build the report bundle in the release and embed a placeholder in the source tree (#522) (a5fe837)
+- **deps:** bump cargo-semver-checks from 0.51.0 to 0.52.0 in /source/cli/internal/rust/cargo-semver-checks-pin (#497) (c95e456)
+- **deps:** bump semgrep from 1.187.0 to 1.188.0 in /source/cli/internal/semgrep (#502) (f808a36)
+- **deps:** bump github.com/odvcencio/gotreesitter from 0.58.0 to 0.59.0 in /source/cli (#498) (f0328d4)
+- **deps:** bump golang.org/x/sys from 0.50.0 to 0.51.0 in /source/cli (#503) (4bacdcc)
+- **deps:** bump go.vipengele.org/update from 0.2.0 to 0.2.1 in /source/cli (#504) (e4eeb77)
+- **release:** adopt toleo as the release manager and drop goreleaser (#514) (e3eb853)
+- **go:** bump the go toolchain to 1.27.5 (#515) (9cc928e)
+- **deps:** bump cargo-deny from 0.22.1 to 0.22.2 in /source/cli/internal/rust/cargo-deny-pin (#473) (4c28fd5)
+- **web:** make source/web a pnpm workspace with the report app in source/web/report (#472) (54bfaf0)
+- **contract:** move the run document and its status and verdict sets into internal/contract (#467) (552dee9)
+- **adr:** record that lydite's data is one published schema generated from one contract package (#459) (bee3fbd)
+- **contract:** move the measurement, mutant, threads and surface wire types into internal/contract (#461) (6216685)
+- **contract:** move the finding, ruleset, junit and ledger wire types into internal/contract (#460) (f7561c5)
+- **deps:** bump semgrep from 1.186.0 to 1.187.0 in /source/cli/internal/semgrep (#445) (dbd34a0)
+- **deps:** bump @microsoft/api-extractor from 7.60.1 to 7.60.2 in /source/cli/internal/typescript/api-extractor-pin (#447) (98b87a0)
+- **release:** sign release checksums with minisign (#444) (a9764fb)
+- **deps:** bump golang.org/x/vuln from 1.9.0 to 1.10.0 in /source/cli/internal/golang/go-pin (#409) (dbbcf95)
+- move lydite to go 1.27 (#441) (00febd7)
+- **deps:** bump cargo-deny from 0.20.2 to 0.22.1 in /source/cli/internal/rust/cargo-deny-pin (#405) (9696153)
+- **deps:** bump golang.org/x/tools from 0.52.0 to 0.53.0 in /source/cli (#404) (03164a0)
+- **deps:** update cargo-llvm-cov requirement from =0.9.1 to =0.9.2 in /source/cli/internal/runner/cargo-llvm-cov-pin (#406) (79d94ef)
+- **deps:** bump github.com/odvcencio/gotreesitter from 0.57.0 to 0.58.0 in /source/cli (#408) (2f89414)
+- **deps:** bump semgrep from 1.185.0 to 1.186.0 in /source/cli/internal/semgrep (#412) (c5f9ffe)
+- **deps:** update cargo-nextest requirement from =0.9.151 to =0.9.152 in /source/cli/internal/runner/cargo-nextest-pin (#395) (db8fa3f)
+- **deps:** bump @biomejs/biome from 2.6.6 to 2.6.8 in /source/cli/internal/typescript/biome-pin (#396) (2c03ea4)
+- **deps:** bump cargo-audit from 0.22.2 to 0.23.0 in /source/cli/internal/rust/cargo-audit-pin (#397) (5e3ecfd)
+- **deps:** bump semgrep from 1.184.0 to 1.185.0 in /source/cli/internal/semgrep (#398) (d4e6776)
+- **deps:** bump golang.org/x/mod from 0.42.0 to 0.43.0 in /source/cli (#399) (5ca990f)
+- **deps:** bump github.com/odvcencio/gotreesitter from 0.56.0 to 0.57.0 in /source/cli (#388) (4852498)
+- **deps:** bump golang.org/x/sys from 0.49.0 to 0.50.0 in /source/cli (#389) (13f8355)
+- **deps:** bump semgrep from 1.183.0 to 1.184.0 in /source/cli/internal/semgrep (#390) (14e0fd7)
+- **deps:** bump @biomejs/biome from 2.6.4 to 2.6.6 in /source/cli/internal/typescript/biome-pin (#391) (54e265a)
+- **deps:** update cargo-nextest requirement from =0.9.150 to =0.9.151 in /source/cli/internal/runner/cargo-nextest-pin (#384) (ce1ac43)
