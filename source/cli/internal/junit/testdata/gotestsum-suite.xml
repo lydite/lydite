@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="3" failures="0" errors="0" time="1.020278">
+	<testsuite tests="1" failures="0" time="0.846000" name="example.com/probe/a" timestamp="2026-12-19T05:13:15Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 darwin/arm64"></property>
+		</properties>
+		<testcase classname="example.com/probe/a" name="TestAdd" time="0.300000"></testcase>
+	</testsuite>
+	<testsuite tests="2" failures="0" skipped="1" time="1.020000" name="example.com/probe/b" timestamp="2026-12-19T05:13:15Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 darwin/arm64"></property>
+		</properties>
+		<testcase classname="example.com/probe/b" name="TestSkipped" time="0.000000">
+			<skipped message="=== RUN   TestSkipped&#xA;    b_test.go:11: probe&#xA;--- SKIP: TestSkipped (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="example.com/probe/b" name="TestNeg" time="0.000000"></testcase>
+	</testsuite>
+	<testsuite tests="0" failures="0" time="0.000000" name="example.com/probe/c" timestamp="2026-12-19T05:13:15Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 darwin/arm64"></property>
+		</properties>
+	</testsuite>
+</testsuites>

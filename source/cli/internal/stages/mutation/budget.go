@@ -90,6 +90,30 @@ func budget(baseline, override time.Duration) time.Duration {
 	return max(baseline*budgetFactor, minimumBudget)
 }
 
+// unitBudget is how long a mutant's narrowed phase — its own package, for Go —
+// may run before it counts as killed.
+//
+// The rule budget applies, at the grain the phase actually runs: a multiple of
+// what this run measured that unit taking, with the same floor. The floor
+// covers what the measurement leaves out, compiling and linking the mutated
+// package's test binary, which against a cache the build check has already
+// warmed is seconds even for the largest package here. Capped at the whole
+// suite's budget, because a unit is never more of the suite than all of it.
+//
+// Zero for a unit nothing measured, which leaves the phase under the whole
+// suite's budget rather than flooring it: a floor is a claim about a package
+// somebody timed. An override, like budget's, replaces the derivation
+// outright.
+func unitBudget(unit, whole, override time.Duration) time.Duration {
+	if override > 0 {
+		return override
+	}
+	if unit <= 0 {
+		return 0
+	}
+	return min(max(unit*budgetFactor, minimumBudget), whole)
+}
+
 // costProjection is what a run says it is about to cost, before it pays it.
 //
 // The basis is in the line and not only the number, because every term in it is
@@ -182,7 +206,8 @@ func memoryFits(peak, bound int64) bool { return peak*memoryHeadroom <= bound }
 //
 // The baseline is the *instrumented* variant, which is the slower of the two —
 // Go's -coverpkg=./... recompiles every package per test binary — so three
-// times it is generous against the plain variant a mutant actually runs. What
+// times it is generous against the plain variant a mutant actually runs, which
+// for Go also leaves out the race detector (runner.GoMutationSuite). What
 // it has to separate is a suite that is merely slower under a mutation from
 // one that is not going to finish.
 const budgetFactor = 3

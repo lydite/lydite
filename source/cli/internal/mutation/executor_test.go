@@ -194,6 +194,110 @@ func TestASuiteThatHangsTimesOutAndCountsAsKilled(t *testing.T) {
 	}
 }
 
+func TestAHangInTheNarrowedPhaseTimesOutAtItsUnitsOwnBudget(t *testing.T) {
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("exit 0"),
+			Phases: []runner.Invocation{shell("sleep 30"), shell("exit 0")},
+			Unit:   "./a",
+		}
+	}}
+	unit := func(u string) time.Duration {
+		if u == "./a" {
+			return 100 * time.Millisecond
+		}
+		return 0
+	}
+	started := time.Now()
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: time.Minute, UnitTimeout: unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != TimedOut {
+		t.Fatalf("outcome = %q, want %q", results[0].Outcome, TimedOut)
+	}
+	if want := "no result within 100ms"; results[0].Detail != want {
+		t.Errorf("detail = %q, want %q — it names the budget the phase was actually held to", results[0].Detail, want)
+	}
+	if elapsed := time.Since(started); elapsed > 20*time.Second {
+		t.Errorf("the hang ran %s, held to the whole budget rather than its unit's", elapsed)
+	}
+}
+
+func TestTheBuildAndTheWidestPhaseKeepTheWholeBudget(t *testing.T) {
+	// Both take well past the unit's budget and well under the whole one,
+	// so a survivor is what says neither was held to the unit's. The unit's
+	// budget leaves the narrowed phase, an `exit 0`, room to start a shell on
+	// a loaded machine.
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("sleep 4"),
+			Phases: []runner.Invocation{shell("exit 0"), shell("sleep 4")},
+			Unit:   "./a",
+		}
+	}}
+	unit := func(string) time.Duration { return 2 * time.Second }
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: time.Minute, UnitTimeout: unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != Survived {
+		t.Errorf("outcome = %q (%s), want %q", results[0].Outcome, results[0].Detail, Survived)
+	}
+}
+
+func TestAHangInAnUnmeasuredUnitTimesOutAtTheWholeBudget(t *testing.T) {
+	// Zero is "nothing measured", never "no bound": a phase held to no budget
+	// at all is a hang nothing stops.
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("exit 0"),
+			Phases: []runner.Invocation{shell("sleep 30"), shell("exit 0")},
+			Unit:   "./a",
+		}
+	}}
+	unmeasured := func(string) time.Duration { return 0 }
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: 200 * time.Millisecond, UnitTimeout: unmeasured})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != TimedOut || results[0].Detail != "no result within 200ms" {
+		t.Errorf("outcome = %q (%s), want %q at the whole budget", results[0].Outcome, results[0].Detail, TimedOut)
+	}
+}
+
+func TestANarrowedPhaseFallsBackToTheWholeBudgetWhenItsUnitHasNone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unit    string
+		measure func(string) time.Duration
+	}{
+		"a unit nothing measured": {unit: "./a", measure: func(string) time.Duration { return 0 }},
+		"no unit named":           {unit: "", measure: func(string) time.Duration { return 100 * time.Millisecond }},
+		"no unit budgets at all":  {unit: "./a", measure: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{plan: func(Mutant) Staged {
+				return Staged{
+					Build:  shell("exit 0"),
+					Phases: []runner.Invocation{shell("sleep 0.5"), shell("exit 0")},
+					Unit:   tc.unit,
+				}
+			}}
+			results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+				Options{Workers: 1, Timeout: time.Minute, UnitTimeout: tc.measure})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if results[0].Outcome != Survived {
+				t.Errorf("outcome = %q (%s), want %q", results[0].Outcome, results[0].Detail, Survived)
+			}
+		})
+	}
+}
+
 // allocEnv carries the size, in MiB, the helper child below allocates. Its
 // presence is also what tells that child apart from an ordinary run of this
 // test binary.
@@ -865,5 +969,27 @@ func TestARunEndedDuringASuiteCutsThatMutantShortAndRecordsNothing(t *testing.T)
 	}
 	if len(rec.seen) != 0 {
 		t.Errorf("recorded %v for a mutant whose suite was interrupted", rec.seen)
+	}
+}
+
+// A mutant the run ended under is logged as cut short, never under the
+// Unviable it carries as a placeholder: logged that way it reads as a mutant
+// that would not compile, after however long it had been running.
+func TestAMutantTheRunCutShortIsLoggedAsCutShort(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	f := &fake{plan: func(Mutant) Staged {
+		time.AfterFunc(300*time.Millisecond, cancel)
+		return Staged{Build: shell("exit 0"), Phases: []runner.Invocation{shell("sleep 30")}}
+	}}
+	var log bytes.Buffer
+	m := mutantOn(1)
+	if _, err := Execute(ctx, f, []Mutant{m}, Options{Workers: 1, Timeout: time.Minute, Log: &log}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), m.String()+": cut short after ") {
+		t.Errorf("no cut-short line for %s in log:\n%s", m, log.String())
+	}
+	if strings.Contains(log.String(), m.String()+": "+string(Unviable)) {
+		t.Errorf("a cut-short mutant was logged as unviable:\n%s", log.String())
 	}
 }
