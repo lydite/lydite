@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,9 +81,11 @@ func importPaths(byImport map[string]time.Duration) []string {
 // the module proxy, but a module GOPRIVATE or GONOPROXY names bypasses the
 // proxy and is fetched straight from its repository. Both are set to a
 // pattern no module path matches rather than emptied, because go reads an
-// empty variable as unset and falls back to a value `go env -w` saved; and
-// GOVCS refuses every version-control fetch as well.
-var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=" + noModule, "GONOPROXY=" + noModule, "GOVCS=*:off"}
+// empty variable as unset and falls back to a value `go env -w` saved.
+// GOVCS refuses every version-control fetch as well, and GOSUMDB=off the
+// checksum database, which go otherwise asks directly about a cached module
+// go.sum has no line for once GOPROXY is off.
+var lookupEnv = []string{"GOPROXY=off", "GOPRIVATE=" + noModule, "GONOPROXY=" + noModule, "GOVCS=*:off", "GOSUMDB=off"}
 
 // noModule is a module path pattern nothing matches: '#' is not a character
 // a module path may hold, so no prefix of one can equal it.
@@ -108,8 +111,10 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	ctx, cancel := context.WithTimeout(ctx, packageListTimeout)
 	defer cancel()
 	// -race=false as the baseline ran, so the lookup selects the files the
-	// timed run built even when GOFLAGS asks for the race detector.
-	args := append(append([]string{"list", "-e", "-race=false"}, listFlags...), "-f", "{{.ImportPath}}\t{{.Dir}}")
+	// timed run built even when GOFLAGS asks for the race detector. Both
+	// fields are quoted, so a directory whose name holds a newline or a tab
+	// still reads back as one field of one record.
+	args := append(append([]string{"list", "-e", "-race=false"}, listFlags...), "-f", `{{printf "%q" .ImportPath}}	{{printf "%q" .Dir}}`)
 	args = append(args, importPaths...)
 	// Grouped, so the bound kills anything go list started too: a helper
 	// holding its output pipe open would otherwise outlive the deadline and
@@ -127,12 +132,33 @@ func goPackageDirs(ctx context.Context, dir string, env, listFlags, importPaths 
 	out := map[string]string{}
 	lines := bufio.NewScanner(strings.NewReader(res.Output))
 	for lines.Scan() {
-		importPath, pkgDir, _ := strings.Cut(lines.Text(), "\t")
+		importPath, pkgDir, ok := unquotedPair(lines.Text())
+		if !ok {
+			continue
+		}
 		if unit, ok := unitOf(root, pkgDir); ok {
 			out[importPath] = unit
 		}
 	}
 	return out, lines.Err()
+}
+
+// unquotedPair is a lookup record's two quoted fields, and false for a line
+// that is not one, such as a warning go printed beside the answer.
+func unquotedPair(line string) (string, string, bool) {
+	a, b, ok := strings.Cut(line, "\t")
+	if !ok {
+		return "", "", false
+	}
+	first, err := strconv.Unquote(a)
+	if err != nil {
+		return "", "", false
+	}
+	second, err := strconv.Unquote(b)
+	if err != nil {
+		return "", "", false
+	}
+	return first, second, true
 }
 
 // resolvedDir is dir as an absolute path with every symlink in it resolved.

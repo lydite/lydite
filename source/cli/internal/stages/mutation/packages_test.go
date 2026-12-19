@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -421,7 +420,7 @@ func recordingGo(t *testing.T) (env []string, record string) {
 	}
 	bin := t.TempDir()
 	record = filepath.Join(t.TempDir(), "argv")
-	writeFile(t, bin, "go", "#!/bin/sh\nif [ \"$1\" = list ]; then echo \"$* GOPROXY=$GOPROXY GOPRIVATE=$GOPRIVATE GONOPROXY=$GONOPROXY GOVCS=$GOVCS\" >> '"+record+"'; fi\nexec '"+realGo+"' \"$@\"\n")
+	writeFile(t, bin, "go", "#!/bin/sh\nif [ \"$1\" = list ]; then echo \"$* GOPROXY=$GOPROXY GOPRIVATE=$GOPRIVATE GONOPROXY=$GONOPROXY GOVCS=$GOVCS GOSUMDB=$GOSUMDB\" >> '"+record+"'; fi\nexec '"+realGo+"' \"$@\"\n")
 	if err := os.Chmod(filepath.Join(bin, "go"), 0o700); err != nil { // #nosec G302 -- an executable stub inside the test's own temporary directory
 		t.Fatal(err)
 	}
@@ -448,7 +447,7 @@ func TestThePackageLookupCarriesTheSuitesFlagsAndStaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(raw)
-	for _, want := range []string{"list -e -race=false -tags integration ", "GOPROXY=off GOPRIVATE=#lydite-offline GONOPROXY=#lydite-offline GOVCS=*:off"} {
+	for _, want := range []string{"list -e -race=false -tags integration ", "GOPROXY=off GOPRIVATE=#lydite-offline GONOPROXY=#lydite-offline GOVCS=*:off GOSUMDB=off"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("go list ran as %q, want it to carry %q", got, want)
 		}
@@ -462,13 +461,13 @@ func TestThePackageLookupCarriesTheSuitesFlagsAndStaysOffline(t *testing.T) {
 // is merely emptied; the lookup's own values have to win over it.
 func TestThePackageLookupsSettingsWinOverSavedGoEnv(t *testing.T) {
 	saved := filepath.Join(t.TempDir(), "go.env")
-	writeFile(t, filepath.Dir(saved), "go.env", "GOPRIVATE=example.com/*\nGONOPROXY=example.com/*\nGOPROXY=https://proxy.example.com\n")
+	writeFile(t, filepath.Dir(saved), "go.env", "GOPRIVATE=example.com/*\nGONOPROXY=example.com/*\nGOPROXY=https://proxy.example.com\nGOSUMDB=sum.golang.org\n")
 	env := append([]string{"GOENV=" + saved}, lookupEnv...)
-	res := executil.RunOutputBounded(t.Context(), t.TempDir(), env, io.Discard, 0, "go", "env", "GOPRIVATE", "GONOPROXY", "GOPROXY", "GOVCS")
+	res := executil.RunOutputBounded(t.Context(), t.TempDir(), env, io.Discard, 0, "go", "env", "GOPRIVATE", "GONOPROXY", "GOPROXY", "GOVCS", "GOSUMDB")
 	if !res.Ok() {
 		t.Fatal(res.Err)
 	}
-	want := noModule + "\n" + noModule + "\noff\n*:off"
+	want := noModule + "\n" + noModule + "\noff\n*:off\noff"
 	if got := strings.TrimSpace(res.Output); got != want {
 		t.Errorf("go's effective settings under the lookup =\n%s\nwant\n%s", got, want)
 	}
@@ -477,7 +476,7 @@ func TestThePackageLookupsSettingsWinOverSavedGoEnv(t *testing.T) {
 // Output still held open after go list exits zero is no complete answer.
 func TestALookupWhoseOutputIsHeldOpenIsAnError(t *testing.T) {
 	bin := t.TempDir()
-	writeFile(t, bin, "go", "#!/bin/sh\nprintf 'example.com/probe/a\\t%s\\n' \"$PWD\"\n(sleep 30) &\nexit 0\n")
+	writeFile(t, bin, "go", "#!/bin/sh\nprintf '\"example.com/probe/a\"\\t\"%s\"\\n' \"$PWD\"\n(sleep 30) &\nexit 0\n")
 	if err := os.Chmod(filepath.Join(bin, "go"), 0o700); err != nil { // #nosec G302 -- an executable stub inside the test's own temporary directory
 		t.Fatal(err)
 	}
@@ -488,15 +487,20 @@ func TestALookupWhoseOutputIsHeldOpenIsAnError(t *testing.T) {
 }
 
 // The pattern standing in for "no private module" must match no module path
-// prefix at all, its own spelling included as a path.
+// prefix at all. It is one literal pattern, with no glob syntax and no list
+// separator, holding a character no module path may: a pattern like that can
+// only ever match a path holding the same character.
 func TestTheNoModulePatternMatchesNoModulePath(t *testing.T) {
-	for _, modulePath := range []string{"example.com", "github.com/a/b", "lydite.invalid", "lydite-offline", "golang.org/x/mod"} {
-		if ok, err := path.Match(noModule, modulePath); err != nil || ok {
-			t.Errorf("path.Match(%q, %q) = %v, %v; want no match", noModule, modulePath, ok, err)
-		}
+	if strings.ContainsAny(noModule, "*?[]\\,") {
+		t.Errorf("%q is not one literal pattern", noModule)
 	}
 	if err := module.CheckPath(noModule); err == nil {
 		t.Errorf("%q is a valid module path, so a module could be named by it", noModule)
+	}
+	for _, modulePath := range []string{"example.com", "example.com/widgets/lib", "github.com/a/b", "lydite.invalid", "lydite-offline", "golang.org/x/mod"} {
+		if module.MatchPrefixPatterns(noModule, modulePath) {
+			t.Errorf("%q matches the module path %q", noModule, modulePath)
+		}
 	}
 }
 
@@ -547,5 +551,29 @@ func TestNoReportIsReadWhereNoTimesAreWanted(t *testing.T) {
 	clears(in, nil)
 	if got := clearTimingReport(in, goTarget, io.Discard); got != "junit.xml" {
 		t.Errorf("a baseline about to be measured reads %q, want its report", got)
+	}
+}
+
+// A directory whose name holds a newline still keys its package: each
+// record's fields are quoted, so a line break inside one is not the end of it.
+func TestAPackageUnderADirectoryWithANewlineInItsNameIsKeyed(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "check\nout")
+	writeFile(t, dir, "go.mod", "module example.com/probe\n\ngo 1.24\n")
+	writeFile(t, dir, "a/a.go", "package a\n")
+	writeFile(t, dir, "junit.xml", suiteReport(map[string]string{"example.com/probe/a": "0.5"}))
+	times, err := packageTimes(t.Context(), dir, nil, nil, "junit.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := times, map[string]time.Duration{"./a": 500 * time.Millisecond}; !maps.Equal(got, want) {
+		t.Errorf("times = %v, want %v", got, want)
+	}
+}
+
+func TestALineThatIsNoRecordIsSkipped(t *testing.T) {
+	for _, line := range []string{"go: warning", "\"a\"\tb", "a\t\"b\""} {
+		if _, _, ok := unquotedPair(line); ok {
+			t.Errorf("unquotedPair(%q) read a record", line)
+		}
 	}
 }
