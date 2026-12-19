@@ -276,6 +276,28 @@ func TestReportRepositoryPrefersTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestReportRepositoryEnvironmentIsGitHubOwnerNameOnly(t *testing.T) {
+	for _, c := range []struct{ server, repo, want string }{
+		{"https://ghe.corp", "team/app", ""},
+		{"", "noslash", ""},
+		{"", "a/b/c", ""},
+		{"", "/name", ""},
+		{"", "owner/", ""},
+		{"", "a b/c", ""},
+		{"https://github.com", "team/app", "team/app"},
+		{"https://github.com/", "team/app", "team/app"},
+		{"", "team/app", "team/app"},
+	} {
+		t.Setenv("GITHUB_SERVER_URL", c.server)
+		t.Setenv("GITHUB_REPOSITORY", c.repo)
+		dir := reportCheckout(t, "m")
+		gitIn(t, dir, "remote", "add", "origin", "git@github.com:o/n.git")
+		if got := reportRepository(context.Background(), dir); got != c.want {
+			t.Errorf("server %q repository %q resolved %q, want %q", c.server, c.repo, got, c.want)
+		}
+	}
+}
+
 func TestReportHeadIsThePullRequestHeadOnly(t *testing.T) {
 	dir := t.TempDir()
 	pr := filepath.Join(dir, "pr.json")

@@ -158,10 +158,18 @@ func historyValue(b reportstages.Branch) string {
 var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/]+@)?github\.com/)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
 
 // reportRepository is the GitHub repository as owner/name: GITHUB_REPOSITORY
-// when set, else the origin remote of dir. A remote on any host but github.com
-// resolves to nothing, because the page builds github.com links.
+// when set, else the origin remote of dir. The page builds github.com links, so
+// GITHUB_REPOSITORY counts only when GITHUB_SERVER_URL is empty or github.com
+// and the value is exactly owner/name; otherwise nothing resolves, with no
+// fallback to the remote. A remote on any host but github.com resolves to nothing.
 func reportRepository(ctx context.Context, dir string) string {
 	if r := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")); r != "" {
+		server := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_SERVER_URL")), "/")
+		owner, name, ok := strings.Cut(r, "/")
+		if (server != "" && server != defaultServerURL) || !ok || owner == "" || name == "" ||
+			strings.ContainsAny(name, "/ \t\r\n") || strings.ContainsAny(owner, " \t\r\n") {
+			return ""
+		}
 		return r
 	}
 	r := executil.RunQuiet(ctx, dir, "git", "remote", "get-url", "origin")
