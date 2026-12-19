@@ -5,23 +5,17 @@
 # Two workflows' worth of trust, split across two jobs in two runs:
 #
 #   build   runs on the pull request with a read-only token and no secret, and
-#           is the only place the bumped dependencies' code executes. It
-#           uploads the one file it produced, report/dist/index.html.
-#   commit  runs from the default branch on `workflow_run`, in the gt-bot
-#           environment that holds the App key, and never executes the
-#           pull request's code. It takes the uploaded file as data, refuses
-#           anything but a single regular index.html, records the digests with
-#           bundle-hash.sh --write, and pushes the result to the branch as the
-#           App, so the push starts CI (a GITHUB_TOKEN push would not).
+#           is the only place the bumped dependencies' code executes. It builds
+#           the pull request's own head, never GitHub's synthetic merge commit,
+#           so the bundle it uploads is built from the tree whose digests the
+#           commit workflow records. It uploads the one file it produced,
+#           report/dist/index.html.
+#   commit  (web-bundle-commit.yml) runs from the default branch on
+#           `workflow_run`, in the gt-bot environment that holds the App key,
+#           and never executes the pull request's code.
 #
-# The commit job refuses a pull request that touches anything beyond the
-# manifests and the lockfile of the workspace: dependabot changes nothing else,
-# so a branch carrying other changes (a person's, or a fix) is not rebuilt here,
-# and the guard stays red on it until someone rebuilds it by hand.
-#
-# The rebuild commit is the App's, not Dependabot's. dependabot-auto-merge's
-# referral bypass therefore does not merge it: the dist/ diff is the reviewer's
-# to own (ADR 0010), and the pull request waits for a person.
+# A head that already is a valid rebuild commit uploads nothing, so the App's own
+# push does not start a second full build.
 name: web bundle rebuild
 
 on:
@@ -39,21 +33,39 @@ concurrency:
 jobs:
   build:
     name: build bundle
-    # Dependabot's own pull requests from this repository only. The same
-    # condition guards the commit workflow, which re-reads it from the API.
+    # Dependabot's own pull requests from this repository only.
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: 2
+
+      # A rebuild commit is the App's single commit confined to the two
+      # generated files, whose recorded digests match the tree it sits in. Only
+      # that is skipped; a head that merely carries the subject is built.
+      - name: recognise an up-to-date rebuild commit
+        id: pre
+        run: |
+          set -euo pipefail
+          skip=false
+          if [[ "$(git log -1 --format=%s)" == "chore(web): rebuild the dashboard bundle" ]] \
+            && [[ "$(git diff --no-renames --name-only HEAD^ HEAD | sort | tr '\n' ' ')" == "source/web/bundle.sha256 source/web/report/dist/index.html " ]] \
+            && bash source/web/scripts/bundle-hash.sh --check >/dev/null 2>&1; then
+            skip=true
+          fi
+          echo "skip=${skip}" >>"$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.pre.outputs.skip != 'true'
         with:
           node-version: "24"
 
       - name: build the bundle
+        if: steps.pre.outputs.skip != 'true'
         working-directory: source/web
         run: |
           set -euo pipefail
@@ -61,15 +73,27 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm -r build
 
+      # The guard's own limits, applied before the file is staged and uploaded.
       - name: stage the one file the bundle is
+        if: steps.pre.outputs.skip != 'true'
         run: |
           set -euo pipefail
+          src=source/web/report/dist/index.html
+          if [[ -L "$src" || ! -f "$src" ]]; then
+            echo "::error::the build did not produce a regular report/dist/index.html"
+            exit 1
+          fi
+          if (( $(stat -c %s "$src") > 1048576 )); then
+            echo "::error::report/dist/index.html is over 1 MiB, which the bundle guard refuses"
+            exit 1
+          fi
           mkdir -p out
-          cp source/web/report/dist/index.html out/index.html
+          cp "$src" out/index.html
 
       # Not named lydite-reports-*: publish folds every artifact matching that
       # glob into the repository's verdict.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.pre.outputs.skip != 'true'
         with:
           name: web-bundle-dist
           path: out/index.html

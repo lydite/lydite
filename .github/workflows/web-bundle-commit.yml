@@ -6,12 +6,20 @@
 # environment (whose deployment branches are limited to the default branch), so
 # the App key is never readable from a branch someone can push. It executes none
 # of the pull request's code: the artifact is a single file read as data, and
-# the only script it runs, bundle-hash.sh, is checked out with the branch only
-# after the branch is shown to differ from its merge base in manifests and the
-# lockfile alone.
+# the only script it runs, bundle-hash.sh, runs only after the branch is shown
+# to differ from its merge base in manifests, the lockfile and the two generated
+# files alone.
 #
-# The push is made with the App's token because a GITHUB_TOKEN push starts no
-# workflow runs, so the checks would never run on the rebuilt branch.
+# The checkout and every validation use the read-only workflow token. The App's
+# token is minted last, with `contents: write` and nothing else, and used only
+# for the push. That push is made with the App's token because a GITHUB_TOKEN
+# push starts no workflow runs, so the checks would never run on the rebuilt
+# branch. It carries an exact lease on the head that was validated.
+#
+# bundle-hash.sh prints text taken from the built HTML when it refuses it, so
+# every step that runs it, or lists the artifact, does so between
+# `::stop-commands::` markers: a line in that text that looks like a workflow
+# command is plain output, never an annotation or a masked value.
 name: web bundle commit
 
 on:
@@ -22,10 +30,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: web-bundle-commit-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: false
-
 jobs:
   commit:
     name: commit rebuilt bundle
@@ -33,6 +37,11 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.head_repository.full_name == github.repository
+    # Per head commit, on the gated job: a run for another head, or a fork's
+    # skipped one, never displaces this one while it waits.
+    concurrency:
+      group: web-bundle-commit-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: gt-bot
@@ -46,6 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
         run: |
@@ -57,8 +67,7 @@ jobs:
             exit 0
           fi
           pr="$(gh api "repos/${REPO}/pulls/${number}")"
-          # Read from the API rather than the event, which the pull request's
-          # author does not control but which can be stale by now.
+          # Read from the API rather than the event, which can be stale by now.
           if ! jq -e --arg sha "$RUN_HEAD_SHA" --arg repo "$REPO" '
                 .state == "open" and .user.login == "dependabot[bot]"
                 and .head.sha == $sha and .head.repo.full_name == $repo
@@ -67,11 +76,17 @@ jobs:
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
+          # A build that found the head an up-to-date rebuild uploads nothing.
+          count="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "web-bundle-dist")] | length')"
+          if [[ "$count" != "1" ]]; then
+            echo "::notice::the build uploaded no bundle for this head; nothing to commit"
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           {
             echo "proceed=true"
             echo "number=${number}"
             echo "branch=$(jq -r .head.ref <<<"$pr")"
-            echo "sha=${RUN_HEAD_SHA}"
           } >>"$GITHUB_OUTPUT"
 
       - name: download the built bundle
@@ -83,91 +98,153 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: refuse anything but one regular index.html
+      - name: refuse anything but one regular index.html within the size limit
         if: steps.pr.outputs.proceed == 'true'
         run: |
           set -euo pipefail
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${token}"
           listing="$(find built -mindepth 1 -printf '%y %P\n')"
-          if [[ "$listing" != "f index.html" ]]; then
-            echo "::error::the artifact is not exactly one regular file named index.html:"
-            echo "$listing"
+          ok=true
+          [[ "$listing" == "f index.html" ]] || ok=false
+          if [[ "$ok" == true ]] && (( $(stat -c %s built/index.html) > 1048576 )); then ok=false; fi
+          if [[ "$ok" != true ]]; then
+            echo "the artifact is not exactly one regular index.html of at most 1 MiB:"
+            printf '%s\n' "$listing"
+          fi
+          echo "::${token}::"
+          if [[ "$ok" != true ]]; then
+            echo "::error::the artifact is not exactly one regular index.html of at most 1 MiB"
             exit 1
           fi
 
-      - name: mint a token from the GitHub App
-        if: steps.pr.outputs.proceed == 'true'
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
+      # The read-only token: the checkout is validated and built on before the
+      # App's key is used at all, and persists no credential.
       - name: check out the branch at the built head
         if: steps.pr.outputs.proceed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.pr.outputs.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
           path: branch
 
+      # --no-renames makes a move read as a deletion and an addition, so both
+      # paths are checked. The diff is read to a file first, so a failure to
+      # produce it fails the step instead of reading as an empty list.
       - name: refuse a branch that changes more than Dependabot's files
+        id: gate
         if: steps.pr.outputs.proceed == 'true'
         working-directory: branch
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
           base="$(git merge-base origin/main HEAD)"
-          bad="$(git diff --name-only "$base" HEAD | grep -Ev '^source/web/(.+/)?package\.json$|^source/web/(pnpm-lock|pnpm-workspace)\.yaml$|^source/web/bundle\.sha256$|^source/web/report/dist/index\.html$' || true)"
-          if [[ -n "$bad" ]]; then
-            echo "::warning::the branch changes files beyond manifests and the lockfile, so it is not rebuilt here; rebuild it by hand:"
-            echo "$bad"
+          git diff --no-renames --name-only -z "$base" HEAD >../changed.z
+          while IFS= read -r -d '' path; do
+            if ! [[ "$path" =~ ^source/web/(.+/)?package\.json$ \
+                 || "$path" =~ ^source/web/(pnpm-lock|pnpm-workspace)\.yaml$ \
+                 || "$path" == source/web/bundle.sha256 \
+                 || "$path" == source/web/report/dist/index.html ]]; then
+              echo "::warning::the branch changes files beyond manifests and the lockfile, so it is not rebuilt here; rebuild it by hand"
+              echo "go=false" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done <../changed.z
+          # The pull request's merge tree is what the guard checks. When main has
+          # changed the workspace since this branch left it, the digests recorded
+          # here would not be the merge tree's: the rebuild waits for the branch
+          # to take main in, which starts a build of its own.
+          if ! git diff --no-renames --quiet "$base" origin/main -- source/web; then
+            echo "::notice::main changed source/web since this branch left it; the rebuild waits for the branch to take main in"
+            echo "go=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "eligible=true" >>"$GITHUB_ENV"
+          echo "go=true" >>"$GITHUB_OUTPUT"
 
-      # The App's own rebuild commit starts another build run; a bundle that
-      # does not come out byte for byte the same twice would otherwise chase
-      # itself. A later Dependabot push or a merge of the base makes the head
-      # something else, which is rebuilt again.
-      - name: stop at the App's own rebuild commit
-        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
+      # Every component of the destination is checked before anything is
+      # written, and the file is installed by a rename of a temporary file in
+      # the verified directory, so the write cannot follow a link.
+      - name: record the bundle and its digests
+        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
         working-directory: branch
         run: |
           set -euo pipefail
-          if [[ "$(git log -1 --format=%s)" == "chore(web): rebuild the dashboard bundle" ]]; then
-            echo "::notice::the head is already a rebuild commit"
-            echo "eligible=false" >>"$GITHUB_ENV"
+          for p in source source/web source/web/report source/web/report/dist source/web/report/dist/index.html; do
+            if [[ -L "$p" ]]; then
+              echo "::error::${p} is a symbolic link"
+              exit 1
+            fi
+          done
+          if [[ -e source/web/report/dist/index.html && ! -f source/web/report/dist/index.html ]]; then
+            echo "::error::source/web/report/dist/index.html is not a regular file"
+            exit 1
+          fi
+          mkdir -p source/web/report/dist
+          tmp="$(mktemp source/web/report/dist/.index.XXXXXX)"
+          install -m 0644 ../built/index.html "$tmp"
+          mv -f -- "$tmp" source/web/report/dist/index.html
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${token}"
+          rc=0
+          { bash source/web/scripts/bundle-hash.sh --write && bash source/web/scripts/bundle-hash.sh --check; } || rc=$?
+          echo "::${token}::"
+          if [[ "$rc" != 0 ]]; then
+            echo "::error::bundle-hash.sh refused the rebuilt bundle (output above)"
+            exit "$rc"
           fi
 
-      - name: record the bundle and its digests
-        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
+      - name: nothing to push when the bundle already matches
+        id: changed
+        if: steps.pr.outputs.proceed == 'true' && steps.gate.outputs.go == 'true'
         working-directory: branch
-        run: |
-          set -euo pipefail
-          mkdir -p source/web/report/dist
-          cp ../built/index.html source/web/report/dist/index.html
-          bash source/web/scripts/bundle-hash.sh --write
-          bash source/web/scripts/bundle-hash.sh --check
-
-      - name: push the rebuild to the branch
-        if: steps.pr.outputs.proceed == 'true' && env.eligible == 'true'
-        working-directory: branch
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
           set -euo pipefail
           if [[ -z "$(git status --porcelain -- source/web)" ]]; then
             echo "::notice::the committed bundle already matches the build"
-            exit 0
+            echo "push=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "push=true" >>"$GITHUB_OUTPUT"
           fi
+
+      # Minted only now, for the push alone: contents write and nothing else.
+      - name: mint a push token from the GitHub App
+        id: app-token
+        if: steps.changed.outputs.push == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: push the rebuild to the branch
+        if: steps.changed.outputs.push == 'true'
+        working-directory: branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # The pull request is read again at the last moment: a branch closed
+          # or retargeted since the first read is left alone.
+          gh api "repos/${REPO}/pulls/${NUMBER}" | jq -e --arg sha "$VALIDATED_SHA" '
+            .state == "open" and .base.ref == "main" and .head.sha == $sha' >/dev/null || {
+            echo "::notice::the pull request moved since it was validated; nothing pushed"
+            exit 0
+          }
           id="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git add source/web/bundle.sha256 source/web/report/dist/index.html
           git commit -m "chore(web): rebuild the dashboard bundle"
-          # A plain push: a branch that moved since the build is refused rather
-          # than overwritten, and the next build run starts from its new head.
-          git push origin "HEAD:refs/heads/${BRANCH}"
+          # The lease names the head that was validated: a branch that was reset,
+          # advanced or deleted since is refused, never recreated or rewound.
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push --force-with-lease="refs/heads/${BRANCH}:${VALIDATED_SHA}" \
+            "https://github.com/${REPO}.git" "HEAD:refs/heads/${BRANCH}"
