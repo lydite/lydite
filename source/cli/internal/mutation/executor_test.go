@@ -226,16 +226,18 @@ func TestAHangInTheNarrowedPhaseTimesOutAtItsUnitsOwnBudget(t *testing.T) {
 }
 
 func TestTheBuildAndTheWidestPhaseKeepTheWholeBudget(t *testing.T) {
-	// Both take longer than the unit's budget and well under the whole one,
-	// so a survivor is what says neither was held to the unit's.
+	// Both take well past the unit's budget and well under the whole one,
+	// so a survivor is what says neither was held to the unit's. The unit's
+	// budget leaves the narrowed phase, an `exit 0`, room to start a shell on
+	// a loaded machine.
 	f := &fake{plan: func(Mutant) Staged {
 		return Staged{
-			Build:  shell("sleep 0.5"),
-			Phases: []runner.Invocation{shell("exit 0"), shell("sleep 0.5")},
+			Build:  shell("sleep 4"),
+			Phases: []runner.Invocation{shell("exit 0"), shell("sleep 4")},
 			Unit:   "./a",
 		}
 	}}
-	unit := func(string) time.Duration { return 100 * time.Millisecond }
+	unit := func(string) time.Duration { return 2 * time.Second }
 	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
 		Options{Workers: 1, Timeout: time.Minute, UnitTimeout: unit})
 	if err != nil {
@@ -243,6 +245,27 @@ func TestTheBuildAndTheWidestPhaseKeepTheWholeBudget(t *testing.T) {
 	}
 	if results[0].Outcome != Survived {
 		t.Errorf("outcome = %q (%s), want %q", results[0].Outcome, results[0].Detail, Survived)
+	}
+}
+
+func TestAHangInAnUnmeasuredUnitTimesOutAtTheWholeBudget(t *testing.T) {
+	// Zero is "nothing measured", never "no bound": a phase held to no budget
+	// at all is a hang nothing stops.
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{
+			Build:  shell("exit 0"),
+			Phases: []runner.Invocation{shell("sleep 30"), shell("exit 0")},
+			Unit:   "./a",
+		}
+	}}
+	unmeasured := func(string) time.Duration { return 0 }
+	results, err := Execute(t.Context(), f, []Mutant{mutantAt(1)},
+		Options{Workers: 1, Timeout: 200 * time.Millisecond, UnitTimeout: unmeasured})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Outcome != TimedOut || results[0].Detail != "no result within 200ms" {
+		t.Errorf("outcome = %q (%s), want %q at the whole budget", results[0].Outcome, results[0].Detail, TimedOut)
 	}
 }
 
