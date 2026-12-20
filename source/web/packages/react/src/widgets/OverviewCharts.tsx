@@ -44,13 +44,10 @@ function charts(h: History, coverageGate: number | undefined): ChartSpec[] {
   ];
 }
 
-// wasMeasured is whether the metric was recorded anywhere: a plotted value
-// says so, and otherwise the measured select is read over the raw series, which
-// builds no slots or markers.
-function wasMeasured(h: History, t: ReturnType<typeof trend>, select: Select, measured: Select | undefined): boolean {
-  if (t.points.some((p) => p.value !== null)) {
-    return true;
-  }
+// wasMeasured is whether the measured select recorded anything over the raw
+// series, which builds no slots or markers. TrendChart reads it only when no
+// point has a value, so a plotted metric never needs it.
+function wasMeasured(h: History, select: Select, measured: Select | undefined): boolean {
   return measured !== undefined && measured !== select && series(h).some((p) => measured(p) !== null);
 }
 
@@ -90,7 +87,7 @@ export function OverviewCharts({ history: h, coverageGate }: OverviewChartsProps
           return (
             <section key={id} aria-label={title} data-chart={id}>
               <Typography variant="h4">{title}</Typography>
-              <TrendChart trend={t} label={title} command={command} measured={wasMeasured(h, t, select, measured)} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
+              <TrendChart trend={t} label={title} command={command} measured={wasMeasured(h, select, measured)} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
             </section>
           );
         })}
