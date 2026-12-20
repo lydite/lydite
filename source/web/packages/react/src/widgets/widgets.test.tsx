@@ -1,5 +1,6 @@
 import { fakeSource, type Failure, history, type Identity, type Record as LedgerRecord, type Run } from "@lydite/sdk";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderWithSource } from "../testing.tsx";
 import { Header, ParityBanner, Tabs } from "../index.ts";
@@ -110,5 +111,11 @@ describe("Tabs", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Components" }));
     expect(window.location.hash).toBe("#/components");
     await waitFor(() => expect(selected()).toBe("Components"));
+  });
+
+  it("selects overview when rendered to a string on the server", () => {
+    window.location.hash = "#/components";
+    const html = renderToString(<Tabs />);
+    expect(html).toMatch(/<[^>]*aria-selected="true"[^>]*>Overview</);
   });
 });

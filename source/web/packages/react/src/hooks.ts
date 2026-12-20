@@ -118,9 +118,11 @@ const readHash = () => window.location.hash;
 
 // useFragmentTab is the tab the URL fragment (`#/<id>`) names, and a setter that
 // writes it. A fragment naming none of ids selects fallback, and the selection
-// follows every hashchange, so back/forward and a pasted URL choose the tab.
+// follows every hashchange, so back/forward and a pasted URL choose the tab. With
+// no window to read, as in a server render, the fragment is empty and fallback is
+// selected.
 export function useFragmentTab<T extends string>(ids: readonly T[], fallback: T): [T, (id: T) => void] {
-  const hash = useSyncExternalStore(onHashChange, readHash);
+  const hash = useSyncExternalStore(onHashChange, readHash, () => "");
   const named = hash.replace(/^#\//, "");
   const select = useCallback((id: T) => {
     window.location.hash = `/${id}`;
