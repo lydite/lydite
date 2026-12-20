@@ -52,6 +52,11 @@ describe("sortFindings", () => {
   });
   it("sorts by gate", () => expect(ids(sortFindings(rows, "gate"))).toEqual(["4", "3", "1", "2"]));
   it("sorts by path", () => expect(ids(sortFindings(rows, "path"))).toEqual(["3", "1", "2", "4"]));
+  it("breaks a gate tie by path, whatever order the rows arrive in", () => {
+    const tied = [r({ fingerprint: "1", path: "b.go" }), r({ fingerprint: "2", path: "a.go" })];
+    expect(ids(sortFindings(tied, "gate"))).toEqual(["2", "1"]);
+    expect(ids(sortFindings([...tied].reverse(), "gate"))).toEqual(["2", "1"]);
+  });
   it("breaks ties by line then fingerprint", () => {
     const tied = [r({ fingerprint: "b", line: 2 }), r({ fingerprint: "a", line: 2 }), r({ fingerprint: "c", line: 1 })];
     expect(ids(sortFindings(tied, "severity"))).toEqual(["c", "a", "b"]);
@@ -79,6 +84,10 @@ describe("fragment codec", () => {
   it("round-trips the default state", () => {
     const state: FindingsState = { filters: {}, sort: "severity" };
     expect(decodeFragment(encodeFragment(state))).toEqual(state);
+  });
+
+  it("reads a fragment that is only a query", () => {
+    expect(decodeFragment("?gate=gosec")).toEqual({ filters: { gate: "gosec" }, sort: "severity" });
   });
 
   it("ignores unknown keys", () => {

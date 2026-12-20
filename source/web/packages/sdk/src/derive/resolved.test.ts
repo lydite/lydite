@@ -154,6 +154,13 @@ describe("resolvedFindings", () => {
     expect(list.resolved.map((r) => r.fingerprint)).toEqual(["x", "y"]);
   });
 
+  it("lists the newest resolution first, ahead of an earlier bucket's", () => {
+    const list = resolvedFindings(
+      read([entry(1, "a", [ev("appeared", "a"), ev("appeared", "b")]), entry(2, "b", [ev("resolved", "a")]), entry(3, "c", [ev("resolved", "b")])]),
+    );
+    expect(list.resolved.map((r) => r.fingerprint)).toEqual(["b", "a"]);
+  });
+
   it("ignores an event whose transition is neither appeared nor resolved", () => {
     const odd = { ...ev("appeared"), transition: "suppressed" } as unknown as FindingEvent;
     expect(resolvedFindings(read([entry(1, "a", [odd])]))).toMatchObject({ resolved: [], findings: [] });

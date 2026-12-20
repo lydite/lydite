@@ -285,6 +285,14 @@ describe("findingsView", () => {
     await expect(pending).rejects.toThrow("mid");
   });
 
+  it("checks the signal only between batches, so a run of one batch finishes", async () => {
+    const run = { documents: [{ findings: Array.from({ length: 3 }, (_, i) => fnd({ site: `s${i}` })) }] } as never;
+    const controller = new AbortController();
+    const pending = findingsView(run, snapshotBase(snapshot([])), controller.signal, 3);
+    controller.abort(new Error("late"));
+    expect((await pending).findings).toHaveLength(3);
+  });
+
   it("lists a finding repeated across documents once", async () => {
     const f = fnd({});
     const view = await findingsView({ documents: [{ findings: [f] }, { findings: [f] }, {}] } as never, snapshotBase(snapshot([])));

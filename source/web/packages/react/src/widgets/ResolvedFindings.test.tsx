@@ -46,6 +46,15 @@ describe("ResolvedFindings", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain("from 2026-03-01T00:00:00Z");
     expect(text).toContain("3 older records left out");
+    expect(text).toContain("This list covers the recorded history from 2026-03-01T00:00:00Z; 3 older records left out.");
+    expect(text).not.toContain("unreadable");
+  });
+
+  it("states a truncated window's skipped records and calls what it covers readable", () => {
+    show(listOf([finding()], { start: "2026-03-01T00:00:00Z", truncated: true, dropped: 3, skipped: 1 }));
+    expect(document.body.textContent).toContain(
+      "This list covers the readable recorded history from 2026-03-01T00:00:00Z; 3 older records left out. 1 unreadable record was skipped, so a resolution or reappearance they held is missing.",
+    );
   });
 
   it("states skipped records apart from dropped ones and never claims the whole history", () => {
@@ -75,6 +84,7 @@ describe("ResolvedFindings", () => {
   it("notes earlier appearances only when the data holds them", () => {
     show(listOf([finding(), finding({ fingerprint: "f2", path: "b.go", appearances: [resolution, resolution], resolutions: [resolution, resolution] })]));
     expect(screen.getAllByText("appeared 2 times, resolved 2 times")).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/1 times/);
   });
 
   it("selects a row from its button", () => {

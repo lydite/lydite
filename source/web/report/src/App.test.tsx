@@ -188,6 +188,7 @@ it("opens a resolved fingerprint from the fragment as resolved", async () => {
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).not.toContain("not found"));
   expect(panel.textContent).toContain("old.go");
+  expect(screen.getByRole("button", { name: "Show history: G101" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("opens a fingerprint only the base snapshot holds with its snapshot row", async () => {
@@ -241,6 +242,8 @@ it("links a snapshot row at the snapshot's commit when the report holds no run",
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
   expect(within(panel).getByRole("link", { name: /base\.go/ }).getAttribute("href")).toContain("blob/abcdef1234/");
+  await waitFor(() => expect(screen.getByLabelText("Finding totals").textContent).toContain("this report holds no run"));
+  expect(screen.queryByText("No findings data")).toBeNull();
 });
 
 it("shows the loading state, not the snapshot row, while the run is still loading", async () => {
@@ -265,6 +268,8 @@ it("says a fingerprint found nowhere is not found", async () => {
   window.location.hash = "#/findings?sel=v1%3Anothing";
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   expect(await screen.findByText("Finding not found")).toBeDefined();
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(screen.getByText("Finding not found")).toBeDefined();
 });
 
 it("says so when the report holds no run and the base no findings", async () => {

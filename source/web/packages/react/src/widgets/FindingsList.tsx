@@ -116,7 +116,6 @@ export function FindingsList({ view, state, onSelect, onChange, commits }: Findi
     () => sortFindings(filterFindings(view.findings, { gate, severity, component, firstSeen, search }), state.sort),
     [view.findings, gate, severity, component, firstSeen, search, state.sort],
   );
-  const filtered = Object.keys(state.filters).length > 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
       {view.source === "snapshot" ? <Notice role="status">This report holds no run, so the list is the base branch's open findings.</Notice> : null}
@@ -142,11 +141,10 @@ export function FindingsList({ view, state, onSelect, onChange, commits }: Findi
       ) : shown.length === 0 ? (
         <div role="status" data-state="no-match" style={panel}>
           <Typography variant="h3">No findings match the filters</Typography>
-          {filtered ? (
-            <Button variant="secondary" onClick={() => onChange({ ...state, filters: {} })}>
-              Clear filters
-            </Button>
-          ) : null}
+          {/* Only a filter leaves a list with findings showing none, so clearing them is always the way back. */}
+          <Button variant="secondary" onClick={() => onChange({ ...state, filters: {} })}>
+            Clear filters
+          </Button>
         </div>
       ) : (
         <>

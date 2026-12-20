@@ -142,6 +142,29 @@ describe("FindingPanel", () => {
     expect(screen.getByText("2 records")).toBeTruthy();
   });
 
+  it("says the tool's detail is not recorded only for a run row carrying none of line, fix, detail and message", () => {
+    for (const extra of [{ line: 3 }, { fix: "x" }, { detail: ["d"] }, { message: "m" }]) {
+      const r = render(<FindingPanel fingerprint="f1" row={row(extra)} onClose={() => {}} />);
+      expect(screen.queryByText(/detail is not recorded/)).toBeNull();
+      r.unmount();
+    }
+    show({ row: row() });
+    expect(screen.getByText(/detail is not recorded/)).toBeTruthy();
+  });
+
+  it("shows a row's history only for a bucket open for a counted span or one resolved before", () => {
+    const historyOf = (history: FindingHistory[]) => {
+      const r = render(<FindingPanel fingerprint="f1" row={row({ line: 1 })} history={history} onClose={() => {}} />);
+      const shown = screen.queryByRole("region", { name: "History" })?.textContent ?? null;
+      r.unmount();
+      return shown;
+    };
+    expect(historyOf([])).toBeNull();
+    expect(historyOf([hist({ open: true, resolutions: [] })])).toBeNull();
+    expect(historyOf([hist({ open: true, openFor: 2, resolutions: [] })])).toContain("2 records");
+    expect(historyOf([hist()])).toContain("bbbbbbb (t2)");
+  });
+
   it("reports close", () => {
     const { onClose } = show({ row: row({ line: 1 }) });
     fireEvent.click(screen.getByRole("button", { name: "Close finding details" }));

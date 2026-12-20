@@ -31,6 +31,12 @@ describe("FindingsFilters", () => {
     expect(onChange).toHaveBeenCalledWith({ filters, sort: "severity" });
   });
 
+  it("shows each filter's chosen value, and the placeholder where none is chosen", () => {
+    show({ filters: { gate: "semgrep" }, sort: "severity" });
+    expect(screen.getByRole("combobox", { name: "Gate" }).textContent).toBe("semgrep");
+    expect(screen.getByRole("combobox", { name: "Severity" }).textContent).toBe("Severity: all");
+  });
+
   it("offers only the values the rows hold", () => {
     show();
     fireEvent.click(screen.getByRole("combobox", { name: "Severity" }));
