@@ -17,7 +17,10 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   `vipengele/typescript`. `react/` is `@lydite/react`: a provider and hooks that read lydite's data
   through a `DataSource`, and the widgets the Report and the console share (the Overview's trend
   chart, tiles and what-changed feed among them, charted through `@vipengele/react-charts`, a peer
-  dependency; the sdk's `derive/` computes what they show). The Report's tabs are selected from the
+  dependency; the sdk's `derive/` computes what they show). The Findings tab's severity table, rule
+  links, filters and their URL-fragment codec live in the sdk's `findings/`, and fingerprints are
+  hashed by a synchronous SHA-256 in `derive/` because `crypto.subtle` is absent in an insecure
+  context. The Report's tabs are selected from the
   URL fragment (`#/<id>`) through `useFragmentTab`. Whether a package is
   published is its own `private` flag: a package that is not `private` is published, and one that
   is stays internal to the workspace. `@lydite/sdk` and `@lydite/react` are not `private`: the

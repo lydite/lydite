@@ -110,6 +110,12 @@ describe("inlineSource", () => {
     expect(source.repository).toBe("o/r");
   });
 
+  it("exposes the inlined head commit, and reads a malformed one as undefined", () => {
+    expect(inlineSource({ at: asOf, head: "abc123" }).head).toBe("abc123");
+    expect(inlineSource({ at: asOf, head: 7 } as unknown as InlineData).head).toBeUndefined();
+    expect(inlineSource({ at: asOf }).head).toBeUndefined();
+  });
+
   it("reads a malformed comparison or repository as undefined", () => {
     const bad = (extra: object) => inlineSource({ at: asOf, ...extra } as unknown as InlineData);
     expect(bad({ comparison: "recorded" }).comparison).toBeUndefined();
@@ -250,6 +256,11 @@ describe("inlineSource", () => {
     { name: "a run holding a document that is not an object", read: "run", data: { run: { documents: ["test"] } } },
     { name: "a run whose document rows are not a list", read: "run", data: { run: { documents: [{ command: "test", rows: {} }] } } },
     { name: "a run whose document holds a row that is not an object", read: "run", data: { run: { documents: [{ command: "test", rows: [null] }] } } },
+    { name: "a ledger whose finding_events is an object", read: "ledger", data: { branches: { main: { ledger: [{ ...entry, finding_events: {} }] } } } },
+    { name: "a ledger whose finding_events holds a null", read: "ledger", data: { branches: { main: { ledger: [{ ...entry, finding_events: [null] }] } } } },
+    { name: "findings whose list is an object", read: "findings", data: { branches: { main: { findings: { findings: {} } } } } },
+    { name: "findings whose list holds a null", read: "findings", data: { branches: { main: { findings: { findings: [null] } } } } },
+    { name: "a run whose document findings are an object", read: "run", data: { run: { documents: [{ command: "scan", rows: [], findings: {} }] } } },
     { name: "a run whose measurements are not an object", read: "run", data: { run: { measurements: [] } } },
     { name: "a run whose mutants are not an object", read: "run", data: { run: { mutants: "none" } } },
     { name: "a run whose document has no rows", read: "run", data: { run: { documents: [{ command: "test" }] } } },
