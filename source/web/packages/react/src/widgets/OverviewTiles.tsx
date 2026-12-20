@@ -46,18 +46,23 @@ function figures(t: Tiles, gate: number | undefined): Figure[] {
   ];
 }
 
-// vsBase says how a tile stands against the base, or why it does not.
-function vsBase(t: Tiles, change: string | null): string {
+// vsBase says how a tile stands against the base, or why it does not. A
+// recorded comparison with no base record in hand is a record that could not be
+// read or was not inlined, which is not the same as a base that lacks the figure.
+function vsBase(t: Tiles, change: string | null, baseFound: boolean): string {
   if (t.source === "base") {
     return "the base's latest record";
   }
   if (t.comparison !== "recorded") {
     return "no base record";
   }
+  if (!baseFound) {
+    return "base record could not be read or was not inlined on this page";
+  }
   return change === null ? "not measured on the base" : `${change} vs base`;
 }
 
-function Tilesheet({ t, history, gate }: { t: Tiles; history: History | undefined; gate: number | undefined }) {
+function Tilesheet({ t, history, gate, baseFound }: { t: Tiles; history: History | undefined; gate: number | undefined; baseFound: boolean }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))", gap: "var(--vpg-space-3)" }}>
       {figures(t, gate).map((f) => (
@@ -66,7 +71,7 @@ function Tilesheet({ t, history, gate }: { t: Tiles; history: History | undefine
           label={f.label}
           value={f.value}
           placeholder="not measured"
-          supporting={[f.extra, vsBase(t, f.change)].filter(Boolean).join(" · ")}
+          supporting={[f.extra, vsBase(t, f.change, baseFound)].filter(Boolean).join(" · ")}
           {...(history === undefined ? {} : { visual: <Sparkline values={trend(history, f.spark).points.map((p) => p.value)} label={f.label} /> })}
         />
       ))}
@@ -101,5 +106,5 @@ export function OverviewTiles({ comparison, coverageGate }: OverviewTilesProps) 
     return <StatePanel state="empty" title="No run and no base record to show" />;
   }
   const inline: Inline = { at: run.status === "ready" ? run.asOf : "", ...(run.status === "ready" ? { run: run.data } : {}), ...(comparison === undefined ? {} : { comparison }) };
-  return <Tilesheet t={tiles(inline, base)} history={history} gate={coverageGate} />;
+  return <Tilesheet t={tiles(inline, base)} history={history} gate={coverageGate} baseFound={base !== undefined} />;
 }

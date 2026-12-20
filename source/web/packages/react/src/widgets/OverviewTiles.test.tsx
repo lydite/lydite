@@ -80,6 +80,20 @@ describe("OverviewTiles", () => {
     await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured on the base"));
   });
 
+  it("says the base record was not inlined, not that the base lacks the figures, when the window inlined no records", async () => {
+    show({ run, ledger: { main: history([{ values: [], skipped: 3 }], "main") } }, { comparison: { state: "recorded", base_commit: "c1" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    expect(tile("Coverage").textContent).toContain("could not be read or was not inlined");
+    expect(tile("Coverage").textContent).not.toContain("not measured on the base");
+  });
+
+  it("says the base record could not be read, not that the base lacks the figures, when the ledger failed", async () => {
+    show({ run }, { comparison: { state: "recorded", base_commit: "c1" } }, { ledger: { kind: "unavailable" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    expect(tile("Coverage").textContent).toContain("could not be read or was not inlined");
+    expect(tile("Coverage").textContent).not.toContain("not measured on the base");
+  });
+
   it("says it is reading while loading", () => {
     show({ run });
     expect(screen.getByRole("status").getAttribute("data-state")).toBe("loading");
