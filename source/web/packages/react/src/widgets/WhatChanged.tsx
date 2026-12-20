@@ -16,7 +16,7 @@ function describe(e: FeedEntry): string {
 }
 
 const commitSha = /^[0-9a-f]{7,64}$/i;
-const repositoryName = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+const repositoryName = /^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/;
 const onlyDots = /^\.+$/;
 
 // linkable is true only for a hex commit and an `owner/name` whose name is not a

@@ -51,6 +51,11 @@ describe("WhatChanged", () => {
     await waitFor(() => expect(items()[0]?.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/my-org/repo.name_1/commit/${sha}`));
   });
 
+  it("links a commit in a repository whose owner carries an underscore", async () => {
+    show([entry({ finding_events: findings })], "mona-cat_octo/app");
+    await waitFor(() => expect(items()[0]?.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/mona-cat_octo/app/commit/${sha}`));
+  });
+
   it("describes a gap with no reason and a history break", async () => {
     show([entry({ commit: "aaaa000", parent: "zzz" } as Partial<LedgerRecord>), entry({ at: "2026-01-03T00:00:00Z", commit: "bbbb111", parent: "unknown" } as Partial<LedgerRecord>), { ...gap, gap: { reason: "" } }]);
     await waitFor(() => expect(items().length).toBeGreaterThan(0));
