@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.2 - 2026-12-20
+
+### Fixes
+
+- **toolchain:** lead PATH with the fetched Go toolchain instead of naming it in GOTOOLCHAIN alone (#542) (d671998)
+
 ## v0.6.1 - 2026-12-20
 
 ### Other changes
