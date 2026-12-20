@@ -46,6 +46,17 @@ describe("componentNames and defaultComponent", () => {
     expect(defaultComponent(read(), { tree: "t", components: { y: { covered: 0, total: 0 }, x: { covered: 0, total: 0 } } })).toBe("x");
   });
 
+  it("lists a component that has test counts and no coverage", () => {
+    const counts = { total: 1, failed: 1, skipped: 0 };
+    const r: Measurements = { tree: "t", components: { api: { covered: 1, total: 2 } }, tests: { api: counts, cli: counts } };
+    expect(componentNames(read(), r)).toEqual(["api", "cli"]);
+  });
+
+  it("defaults to a run component that has test counts and no coverage", () => {
+    const r: Measurements = { tree: "t", components: {}, tests: { cli: { total: 1, failed: 1, skipped: 0 } } };
+    expect(defaultComponent(read(), r)).toBe("cli");
+  });
+
   it("is undefined when nothing names a component", () => {
     expect(defaultComponent(read())).toBeUndefined();
   });

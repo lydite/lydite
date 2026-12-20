@@ -3,10 +3,17 @@ import type { History } from "./index.ts";
 import { type MutationCounts, type PointComponent, series } from "./series.ts";
 import { type Select, type Trend, trend } from "./trend.ts";
 
+// runComponents is every component a run's measurements name: one with a
+// coverage entry or one with test counts. A component whose suite failed has
+// counts and no coverage.
+function runComponents(run?: Measurements): string[] {
+  return [...new Set([...Object.keys(run?.components ?? {}), ...Object.keys(run?.tests ?? {})])];
+}
+
 // componentNames is every component a history's entries or a run's measurements
 // name, sorted. An entry names a component it measured something for.
 export function componentNames(h: History, run?: Measurements): string[] {
-  const names = new Set<string>(Object.keys(run?.components ?? {}));
+  const names = new Set<string>(runComponents(run));
   for (const { record } of h.records) {
     if (record.kind === "entry") {
       for (const name of Object.keys(record.components ?? {})) {
@@ -30,7 +37,7 @@ export function defaultComponent(h: History, run?: Measurements): string | undef
       }
     }
   }
-  return Object.keys(run?.components ?? {}).sort()[0];
+  return runComponents(run).sort()[0];
 }
 
 // componentTrend lays out one metric of one component, one point per entry.
