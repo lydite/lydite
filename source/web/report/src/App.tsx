@@ -1,5 +1,5 @@
 import { Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
-import { type InlineData, InlineElementId, type InlineSource, inlineSource } from "@lydite/sdk";
+import { type InlineData, type InlineSource, inlineSource } from "@lydite/sdk";
 import { Stack } from "@vipengele/react-ui";
 import { useMemo } from "react";
 import { LyditeRoot } from "./theme/LyditeRoot";
@@ -7,23 +7,14 @@ import { LyditeRoot } from "./theme/LyditeRoot";
 export interface AppProps {
   /** The data the report reads; the page's own inlined `#lydite-data` element when absent. */
   source?: InlineSource;
-  /** The inlined document's own fields the source does not expose (the base comparison and repository); the page's `#lydite-data` element when absent. */
+  /** Overrides the base comparison and repository the source reads from the page's `#lydite-data` element. */
   inline?: InlineData;
-}
-
-// pageInline is the page's inlined document, or none when the element is absent
-// or not JSON; the source reports that failure itself.
-function pageInline(): InlineData | undefined {
-  try {
-    return JSON.parse(document.getElementById(InlineElementId)?.textContent ?? "") as InlineData;
-  } catch {
-    return undefined;
-  }
 }
 
 export function App({ source, inline }: AppProps) {
   const data = useMemo(() => source ?? inlineSource(document), [source]);
-  const extra = useMemo(() => inline ?? pageInline(), [inline]);
+  const comparison = inline ? inline.comparison : data.comparison;
+  const repository = inline ? inline.repository : data.repository;
   return (
     <LyditeRoot>
       <LyditeProvider source={data} branch={data.branch ?? "main"}>
@@ -36,12 +27,12 @@ export function App({ source, inline }: AppProps) {
                 overview: (
                   <Stack gap="space-5">
                     <ThisRun />
-                    <OverviewTiles comparison={extra?.comparison} />
+                    <OverviewTiles comparison={comparison} />
                     <LedgerState>
                       {(h) => (
                         <>
                           <OverviewCharts history={h} />
-                          <WhatChanged history={h} repository={extra?.repository} />
+                          <WhatChanged history={h} repository={repository} />
                         </>
                       )}
                     </LedgerState>

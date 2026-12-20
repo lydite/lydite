@@ -104,6 +104,21 @@ describe("inlineSource", () => {
     expect(inlineSource(host(null)).branch).toBeUndefined();
   });
 
+  it("exposes the inlined base comparison and repository", () => {
+    const source = inlineSource({ at: asOf, comparison: { state: "recorded", base_commit: "abc" }, repository: "o/r" });
+    expect(source.comparison).toEqual({ state: "recorded", base_commit: "abc" });
+    expect(source.repository).toBe("o/r");
+  });
+
+  it("reads a malformed comparison or repository as undefined", () => {
+    const bad = (extra: object) => inlineSource({ at: asOf, ...extra } as unknown as InlineData);
+    expect(bad({ comparison: "recorded" }).comparison).toBeUndefined();
+    expect(bad({ comparison: { state: "bogus" } }).comparison).toBeUndefined();
+    expect(bad({ comparison: { state: "recorded", base_commit: 3 } }).comparison).toBeUndefined();
+    expect(bad({ repository: 7 }).repository).toBeUndefined();
+    expect(inlineSource(host(null)).comparison).toBeUndefined();
+  });
+
   const data: InlineData = {
     at: asOf,
     run: { commit: "bbb" },
