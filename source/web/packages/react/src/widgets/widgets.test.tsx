@@ -61,6 +61,9 @@ describe("Header", () => {
 
 describe("Tabs", () => {
   const source = fakeSource({ asOf });
+  afterEach(() => {
+    window.location.hash = "";
+  });
 
   it("renders three tabs with the first selected", () => {
     renderWithSource(<Tabs />, { source, branch: "main" });
@@ -70,15 +73,42 @@ describe("Tabs", () => {
     expect(screen.getByRole("tabpanel").textContent).toContain("comes with the next feature");
   });
 
-  it("switches panels on selection", () => {
+  it("switches panels on selection", async () => {
     renderWithSource(<Tabs>{{ findings: <p>the findings</p> }}</Tabs>, { source, branch: "main" });
     fireEvent.click(screen.getByRole("tab", { name: "Findings" }));
-    expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true"));
     expect(screen.getByRole("tabpanel").textContent).toBe("the findings");
   });
 
   it("places supplied content in its tab", () => {
     renderWithSource(<Tabs>{{ overview: <p>this run</p> }}</Tabs>, { source, branch: "main" });
     expect(screen.getByRole("tabpanel").textContent).toBe("this run");
+  });
+
+  const selected = () => screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")?.textContent;
+
+  it("selects the tab a pasted fragment names", () => {
+    window.location.hash = "#/components";
+    renderWithSource(<Tabs />, { source, branch: "main" });
+    expect(selected()).toBe("Components");
+  });
+
+  it("selects overview for an unknown fragment", () => {
+    window.location.hash = "#/nowhere";
+    renderWithSource(<Tabs />, { source, branch: "main" });
+    expect(selected()).toBe("Overview");
+  });
+
+  it("follows a hashchange", async () => {
+    renderWithSource(<Tabs />, { source, branch: "main" });
+    window.location.hash = "#/findings";
+    await waitFor(() => expect(selected()).toBe("Findings"));
+  });
+
+  it("writes the fragment when a tab is clicked", async () => {
+    renderWithSource(<Tabs />, { source, branch: "main" });
+    fireEvent.click(screen.getByRole("tab", { name: "Components" }));
+    expect(window.location.hash).toBe("#/components");
+    await waitFor(() => expect(selected()).toBe("Components"));
   });
 });

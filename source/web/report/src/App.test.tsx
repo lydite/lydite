@@ -5,7 +5,10 @@ import { afterEach, expect, it } from "vitest";
 import { App } from "./App";
 import { brand, surface } from "./theme/tokens";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.location.hash = "";
+});
 
 const asOf = "2026-01-02T03:04:05Z";
 const ruleset: Identity = { version: "1.0.0", hash: "aaa111" };
@@ -29,7 +32,7 @@ it("renders the shell: header, parity banner, three tabs and this run", async ()
 
 it("shows the no-history state when the page carries no inlined data", async () => {
   render(<App />);
-  expect(await screen.findByText("No history yet")).toBeDefined();
+  expect((await screen.findAllByText("No history yet")).length).toBeGreaterThan(0);
 });
 
 it("renders inside a vipengele root pinned to lydite's dark theme", () => {
@@ -41,4 +44,32 @@ it("renders inside a vipengele root pinned to lydite's dark theme", () => {
   expect(root.dataset.vpgMode).toBe("dark");
   expect(root.style.getPropertyValue("--vpg-surface-dark")).toBe(surface.bg);
   expect(root.style.getPropertyValue("--vpg-accent-dark")).toBe(brand.accent);
+});
+
+it("renders the overview's tiles, charts and what-changed feed", async () => {
+  render(<App source={source} inline={{ at: asOf, comparison: { state: "recorded" }, repository: "o/r" }} />);
+  await waitFor(() => expect(document.querySelector("[data-this-run=ready]")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector("[data-chart]")).not.toBeNull());
+  expect(screen.getByText("Nothing changed in this history")).toBeDefined();
+  expect(screen.queryByText("Reading the run and the history…")).toBeNull();
+});
+
+it("selects the tab the URL fragment names", () => {
+  window.location.hash = "#/findings";
+  render(<App source={source} inline={{ at: asOf }} />);
+  expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true");
+});
+
+it("reads the base comparison and repository from the page's inlined element", () => {
+  const el = document.createElement("script");
+  el.id = "lydite-data";
+  el.type = "application/json";
+  el.textContent = JSON.stringify({ at: asOf, comparison: { state: "recorded" } });
+  document.body.append(el);
+  try {
+    render(<App source={source} />);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+  } finally {
+    el.remove();
+  }
 });

@@ -1,5 +1,5 @@
 import { type DataSource, type Failure, type Ledger, type OpenDocument, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Context, type Scope } from "./provider.tsx";
 
 // Read is one read's state: loading until the source answers, then the data
@@ -107,4 +107,23 @@ export function useParity(): ParityRead {
     return loading;
   }
   return { status: "ready", data: compared, asOf: ledger.asOf };
+}
+
+function onHashChange(notify: () => void): () => void {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+}
+
+const readHash = () => window.location.hash;
+
+// useFragmentTab is the tab the URL fragment (`#/<id>`) names, and a setter that
+// writes it. A fragment naming none of ids selects fallback, and the selection
+// follows every hashchange, so back/forward and a pasted URL choose the tab.
+export function useFragmentTab<T extends string>(ids: readonly T[], fallback: T): [T, (id: T) => void] {
+  const hash = useSyncExternalStore(onHashChange, readHash);
+  const named = hash.replace(/^#\//, "");
+  const select = useCallback((id: T) => {
+    window.location.hash = `/${id}`;
+  }, []);
+  return [ids.find((id) => id === named) ?? fallback, select];
 }
