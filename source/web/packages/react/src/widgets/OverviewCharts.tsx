@@ -1,4 +1,4 @@
-import { crapAbove, type History, killedMutants, openFindingsOf, type Select, scoredMutants, testsFailed, testsPassed, trend } from "@lydite/sdk";
+import { crapAbove, type History, killedMutants, openFindingsOf, type Select, scoredMutants, series, testsFailed, testsPassed, trend } from "@lydite/sdk";
 import { Typography } from "@vipengele/react-ui";
 import { percentOf } from "./OverviewTiles.tsx";
 import { TrendChart } from "./TrendChart.tsx";
@@ -44,6 +44,16 @@ function charts(h: History, coverageGate: number | undefined): ChartSpec[] {
   ];
 }
 
+// wasMeasured is whether the metric was recorded anywhere: a plotted value
+// says so, and otherwise the measured select is read over the raw series, which
+// builds no slots or markers.
+function wasMeasured(h: History, t: ReturnType<typeof trend>, select: Select, measured: Select | undefined): boolean {
+  if (t.points.some((p) => p.value !== null)) {
+    return true;
+  }
+  return measured !== undefined && measured !== select && series(h).some((p) => measured(p) !== null);
+}
+
 // SkippedNote says when ledger lines would not parse, so a history drawn from
 // the rest is never read as the whole of it.
 function SkippedNote({ skipped }: { skipped: number }) {
@@ -75,12 +85,15 @@ export function OverviewCharts({ history: h, coverageGate }: OverviewChartsProps
     <>
       <SkippedNote skipped={h.skipped} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "var(--vpg-space-4)" }}>
-        {charts(h, coverageGate).map(({ id, title, command, select, measured = select, gate, formatValue }) => (
-          <section key={id} aria-label={title} data-chart={id}>
-            <Typography variant="h4">{title}</Typography>
-            <TrendChart trend={trend(h, select)} label={title} command={command} measured={trend(h, measured).points.some((p) => p.value !== null)} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
-          </section>
-        ))}
+        {charts(h, coverageGate).map(({ id, title, command, select, measured, gate, formatValue }) => {
+          const t = trend(h, select);
+          return (
+            <section key={id} aria-label={title} data-chart={id}>
+              <Typography variant="h4">{title}</Typography>
+              <TrendChart trend={t} label={title} command={command} measured={wasMeasured(h, t, select, measured)} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
+            </section>
+          );
+        })}
       </div>
     </>
   );
