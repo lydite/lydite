@@ -1,4 +1,4 @@
-import { type BaseComparison, coveredLines, crapAbove, type History, type Inline, type Select, testsFailed, testsPassed, type Tile, type Tiles, tiles, totalLines, trend } from "@lydite/sdk";
+import { type BaseComparison, coveredLines, crapAbove, type History, type Inline, type Select, testsFailed, testsPassed, type Tile, type Tiles, tiles, totalLines, type Trend, trend } from "@lydite/sdk";
 import { Sparkline, StatTile } from "@vipengele/react-ui";
 import { useLedger, useRun } from "../hooks.ts";
 import { StatePanel } from "./States.tsx";
@@ -8,6 +8,14 @@ import { StatePanel } from "./States.tsx";
 // zero.
 export function percentOf(part: number | null, whole: number | null): number | null {
   return part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
+}
+
+// sparkValues is the trend's point values with a null before each point that
+// follows a gap slot, which is where Sparkline breaks its line. A history with
+// missing records otherwise draws as one continuous line.
+export function sparkValues({ points, slots }: Pick<Trend, "points" | "slots">): (number | null)[] {
+  const breaks = new Set(slots.filter((s) => s.end > 0).map((s) => s.end));
+  return points.flatMap((p, i) => (breaks.has(i) ? [null, p.value] : [p.value]));
 }
 
 const percent = (n: number | null) => (n === null ? null : `${n.toFixed(1)}%`);
@@ -84,7 +92,7 @@ function Tilesheet({ t, history, gate, baseFound }: { t: Tiles; history: History
           value={f.value}
           placeholder="not measured"
           supporting={[f.extra, vsBase(t, f, baseFound)].filter(Boolean).join(" · ")}
-          {...(history === undefined ? {} : { visual: <Sparkline values={trend(history, f.spark).points.map((p) => p.value)} label={f.label} /> })}
+          {...(history === undefined ? {} : { visual: <Sparkline values={sparkValues(trend(history, f.spark))} label={f.label} /> })}
         />
       ))}
     </div>

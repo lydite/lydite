@@ -2,7 +2,7 @@ import { fakeSource, history, type Record as LedgerRecord, type Run } from "@lyd
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithSource } from "../testing.tsx";
-import { OverviewTiles, percentOf } from "./OverviewTiles.tsx";
+import { OverviewTiles, percentOf, sparkValues } from "./OverviewTiles.tsx";
 
 vi.mock("@vipengele/react-ui", async (original) => ({
   ...(await original<object>()),
@@ -118,4 +118,26 @@ describe("percentOf", () => {
     [1, null, null],
     [0, 0, null],
   ])("%s of %s is %s", (part, whole, want) => expect(percentOf(part, whole)).toBe(want));
+});
+
+describe("sparkValues", () => {
+  const points = [10, 20, 30].map((value, x) => ({ x, value, commit: `c${x}`, date: "d" }));
+  it("puts a null before the point that follows a gap", () => {
+    expect(sparkValues({ points, slots: [{ start: 0, end: 1, label: "2 commits missing" }] })).toEqual([10, null, 20, 30]);
+  });
+  it("leaves a history with no slot unchanged", () => {
+    expect(sparkValues({ points, slots: [] })).toEqual([10, 20, 30]);
+  });
+  it("ignores a slot before the first point and breaks once per point", () => {
+    const slot = { start: 0, end: 0, label: "x" };
+    expect(sparkValues({ points, slots: [slot, { ...slot, end: 2 }, { ...slot, end: 2 }] })).toEqual([10, 20, null, 30]);
+  });
+});
+
+describe("OverviewTiles sparkline", () => {
+  it("breaks the line between two entries with a gap record between them", async () => {
+    const gap: LedgerRecord = { kind: "gap", at: "2026-01-01T00:00:00Z", commit: "g", branch: "main", gap: { missing: 2 } } as LedgerRecord;
+    show({ run, ledger: { main: ledger(entryAt("a", 70), gap, entryAt("b", 80)) } });
+    await waitFor(() => expect(screen.getAllByTestId("spark")[0]?.textContent).toMatch(/^\d+,,\d+$/));
+  });
 });
