@@ -126,8 +126,9 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
   if (state.selected !== undefined) {
     const inRun = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
     // A finding the run lacks may still be open on base: the snapshot holds it.
-    // Only once the view has settled: while it loads, the run may yet hold the finding.
-    const inSnapshot = inRun === undefined && read.status === "ready" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
+    // The lookup waits only while the view is loading, because the run may yet hold the finding;
+    // a settled view, ready or failed, falls back to the snapshot.
+    const inSnapshot = inRun === undefined && read.status !== "loading" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
     const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
     const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);

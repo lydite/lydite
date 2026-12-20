@@ -193,6 +193,22 @@ it("opens a fingerprint only the base snapshot holds with its snapshot row", asy
   expect(window.location.hash).toContain("sel=v1%3Asnap");
 });
 
+it("opens a fingerprint only the base snapshot holds when the run fails", async () => {
+  const base = fakeSource({
+    asOf,
+    data: {
+      ...findingsData,
+      findings: { main: { branch: "main", commit: "abcdef1234", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
+    } as never,
+  });
+  const failing = { ...base, run: async () => ({ ok: false, failure: { kind: "unavailable", message: "down" } }) } as unknown as typeof base;
+  window.location.hash = "#/findings?sel=v1%3Asnap";
+  render(<App source={failing} inline={{ at: asOf, repository: "o/r" }} />);
+  const panel = await screen.findByRole("region", { name: "Finding details" });
+  await waitFor(() => expect(panel.textContent).toContain("base.go"));
+  expect(panel.textContent).not.toContain("not found");
+});
+
 it("shows the loading state, not the snapshot row, while the run is still loading", async () => {
   const both = fakeSource({
     asOf,
