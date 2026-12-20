@@ -28,9 +28,8 @@ export function componentNames(h: History, run?: Measurements): string[] {
 // name, of the history's latest entry, or of the run's measurements when the
 // history holds no entry that names one. It is undefined when neither names any.
 export function defaultComponent(h: History, run?: Measurements): string | undefined {
-  for (let i = h.records.length - 1; i >= 0; i--) {
-    const record = h.records[i]?.record;
-    if (record?.kind === "entry") {
+  for (const { record } of [...h.records].reverse()) {
+    if (record.kind === "entry") {
       const first = Object.keys(record.components ?? {}).sort()[0];
       if (first !== undefined) {
         return first;

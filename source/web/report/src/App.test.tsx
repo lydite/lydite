@@ -460,3 +460,15 @@ it("renders the run's CRAP functions beside the failure notice when the ledger c
   expect(await screen.findByText("History not available")).toBeDefined();
   expect(await screen.findByText("tangled")).toBeDefined();
 });
+
+it("reads the Components tab's base figures from the inline comparison's base commit, not the latest entry", async () => {
+  window.location.hash = "#/components?c=api";
+  const at = (day: string, commit: string, covered: number) =>
+    ({ kind: "entry", at: `2026-01-0${day}T00:00:00Z`, commit, branch: "main", ruleset, components: { api: { coverage: { covered, total: 10 } } } }) as LedgerRecord;
+  const ledger = history([{ values: [at("1", "base1", 5), at("2", "latest", 8)], skipped: 0 }], "main");
+  const run = { commit: "r1", measurements: { tree: "t", components: { api: { covered: 9, total: 10 } } } };
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: ledger }, run } })} inline={{ at: asOf, comparison: { state: "recorded", base_commit: "base1" } }} />);
+  const figures = await screen.findByRole("group", { name: "api figures" });
+  await waitFor(() => expect(figures.textContent).toContain("+40 pp"));
+  expect(figures.textContent).not.toContain("+10 pp");
+});
