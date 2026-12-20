@@ -72,15 +72,36 @@ it("selects the tab the URL fragment names", () => {
   expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true");
 });
 
-it("reads the base comparison and repository from the page's inlined element", () => {
+it("reads the base comparison and repository from the page's inlined element", async () => {
+  const sha = "abcdef0123456789";
+  const component = (covered: number) => ({ app: { coverage: { covered, total: 100 } } });
+  const base = { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "basecommit", branch: "main", components: component(80) };
+  const newer = {
+    kind: "entry",
+    at: "2026-01-01T12:00:00Z",
+    commit: sha,
+    branch: "main",
+    components: component(60),
+    finding_events: [{ transition: "appeared", fingerprint: "f", gate: "gosec", path: "a" }],
+  };
   const el = document.createElement("script");
   el.id = "lydite-data";
   el.type = "application/json";
-  el.textContent = JSON.stringify({ at: asOf, comparison: { state: "recorded" } });
+  el.textContent = JSON.stringify({
+    at: asOf,
+    branch: "main",
+    comparison: { state: "recorded", base_commit: "basecommit" },
+    repository: "o/r",
+    run: { commit: "runcommit", measurements: { tree: "t", components: { app: { covered: 85, total: 100 } } }, documents: [] },
+    branches: { main: { ledger: [base, newer] } },
+  });
   document.body.append(el);
   try {
-    render(<App source={source} />);
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    render(<App />);
+    const coverage = await screen.findByRole("group", { name: /Coverage/ });
+    await waitFor(() => expect(coverage.textContent).toContain("+5 pp vs base"));
+    const feed = await screen.findByRole("list", { name: "What changed" });
+    await waitFor(() => expect(feed.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/o/r/commit/${sha}`));
   } finally {
     el.remove();
   }
