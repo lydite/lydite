@@ -25,7 +25,8 @@ import { StatePanel } from "./States.tsx";
 import { TrendChart } from "./TrendChart.tsx";
 
 export type ComponentPanelProps = {
-  // history is the base branch's ledger, read and gated by the caller's LedgerState.
+  // history is the base branch's ledger. It holds no records when the ledger is
+  // empty or could not be read; the panel then shows only what the run names.
   history: History;
   // comparison is the report's own state for the base; absent reads as no base record.
   comparison?: BaseComparison;
