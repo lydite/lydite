@@ -1,4 +1,4 @@
-import { type BaseComparison, coveredLines, crapAbove, type History, type Inline, type Select, testsFailed, testsPassed, type Tile, type Tiles, tiles, totalLines, type Trend, trend } from "@lydite/sdk";
+import { type BaseComparison, coveredLines, crapAbove, type History, type Inline, type Select, testsPassed, type Tile, type Tiles, tiles, totalLines, type Trend, trend } from "@lydite/sdk";
 import { Sparkline, StatTile } from "@vipengele/react-ui";
 import { useLedger, useRun } from "../hooks.ts";
 import { StatePanel } from "./States.tsx";
@@ -21,7 +21,7 @@ export function sparkValues({ points, slots }: Pick<Trend, "points" | "slots">):
 const percent = (n: number | null) => (n === null ? null : `${n.toFixed(1)}%`);
 const count = (n: number | null) => (n === null ? null : String(n));
 const floor = (n: number | null) => (n === null ? null : `at least ${n}`);
-const signed =(n: number | null) => (n === null ? null : n > 0 ? `+${n}` : String(n));
+const signed = (n: number | null) => (n === null ? null : n > 0 ? `+${n}` : String(n));
 
 // allFindings is every open finding the point reports, across the root, every
 // component and every gate, null when no scope ran a gate.

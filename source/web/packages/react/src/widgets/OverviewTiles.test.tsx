@@ -28,7 +28,7 @@ const run: Run = {
 };
 const show = (data: Parameters<typeof fakeSource>[0]["data"], props: Parameters<typeof OverviewTiles>[0] = {}, failures = {}) =>
   renderWithSource(<OverviewTiles {...props} />, { source: fakeSource({ asOf, data, failures }), branch: "main" });
-const tile = (label: string) => screen.getByRole("group", { name: new RegExp(label) });
+const tile = (label: string) => screen.getByRole("group", { name: (name) => name.includes(label) });
 
 describe("OverviewTiles", () => {
   it("shows the run's values against the base when the base was recorded", async () => {
@@ -41,6 +41,12 @@ describe("OverviewTiles", () => {
     expect(tile("CRAP above 30").textContent).toContain("-1 vs base");
     expect(tile("Open findings").textContent).toContain("-2 vs base");
     expect(screen.getAllByTestId("spark")[0]?.textContent).toBe("80");
+  });
+
+  it("states an unchanged figure as an unsigned zero against the base", async () => {
+    show({ run, ledger: { main: ledger(entry(85, 1)) } }, { comparison: { state: "recorded", base_commit: "c1" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("0 pp vs base"));
+    expect(tile("Coverage").textContent).not.toContain("+0");
   });
 
   it("compares with the entry named by base_commit, not the newest entry", async () => {
@@ -163,6 +169,13 @@ describe("OverviewTiles sparkline", () => {
     const gap = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "g", branch: "main", gap: { missing: 2 } } as LedgerRecord;
     show({ run, ledger: { main: ledger(first, gap, second) } });
     await waitFor(() => expect(spark()).toBe("70,,80"));
+  });
+
+  it("sums every gate's findings across the root and the components into the findings line, and leaves a point with no gate unplotted", async () => {
+    const scanned = entryAt("a", 70, { at: "2026-01-01T00:00:00Z", root_findings: { gitleaks: 2 } });
+    const unscanned = { kind: "entry", at: "2026-01-03T00:00:00Z", commit: "b", branch: "main", parent: "a" } as LedgerRecord;
+    show({ run, ledger: { main: ledger(scanned, unscanned) } });
+    await waitFor(() => expect(screen.getAllByTestId("spark")[2]?.textContent).toBe("5,"));
   });
 
   it("draws no break between consecutive entries when no gap record lies between them", async () => {

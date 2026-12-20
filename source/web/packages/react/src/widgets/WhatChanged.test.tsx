@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 const items = () => within(screen.getByRole("list", { name: "What changed" })).getAllByRole("listitem");
 
-const sha = "abcdef0123456789";
+const sha = "abcdef0".padEnd(16, "0");
 const entry = (extra: Partial<LedgerRecord>): LedgerRecord => ({ kind: "entry", at: "2026-01-01T00:00:00Z", commit: sha, branch: "main", ...extra });
 const gap: LedgerRecord = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "deadbeefcafe0000", branch: "main", gap: { missing: 3, reason: "force-push" } };
 const show = (records: LedgerRecord[], repository?: string, gaps?: boolean) =>

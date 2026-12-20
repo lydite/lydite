@@ -94,7 +94,7 @@ describe("selectors", () => {
         coverage: { covered: 3, total: 4 },
         crap: { above: 1, worst: 40 },
         tests: { total: 10, failed: 2, skipped: 1 },
-        mutation: { killed: 5, timed_out: 1, out_of_memory: 0, survived: 2, unviable: 0, acknowledged: 0 },
+        mutation: { killed: 5, timed_out: 1, out_of_memory: 3, survived: 2, unviable: 0, acknowledged: 0 },
         findings: { gosec: 3 },
       },
       b: { coverage: { covered: 1, total: 2 }, findings: { gosec: 1 } },
@@ -103,7 +103,7 @@ describe("selectors", () => {
 
   it("sums an integer over the components that measured it", () => {
     const run = (s: (x: never) => number | null) => s(p(rich));
-    expect([coveredLines, totalLines, testsPassed, testsFailed, crapAbove, killedMutants, scoredMutants].map(run)).toEqual([4, 6, 7, 2, 1, 6, 8]);
+    expect([coveredLines, totalLines, testsPassed, testsFailed, crapAbove, killedMutants, scoredMutants].map(run)).toEqual([4, 6, 7, 2, 1, 9, 11]);
   });
 
   it("adds the root's findings to the components' and is null when no scope ran the gate", () => {

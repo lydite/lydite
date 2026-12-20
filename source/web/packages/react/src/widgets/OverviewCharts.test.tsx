@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OverviewCharts } from "./OverviewCharts.tsx";
 
-type Props = { data: { x: number; value: number | null }[]; series: { label: string }[]; referenceLines?: unknown[]; renderTooltipDetail: () => ReactNode };
+type Props = { data: { x: number; value: number | null }[]; series: { label: string }[]; referenceLines?: unknown[]; formatY?: (value: number) => string; renderTooltipDetail: () => ReactNode };
 const seen: Props[] = [];
 
 vi.mock("@vipengele/react-charts", () => ({
@@ -32,6 +32,7 @@ const entry: LedgerRecord = {
 const show = (skipped: number, props: Partial<Parameters<typeof OverviewCharts>[0]> = {}, record: LedgerRecord = entry) =>
   render(<OverviewCharts history={history([{ values: [record], skipped }], "main")} {...props} />);
 const chart = (label: string) => seen.find((p) => p.series[0]?.label === label);
+const section = (container: HTMLElement, id: string) => container.querySelector(`[data-chart="${id}"]`);
 
 describe("OverviewCharts", () => {
   it("draws coverage per component with its gate, tests, findings per gate, CRAP and kill rate", async () => {
@@ -45,6 +46,9 @@ describe("OverviewCharts", () => {
     expect(chart("Open findings: semgrep")?.data[0]?.value).toBe(1);
     expect(chart("Functions above the CRAP threshold")?.data[0]?.value).toBe(2);
     expect(chart("Mutation kill rate")?.data[0]?.value).toBe(75);
+    expect(chart("Coverage: app")?.formatY?.(50)).toBe("50.0%");
+    expect(chart("Mutation kill rate")?.formatY?.(75)).toBe("75.0%");
+    expect(chart("Tests passed")).not.toHaveProperty("formatY");
     expect(screen.queryByRole("note")).toBeNull();
   });
 
@@ -79,17 +83,15 @@ describe("OverviewCharts", () => {
   it("shows the no-rate panel, not did-not-run, for a kill rate whose only mutants are unviable or acknowledged", async () => {
     const mutation = { killed: 0, timed_out: 0, out_of_memory: 0, survived: 0, unviable: 3, acknowledged: 1 };
     const { container } = show(0, {}, { ...entry, components: { app: { mutation } } });
-    await waitFor(() => expect(container.querySelector('[data-chart="mutation"]')).not.toBeNull());
-    const section = container.querySelector('[data-chart="mutation"]');
-    expect(section?.querySelector('[data-state="did-not-run"]')).toBeNull();
-    expect(section?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
+    await waitFor(() => expect(section(container, "mutation")).not.toBeNull());
+    expect(section(container, "mutation")?.querySelector('[data-state="did-not-run"]')).toBeNull();
+    expect(section(container, "mutation")?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
   });
 
   it("shows the no-rate panel for a coverage chart whose component recorded zero total lines", async () => {
     const { container } = show(0, {}, { ...entry, components: { app: { coverage: { covered: 0, total: 0 } } } });
-    await waitFor(() => expect(container.querySelector('[data-chart="coverage-app"]')).not.toBeNull());
-    const section = container.querySelector('[data-chart="coverage-app"]');
-    expect(section?.querySelector('[data-state="did-not-run"]')).toBeNull();
-    expect(section?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
+    await waitFor(() => expect(section(container, "coverage-app")).not.toBeNull());
+    expect(section(container, "coverage-app")?.querySelector('[data-state="did-not-run"]')).toBeNull();
+    expect(section(container, "coverage-app")?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
   });
 });

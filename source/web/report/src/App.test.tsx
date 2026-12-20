@@ -73,7 +73,7 @@ it("selects the tab the URL fragment names", () => {
 });
 
 it("reads the base comparison and repository from the page's inlined element", async () => {
-  const sha = "abcdef0123456789";
+  const sha = "abcdef0".padEnd(16, "0");
   const component = (covered: number) => ({ app: { coverage: { covered, total: 100 } } });
   const base = { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "basecommit", branch: "main", components: component(80) };
   const newer = {
