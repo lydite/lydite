@@ -185,6 +185,7 @@ export interface ComponentMeasurement {
   patch?: PatchCount;
   base?: Entry;
   crap?: CRAPEntry;
+  crap_functions?: CRAPFunction[];
 }
 export interface LineCount {
   covered: number;
@@ -203,6 +204,15 @@ export interface CRAPEntry {
   above: number;
   worst: number;
   producer?: string;
+}
+export interface CRAPFunction {
+  name: string;
+  file: string;
+  line: number;
+  complexity: number;
+  covered: number;
+  total: number;
+  score: number;
 }
 export interface Mutants {
   tree: string;
@@ -302,6 +312,8 @@ export interface BaseComparison {
 export interface Inline {
   at: string;
   branch?: string;
+  repository?: string;
+  head?: string;
   run?: InlineRun;
   branches?: {
     [k: string]: InlineBranch;

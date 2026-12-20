@@ -22,6 +22,11 @@ which are the work you wanted.
 400 to 380 has improved nothing anybody can act on, and one adding a well-tested complex function
 raises it without adding a thing to fix.
 
+**Every function above the threshold is listed per component in `measurements.json`**, as
+`crap_functions` (name, file, line, complexity, covered and total lines, score), worst first and
+unbounded, a sibling of `crap` rather than part of what the baseline stores. A carried component
+and a component with none above the gate both omit it.
+
 **There is no repository-wide gate**, because the per-component rule is strictly stricter: a change
 adding a function above the threshold to one component and removing one from another fails there
 and nets to zero over the repository. The `crap` row a whole run and `lydite test merge` emit
