@@ -11,13 +11,22 @@ const K = new Uint32Array([
   0xc67178f2,
 ]);
 
-// at reads a word of a block-sized array, whose every index the loops keep in range.
+// at reads a word of a block-sized array, whose every index the rounds keep in range.
 function at(a: Uint32Array, i: number): number {
   return a[i] as number;
 }
 
 function rotr(x: number, n: number): number {
   return (x >>> n) | (x << (32 - n));
+}
+
+// expand is message-schedule word t, for t of 16 or more, from the words before it.
+function expand(w: Uint32Array, t: number): number {
+  const w15 = at(w, t - 15);
+  const w2 = at(w, t - 2);
+  const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
+  const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
+  return at(w, t - 16) + s0 + at(w, t - 7) + s1;
 }
 
 // sha256Hex answers the SHA-256 of text's UTF-8 bytes as lowercase hex. It is
@@ -30,25 +39,13 @@ export function sha256Hex(text: string): string {
   padded.set(bytes);
   padded[bytes.length] = 0x80;
   const view = new DataView(padded.buffer);
-  const bits = bytes.length * 8;
-  view.setUint32(padded.length - 8, Math.floor(bits / 0x100000000));
-  view.setUint32(padded.length - 4, bits >>> 0);
+  view.setBigUint64(padded.length - 8, BigInt(bytes.length) * 8n);
 
   const h = new Uint32Array([
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
   ]);
   const w = new Uint32Array(64);
   for (let off = 0; off < padded.length; off += 64) {
-    for (let t = 0; t < 16; t++) {
-      w[t] = view.getUint32(off + t * 4);
-    }
-    for (let t = 16; t < 64; t++) {
-      const w15 = at(w, t - 15);
-      const w2 = at(w, t - 2);
-      const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
-      const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
-      w[t] = at(w, t - 16) + s0 + at(w, t - 7) + s1;
-    }
     let a = at(h, 0);
     let b = at(h, 1);
     let c = at(h, 2);
@@ -57,8 +54,11 @@ export function sha256Hex(text: string): string {
     let f = at(h, 5);
     let g = at(h, 6);
     let k = at(h, 7);
-    for (let t = 0; t < 64; t++) {
-      const t1 = (k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + at(K, t) + at(w, t)) >>> 0;
+    // One round per constant: the first 16 schedule words are the block's own,
+    // each later one is expanded from the words before it.
+    for (const [t, kt] of K.entries()) {
+      w[t] = t < 16 ? view.getUint32(off + t * 4) : expand(w, t);
+      const t1 = (k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + kt + at(w, t)) >>> 0;
       const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
       k = g;
       g = f;

@@ -11,13 +11,14 @@ import {
   type OpenBase,
   type OpenDocument,
   type Run,
+  type ResolvedList,
   replay,
   resolvedFindings,
   snapshotBase,
-  snapshotRow,
 } from "@lydite/sdk";
 import { Stack, Typography } from "@vipengele/react-ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { selectRow, unreadSources } from "./selection";
 
 export interface FindingsTabProps {
   /** The repository ("owner/name") file links point into. */
@@ -176,8 +177,119 @@ function Counts({ view }: { view: FindingsView }) {
 // failureText is a failure's own detail when it carries one, its kind otherwise.
 const failureText = (f: Failure) => (f.kind === "unavailable" && f.detail !== undefined ? f.detail : f.kind);
 
-// unreadable says whether a read failed for a reason other than there being no history to read.
-const unreadable = (r: Read<unknown>) => r.status === "failed" && r.failure.kind !== "no-history";
+interface FindingsBodyProps {
+  read: ViewRead;
+  state: FindingsState;
+  onChange: (next: FindingsState) => void;
+  onSelect: (fingerprint: string) => void;
+}
+
+function FindingsBody({ read, state, onChange, onSelect }: FindingsBodyProps) {
+  if (read.status === "loading") {
+    return (
+      <StatePanel state="loading" title="Loading findings">
+        <Typography variant="body-md" color="secondary">
+          Reading this run and the base branch's open findings.
+        </Typography>
+      </StatePanel>
+    );
+  }
+  if (read.status === "failed") {
+    return read.failure.kind === "no-history" ? (
+      <StatePanel state="no-findings-data" title="No findings data">
+        <Typography variant="body-md" color="secondary">
+          This report holds no run and the base branch has no recorded open findings, so there is nothing to list.
+        </Typography>
+      </StatePanel>
+    ) : (
+      <StatePanel state="findings-failed" title="Findings not available" role="alert">
+        <Typography variant="body-md" color="secondary">
+          {read.failure.kind === "unavailable" && read.failure.detail !== undefined ? read.failure.detail : `The findings could not be read (${read.failure.kind}).`}
+        </Typography>
+      </StatePanel>
+    );
+  }
+  return (
+    <Stack gap="space-4">
+      {read.baseFailure === undefined ? null : (
+        <StatePanel state="base-unavailable" title="Base findings not available" role="alert">
+          <Typography variant="body-md" color="secondary">
+            The base branch's open findings could not be read ({failureText(read.baseFailure)}), so whether a finding is new cannot be told.
+          </Typography>
+        </StatePanel>
+      )}
+      <Counts view={read.view} />
+      <FindingsFilters rows={read.view.findings} state={state} onChange={onChange} />
+      <FindingsList view={read.view} state={state} onSelect={onSelect} onChange={onChange} commits={read.commits} />
+    </Stack>
+  );
+}
+
+interface SelectedFindingProps {
+  selected: string;
+  read: ViewRead;
+  run: Read<Run>;
+  open: Read<OpenDocument>;
+  ledger: Read<Ledger>;
+  resolved: ResolvedList | undefined;
+  repository: string | undefined;
+  head: string | undefined;
+  onClose: () => void;
+}
+
+function SelectedFinding({ selected, read, run, open, ledger, resolved, repository, head, onClose }: SelectedFindingProps) {
+  const { row, source, head: linkHead } = selectRow(selected, read, run, open, head);
+  if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
+    return (
+      <StatePanel state="loading" title="Loading finding">
+        <Typography variant="body-md" color="secondary">
+          Looking for {selected}.
+        </Typography>
+      </StatePanel>
+    );
+  }
+  return (
+    <FindingPanel
+      fingerprint={selected}
+      row={row}
+      source={source}
+      history={resolved === undefined ? [] : findingHistory(resolved, selected)}
+      unread={unreadSources(run, open, ledger)}
+      repository={repository}
+      head={linkHead}
+      onClose={onClose}
+    />
+  );
+}
+
+interface ResolvedSectionProps {
+  resolved: ResolvedList | undefined;
+  ledger: Read<Ledger>;
+  selected: string | undefined;
+  onSelect: (fingerprint: string) => void;
+}
+
+function ResolvedSection({ resolved, ledger, selected, onSelect }: ResolvedSectionProps) {
+  if (resolved !== undefined) {
+    return <ResolvedFindings list={resolved} onSelect={onSelect} {...(selected === undefined ? {} : { selected })} />;
+  }
+  if (ledger.status === "loading") {
+    return (
+      <StatePanel state="loading" title="Loading resolved findings">
+        <Typography variant="body-md" color="secondary">
+          Reading the recorded history.
+        </Typography>
+      </StatePanel>
+    );
+  }
+  return (
+    <StatePanel state="resolved-unavailable" title="Resolved findings not available" role="alert">
+      <Typography variant="body-md" color="secondary">
+        The recorded history could not be read{ledger.status === "failed" ? ` (${ledger.failure.kind})` : ""}, so resolved findings cannot be listed.
+      </Typography>
+    </StatePanel>
+  );
+}
 
 export function FindingsTab({ repository, head, baseCommit }: FindingsTabProps) {
   const [state, setState] = useFindingsState();
@@ -192,118 +304,24 @@ export function FindingsTab({ repository, head, baseCommit }: FindingsTabProps) 
     setState(rest);
   };
 
-  let findings;
-  if (read.status === "loading") {
-    findings = (
-      <StatePanel state="loading" title="Loading findings">
-        <Typography variant="body-md" color="secondary">
-          Reading this run and the base branch's open findings.
-        </Typography>
-      </StatePanel>
-    );
-  } else if (read.status === "failed") {
-    findings =
-      read.failure.kind === "no-history" ? (
-        <StatePanel state="no-findings-data" title="No findings data">
-          <Typography variant="body-md" color="secondary">
-            This report holds no run and the base branch has no recorded open findings, so there is nothing to list.
-          </Typography>
-        </StatePanel>
-      ) : (
-        <StatePanel state="findings-failed" title="Findings not available" role="alert">
-          <Typography variant="body-md" color="secondary">
-            {read.failure.kind === "unavailable" && read.failure.detail !== undefined ? read.failure.detail : `The findings could not be read (${read.failure.kind}).`}
-          </Typography>
-        </StatePanel>
-      );
-  } else {
-    findings = (
-      <Stack gap="space-4">
-        {read.baseFailure === undefined ? null : (
-          <StatePanel state="base-unavailable" title="Base findings not available" role="alert">
-            <Typography variant="body-md" color="secondary">
-              The base branch's open findings could not be read ({failureText(read.baseFailure)}), so whether a finding is new cannot be told.
-            </Typography>
-          </StatePanel>
-        )}
-        <Counts view={read.view} />
-        <FindingsFilters rows={read.view.findings} state={state} onChange={setState} />
-        <FindingsList view={read.view} state={state} onSelect={select} onChange={setState} commits={read.commits} />
-      </Stack>
-    );
-  }
-
-  let panel = null;
-  if (state.selected !== undefined) {
-    const inRun = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
-    // A finding the run lacks may still be open on base: the snapshot holds it.
-    // A row from the base snapshot links at the snapshot's commit, whatever state the view is in.
-    // The lookup waits only while the view is loading, because the run may yet hold the finding;
-    // a settled view, ready or failed, falls back to the snapshot.
-    const inSnapshot = inRun === undefined && read.status !== "loading" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
-    const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
-    const fromSnapshot = row !== undefined && (inSnapshot !== undefined || (read.status === "ready" && read.view.source === "snapshot"));
-    // The PR head wins when the report carries one; outside a pull_request run it is empty and the run's own checked-out commit stands in.
-    const runHead = head || (run.status === "ready" ? run.data.commit : undefined);
-    const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
-    const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
-    // A source that could not be read may hold the finding, so its absence from the rest is not evidence.
-    const unread = [
-      ...(unreadable(run) ? ["this run"] : []),
-      ...(unreadable(open) ? ["the base branch's open findings"] : []),
-      ...(unreadable(ledger) ? ["the history"] : []),
-    ];
-    if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
-      panel = (
-        <StatePanel state="loading" title="Loading finding">
-          <Typography variant="body-md" color="secondary">
-            Looking for {state.selected}.
-          </Typography>
-        </StatePanel>
-      );
-    } else {
-      panel = (
-        <FindingPanel
-          fingerprint={state.selected}
-          row={row}
-          source={absent ? "absent" : inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
-          history={history}
-          unread={unread}
-          repository={repository}
-          head={fromSnapshot && open.status === "ready" ? open.data.commit : runHead}
-          onClose={close}
-        />
-      );
-    }
-  }
-
-  let resolvedList;
-  if (resolved !== undefined) {
-    resolvedList = <ResolvedFindings list={resolved} onSelect={select} {...(state.selected === undefined ? {} : { selected: state.selected })} />;
-  } else if (ledger.status === "loading") {
-    resolvedList = (
-      <StatePanel state="loading" title="Loading resolved findings">
-        <Typography variant="body-md" color="secondary">
-          Reading the recorded history.
-        </Typography>
-      </StatePanel>
-    );
-  } else {
-    resolvedList = (
-      <StatePanel state="resolved-unavailable" title="Resolved findings not available" role="alert">
-        <Typography variant="body-md" color="secondary">
-          The recorded history could not be read{ledger.status === "failed" ? ` (${ledger.failure.kind})` : ""}, so resolved findings cannot be listed.
-        </Typography>
-      </StatePanel>
-    );
-  }
-
   return (
     <Stack gap="space-5">
-      {findings}
-      {panel}
+      <FindingsBody read={read} state={state} onChange={setState} onSelect={select} />
+      {state.selected === undefined ? null : (
+        <SelectedFinding
+          selected={state.selected}
+          read={read}
+          run={run}
+          open={open}
+          ledger={ledger}
+          resolved={resolved}
+          repository={repository}
+          head={head}
+          onClose={close}
+        />
+      )}
       <Typography variant="h3">Resolved</Typography>
-      {resolvedList}
+      <ResolvedSection resolved={resolved} ledger={ledger} selected={state.selected} onSelect={select} />
     </Stack>
   );
 }
