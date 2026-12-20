@@ -1,4 +1,4 @@
-import { Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
+import { ComponentPanel, Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
 import { type InlineData, type InlineSource, inlineSource } from "@lydite/sdk";
 import { Stack } from "@vipengele/react-ui";
 import { useMemo } from "react";
@@ -41,6 +41,7 @@ export function App({ source, inline }: AppProps) {
                   </Stack>
                 ),
                 findings: <FindingsTab repository={repository} head={head} baseCommit={comparison?.base_commit} />,
+                components: <LedgerState repository={repository}>{(h) => <ComponentPanel history={h} {...(comparison === undefined ? {} : { comparison })} />}</LedgerState>,
               }}
             </Tabs>
           </Stack>

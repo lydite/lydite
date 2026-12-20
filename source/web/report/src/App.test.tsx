@@ -400,3 +400,28 @@ it("says a deep-linked finding may be in the history when the history cannot be 
   expect(panel.textContent).toContain("the history could not be read, so it may be there");
   expect(panel.textContent).not.toContain("Finding not found");
 });
+
+const componentsLedger = history(
+  [
+    {
+      values: [
+        { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main", ruleset, components: { api: { coverage: { covered: 5, total: 10 } }, web: { coverage: { covered: 8, total: 10 } } } } as LedgerRecord,
+      ],
+      skipped: 0,
+    },
+  ],
+  "main",
+);
+
+it("renders the Components tab on the component the fragment names", async () => {
+  window.location.hash = "#/components?c=web";
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: componentsLedger } } })} inline={{ at: asOf }} />);
+  expect(screen.getByRole("tab", { name: "Components" }).getAttribute("aria-selected")).toBe("true");
+  expect(await screen.findByRole("group", { name: "web figures" })).toBeDefined();
+});
+
+it("opens the Components tab on the history's first component when the fragment names none", async () => {
+  window.location.hash = "#/components";
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: componentsLedger } } })} inline={{ at: asOf }} />);
+  expect(await screen.findByRole("group", { name: "api figures" })).toBeDefined();
+});
