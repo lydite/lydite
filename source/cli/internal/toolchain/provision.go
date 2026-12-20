@@ -57,11 +57,14 @@ func provisionGo(ctx context.Context, req Requirement, ambient string, present b
 	want := toolchainName(req.Version)
 
 	if present && !olderThan(ambient, goBootstrapMin) {
-		return &step{
-			vars: []string{"GOTOOLCHAIN=" + want},
-			note: fmt.Sprintf("go: using %s via GOTOOLCHAIN (declared in %s; ambient go is %s)",
-				want, req.Source, display(ambient)),
-		}, nil
+		if root, ok := fetchedGoroot(ctx, want); ok {
+			return &step{
+				pathDirs: []string{filepath.Join(root, "bin")},
+				vars:     []string{"GOTOOLCHAIN=local"},
+				note: fmt.Sprintf("go: using %s via GOTOOLCHAIN (declared in %s; ambient go is %s)",
+					want, req.Source, display(ambient)),
+			}, nil
+		}
 	}
 
 	dir, err := cacheRoot("go-" + strings.TrimPrefix(req.Version, "v"))
@@ -82,6 +85,29 @@ func provisionGo(ctx context.Context, req Requirement, ambient string, present b
 		vars: []string{"GOTOOLCHAIN=local"},
 		note: fmt.Sprintf("go: installed %s (declared in %s; %s)", want, req.Source, absentOrOld(ambient, present)),
 	}, nil
+}
+
+// fetchedGoroot has the ambient go command fetch the named toolchain through
+// the module proxy and returns the directory it unpacked it to.
+//
+// A tool that analyses source locates the standard library through the go
+// command it finds on PATH. With the ambient go still first on PATH and only
+// GOTOOLCHAIN naming the newer version, govulncheck resolves the newer
+// toolchain's GOROOT but type-checks that standard library as the ambient
+// language version, and rejects it ("generic method requires go1.27 or
+// later"). Putting the fetched toolchain's own bin directory first on PATH
+// with GOTOOLCHAIN=local leaves nothing to resolve differently. ok is false
+// when the toolchain could not be fetched, which sends the caller to the
+// tarball download instead.
+//
+// [lydite:exclude_from_coverage][fetching a toolchain needs the network and the machine's own go]
+func fetchedGoroot(ctx context.Context, want string) (string, bool) {
+	r := executil.RunEnv(ctx, "", []string{"GOTOOLCHAIN=" + want}, "go", "env", "GOROOT")
+	root := strings.TrimSpace(r.Output)
+	if !r.Ok() || root == "" || !filepath.IsAbs(root) {
+		return "", false
+	}
+	return root, true
 }
 
 // pinAmbientGo pins GOTOOLCHAIN when the ambient Go already satisfies the
