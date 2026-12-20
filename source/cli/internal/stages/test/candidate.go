@@ -43,6 +43,10 @@ type Candidate struct {
 	Carried map[string]bool
 	// Scores is the CRAP baseline beside Record.
 	Scores gitstate.CRAPBaseline
+	// CRAPFunctions is each measured component's functions above the CRAP
+	// threshold, worst first. A component with none, and a carried one, has no
+	// key.
+	CRAPFunctions map[string][]contract.CRAPFunction
 	// GatedAgainst is the baseline this run compared with, nil where HEAD is
 	// its own merge-base. It is not the anchor: on the default branch the
 	// anchor is the previous commit's entry, which gates nothing, and stored
@@ -126,15 +130,16 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 		return Candidate{Reason: "this tree could not be resolved", Value: "not recorded — this tree could not be resolved"}
 	}
 	candidate := Candidate{
-		Tree:         tree,
-		Record:       record,
-		Measured:     measured,
-		Carried:      carried,
-		Scores:       scores,
-		GatedAgainst: gatedAgainst.Coverage,
-		Gated:        gated,
-		Parts:        parts,
-		Tests:        testmeasure.TestCounts(w, ms),
+		Tree:          tree,
+		Record:        record,
+		Measured:      measured,
+		Carried:       carried,
+		Scores:        scores,
+		CRAPFunctions: crapFunctions(ms, record, carried),
+		GatedAgainst:  gatedAgainst.Coverage,
+		Gated:         gated,
+		Parts:         parts,
+		Tests:         testmeasure.TestCounts(w, ms),
 	}
 
 	// A run that could not measure a component it was supposed to has not
@@ -191,4 +196,23 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 func reasonOnly(ctx context.Context, w io.Writer, dir, prefix, reason string, ms []testmeasure.Measurement) Candidate {
 	tree, _ := gitstate.TreeSHA(ctx, dir, "HEAD")
 	return Candidate{Tree: tree, Reason: reason, Tests: testmeasure.TestCounts(w, ms), Value: prefix + " — " + reason}
+}
+
+// crapFunctions is the functions above the CRAP threshold of each component
+// this run scored and records. A carried component was not measured, so it has
+// none to list.
+func crapFunctions(ms []testmeasure.Measurement, record gitstate.Baseline, carried map[string]bool) map[string][]contract.CRAPFunction {
+	out := map[string][]contract.CRAPFunction{}
+	for _, m := range ms {
+		if _, ok := record[m.Name]; !ok || carried[m.Name] || !m.Scored() || len(m.CRAP.Over) == 0 {
+			continue
+		}
+		fns := make([]contract.CRAPFunction, len(m.CRAP.Over))
+		for i, f := range m.CRAP.Over {
+			fns[i] = contract.CRAPFunction{Name: f.Name, File: f.File, Line: f.Line, Complexity: f.Complexity,
+				Covered: f.Lines.Covered, Total: f.Lines.Total, Score: f.Value}
+		}
+		out[m.Name] = fns
+	}
+	return out
 }

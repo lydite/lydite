@@ -75,6 +75,13 @@ type Staged struct {
 	// The executor reads the length rather than a flag, so a backend that
 	// narrows nothing needs no branch here.
 	Phases []runner.Invocation
+	// Unit names the compilation unit the first of two phases is narrowed
+	// to, spelled as the backend narrowed it, and is empty when nothing was
+	// narrowed. It is what Options.UnitTimeout is asked about: the narrowed
+	// phase runs a fraction of the suite the whole-suite budget was measured
+	// over, so a mutant that hangs there is held to its own unit's measure
+	// rather than to the whole component's.
+	Unit string
 }
 
 // Options is everything a run of the executor needs that is not the mutants.
@@ -91,6 +98,14 @@ type Options struct {
 	// bounds each phase separately rather than the mutant as a whole, since
 	// what it is watching for is one suite that stopped making progress.
 	Timeout time.Duration
+	// UnitTimeout bounds the narrowed phase of a staged mutant whose Unit is
+	// set, in place of Timeout, and nil leaves every phase under Timeout.
+	// The build and the widest phase stay under Timeout whatever it answers:
+	// the build compiles more than the unit, and the widest phase runs the
+	// whole suite Timeout was derived from. An answer of zero or less also
+	// leaves the phase under Timeout, so a unit nothing measured is never
+	// held to less than the component was.
+	UnitTimeout func(unit string) time.Duration
 	// MaxMemory bounds one suite execution in bytes, and zero asks for no
 	// bound at all.
 	//
@@ -320,7 +335,7 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 		}
 	}()
 
-	res, v := execute(ctx, staged.Dir, staged.Build, opts)
+	res, v := execute(ctx, staged.Dir, staged.Build, opts.Timeout, opts)
 	unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 	heldOpen = heldOpen || res.OutputHeldOpen
 	switch v {
@@ -344,8 +359,9 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 		return finish(Result{Mutant: m, Outcome: Unviable, Detail: lastLines(res.Output)})
 	}
 
-	for _, phase := range staged.Phases {
-		res, v := execute(ctx, staged.Dir, phase, opts)
+	for i, phase := range staged.Phases {
+		timeout := phaseTimeout(staged, i, opts)
+		res, v := execute(ctx, staged.Dir, phase, timeout, opts)
 		unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 		heldOpen = heldOpen || res.OutputHeldOpen
 		switch v {
@@ -357,7 +373,7 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 			// because a suite full of timeouts is worth seeing even when
 			// every one of them scores correctly.
 			return finish(Result{Mutant: m, Outcome: TimedOut,
-				Detail: fmt.Sprintf("no result within %s", opts.Timeout)})
+				Detail: fmt.Sprintf("no result within %s", timeout)})
 		case starved:
 			// Killed by the ceiling, and counted as killed for the reason a
 			// hang is: an allocation that does not stop is a behaviour change
@@ -374,6 +390,19 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 		}
 	}
 	return finish(Result{Mutant: m, Outcome: Survived})
+}
+
+// phaseTimeout is the budget the i-th phase of a staged mutant runs under:
+// the unit's own when the phase is the narrowed first of two and the caller
+// measured that unit, the whole suite's otherwise.
+func phaseTimeout(staged Staged, i int, opts Options) time.Duration {
+	if i != 0 || len(staged.Phases) < 2 || staged.Unit == "" || opts.UnitTimeout == nil {
+		return opts.Timeout
+	}
+	if unit := opts.UnitTimeout(staged.Unit); unit > 0 {
+		return unit
+	}
+	return opts.Timeout
 }
 
 // verdict is what running one command established, and it is deliberately not
@@ -399,13 +428,13 @@ const (
 	cutShort
 )
 
-// execute runs one invocation under the per-suite timeout.
+// execute runs one invocation under the timeout it is given.
 //
 // The timeout gets a context of its own so that a suite that hangs is the only
 // thing it cancels: derived from the run's, so an interrupt still reaches the
 // child, and separate from it, so a mutant that exceeded its budget stays
 // distinguishable from a run that was cut short.
-func execute(ctx context.Context, dir string, inv runner.Invocation, opts Options) (executil.Result, verdict) {
+func execute(ctx context.Context, dir string, inv runner.Invocation, timeout time.Duration, opts Options) (executil.Result, verdict) {
 	// Held around the command and never around the staging, so a worker
 	// waiting for a slot is not also holding one: the bound is on suite
 	// executions in flight, which is what a machine actually runs out of.
@@ -415,9 +444,9 @@ func execute(ctx context.Context, dir string, inv runner.Invocation, opts Option
 	defer opts.Slots.release()
 
 	within := ctx
-	if opts.Timeout > 0 {
+	if timeout > 0 {
 		var cancel context.CancelFunc
-		within, cancel = context.WithTimeout(ctx, opts.Timeout)
+		within, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	// Bounded in memory as well as in time, since a mutant that allocates
@@ -462,7 +491,16 @@ func execute(ctx context.Context, dir string, inv runner.Invocation, opts Option
 // is named in its row, and a kill needs no explanation.
 func log(opts Options, m Mutant, r Result, started time.Time) Result {
 	out := logOf(opts)
-	_, _ = fmt.Fprintf(out, "%s: %s in %s\n", m, r.Outcome, time.Since(started).Round(time.Millisecond))
+	took := time.Since(started).Round(time.Millisecond)
+	if r.CutShort {
+		// Not its outcome: a mutant the run ended under has none, and its
+		// Unviable is only a placeholder nothing records. Logged as one it
+		// reads as a mutant that would not compile — after however long it had
+		// been running when the deadline or an interrupt arrived.
+		_, _ = fmt.Fprintf(out, "%s: cut short after %s\n", m, took)
+	} else {
+		_, _ = fmt.Fprintf(out, "%s: %s in %s\n", m, r.Outcome, took)
+	}
 	if r.Outcome == Unviable && r.Detail != "" {
 		_, _ = fmt.Fprintln(out, r.Detail)
 	}

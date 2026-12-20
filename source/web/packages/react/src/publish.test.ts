@@ -35,7 +35,7 @@ describe("the package manifest", () => {
 
   it("takes the sdk as a dependency and react and vipengele as peers", () => {
     expect(manifest.dependencies["@lydite/sdk"]).toBe("workspace:*");
-    expect(Object.keys(manifest.peerDependencies).sort()).toEqual(["@vipengele/react", "@vipengele/react-ui", "react"]);
+    expect(Object.keys(manifest.peerDependencies).sort()).toEqual(["@vipengele/react", "@vipengele/react-charts", "@vipengele/react-ui", "react"]);
   });
 });
 

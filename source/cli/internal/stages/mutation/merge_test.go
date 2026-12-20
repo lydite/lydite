@@ -465,3 +465,19 @@ func TestShardProgressCountsEveryOutcomeAsFinished(t *testing.T) {
 		t.Errorf("progress = %+v, %v; want all %d finished of 9 projected, none in flight", p, ok, len(outcomes))
 	}
 }
+
+// A mutant a shard's run ended under is logged as cut short, which is no
+// outcome, so the fold reads it as in flight — what it was when the shard
+// stopped.
+func TestShardProgressReadsACutShortMutantAsInFlight(t *testing.T) {
+	done, cut := progressMutant(1), progressMutant(2)
+	dir := t.TempDir()
+	mergeLog(t, dir, "b", costProjection(2, 4, budget(20*time.Second, 0)),
+		"start "+done, finished(done, mutation.Killed),
+		"start "+cut, cut+": cut short after 13m21.78s")
+
+	p, ok := shardProgress(dir, "b", mergeLogName)
+	if !ok || p.Finished != 1 || len(p.InFlight) != 1 || p.InFlight[0] != cut {
+		t.Errorf("progress = %+v, %v; want one finished and %s in flight", p, ok, cut)
+	}
+}

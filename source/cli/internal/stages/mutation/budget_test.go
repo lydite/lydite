@@ -45,6 +45,29 @@ func TestTheBudgetIsAMultipleOfTheMeasuredBaseline(t *testing.T) {
 	}
 }
 
+// A narrowed phase is held to its own unit's measure under budget's rule: the
+// same multiple, the same floor, never more than the whole suite's budget, and
+// nothing at all for a unit nobody timed.
+func TestAUnitsBudgetIsAMultipleOfItsOwnMeasureCappedAtTheWholeSuites(t *testing.T) {
+	whole := 15 * time.Minute
+	for name, tc := range map[string]struct {
+		unit, override, want time.Duration
+	}{
+		"a multiple of the unit":            {unit: 2 * time.Minute, want: 2 * time.Minute * budgetFactor},
+		"the floor under a fast unit":       {unit: 2 * time.Second, want: minimumBudget},
+		"never more than the whole suite's": {unit: 10 * time.Minute, want: whole},
+		"nothing for a unit nobody timed":   {unit: 0, want: 0},
+		"an override replaces it":           {unit: 2 * time.Minute, override: 7 * time.Second, want: 7 * time.Second},
+		"an override over an untimed unit":  {unit: 0, override: 7 * time.Second, want: 7 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := unitBudget(tc.unit, whole, tc.override); got != tc.want {
+				t.Errorf("unitBudget(%s, %s, %s) = %s, want %s", tc.unit, whole, tc.override, got, tc.want)
+			}
+		})
+	}
+}
+
 // A run says what it is about to cost before it pays it, and the ceiling is
 // every mutant taking its whole budget with no worker idle. It is a projection
 // and not a cap: nothing reads it to stop a run, which only a --deadline does.

@@ -104,11 +104,38 @@ describe("inlineSource", () => {
     expect(inlineSource(host(null)).branch).toBeUndefined();
   });
 
+  it("exposes the inlined base comparison and repository", () => {
+    const source = inlineSource({ at: asOf, comparison: { state: "recorded", base_commit: "abc" }, repository: "o/r" });
+    expect(source.comparison).toEqual({ state: "recorded", base_commit: "abc" });
+    expect(source.repository).toBe("o/r");
+  });
+
+  it("reads a malformed comparison or repository as undefined", () => {
+    const bad = (extra: object) => inlineSource({ at: asOf, ...extra } as unknown as InlineData);
+    expect(bad({ comparison: "recorded" }).comparison).toBeUndefined();
+    expect(bad({ comparison: { state: "bogus" } }).comparison).toBeUndefined();
+    expect(bad({ comparison: { state: "recorded", base_commit: 3 } }).comparison).toBeUndefined();
+    expect(bad({ repository: 7 }).repository).toBeUndefined();
+    expect(inlineSource(host(null)).comparison).toBeUndefined();
+  });
+
   const data: InlineData = {
     at: asOf,
     run: { commit: "bbb" },
-    branches: { main: { ledger: [entry], skipped: 2, projection: [rollup], findings: snapshot } },
+    branches: { main: { ledger: [entry], skipped: 2, window: { start: asOf, truncated: true, kept: 1, dropped: 4 }, projection: [rollup], findings: snapshot } },
   };
+
+  it("answers a recorded failure typed as the contract's InlineBranch", async () => {
+    const failing: InlineData = { at: asOf, branches: { main: { failure: { kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" } } } };
+    expect(await inlineSource(failing).ledger("main")).toEqual({ ok: false, failure: { kind: "rate-limited", retryAt: "2026-12-01T11:00:00Z" } });
+  });
+
+  it("answers a read branch that kept no records as ok, with its window", async () => {
+    const window = { start: asOf, truncated: true, kept: 0, dropped: 1 };
+    const result = await inlineSource({ at: asOf, branches: { main: { ledger: [], window } } }).ledger("main");
+    expect(result.ok && result.data.records).toEqual([]);
+    expect(result.ok && result.data.window).toEqual(window);
+  });
 
   it("answers every read with asOf the run's own time", async () => {
     const source = inlineSource(data);
