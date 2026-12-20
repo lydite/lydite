@@ -30,6 +30,7 @@ export function rate(gate: string, word?: string): Rating {
   if (word === undefined || word === "") {
     return { severity: "unrated" };
   }
-  const severity = Object.hasOwn(byGate[gate] ?? {}, word) ? byGate[gate]?.[word] : undefined;
+  const table = Object.hasOwn(byGate, gate) ? byGate[gate] : undefined;
+  const severity = table !== undefined && Object.hasOwn(table, word) ? table[word] : undefined;
   return severity === undefined ? { severity: "unrated", word } : { severity, word };
 }

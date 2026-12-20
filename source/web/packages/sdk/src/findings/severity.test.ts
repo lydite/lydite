@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { rate } from "./severity.ts";
 
 describe("rate", () => {
+  it("rates a gate that is an Object.prototype member unrated, keeping the word", () => {
+    expect(rate("constructor", "prototype")).toEqual({ severity: "unrated", word: "prototype" });
+  });
+
   it("rates gosec's own words", () => {
     expect(rate("gosec", "high").severity).toBe("high");
     expect(rate("gosec", "medium").severity).toBe("medium");
