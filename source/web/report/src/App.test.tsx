@@ -42,6 +42,9 @@ it("shows a gap in the record once", async () => {
   render(<App source={gapped} />);
   expect(await screen.findByText("A gap in the record")).toBeDefined();
   expect(screen.getAllByText("A gap in the record")).toHaveLength(1);
+  const text = document.body.textContent ?? "";
+  expect(text.match(/force-push/g)).toHaveLength(1);
+  expect(text.match(/deadbee/g)).toHaveLength(1);
 });
 
 it("renders inside a vipengele root pinned to lydite's dark theme", () => {

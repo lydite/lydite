@@ -33,8 +33,8 @@ function Commit({ sha, repository }: { sha: string; repository: string | undefin
   return repository !== undefined && linkable(sha, repository) ? <a href={`https://github.com/${repository}/commit/${sha}`}>{short}</a> : short;
 }
 
-function Entries({ history, repository }: { history: History; repository: string | undefined }) {
-  const entries = feed(history);
+function Entries({ history, repository, gaps }: { history: History; repository: string | undefined; gaps: boolean }) {
+  const entries = feed(history).filter((e) => gaps || e.kind !== "gap");
   if (entries.length === 0) {
     return <StatePanel state="quiet" title="Nothing changed in this history" />;
   }
@@ -56,11 +56,14 @@ export type WhatChangedProps = {
   history: History;
   // repository is `owner/name`; commits link to GitHub only when it is known.
   repository?: string;
+  // gaps lists the record's gaps as feed entries; false omits them for a caller
+  // that already shows each gap beside this feed. Defaults to true.
+  gaps?: boolean;
 };
 
 // WhatChanged lists a history's notable records: findings that appeared or
-// resolved, gaps and breaks. A quiet record is not listed, and a history with
+// resolved, gaps (unless `gaps` is false) and breaks. A quiet record is not listed, and a history with
 // none says so.
-export function WhatChanged({ history, repository }: WhatChangedProps) {
-  return <Entries history={history} repository={repository} />;
+export function WhatChanged({ history, repository, gaps = true }: WhatChangedProps) {
+  return <Entries history={history} repository={repository} gaps={gaps} />;
 }

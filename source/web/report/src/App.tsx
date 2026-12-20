@@ -32,7 +32,7 @@ export function App({ source, inline }: AppProps) {
                       {(h) => (
                         <>
                           <OverviewCharts history={h} />
-                          <WhatChanged history={h} repository={repository} />
+                          <WhatChanged history={h} repository={repository} gaps={false} />
                         </>
                       )}
                     </LedgerState>

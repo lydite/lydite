@@ -10,8 +10,8 @@ const items = () => within(screen.getByRole("list", { name: "What changed" })).g
 const sha = "abcdef0123456789";
 const entry = (extra: Partial<LedgerRecord>): LedgerRecord => ({ kind: "entry", at: "2026-01-01T00:00:00Z", commit: sha, branch: "main", ...extra });
 const gap: LedgerRecord = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "deadbeefcafe0000", branch: "main", gap: { missing: 3, reason: "force-push" } };
-const show = (records: LedgerRecord[], repository?: string) =>
-  render(<WhatChanged history={history([{ values: records, skipped: 0 }], "main")} {...(repository === undefined ? {} : { repository })} />);
+const show = (records: LedgerRecord[], repository?: string, gaps?: boolean) =>
+  render(<WhatChanged history={history([{ values: records, skipped: 0 }], "main")} {...(repository === undefined ? {} : { repository })} {...(gaps === undefined ? {} : { gaps })} />);
 
 describe("WhatChanged", () => {
   it("lists findings movement and a gap, linking commits to GitHub when the repository is known", async () => {
@@ -57,6 +57,16 @@ describe("WhatChanged", () => {
     const text = items().map((i) => i.textContent).join("|");
     expect(text).toContain("width unknown");
     expect(text).not.toContain("width unknown:");
+  });
+
+  it("omits gaps when gaps is false and lists them by default", async () => {
+    const records = [entry({ finding_events: [{ transition: "appeared", fingerprint: "f", gate: "gosec", path: "a" }] }), gap];
+    show(records, undefined, false);
+    await waitFor(() => expect(items().length).toBe(1));
+    expect(items()[0]?.getAttribute("data-kind")).toBe("findings");
+    cleanup();
+    show(records);
+    await waitFor(() => expect(items().map((i) => i.getAttribute("data-kind"))).toEqual(["findings", "gap"]));
   });
 
   it("says nothing changed when no record is notable", async () => {
