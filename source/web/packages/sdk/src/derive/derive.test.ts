@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, OpenDocument, Record as LedgerRecord, Measurements } from "../generated/types.ts";
-import { countBySeverity, findingsView, fingerprintOf, replay } from "./findings.ts";
+import { countBySeverity, findingsView, fingerprintOf, replay, snapshotRow } from "./findings.ts";
 import { againstBase, breaks, history, openFindings, series } from "./index.ts";
 
 function entry(at: string, commit: string, parent: string, extra: Partial<LedgerRecord> = {}): LedgerRecord {
@@ -202,6 +202,12 @@ describe("fingerprintOf", () => {
     expect(await fingerprintOf({ gate: "gitleaks", path: "a.env", site: "", ordinal: 0 } as Finding)).toBe(
       "v1:574e51193bb35440",
     );
+  });
+});
+
+describe("snapshotRow", () => {
+  it("is an open row with only what the snapshot records", () => {
+    expect(snapshotRow({ gate: "gosec", component: "api", path: "old.go", severity: "low", fingerprint: "fp" })).toMatchObject({ fingerprint: "fp", gate: "gosec", path: "old.go", firstSeen: "open" });
   });
 });
 

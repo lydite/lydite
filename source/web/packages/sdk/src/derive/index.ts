@@ -96,6 +96,7 @@ export {
   type OpenClaim,
   openFindings,
   replay,
+  snapshotRow,
 } from "./findings.ts";
 export { compareInstants, type Instant, parseInstant } from "./instant.ts";
 export { type Parity, parity, runIdentity } from "./parity.ts";

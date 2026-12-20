@@ -119,12 +119,13 @@ function Header({ title, onClose, children }: { title: string; onClose: () => vo
   );
 }
 
-function Resolved({ fingerprint, history, repository, head, onClose }: { fingerprint: string; history: readonly FindingHistory[]; repository?: string | undefined; head?: string | undefined; onClose: () => void }) {
+function Recorded({ fingerprint, history, repository, head, onClose }: { fingerprint: string; history: readonly FindingHistory[]; repository?: string | undefined; head?: string | undefined; onClose: () => void }) {
   const [latest] = history;
+  const resolved = history.every((h) => !h.open);
   return (
     <section aria-label="Finding details" style={box}>
-      <Header title="Resolved finding" onClose={onClose}>
-        <Badge variant="neutral">resolved</Badge>
+      <Header title={resolved ? "Resolved finding" : "Open finding"} onClose={onClose}>
+        {resolved ? <Badge variant="neutral">resolved</Badge> : null}
       </Header>
       <Typography variant="caption" color="secondary" style={mono}>
         {fingerprint}
@@ -144,7 +145,7 @@ function Resolved({ fingerprint, history, repository, head, onClose }: { fingerp
         </>
       )}
       <Typography variant="body-md" color="secondary">
-        Its message and severity are not recorded once a finding resolves.
+        Its message and severity are not recorded in the history.
       </Typography>
       <History entries={history} />
     </section>
@@ -153,8 +154,9 @@ function Resolved({ fingerprint, history, repository, head, onClose }: { fingerp
 
 // FindingPanel is one finding's details. A row shows lydite's fix, then the
 // tool's own detail, then the rule's link, beside its severity, gate, component
-// and first-seen. A fingerprint with no row but a history opens as resolved with
-// the details its events carry; one found nowhere says so. The widget reads
+// and first-seen. A fingerprint with no row but a history opens with the
+// details its events carry, titled and badged resolved only when no bucket is
+// still open; one found nowhere says so. The widget reads
 // nothing but its props.
 export function FindingPanel({ fingerprint, row, source = "run", history = [], repository, head, onClose }: FindingPanelProps) {
   if (row === undefined) {
@@ -169,7 +171,7 @@ export function FindingPanel({ fingerprint, row, source = "run", history = [], r
         </section>
       );
     }
-    return <Resolved fingerprint={fingerprint} history={history} repository={repository} head={head} onClose={onClose} />;
+    return <Recorded fingerprint={fingerprint} history={history} repository={repository} head={head} onClose={onClose} />;
   }
   const earlier = history.filter((h) => h.resolutions.length > 0);
   const unrecorded = source === "snapshot" || (row.line === undefined && row.fix === undefined && row.detail === undefined && row.message === undefined);

@@ -1,5 +1,5 @@
 import { FindingPanel, FindingsFilters, FindingsList, type Read, ResolvedFindings, StatePanel, useFindings, useLedger, useRun } from "@lydite/react";
-import { decodeFragment, encodeFragment, type FindingsState, type FindingsView, findingHistory, type OpenDocument, type Run, findingsView, type Failure, resolvedFindings } from "@lydite/sdk";
+import { decodeFragment, encodeFragment, type FindingsState, type FindingsView, findingHistory, type OpenDocument, type Run, findingsView, type Failure, resolvedFindings, snapshotRow } from "@lydite/sdk";
 import { Stack, Typography } from "@vipengele/react-ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
@@ -124,7 +124,10 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
 
   let panel = null;
   if (state.selected !== undefined) {
-    const row = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
+    const inRun = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
+    // A finding the run lacks may still be open on base: the snapshot holds it.
+    const inSnapshot = inRun === undefined && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
+    const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
     if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
       panel = (
@@ -139,7 +142,7 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
         <FindingPanel
           fingerprint={state.selected}
           row={row}
-          source={read.status === "ready" ? read.view.source : "run"}
+          source={inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
           history={history}
           repository={repository}
           head={head}

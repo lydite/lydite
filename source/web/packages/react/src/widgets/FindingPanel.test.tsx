@@ -79,6 +79,14 @@ describe("FindingPanel", () => {
     expect(screen.getByText(/message and severity are not recorded/)).toBeTruthy();
   });
 
+  it("does not label a fingerprint with a still-open history bucket resolved", () => {
+    show({ history: [hist({ open: true, openFor: 3 })] });
+    expect(screen.queryByText("resolved")).toBeNull();
+    expect(screen.queryByText("Resolved finding")).toBeNull();
+    expect(screen.getByText("Open finding")).toBeTruthy();
+    expect(screen.getByText("3 records")).toBeTruthy();
+  });
+
   it("says a fingerprint found nowhere is found nowhere", () => {
     show();
     expect(screen.getByText("Finding not found")).toBeTruthy();

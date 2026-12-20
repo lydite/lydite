@@ -172,6 +172,12 @@ function row(
   return out;
 }
 
+// snapshotRow is a base-open finding as a row: `open`, with only what the
+// snapshot records.
+export function snapshotRow(f: OpenFinding): FindingRow {
+  return row(f, f.fingerprint, "open");
+}
+
 // findingsView joins a run's findings to the base's open snapshot by
 // fingerprint: a finding the snapshot holds is `open`, any other is `new`. A
 // fingerprint repeated across the run's documents is listed once, the first

@@ -134,14 +134,12 @@ const event = (transition: "appeared" | "resolved", at: string, commit: string) 
   ruleset,
   finding_events: [{ transition, fingerprint: "v1:gone", gate: "gosec", path: "old.go", rule: "G101" }],
 });
-const findingsSource = fakeSource({
-  asOf,
-  data: {
+const findingsData = {
     ledger: { main: history([{ values: [event("appeared", "2026-01-01T00:00:00Z", "c1"), event("resolved", "2026-01-02T00:00:00Z", "c2")] as LedgerRecord[], skipped: 0 }], "main") },
     run: { commit: "9f3c2e1abcdef", documents: [{ command: "scan", verdict: "fail", exit: 1, duration_ms: 1, rows: [], findings: [finding("a.go", "high"), finding("b.go", "low")] }] as never },
     findings: { main: { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [] } },
-  },
-});
+};
+const findingsSource = fakeSource({ asOf, data: findingsData });
 
 it("lists the run's findings with their counts and the resolved list", async () => {
   window.location.hash = "#/findings";
@@ -174,6 +172,23 @@ it("opens a resolved fingerprint from the fragment as resolved", async () => {
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).not.toContain("not found"));
   expect(panel.textContent).toContain("old.go");
+});
+
+it("opens a fingerprint only the base snapshot holds with its snapshot row", async () => {
+  const snap = fakeSource({
+    asOf,
+    data: {
+      ...findingsData,
+      findings: { main: { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
+    } as never,
+  });
+  window.location.hash = "#/findings?sel=v1%3Asnap";
+  render(<App source={snap} inline={{ at: asOf }} />);
+  const panel = await screen.findByRole("region", { name: "Finding details" });
+  await waitFor(() => expect(panel.textContent).toContain("base.go"));
+  expect(panel.textContent).toContain("already open on base");
+  expect(panel.textContent).not.toContain("not found");
+  expect(window.location.hash).toContain("sel=v1%3Asnap");
 });
 
 it("says a fingerprint found nowhere is not found", async () => {
