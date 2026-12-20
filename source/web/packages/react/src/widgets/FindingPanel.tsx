@@ -1,6 +1,7 @@
 import { type FindingHistory, type FindingRow, ruleUrl } from "@lydite/sdk";
 import { Badge, Button, Typography } from "@vipengele/react-ui";
 import type { CSSProperties, ReactNode } from "react";
+import { linkable, onlyDots } from "./Commit.tsx";
 import { SeverityPill } from "./SeverityPill.tsx";
 
 export type FindingPanelProps = {
@@ -27,17 +28,18 @@ const box: CSSProperties = {
   borderRadius: "var(--vpg-radius-lg, 12px)",
 };
 
-const repositoryShape = /^[\w.-]+\/[\w.-]+$/;
-const shaShape = /^[0-9a-f]{7,64}$/i;
-
 // fileUrl is the file at the commit, on the line when there is a positive one. A
 // line of 0 or none links the file: a line is never guessed. A repository or head
 // of any other shape yields no link.
 function fileUrl(repository: string | undefined, head: string | undefined, path: string, line: number | undefined): string | undefined {
-  if (repository === undefined || head === undefined || !repositoryShape.test(repository) || !shaShape.test(head)) {
+  if (repository === undefined || head === undefined || !linkable(head, repository)) {
     return undefined;
   }
-  const file = path.split("/").map(encodeURIComponent).join("/");
+  const segments = path.split("/");
+  if (segments.some((s) => s === "" || onlyDots.test(s))) {
+    return undefined;
+  }
+  const file = segments.map(encodeURIComponent).join("/");
   return `https://github.com/${repository}/blob/${head}/${file}${line !== undefined && line > 0 ? `#L${line}` : ""}`;
 }
 

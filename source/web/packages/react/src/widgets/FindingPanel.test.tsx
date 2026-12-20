@@ -56,6 +56,21 @@ describe("FindingPanel", () => {
     expect(pathLink()).toBeNull();
   });
 
+  it("renders no link for a dot-segment repository or a path with an empty or dot segment", () => {
+    for (const repository of ["o/..", "../.."]) {
+      const r = render(<FindingPanel fingerprint="f1" row={row({ path: "a/f.go", line: 2 })} repository={repository} head={sha} onClose={() => {}} />);
+      expect(screen.queryByRole("link", { name: /f\.go/ })).toBeNull();
+      expect(screen.getByText("a/f.go:2")).toBeTruthy();
+      r.unmount();
+    }
+    for (const path of ["../x/f", "a//b"]) {
+      const r = render(<FindingPanel fingerprint="f1" row={row({ path, line: 2 })} repository="o/r" head={sha} onClose={() => {}} />);
+      expect(screen.queryByRole("link", { name: new RegExp(path.replace(/\./g, "\\.")) })).toBeNull();
+      expect(screen.getByText(`${path}:2`)).toBeTruthy();
+      r.unmount();
+    }
+  });
+
   it("opens a fingerprint with only history as resolved with its details", () => {
     show({ history: [hist({ rule: "G101", component: "cli" })] });
     expect(screen.getByText("resolved")).toBeTruthy();
