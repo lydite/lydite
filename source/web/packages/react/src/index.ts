@@ -13,3 +13,4 @@ export { FindingsFilters, type FindingsFiltersProps } from "./widgets/FindingsFi
 export { FindingPanel, type FindingPanelProps } from "./widgets/FindingPanel.tsx";
 export { FindingsList, type FindingsListProps } from "./widgets/FindingsList.tsx";
 export { SeverityPill, type SeverityPillProps } from "./widgets/SeverityPill.tsx";
+export { ResolvedFindings, type ResolvedFindingsProps } from "./widgets/ResolvedFindings.tsx";
