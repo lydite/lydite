@@ -93,7 +93,10 @@ export function OverviewTiles({ comparison, coverageGate }: OverviewTilesProps) 
     return <StatePanel state="loading" title="Reading the run and the history…" />;
   }
   const history = ledger.status === "ready" ? ledger.data : undefined;
-  const base = history?.records.map((r) => r.record).reverse().find((r) => r.kind === "entry");
+  const entries = history?.records.map((r) => r.record).reverse().filter((r) => r.kind === "entry");
+  // A run is compared with the entry its comparison names, never the newest one,
+  // which may postdate the merge-base; a named entry outside the window is no base.
+  const base = run.status === "ready" && comparison?.state === "recorded" ? entries?.find((r) => r.commit === comparison.base_commit) : entries?.[0];
   if (run.status === "failed" && base === undefined) {
     return <StatePanel state="empty" title="No run and no base record to show" />;
   }

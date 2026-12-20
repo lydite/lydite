@@ -19,6 +19,7 @@ const entry = (covered: number, failed: number): LedgerRecord => ({
   branch: "main",
   components: { app: { coverage: { covered, total: 100 }, tests: { total: 10, failed, skipped: 0 }, crap: { above: 2, worst: 40 }, findings: { gosec: 3 } } },
 });
+const entryAt = (commit: string, covered: number): LedgerRecord => ({ ...entry(covered, 1), commit });
 const ledger = (...r: LedgerRecord[]) => history([{ values: r, skipped: 0 }], "main");
 const run: Run = {
   commit: "c2",
@@ -31,7 +32,7 @@ const tile = (label: string) => screen.getByRole("group", { name: new RegExp(lab
 
 describe("OverviewTiles", () => {
   it("shows the run's values against the base when the base was recorded", async () => {
-    show({ run, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state: "recorded" }, coverageGate: 80 });
+    show({ run, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state: "recorded", base_commit: "c1" }, coverageGate: 80 });
     await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
     expect(tile("Coverage").textContent).toContain("+5 pp vs base");
     expect(tile("Coverage").textContent).toContain("gate 80%");
@@ -40,6 +41,17 @@ describe("OverviewTiles", () => {
     expect(tile("CRAP above 30").textContent).toContain("-1 vs base");
     expect(tile("Open findings").textContent).toContain("-2 vs base");
     expect(screen.getAllByTestId("spark")[0]?.textContent).toBe("80");
+  });
+
+  it("compares with the entry named by base_commit, not the newest entry", async () => {
+    show({ run, ledger: { main: ledger(entryAt("m", 80), entryAt("newer", 60)) } }, { comparison: { state: "recorded", base_commit: "m" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("+5 pp vs base"));
+  });
+
+  it("derives no change when the base_commit entry is outside the history window", async () => {
+    show({ run, ledger: { main: ledger(entryAt("newer", 60)) } }, { comparison: { state: "recorded", base_commit: "m" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    expect(tile("Coverage").textContent).not.toMatch(/\d pp vs base/);
   });
 
   it.each(["no-record", "unresolved"] as const)("states there is no base record and no change for a %s comparison", async (state) => {
@@ -64,7 +76,7 @@ describe("OverviewTiles", () => {
   });
 
   it("says a recorded base that did not measure a figure did not", async () => {
-    show({ run, ledger: { main: ledger({ kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main" }) } }, { comparison: { state: "recorded" } });
+    show({ run, ledger: { main: ledger({ kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main" }) } }, { comparison: { state: "recorded", base_commit: "c1" } });
     await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured on the base"));
   });
 
