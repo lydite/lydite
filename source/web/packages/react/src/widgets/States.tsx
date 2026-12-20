@@ -2,6 +2,7 @@ import type { Failure, History, Ledger } from "@lydite/sdk";
 import { Typography } from "@vipengele/react-ui";
 import type { CSSProperties, ReactNode } from "react";
 import { useLedger } from "../hooks.ts";
+import { Commit } from "./Commit.tsx";
 import { DidNotRun } from "./ThisRun.tsx";
 
 const mono: CSSProperties = { fontFamily: "var(--vpg-font-mono, monospace)" };
@@ -102,7 +103,7 @@ function span(missing: number | undefined) {
   return `${missing} ${missing === 1 ? "commit" : "commits"} unrecorded`;
 }
 
-function Gaps({ history }: { history: History }) {
+function Gaps({ history, repository }: { history: History; repository: string | undefined }) {
   const gaps = history.records.filter(({ record }) => record.kind === "gap");
   if (gaps.length === 0) {
     return null;
@@ -114,7 +115,7 @@ function Gaps({ history }: { history: History }) {
         {gaps.map(({ record, at }) => (
           <li key={`${at.text}-${record.commit}`} style={{ listStyle: "none" }}>
             <Typography variant="body-md" color="secondary">
-              {span(record.gap?.missing)} at <code style={mono}>{record.commit.slice(0, 7)}</code>, {at.text}
+              {span(record.gap?.missing)} at <Commit sha={record.commit} repository={repository} />, {at.text}
               {record.gap?.reason === undefined || record.gap.reason === "" ? "" : `: ${record.gap.reason}`}
             </Typography>
           </li>
@@ -174,14 +175,18 @@ function OversizedLedger({ history, dropped }: { history: History; dropped: numb
   );
 }
 
-export type LedgerStateProps = { children: (history: History) => ReactNode };
+export type LedgerStateProps = {
+  // repository is `owner/name`; a gap's commit links to GitHub only when it is known.
+  repository?: string;
+  children: (history: History) => ReactNode;
+};
 
 // LedgerState reads the base branch's ledger and renders children with it only
 // when there is history to draw. Every other outcome is its own explicit
 // panel: loading, each failure kind, and a ledger with no records. A ledger
 // holding gap records renders a notice of each beside the children, and a
 // window the report kept is labelled with its start and what it dropped.
-export function LedgerState({ children }: LedgerStateProps) {
+export function LedgerState({ repository, children }: LedgerStateProps) {
   const ledger = useLedger();
   if (ledger.status === "loading") {
     return (
@@ -201,7 +206,7 @@ export function LedgerState({ children }: LedgerStateProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
       <WindowNote window={ledger.data.window} />
-      <Gaps history={ledger.data} />
+      <Gaps history={ledger.data} repository={repository} />
       {children(ledger.data)}
     </div>
   );

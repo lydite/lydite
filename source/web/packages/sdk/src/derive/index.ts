@@ -89,3 +89,23 @@ export { type OpenClaim, openFindings, replay } from "./findings.ts";
 export { compareInstants, type Instant, parseInstant } from "./instant.ts";
 export { type Parity, parity, runIdentity } from "./parity.ts";
 export { type MutationCounts, type Point, type PointComponent, series } from "./series.ts";
+export { type FeedEntry, feed } from "./feed.ts";
+export {
+  coveredLines,
+  crapAbove,
+  gapLabel,
+  killedMutants,
+  openFindingsOf,
+  scoredMutants,
+  type Select,
+  testsFailed,
+  testsPassed,
+  totalLines,
+  type Trend,
+  type TrendMarker,
+  type TrendPoint,
+  type TrendSlot,
+  trend,
+  unknownWidth,
+} from "./trend.ts";
+export { type Tile, type Tiles, tiles } from "./tiles.ts";
