@@ -77,6 +77,11 @@ export function resolvedFindings(ledger: Ledger): ResolvedList {
     entries++;
     const t: Transition = { commit: record.commit, at: at.text };
     for (const ev of record.finding_events ?? []) {
+      // A transition other than the two replayed would leave a bucket with no
+      // resolution to name, so it is ignored before any bucket exists.
+      if (ev.transition !== "appeared" && ev.transition !== "resolved") {
+        continue;
+      }
       // Neither a gate nor a component name holds a NUL, so distinct buckets
       // never share a key.
       const key = `${ev.gate}\u0000${ev.component ?? ""}\u0000${ev.fingerprint}`;

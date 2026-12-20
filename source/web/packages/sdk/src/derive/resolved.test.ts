@@ -125,6 +125,15 @@ describe("resolvedFindings", () => {
     expect(list.resolved.map((r) => r.fingerprint)).toEqual(["x", "y"]);
   });
 
+  it("ignores an event whose transition is neither appeared nor resolved", () => {
+    const odd = { ...ev("appeared"), transition: "suppressed" } as unknown as FindingEvent;
+    expect(resolvedFindings(read([entry(1, "a", [odd])]))).toMatchObject({ resolved: [], findings: [] });
+
+    const list = resolvedFindings(read([entry(1, "a", [odd, ev("appeared", "g")]), entry(2, "b", [ev("resolved", "g")])]));
+    expect(list.findings.map((h) => h.fingerprint)).toEqual(["g"]);
+    expect(list.resolved.map((r) => r.resolvedIn.commit)).toEqual(["b"]);
+  });
+
   it("orders a resolution read before its appearance after it", () => {
     const list = resolvedFindings(read([entry(3, "c", [ev("resolved")]), entry(1, "a", [ev("appeared")])]));
     expect(list.resolved.map((r) => r.resolvedIn.commit)).toEqual(["c"]);
