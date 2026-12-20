@@ -242,7 +242,12 @@ fits 400 KiB, whole records dropped from the oldest end, with the page naming wh
 starts and how many records it left out ([ADR 0087](../../docs/adr/0087-the-reports-history-window-is-a-byte-budgeted-newest-suffix.md)).
 The page is the embedded bundle with the data inlined as an escaped
 `<script type="application/json" id="lydite-data">` before the first script start tag; a bundle
-that already holds an element with that id is refused. `report.html` and `report.json` are each
+that already holds an element with that id is refused. The data also carries `repository` (owner/name on github.com) and `head` (the pull request's
+head commit). Under GitHub Actions (`GITHUB_ACTIONS=true`) `repository` is `GITHUB_REPOSITORY`,
+counted only when it is exactly owner/name and `GITHUB_SERVER_URL` is empty or github.com, and
+`head` is the pull request head in the event payload. Otherwise `repository` is `--dir`'s `origin`
+remote when that is on github.com, and there is no `head`. `head` names a commit that exists on a
+branch, which the synthetic merge commit a pull request run checks out does not. `report.html` and `report.json` are each
 written through a temporary file and a rename, the page first, and `lydite publish`'s document
 reader skips `report.json`.
 

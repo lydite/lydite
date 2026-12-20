@@ -291,7 +291,7 @@ func candidateDoc(c teststages.Candidate) contract.Measurements {
 	if c.Reason != "" {
 		return contract.Measurements{Tree: c.Tree, Reason: c.Reason, Tests: c.Tests}
 	}
-	return measurementsFrom(c.Tree, c.Record, c.Measured, c.Carried, c.Scores, c.GatedAgainst, c.Gated, c.Parts, c.Tests)
+	return measurementsFrom(c.Tree, c.Record, c.Measured, c.Carried, c.Scores, c.CRAPFunctions, c.GatedAgainst, c.Gated, c.Parts, c.Tests)
 }
 
 // defaultConcurrency is how many components run at once when nothing says
