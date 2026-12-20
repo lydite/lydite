@@ -19,7 +19,7 @@ const entry = (covered: number, failed: number): LedgerRecord => ({
   branch: "main",
   components: { app: { coverage: { covered, total: 100 }, tests: { total: 10, failed, skipped: 0 }, crap: { above: 2, worst: 40 }, findings: { gosec: 3 } } },
 });
-const entryAt = (commit: string, covered: number): LedgerRecord => ({ ...entry(covered, 1), commit });
+const entryAt = (commit: string, covered: number, rest: Partial<LedgerRecord> = {}): LedgerRecord => ({ ...entry(covered, 1), commit, ...rest });
 const ledger = (...r: LedgerRecord[]) => history([{ values: r, skipped: 0 }], "main");
 const run: Run = {
   commit: "c2",
@@ -135,9 +135,18 @@ describe("sparkValues", () => {
 });
 
 describe("OverviewTiles sparkline", () => {
+  const first = entryAt("a", 70, { at: "2026-01-01T00:00:00Z" });
+  const second = entryAt("b", 80, { at: "2026-01-03T00:00:00Z", parent: "a" } as Partial<LedgerRecord>);
+  const spark = () => screen.getAllByTestId("spark")[0]?.textContent;
+
   it("breaks the line between two entries with a gap record between them", async () => {
-    const gap: LedgerRecord = { kind: "gap", at: "2026-01-01T00:00:00Z", commit: "g", branch: "main", gap: { missing: 2 } } as LedgerRecord;
-    show({ run, ledger: { main: ledger(entryAt("a", 70), gap, entryAt("b", 80)) } });
-    await waitFor(() => expect(screen.getAllByTestId("spark")[0]?.textContent).toMatch(/^\d+,,\d+$/));
+    const gap = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "g", branch: "main", gap: { missing: 2 } } as LedgerRecord;
+    show({ run, ledger: { main: ledger(first, gap, second) } });
+    await waitFor(() => expect(spark()).toBe("70,,80"));
+  });
+
+  it("draws no break between consecutive entries when no gap record lies between them", async () => {
+    show({ run, ledger: { main: ledger(first, second) } });
+    await waitFor(() => expect(spark()).toBe("70,80"));
   });
 });
