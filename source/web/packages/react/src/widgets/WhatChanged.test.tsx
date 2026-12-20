@@ -32,6 +32,25 @@ describe("WhatChanged", () => {
     expect(items()[0]?.querySelector("a")).toBeNull();
   });
 
+  const findings = [{ transition: "appeared" as const, fingerprint: "f", gate: "gosec", path: "a" }];
+
+  it("renders no link for a commit carrying path syntax", async () => {
+    show([entry({ commit: "abc/../../x", finding_events: findings })], "lydite/lydite");
+    await waitFor(() => expect(items()[0]?.textContent).toContain("abc/../"));
+    expect(items()[0]?.querySelector("a")).toBeNull();
+  });
+
+  it.each(["o/r/../../x", "o/..", "o/r?x", "o/r#x"])("renders no link for the malformed repository %s", async (repository) => {
+    show([entry({ finding_events: findings })], repository);
+    await waitFor(() => expect(items()[0]?.textContent).toContain("abcdef0"));
+    expect(items()[0]?.querySelector("a")).toBeNull();
+  });
+
+  it("links a well-formed commit and repository to the exact commit URL", async () => {
+    show([entry({ finding_events: findings })], "my-org/repo.name_1");
+    await waitFor(() => expect(items()[0]?.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/my-org/repo.name_1/commit/${sha}`));
+  });
+
   it("describes a gap with no reason and a history break", async () => {
     show([entry({ commit: "aaaa000", parent: "zzz" } as Partial<LedgerRecord>), entry({ at: "2026-01-03T00:00:00Z", commit: "bbbb111", parent: "unknown" } as Partial<LedgerRecord>), { ...gap, gap: { reason: "" } }]);
     await waitFor(() => expect(items().length).toBeGreaterThan(0));
