@@ -111,11 +111,13 @@ function useBase(open: OpenDocument | undefined, ledger: Read<Ledger>, baseCommi
   }, [open, used, baseCommit]);
 }
 
-// useFindingsView joins the run's findings to what base has open at the merge
-// base. A run the report does not carry, or one without documents, lists the
-// snapshot alone, and a base with no recorded findings is an empty snapshot, so
-// every finding of the run is new. A readable run whose base could not be read is listed with every finding's
-// first-seen unknown, the base's failure carried beside it.
+// useFindingsView joins the run's findings to what the base has open at the
+// merge base. A run the report does not carry, or one without documents, lists
+// the snapshot alone. A base with neither a snapshot nor a ledger is an empty
+// snapshot, so every finding of the run is new. A base with a ledger and no
+// snapshot is replayed to the merge base. A readable run whose base could not
+// be read is listed with every finding's first seen unknown, the base's failure
+// carried beside it.
 function useFindingsView(run: Read<Run>, open: Read<OpenDocument>, ledger: Read<Ledger>, baseCommit: string | undefined): ViewRead {
   const noRun = (run.status === "failed" && run.failure.kind === "no-history") || (run.status === "ready" && run.data.documents === undefined);
   const noBase = open.status === "failed" && open.failure.kind === "no-history";
