@@ -34,9 +34,14 @@ function Commit({ sha, repository }: { sha: string; repository: string | undefin
 }
 
 function Entries({ history, repository, gaps }: { history: History; repository: string | undefined; gaps: boolean }) {
-  const entries = feed(history).filter((e) => gaps || e.kind !== "gap");
-  if (entries.length === 0) {
+  const all = feed(history);
+  if (all.length === 0) {
     return <StatePanel state="quiet" title="Nothing changed in this history" />;
+  }
+  const entries = all.filter((e) => gaps || e.kind !== "gap");
+  // Every entry is a gap the caller shows itself: claiming nothing changed would contradict it.
+  if (entries.length === 0) {
+    return null;
   }
   return (
     <ul aria-label="What changed" style={{ margin: 0, padding: 0 }}>

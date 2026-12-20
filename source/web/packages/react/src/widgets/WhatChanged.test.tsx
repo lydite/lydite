@@ -74,6 +74,14 @@ describe("WhatChanged", () => {
     await waitFor(() => expect(items().map((i) => i.getAttribute("data-kind"))).toEqual(["findings", "gap"]));
   });
 
+  it("renders nothing when every notable record is a gap the caller shows itself", async () => {
+    const { container } = show([entry({}), gap], undefined, false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("list", { name: "What changed" })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.textContent).toBe("");
+  });
+
   it("says nothing changed when no record is notable", async () => {
     show([entry({})]);
     await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("quiet"));
