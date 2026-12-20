@@ -12,6 +12,9 @@ function advisoryUrl(rule: string): string | undefined {
 // builder validates the id against the shape its producer emits and answers
 // undefined for anything else, so an odd id never becomes a malformed link.
 // The rule id is the only input: nothing else a finding carries reaches a URL.
+// Semgrep has no entry: its ruleset is configurable, so a rule id may name a local
+// rule that no public page documents, and linking it would send an internal rule
+// name to semgrep.dev.
 const byGate: Readonly<Record<string, (rule: string) => string | undefined>> = {
   "cargo-audit": advisoryUrl,
   // cargo-deny's own codes (`vulnerability`, `unmaintained`, ...) name a kind of
@@ -28,8 +31,6 @@ const byGate: Readonly<Record<string, (rule: string) => string | undefined>> = {
   shellcheck: (rule) => (/^SC\d{4}$/.test(rule) ? `https://www.shellcheck.net/wiki/${rule}` : undefined),
   gosec: (rule) =>
     /^G\d{3}$/.test(rule) ? `https://securego.io/docs/rules/${rule.toLowerCase()}.html` : undefined,
-  semgrep: (rule) =>
-    /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(rule) ? `https://semgrep.dev/r/${rule}` : undefined,
   // A lint category is `lint/<group>/<camelCaseRule>`; its page is the kebab-case
   // rule name. `format`, `parse` and the like have no page.
   biome: (rule) => {

@@ -41,10 +41,9 @@ describe("ruleUrl", () => {
     expect(ruleUrl("gosec", "G1")).toBeUndefined();
   });
 
-  it("links a semgrep rule and refuses one with URL syntax", () => {
-    expect(ruleUrl("semgrep", "yaml.github-actions.security.run-shell-injection")).toBe(
-      "https://semgrep.dev/r/yaml.github-actions.security.run-shell-injection",
-    );
+  it("renders a semgrep rule as text, registry-shaped or local", () => {
+    expect(ruleUrl("semgrep", "yaml.github-actions.security.run-shell-injection")).toBeUndefined();
+    expect(ruleUrl("semgrep", "internal-rule")).toBeUndefined();
     expect(ruleUrl("semgrep", "a/b?c=d")).toBeUndefined();
   });
 
