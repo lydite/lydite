@@ -103,9 +103,11 @@ function useBase(open: OpenDocument | undefined, ledger: Read<Ledger>, baseCommi
       return { status: "loading" };
     }
     const fps = used.status === "ready" ? openAt(used.data, baseCommit) : undefined;
-    return fps === undefined
-      ? { status: "ready", base: undefined, commits: { snapshot: open.commit, mergeBase: baseCommit } }
-      : { status: "ready", base: { snapshot: open, open: fps, from: "history" } };
+    if (fps === undefined) {
+      // A base with no snapshot has no commit to name in the notice.
+      return open.commit === "" ? { status: "ready", base: undefined } : { status: "ready", base: undefined, commits: { snapshot: open.commit, mergeBase: baseCommit } };
+    }
+    return { status: "ready", base: { snapshot: open, open: fps, from: "history" } };
   }, [open, used, baseCommit]);
 }
 
@@ -118,9 +120,11 @@ function useFindingsView(run: Read<Run>, open: Read<OpenDocument>, ledger: Read<
   const noRun = (run.status === "failed" && run.failure.kind === "no-history") || (run.status === "ready" && run.data.documents === undefined);
   const noBase = open.status === "failed" && open.failure.kind === "no-history";
   const snapshot = open.status === "ready" ? open.data : noBase ? emptySnapshot : undefined;
-  // Neither a run the report does not carry nor a base with no history has anything
-  // to replay to the merge base, so the snapshot stands whatever commit it is at.
-  const base = useBase(snapshot, ledger, noRun || noBase ? undefined : baseCommit);
+  const noLedger = ledger.status === "failed" && ledger.failure.kind === "no-history";
+  // A run the report does not carry, or a base with neither a snapshot nor a ledger,
+  // has nothing to replay, so the snapshot (empty for a base with none) stands. A
+  // base with a ledger and no snapshot is replayed to the merge base.
+  const base = useBase(snapshot, ledger, noRun || (noBase && noLedger) ? undefined : baseCommit);
   const [view, setView] = useState<{ run: typeof run; open: typeof open; base: BaseRead; read: ViewRead } | null>(null);
   useEffect(() => {
     if (run.status === "loading" || open.status === "loading" || base.status === "loading") {

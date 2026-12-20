@@ -312,6 +312,31 @@ it("marks first seen unknown when the snapshot is at another commit and the hist
   expect(screen.getByText(/recorded at c2, not this change's merge base m1, so whether a finding is new cannot be told/)).toBeDefined();
 });
 
+const noSnapshot = { ok: false, failure: { kind: "no-history" } };
+const withLedgerOnly = async (records: (fp: string) => LedgerRecord[]) => {
+  const src = await mergeBaseSource(records);
+  return { ...src, findings: async () => noSnapshot } as unknown as typeof src;
+};
+
+it("tells first seen from the ledger when the base has a ledger and no snapshot", async () => {
+  window.location.hash = "#/findings";
+  const src = await withLedgerOnly((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "m1")]);
+  render(<App source={src} inline={atMergeBase} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(firstSeenOf("a.go")).toContain("already open on base");
+  expect(firstSeenOf("b.go")).toContain("new in this change");
+});
+
+it("marks first seen unknown, with no recorded-at notice, when a base with no snapshot has no ledger entry at the merge base", async () => {
+  window.location.hash = "#/findings";
+  const src = await withLedgerOnly((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "other")]);
+  render(<App source={src} inline={atMergeBase} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(firstSeenOf("a.go")).toContain("first seen unknown");
+  expect(firstSeenOf("b.go")).toContain("first seen unknown");
+  expect(screen.queryByText(/recorded at/)).toBeNull();
+});
+
 it("lists a readable run's findings with a warning when the base's open findings cannot be read", async () => {
   window.location.hash = "#/findings";
   const failing = { ...findingsSource, findings: async () => ({ ok: false, failure: { kind: "unavailable", detail: "snapshot down" } }) } as unknown as typeof findingsSource;
