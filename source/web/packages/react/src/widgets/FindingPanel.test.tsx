@@ -79,6 +79,23 @@ describe("FindingPanel", () => {
     expect(screen.getByText(/message and severity are not recorded/)).toBeTruthy();
   });
 
+  it("links a history-only path at its appearance's commit, not the report's head", () => {
+    show({ history: [hist({ path: "a b.go", pathCommit: sha })], repository: "o/r", head: "f".repeat(40) });
+    expect(pathLink()?.getAttribute("href")).toBe(`https://github.com/o/r/blob/${sha}/a%20b.go`);
+  });
+
+  it("renders a history-only path as text when no appearance supplied a commit", () => {
+    show({ history: [hist({ path: "a b.go" })], repository: "o/r", head: sha });
+    expect(pathLink()).toBeNull();
+    expect(screen.getByText("a b.go")).toBeTruthy();
+  });
+
+  it("says the path is not recorded when the window holds no appearance", () => {
+    const { path: _p, ...bare } = hist();
+    show({ history: [bare as FindingHistory] });
+    expect(screen.getByText("not recorded in the history window")).toBeTruthy();
+  });
+
   it("does not label a fingerprint with a still-open history bucket resolved", () => {
     show({ history: [hist({ open: true, openFor: 3 })] });
     expect(screen.queryByText("resolved")).toBeNull();

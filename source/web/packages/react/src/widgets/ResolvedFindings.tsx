@@ -24,14 +24,16 @@ const panel: CSSProperties = {
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-// windowText says only what the window records: where it starts and, when it
-// was cut, how many older records it leaves out.
-function windowText({ start, truncated, dropped }: HistoryWindow): string {
-  if (!truncated) {
-    return "This list covers the whole recorded history.";
-  }
+// windowText says only what the window records: where it starts, how many
+// older records a cut left out and how many unreadable records were skipped.
+// It claims the whole history only when nothing was cut or skipped.
+function windowText({ start, truncated, dropped, skipped }: HistoryWindow): string {
   const from = start === undefined ? "" : ` from ${start}`;
-  return `This list covers the recorded history${from}; ${plural(dropped, "older record")} left out.`;
+  const lost = skipped > 0 ? ` ${plural(skipped, "unreadable record")} ${skipped === 1 ? "was" : "were"} skipped, so a resolution or reappearance they held is missing.` : "";
+  if (!truncated) {
+    return skipped > 0 ? `This list covers the readable recorded history.${lost}` : "This list covers the whole recorded history.";
+  }
+  return `This list covers the ${skipped > 0 ? "readable " : ""}recorded history${from}; ${plural(dropped, "older record")} left out.${lost}`;
 }
 
 // earlier notes the appearances and resolutions beyond the one that resolved
@@ -54,14 +56,14 @@ function columns(selected: string | undefined, onSelect: (fingerprint: string) =
       header: "Gate",
       accessor: (r) => r.gate,
       cell: ({ row }) => (
-        <Button variant="ghost" size="sm" aria-label={`Show history: ${row.rule ?? row.path}`} aria-pressed={row.fingerprint === selected} onClick={() => onSelect(row.fingerprint)}>
+        <Button variant="ghost" size="sm" aria-label={`Show history: ${row.rule ?? row.path ?? row.fingerprint}`} aria-pressed={row.fingerprint === selected} onClick={() => onSelect(row.fingerprint)}>
           {row.gate}
         </Button>
       ),
     },
     { id: "component", header: "Component", accessor: (r) => r.component ?? "—" },
     { id: "rule", header: "Rule", accessor: (r) => r.rule ?? "—", cell: ({ value }) => <span style={mono}>{String(value)}</span> },
-    { id: "path", header: "Path", accessor: (r) => r.path, cell: ({ value }) => <span style={mono}>{String(value)}</span> },
+    { id: "path", header: "Path", accessor: (r) => r.path ?? "—", cell: ({ value }) => <span style={mono}>{String(value)}</span> },
     { id: "commit", header: "Resolved in", accessor: (r) => r.resolvedIn.commit, cell: ({ row }) => <Commit sha={row.resolvedIn.commit} repository={undefined} /> },
     { id: "at", header: "Resolved at", accessor: (r) => r.resolvedIn.at },
     { id: "earlier", header: "History", accessor: earlier },

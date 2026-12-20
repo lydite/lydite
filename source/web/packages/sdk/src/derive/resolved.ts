@@ -10,13 +10,17 @@ export interface Transition {
 
 // FindingHistory is one fingerprint in one bucket, as the finding events
 // inside the window tell it. Events carry no message, line or severity, so
-// neither does this. path and rule are the latest event's.
+// neither does this. path, pathCommit and rule are the latest appearance's: a
+// resolution carries neither a path nor a rule.
 export interface FindingHistory {
   fingerprint: string;
   gate: string;
   // component is absent for a root-scoped finding.
   component?: string;
-  path: string;
+  // path is absent when no appearance inside the window supplied it.
+  path?: string;
+  // pathCommit is the commit of the appearance that supplied path.
+  pathCommit?: string;
   rule?: string;
   // open is whether the latest event inside the window is an appearance.
   open: boolean;
@@ -42,6 +46,9 @@ export interface HistoryWindow {
   start?: string;
   truncated: boolean;
   dropped: number;
+  // skipped is how many unreadable lines the ledger held; any resolution or
+  // reappearance they carried is missing from the replay.
+  skipped: number;
 }
 
 // ResolvedList is the window's resolved findings, newest resolution first, and
@@ -61,8 +68,8 @@ export interface ResolvedList {
 // window holds its whole history, so nothing was dropped from it.
 export function resolvedFindings(ledger: Ledger): ResolvedList {
   const window: HistoryWindow = ledger.window
-    ? { truncated: ledger.window.truncated, dropped: ledger.window.dropped }
-    : { truncated: false, dropped: 0 };
+    ? { truncated: ledger.window.truncated, dropped: ledger.window.dropped, skipped: ledger.skipped }
+    : { truncated: false, dropped: 0, skipped: ledger.skipped };
   const start = ledger.window ? ledger.window.start : ledger.records[0]?.at.text;
   if (start !== undefined) {
     window.start = start;
@@ -87,10 +94,10 @@ export function resolvedFindings(ledger: Ledger): ResolvedList {
       const key = `${ev.gate}\u0000${ev.component ?? ""}\u0000${ev.fingerprint}`;
       let found = byKey.get(key);
       if (found === undefined) {
-        found = { h: { fingerprint: ev.fingerprint, gate: ev.gate, path: ev.path, open: false, appearances: [], resolutions: [] }, openedAt: 0, resolvedAt: 0 };
+        found = { h: { fingerprint: ev.fingerprint, gate: ev.gate, open: false, appearances: [], resolutions: [] }, openedAt: 0, resolvedAt: 0 };
         byKey.set(key, found);
       }
-      describe(found.h, ev);
+      describe(found.h, ev, t);
       if (ev.transition === "appeared") {
         found.h.open = true;
         found.h.appearances.push(t);
@@ -124,11 +131,15 @@ export function findingHistory(list: ResolvedList, fingerprint: string): Finding
   return list.findings.filter((h) => h.fingerprint === fingerprint);
 }
 
-function describe(h: FindingHistory, ev: FindingEvent): void {
-  h.path = ev.path;
+function describe(h: FindingHistory, ev: FindingEvent, t: Transition): void {
   if (ev.component) {
     h.component = ev.component;
   }
+  if (ev.transition !== "appeared") {
+    return;
+  }
+  h.path = ev.path;
+  h.pathCommit = t.commit;
   if (ev.rule) {
     h.rule = ev.rule;
   } else {

@@ -14,7 +14,15 @@ function read(records: LedgerRecord[], window?: Window): Ledger {
 }
 
 function ev(transition: "appeared" | "resolved", fingerprint = "f", gate = "gosec", component = "cli"): FindingEvent {
+  if (transition === "resolved") {
+    return { transition, fingerprint, gate, component, path: "" };
+  }
   return { transition, fingerprint, gate, component, path: "a.go", rule: "G101" };
+}
+
+// cliResolution is a resolution as the CLI writes it: no path on the wire but "", no rule.
+function cliResolution(fingerprint = "f"): FindingEvent {
+  return ev("resolved", fingerprint);
 }
 
 const at = (day: number) => `2026-09-${String(day).padStart(2, "0")}T09:00:00Z`;
@@ -28,6 +36,7 @@ describe("resolvedFindings", () => {
         gate: "gosec",
         component: "cli",
         path: "a.go",
+        pathCommit: "a",
         rule: "G101",
         open: false,
         appearances: [{ commit: "a", at: at(1) }],
@@ -35,6 +44,20 @@ describe("resolvedFindings", () => {
         resolvedIn: { commit: "b", at: at(2) },
       },
     ]);
+  });
+
+  it("keeps an appearance's path, rule and commit through a CLI-shaped resolution", () => {
+    const list = resolvedFindings(read([entry(1, "a", [ev("appeared")]), entry(2, "b", [cliResolution()])]));
+    expect(list.resolved[0]).toMatchObject({ path: "a.go", pathCommit: "a", rule: "G101", component: "cli" });
+  });
+
+  it("gives a resolution with no appearance in the window no path and no rule", () => {
+    const list = resolvedFindings(read([entry(2, "b", [cliResolution()])]));
+    const [r] = list.resolved;
+    expect(r?.component).toBe("cli");
+    expect(r).not.toHaveProperty("path");
+    expect(r).not.toHaveProperty("pathCommit");
+    expect(r).not.toHaveProperty("rule");
   });
 
   it("keeps a reappeared finding out of the resolved list and its earlier resolution in its history", () => {
@@ -97,16 +120,22 @@ describe("resolvedFindings", () => {
 
   it("states the window's start and the records it dropped", () => {
     const list = resolvedFindings(read([entry(5, "e")], { start: at(5), truncated: true, kept: 1, dropped: 7 }));
-    expect(list.window).toEqual({ start: at(5), truncated: true, dropped: 7 });
+    expect(list.window).toEqual({ start: at(5), truncated: true, dropped: 7, skipped: 0 });
+  });
+
+  it("carries the ledger's unreadable-line count apart from the dropped count", () => {
+    const h = history([{ values: [entry(5, "e")], skipped: 2 }], "main");
+    const list = resolvedFindings({ ...h, window: { start: at(5), truncated: true, kept: 1, dropped: 7 } });
+    expect(list.window).toMatchObject({ dropped: 7, skipped: 2 });
   });
 
   it("states a ledger with no recorded window as its whole history", () => {
     const list = resolvedFindings(read([entry(2, "b"), entry(1, "a")]));
-    expect(list.window).toEqual({ start: at(1), truncated: false, dropped: 0 });
+    expect(list.window).toEqual({ start: at(1), truncated: false, dropped: 0, skipped: 0 });
   });
 
   it("answers nothing over an empty history", () => {
-    expect(resolvedFindings(read([]))).toEqual({ window: { truncated: false, dropped: 0 }, resolved: [], findings: [] });
+    expect(resolvedFindings(read([]))).toEqual({ window: { truncated: false, dropped: 0, skipped: 0 }, resolved: [], findings: [] });
   });
 
   it("replays records in instant order whatever order they were read in", () => {

@@ -28,7 +28,7 @@ const finding = (extra: Partial<ResolvedFinding> = {}): ResolvedFinding => ({
   resolvedIn: resolution,
   ...extra,
 });
-const listOf = (resolved: ResolvedFinding[], window: ResolvedList["window"] = { start: "2026-03-01T00:00:00Z", truncated: false, dropped: 0 }): ResolvedList => ({ window, resolved, findings: resolved });
+const listOf = (resolved: ResolvedFinding[], window: ResolvedList["window"] = { start: "2026-03-01T00:00:00Z", truncated: false, dropped: 0, skipped: 0 }): ResolvedList => ({ window, resolved, findings: resolved });
 const show = (list: ResolvedList, selected?: string) => {
   const onSelect = vi.fn();
   render(<ResolvedFindings list={list} onSelect={onSelect} {...(selected === undefined ? {} : { selected })} />);
@@ -42,10 +42,26 @@ describe("ResolvedFindings", () => {
   });
 
   it("states the window start and dropped count when truncated", () => {
-    show(listOf([finding()], { start: "2026-03-01T00:00:00Z", truncated: true, dropped: 3 }));
+    show(listOf([finding()], { start: "2026-03-01T00:00:00Z", truncated: true, dropped: 3, skipped: 0 }));
     const text = document.body.textContent ?? "";
     expect(text).toContain("from 2026-03-01T00:00:00Z");
     expect(text).toContain("3 older records left out");
+  });
+
+  it("states skipped records apart from dropped ones and never claims the whole history", () => {
+    show(listOf([finding()], { start: "2026-03-01T00:00:00Z", truncated: false, dropped: 0, skipped: 2 }));
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("2 unreadable records were skipped, so a resolution or reappearance they held is missing");
+    expect(text).toContain("readable recorded history");
+    expect(text).not.toContain("whole recorded history");
+    expect(text).not.toContain("left out");
+  });
+
+  it("shows a dash and the fingerprint for a finding with no recorded path or rule", () => {
+    const { path: _p, rule: _r, ...bare } = finding();
+    show(listOf([bare as ResolvedFinding]));
+    expect(screen.getByRole("button", { name: "Show history: f1" })).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
 
   it("renders each row's commit, time, rule and path", () => {

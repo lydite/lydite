@@ -120,7 +120,7 @@ function Header({ title, onClose, children }: { title: string; onClose: () => vo
   );
 }
 
-function Recorded({ fingerprint, history, repository, head, onClose }: { fingerprint: string; history: readonly FindingHistory[]; repository?: string | undefined; head?: string | undefined; onClose: () => void }) {
+function Recorded({ fingerprint, history, repository, onClose }: { fingerprint: string; history: readonly FindingHistory[]; repository?: string | undefined; onClose: () => void }) {
   const [latest] = history;
   const resolved = history.every((h) => !h.open);
   return (
@@ -134,7 +134,7 @@ function Recorded({ fingerprint, history, repository, head, onClose }: { fingerp
       {latest === undefined ? null : (
         <>
           <Field label="Path">
-            <Path path={latest.path} repository={repository} head={head} />
+            {latest.path === undefined ? "not recorded in the history window" : <Path path={latest.path} repository={repository} head={latest.pathCommit} />}
           </Field>
           <Field label="Gate">{latest.gate}</Field>
           {latest.component === undefined ? null : <Field label="Component">{latest.component}</Field>}
@@ -172,7 +172,7 @@ export function FindingPanel({ fingerprint, row, source = "run", history = [], r
         </section>
       );
     }
-    return <Recorded fingerprint={fingerprint} history={history} repository={repository} head={head} onClose={onClose} />;
+    return <Recorded fingerprint={fingerprint} history={history} repository={repository} onClose={onClose} />;
   }
   const absent = source === "absent";
   const earlier = history.filter((h) => h.resolutions.length > 0);
