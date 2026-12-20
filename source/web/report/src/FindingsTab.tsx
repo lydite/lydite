@@ -110,21 +110,22 @@ function useBase(open: OpenDocument | undefined, ledger: Read<Ledger>, baseCommi
 }
 
 // useFindingsView joins the run's findings to what base has open at the merge
-// base. A run the report does not carry lists the snapshot alone, and a base
-// with no recorded findings is an empty snapshot, so every finding of the run is
-// new. A readable run whose base could not be read is listed with every finding's
+// base. A run the report does not carry, or one without documents, lists the
+// snapshot alone, and a base with no recorded findings is an empty snapshot, so
+// every finding of the run is new. A readable run whose base could not be read is listed with every finding's
 // first-seen unknown, the base's failure carried beside it.
 function useFindingsView(run: Read<Run>, open: Read<OpenDocument>, ledger: Read<Ledger>, baseCommit: string | undefined): ViewRead {
-  const noRun = run.status === "failed" && run.failure.kind === "no-history";
-  const snapshot = open.status === "ready" ? open.data : open.status === "failed" && open.failure.kind === "no-history" ? emptySnapshot : undefined;
-  // A run the report does not carry lists the snapshot whatever commit it is at.
-  const base = useBase(snapshot, ledger, noRun ? undefined : baseCommit);
+  const noRun = (run.status === "failed" && run.failure.kind === "no-history") || (run.status === "ready" && run.data.documents === undefined);
+  const noBase = open.status === "failed" && open.failure.kind === "no-history";
+  const snapshot = open.status === "ready" ? open.data : noBase ? emptySnapshot : undefined;
+  // Neither a run the report does not carry nor a base with no history has anything
+  // to replay to the merge base, so the snapshot stands whatever commit it is at.
+  const base = useBase(snapshot, ledger, noRun || noBase ? undefined : baseCommit);
   const [view, setView] = useState<{ run: typeof run; open: typeof open; base: BaseRead; read: ViewRead } | null>(null);
   useEffect(() => {
     if (run.status === "loading" || open.status === "loading" || base.status === "loading") {
       return;
     }
-    const noBase = open.status === "failed" && open.failure.kind === "no-history";
     let live = true;
     const abort = new AbortController();
     const settle = (read: ViewRead) => live && setView({ run, open, base, read });
@@ -150,7 +151,7 @@ function useFindingsView(run: Read<Run>, open: Read<OpenDocument>, ledger: Read<
       live = false;
       abort.abort();
     };
-  }, [run, open, base, noRun]);
+  }, [run, open, base, noRun, noBase]);
   return view !== null && view.run === run && view.open === open && view.base === base ? view.read : { status: "loading" };
 }
 

@@ -324,6 +324,41 @@ it("lists a readable run's findings with a warning when the base's open findings
   expect(screen.queryByText("Findings not available")).toBeNull();
 });
 
+it("reads a run's findings as new when the base has no recorded history", async () => {
+  window.location.hash = "#/findings";
+  const noHistory = { ok: false, failure: { kind: "no-history" } };
+  const src = { ...findingsSource, findings: async () => noHistory, ledger: async () => noHistory } as unknown as typeof findingsSource;
+  render(<App source={src} inline={{ at: asOf, comparison: { state: "no-record", base_commit: "m1" } as never }} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(firstSeenOf("a.go")).toContain("new in this change");
+  expect(screen.queryByText(/recorded at/)).toBeNull();
+});
+
+it("lists the snapshot when the run carries no documents and the history cannot reach the merge base", async () => {
+  window.location.hash = "#/findings";
+  const snap = { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", path: "base.go", severity: "low", fingerprint: "v1:snap" }] };
+  const src = fakeSource({
+    asOf,
+    data: { ...findingsData, run: { commit: "x", measurements: { ruleset } as never }, findings: { main: snap } } as never,
+  });
+  render(<App source={src} inline={atMergeBase} />);
+  await waitFor(() => expect(screen.getByText("base.go")).toBeDefined());
+  expect(screen.queryByText("No findings are open on the base branch.")).toBeNull();
+});
+
+it("does not list an empty base beside an unreadable snapshot when the run carries no documents", async () => {
+  window.location.hash = "#/findings";
+  const src = {
+    ...findingsSource,
+    run: async () => ({ ok: true, data: { commit: "x" } }),
+    findings: async () => ({ ok: false, failure: { kind: "unavailable", detail: "snapshot down" } }),
+  } as unknown as typeof findingsSource;
+  render(<App source={src} inline={{ at: asOf }} />);
+  expect(await screen.findByText("Findings not available")).toBeDefined();
+  expect(screen.queryByText("No findings are open on the base branch.")).toBeNull();
+  expect(screen.queryByText("Base findings not available")).toBeNull();
+});
+
 it("says a deep-linked finding may be in the history when the history cannot be read", async () => {
   window.location.hash = "#/findings?sel=v1%3Agone";
   const failing = { ...findingsSource, ledger: async () => ({ ok: false, failure: { kind: "unavailable", detail: "ledger down" } }) } as unknown as typeof findingsSource;
