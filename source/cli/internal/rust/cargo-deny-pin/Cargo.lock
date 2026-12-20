@@ -128,9 +128,9 @@ dependencies = [
 
 [[package]]
 name = "cargo-deny"
-version = "0.22.2"
+version = "0.22.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ef2a6eee946dfa9dc44116568fd24130418e314c8b42b0a4cccd36425ee6121"
+checksum = "39c10a2c29076ff15e0d74433ec96de99e81b24b8d96d1d45dd9cea2b6cfd506"
 dependencies = [
  "anyhow",
  "bitvec",
