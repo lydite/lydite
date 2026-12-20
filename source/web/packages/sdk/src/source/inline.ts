@@ -20,13 +20,14 @@ export type InlineData = Inline;
 export type { InlineBranch };
 
 // InlineSource is a DataSource that also names what its data inlines beside
-// the history: the branch, the base comparison and the repository. Each is
+// the history: the branch, the base comparison, the repository and the head commit. Each is
 // undefined when the report recorded none, the data was unreadable, or the
 // recorded value is not the shape it is read as.
 export interface InlineSource extends DataSource {
   readonly branch?: string;
   readonly comparison?: BaseComparison;
   readonly repository?: string;
+  readonly head?: string;
 }
 
 const comparisonStates: readonly ComparisonState[] = ["recorded", "no-record", "unresolved"];
@@ -76,8 +77,9 @@ function isDocument(value: unknown): boolean {
   if (!isObject(value)) {
     return false;
   }
-  const { rows, crashed } = value;
+  const { rows, crashed, findings } = value;
   return (
+    (findings === undefined || (Array.isArray(findings) && findings.every(isObject))) &&
     (crashed === undefined || (Array.isArray(crashed) && crashed.every(isObject))) &&
     (rows === null || (Array.isArray(rows) && rows.every(isRow)))
   );
@@ -221,6 +223,7 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     comparison: "data" in parsed ? validComparison(parsed.data.comparison) : undefined,
     repository: "data" in parsed && typeof parsed.data.repository === "string" ? parsed.data.repository : undefined,
+    head: "data" in parsed && typeof parsed.data.head === "string" ? parsed.data.head : undefined,
     ledger: (name) =>
       section("ledger", name, (data) =>
         branch(data, name, (b) => {
@@ -229,6 +232,9 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
           }
           if (!Array.isArray(b.ledger) || !b.ledger.every(isObject)) {
             return unavailable(`branch "${name}" ledger is not a list of records`);
+          }
+          if (!b.ledger.every((record) => record.finding_events === undefined || (Array.isArray(record.finding_events) && record.finding_events.every(isObject)))) {
+            return unavailable(`branch "${name}" ledger carries finding_events that are not a list`);
           }
           if (b.skipped !== undefined && typeof b.skipped !== "number") {
             return unavailable(`branch "${name}" skipped is not a number`);
@@ -245,7 +251,19 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
       ),
     findings: (name) =>
       section("findings", name, (data) =>
-        branch(data, name, (b) => (b.findings === undefined || isObject(b.findings) ? b.findings : unavailable(`branch "${name}" findings is not an object`))),
+        branch(data, name, (b) => {
+          if (b.findings === undefined) {
+            return undefined;
+          }
+          if (!isObject(b.findings)) {
+            return unavailable(`branch "${name}" findings is not an object`);
+          }
+          const list = (b.findings as { findings?: unknown }).findings;
+          if (list !== undefined && !(Array.isArray(list) && list.every(isObject))) {
+            return unavailable(`branch "${name}" findings is not a list of findings`);
+          }
+          return b.findings;
+        }),
       ),
     run: () => answer("run", (data) => (data.run === undefined || isRun(data.run) ? data.run : unavailable("run is not a valid run"))),
   };
