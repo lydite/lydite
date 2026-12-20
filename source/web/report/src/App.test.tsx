@@ -179,16 +179,36 @@ it("opens a fingerprint only the base snapshot holds with its snapshot row", asy
     asOf,
     data: {
       ...findingsData,
-      findings: { main: { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
+      findings: { main: { branch: "main", commit: "abcdef1234", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
     } as never,
   });
   window.location.hash = "#/findings?sel=v1%3Asnap";
-  render(<App source={snap} inline={{ at: asOf }} />);
+  render(<App source={snap} inline={{ at: asOf, repository: "o/r" }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
-  expect(panel.textContent).toContain("already open on base");
+  expect(panel.textContent).toContain("not in this run");
+  expect(panel.textContent).toContain("open on base, not in this run");
+  expect(within(panel).getByRole("link", { name: /base\.go/ }).getAttribute("href")).toContain("blob/abcdef1234/");
   expect(panel.textContent).not.toContain("not found");
   expect(window.location.hash).toContain("sel=v1%3Asnap");
+});
+
+it("shows the loading state, not the snapshot row, while the run is still loading", async () => {
+  const both = fakeSource({
+    asOf,
+    data: {
+      ...findingsData,
+      findings: { main: { branch: "main", commit: "abcdef1234", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", path: "base.go", severity: "low", fingerprint: "v1:both" }] } },
+    } as never,
+  });
+  const release: { run?: () => void } = {};
+  const slow = { ...both, run: () => new Promise<Awaited<ReturnType<typeof both.run>>>((resolve) => { release.run = () => resolve(both.run()); }) } as typeof both;
+  window.location.hash = "#/findings?sel=v1%3Aboth";
+  render(<App source={slow} inline={{ at: asOf, repository: "o/r" }} />);
+  await screen.findByText("Loading finding");
+  expect(screen.queryByText(/not in this run/)).toBeNull();
+  expect(screen.queryByText(/already open on base/)).toBeNull();
+  release.run?.();
 });
 
 it("says a fingerprint found nowhere is not found", async () => {

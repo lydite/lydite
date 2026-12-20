@@ -97,6 +97,15 @@ describe("FindingPanel", () => {
     expect(screen.getByText(/detail is not recorded/)).toBeTruthy();
   });
 
+  it("says a finding the run does not report is absent from it and links the given commit", () => {
+    show({ row: row({ firstSeen: "open" as FindingRow["firstSeen"] }), source: "absent", repository: "o/r", head: sha });
+    expect(screen.getByText("not in this run")).toBeTruthy();
+    expect(screen.getByText(/This run does not report this finding/)).toBeTruthy();
+    expect(screen.getByText("open on base, not in this run")).toBeTruthy();
+    expect(screen.getByText(/detail is not recorded/)).toBeTruthy();
+    expect(pathLink()?.getAttribute("href")).toContain(`blob/${sha}/`);
+  });
+
   it("shows the earlier resolution of a reappeared finding and how long it has been open", () => {
     show({ row: row({ line: 1, fix: "x" }), history: [hist({ open: true, openFor: 2, appearances: [{ commit: "aaaaaaa1111", at: "t1" }, { commit: "ccccccc3333", at: "t3" }] })] });
     expect(screen.getByText(/bbbbbbb \(t2\)/)).toBeTruthy();

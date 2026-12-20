@@ -9,7 +9,8 @@ export type FindingPanelProps = {
   // row is the finding when this run or the snapshot holds it.
   row?: FindingRow | undefined;
   // source is where row came from; a snapshot row carries no message, detail or line.
-  source?: "run" | "snapshot";
+  // absent is a base-snapshot row in a report whose run does not report it.
+  source?: "run" | "snapshot" | "absent";
   // history is the fingerprint's history in the window, one entry per gate and component it appeared in.
   history?: readonly FindingHistory[];
   // repository ("owner/name") and head (a commit sha) locate the file; without both, a path is text.
@@ -173,14 +174,21 @@ export function FindingPanel({ fingerprint, row, source = "run", history = [], r
     }
     return <Recorded fingerprint={fingerprint} history={history} repository={repository} head={head} onClose={onClose} />;
   }
+  const absent = source === "absent";
   const earlier = history.filter((h) => h.resolutions.length > 0);
-  const unrecorded = source === "snapshot" || (row.line === undefined && row.fix === undefined && row.detail === undefined && row.message === undefined);
+  const unrecorded = source !== "run" || (row.line === undefined && row.fix === undefined && row.detail === undefined && row.message === undefined);
   return (
     <section aria-label="Finding details" style={box}>
       <Header title={row.rule ?? row.message ?? row.path} onClose={onClose}>
         <SeverityPill severity={row.severity} />
         {row.word === undefined ? null : <Typography variant="caption">{row.word}</Typography>}
+        {absent ? <Badge variant="neutral">not in this run</Badge> : null}
       </Header>
+      {absent ? (
+        <Typography variant="body-md">
+          This run does not report this finding. It is open in the base branch's snapshot, so the change may have fixed it, or the gate that reports it did not run.
+        </Typography>
+      ) : null}
       {row.fix === undefined ? null : (
         <section aria-label="Fix">
           <Typography variant="h3">Fix</Typography>
@@ -204,7 +212,7 @@ export function FindingPanel({ fingerprint, row, source = "run", history = [], r
       )}
       <Field label="Gate">{row.gate}</Field>
       {row.component === undefined ? null : <Field label="Component">{row.component}</Field>}
-      <Field label="First seen">{row.firstSeen === "new" ? "new in this change" : "already open on base"}</Field>
+      <Field label="First seen">{row.firstSeen === "new" ? "new in this change" : absent ? "open on base, not in this run" : "already open on base"}</Field>
       {history.some((h) => h.open && h.openFor !== undefined) || earlier.length > 0 ? <History entries={history} /> : null}
     </section>
   );

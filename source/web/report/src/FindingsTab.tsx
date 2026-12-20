@@ -126,8 +126,10 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
   if (state.selected !== undefined) {
     const inRun = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
     // A finding the run lacks may still be open on base: the snapshot holds it.
-    const inSnapshot = inRun === undefined && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
+    // Only once the view has settled: while it loads, the run may yet hold the finding.
+    const inSnapshot = inRun === undefined && read.status === "ready" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
     const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
+    const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
     if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
       panel = (
@@ -142,10 +144,10 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
         <FindingPanel
           fingerprint={state.selected}
           row={row}
-          source={inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
+          source={absent ? "absent" : inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
           history={history}
           repository={repository}
-          head={head}
+          head={absent && open.status === "ready" ? open.data.commit : head}
           onClose={close}
         />
       );
