@@ -1,6 +1,6 @@
 import { fakeSource, type Identity, type Record as LedgerRecord } from "@lydite/sdk";
 import { history } from "@lydite/sdk";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { App } from "./App";
 import { brand, surface } from "./theme/tokens";
@@ -84,6 +84,8 @@ it("reads the base comparison and repository from the page's inlined element", a
     components: component(60),
     finding_events: [{ transition: "appeared", fingerprint: "f", gate: "gosec", path: "a" }],
   };
+  const gapSha = "feedfac".padEnd(16, "0");
+  const gap = { kind: "gap", at: "2026-01-01T18:00:00Z", commit: gapSha, branch: "main", gap: { missing: 1, reason: "force-push" } };
   const el = document.createElement("script");
   el.id = "lydite-data";
   el.type = "application/json";
@@ -93,7 +95,7 @@ it("reads the base comparison and repository from the page's inlined element", a
     comparison: { state: "recorded", base_commit: "basecommit" },
     repository: "o/r",
     run: { commit: "runcommit", measurements: { tree: "t", components: { app: { covered: 85, total: 100 } } }, documents: [] },
-    branches: { main: { ledger: [base, newer] } },
+    branches: { main: { ledger: [base, gap, newer] } },
   });
   document.body.append(el);
   try {
@@ -102,6 +104,11 @@ it("reads the base comparison and repository from the page's inlined element", a
     await waitFor(() => expect(coverage.textContent).toContain("+5 pp vs base"));
     const feed = await screen.findByRole("list", { name: "What changed" });
     await waitFor(() => expect(feed.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/o/r/commit/${sha}`));
+    const banner = (await screen.findByText("A gap in the record")).closest("[role=status]");
+    if (!(banner instanceof HTMLElement)) {
+      throw new Error("the gap notice did not render");
+    }
+    expect(within(banner).getByRole("link").getAttribute("href")).toBe(`https://github.com/o/r/commit/${gapSha}`);
   } finally {
     el.remove();
   }
