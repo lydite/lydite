@@ -182,7 +182,7 @@ func snapshot(d contract.Measurements) gitstate.Snapshot {
 // measurementsFrom builds the document a run hands on: what it would record,
 // what it actually measured, which entries it carried forward rather than
 // measured, and what each was gated against.
-func measurementsFrom(tree string, record, measured gitstate.Baseline, carried map[string]bool, scores gitstate.CRAPBaseline, baseline gitstate.Baseline, gated bool, parts []patchPart, tests map[string]contract.Counts) contract.Measurements {
+func measurementsFrom(tree string, record, measured gitstate.Baseline, carried map[string]bool, scores gitstate.CRAPBaseline, functions map[string][]contract.CRAPFunction, baseline gitstate.Baseline, gated bool, parts []patchPart, tests map[string]contract.Counts) contract.Measurements {
 	doc := contract.Measurements{Tree: tree, Gated: gated, Components: make(map[string]contract.ComponentMeasurement, len(record)), Tests: tests}
 	patch := make(map[string]contract.PatchCount, len(parts))
 	for _, p := range parts {
@@ -208,6 +208,7 @@ func measurementsFrom(tree string, record, measured gitstate.Baseline, carried m
 		if c, ok := scores[name]; ok {
 			m.CRAP = &c
 		}
+		m.CRAPFunctions = functions[name]
 		doc.Components[name] = m
 	}
 	return doc

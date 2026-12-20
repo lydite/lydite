@@ -455,7 +455,7 @@ func TestMeasurementsStoreOnlyAComparableBaseline(t *testing.T) {
 		"same":  {LineCount: contract.LineCount{Covered: 2, Total: 2}, Producer: "go 1.26.5"},
 		"moved": {LineCount: contract.LineCount{Covered: 2, Total: 2}, Producer: "vitest 3.2.7"},
 	}
-	doc := measurementsFrom("tree", record, record, nil, nil, baseline, true, nil, nil)
+	doc := measurementsFrom("tree", record, record, nil, nil, nil, baseline, true, nil, nil)
 	if doc.Components["same"].Base == nil {
 		t.Error("a baseline the same instrument produced was not stored, so the fold has nothing to compare against")
 	}
@@ -495,7 +495,7 @@ func TestTheRecordRowSaysHowMuchOfTheDeclarationItCovers(t *testing.T) {
 func TestMeasurementsKeepWhatWasMeasuredBesideWhatIsRecorded(t *testing.T) {
 	record := gitstate.Baseline{"api": producing(90, 100, "go")}
 	measured := gitstate.Baseline{"api": producing(89, 100, "go")}
-	doc := measurementsFrom("tree", record, measured, nil, nil, nil, true, nil, nil)
+	doc := measurementsFrom("tree", record, measured, nil, nil, nil, nil, true, nil, nil)
 
 	e := doc.Components["api"]
 	if e.LineCount != (contract.LineCount{Covered: 90, Total: 100}) {
@@ -509,7 +509,7 @@ func TestMeasurementsKeepWhatWasMeasuredBesideWhatIsRecorded(t *testing.T) {
 	}
 	// An entry that never dipped carries nothing extra: the two agree, and a
 	// second copy of one number is one that can disagree with the first.
-	plain := measurementsFrom("tree", record, record, nil, nil, nil, true, nil, nil)
+	plain := measurementsFrom("tree", record, record, nil, nil, nil, nil, true, nil, nil)
 	if plain.Components["api"].Unanchored != nil {
 		t.Error("an entry that was not anchored still carries a second copy of its counts")
 	}
@@ -773,7 +773,7 @@ func measurementsGoldenRun() contract.Measurements {
 	scores := testmeasure.CRAPRecord(ms, record, carried, anchor.CRAP)
 	anchored := withToleratedDipsRestored(record, anchor.Coverage, 2)
 	parts := []patchPart{{Name: "api", Lang: runner.Go, Hit: 3, Total: 4, Base: anchor.Coverage["api"].LineCount}}
-	return measurementsFrom("4b8e9bc", anchored, record, carried, scores, anchor.Coverage, true, parts, testmeasure.TestCounts(io.Discard, ms))
+	return measurementsFrom("4b8e9bc", anchored, record, carried, scores, nil, anchor.Coverage, true, parts, testmeasure.TestCounts(io.Discard, ms))
 }
 
 // The document a run writes is the one merge and record parse, and it is
@@ -860,5 +860,55 @@ func TestTheMeasurementsFoldCarriesTheRulesetOnlyWhereEveryShardAgrees(t *testin
 				t.Errorf("the fold holds %+v, want both shards' entries", got.Components)
 			}
 		})
+	}
+}
+
+// A component's functions above the gate ride on its entry beside the score,
+// and the baseline entry stays what it was without them: only a measured
+// component with something above the gate has a list.
+func TestMeasurementsCarryTheFunctionsAboveTheGateBesideTheScore(t *testing.T) {
+	record := gitstate.Baseline{"over": producing(1, 2, "go 1.26.6"), "clean": producing(1, 2, "go 1.26.6"), "kept": producing(1, 2, "go 1.26.6")}
+	scores := gitstate.CRAPBaseline{
+		"over":  {Above: 1, Worst: 30, Producer: "go 1.26.6"},
+		"clean": {Above: 0, Worst: 3, Producer: "go 1.26.6"},
+		"kept":  {Above: 2, Worst: 9, Producer: "go 1.26.6"},
+	}
+	fns := map[string][]contract.CRAPFunction{"over": {{Name: "Parse", File: "a.go", Line: 3, Complexity: 9, Covered: 1, Total: 8, Score: 30}}}
+	withList := measurementsFrom("tree", record, record, map[string]bool{"kept": true}, scores, fns, nil, true, nil, nil)
+	without := measurementsFrom("tree", record, record, map[string]bool{"kept": true}, scores, nil, nil, true, nil, nil)
+
+	if got := withList.Components["over"].CRAPFunctions; !reflect.DeepEqual(got, fns["over"]) {
+		t.Errorf("over lists %+v, want %+v", got, fns["over"])
+	}
+	for _, name := range []string{"clean", "kept"} {
+		if got := withList.Components[name].CRAPFunctions; got != nil {
+			t.Errorf("%s lists %+v, want none", name, got)
+		}
+	}
+	for name, e := range withList.Components {
+		if !reflect.DeepEqual(*e.CRAP, *without.Components[name].CRAP) {
+			t.Errorf("%s: the baseline entry moved with the list: %+v vs %+v", name, *e.CRAP, *without.Components[name].CRAP)
+		}
+	}
+	if !reflect.DeepEqual(snapshot(withList).CRAP, snapshot(without).CRAP) {
+		t.Error("the stored CRAP baseline differs once the list is present")
+	}
+}
+
+// Folding two shards keeps each component's list.
+func TestTheFoldKeepsEachShardsCRAPFunctions(t *testing.T) {
+	a := contract.CRAPFunction{Name: "A"}
+	b := contract.CRAPFunction{Name: "B"}
+	one := contract.Measurements{Tree: "t", Components: map[string]contract.ComponentMeasurement{
+		"api": {Entry: producing(1, 2, "go 1.26.6"), CRAPFunctions: []contract.CRAPFunction{a}}}}
+	two := contract.Measurements{Tree: "t", Components: map[string]contract.ComponentMeasurement{
+		"web": {Entry: producing(1, 2, "go 1.26.6"), CRAPFunctions: []contract.CRAPFunction{b}}}}
+	got, err := foldMeasurements([]contract.Measurements{one, two})
+	if err != nil {
+		t.Fatalf("foldMeasurements: %v", err)
+	}
+	if !reflect.DeepEqual(got.Components["api"].CRAPFunctions, []contract.CRAPFunction{a}) ||
+		!reflect.DeepEqual(got.Components["web"].CRAPFunctions, []contract.CRAPFunction{b}) {
+		t.Errorf("fold = %+v", got.Components)
 	}
 }

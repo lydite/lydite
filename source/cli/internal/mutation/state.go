@@ -97,6 +97,13 @@ type Baseline struct {
 	// MemoryUnbounded reports that a memory ceiling was asked for and could
 	// not be set.
 	MemoryUnbounded bool `json:"memory_unbounded,omitempty"`
+	// Packages is how long each of a Go component's packages took, keyed by
+	// its directory relative to the component as the Go backend names a
+	// narrowed phase's unit. Each one budgets the phase that runs only that
+	// package, so it is kept for the reason Elapsed is. A package absent from
+	// it — or a baseline recorded with none — holds that phase to the budget
+	// Elapsed derives.
+	Packages map[string]time.Duration `json:"packages_ns,omitempty"`
 }
 
 // State is one component's mutation state: the baseline it measured and every

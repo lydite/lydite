@@ -1,4 +1,4 @@
-import type { Record as LedgerRecord, OpenDocument, Rollup } from "../generated/types.ts";
+import type { BaseComparison, ComparisonState, Inline, InlineBranch } from "../generated/types.ts";
 import { history, parseInstant } from "../derive/index.ts";
 import type { DataSource, Failure, Result, Run } from "./types.ts";
 
@@ -7,34 +7,40 @@ import type { DataSource, Failure, Result, Run } from "./types.ts";
 export const InlineElementId = "lydite-data";
 
 // InlineData is the document `lydite report` inlines: one run and the history
-// of the branches it is read against.
-export interface InlineData {
-  // at is the run's own time, an RFC 3339 timestamp, and the asOf of every
-  // read: everything inlined was read when the report was written.
-  at: string;
-  // branch is the base branch whose history is inlined, the one a widget reads
-  // the ledger of when it is not told another.
-  branch?: string;
-  run?: Run;
-  branches?: { [branch: string]: InlineBranch };
-}
+// of the branches it is read against. It is the contract's own Inline: `at` is
+// the run's own time, an RFC 3339 timestamp and the asOf of every read, and
+// `branch` is the base branch a widget reads the ledger of when it is not told
+// another.
+export type InlineData = Inline;
 
 // InlineBranch is one branch's history as the report read it. A section
 // absent is a history the report carries none of. failure, when set, is why
-// the report could not read the branch, and answers every read of it.
-export interface InlineBranch {
-  ledger?: LedgerRecord[];
-  // skipped is how many ledger lines would not parse when the report read them.
-  skipped?: number;
-  projection?: Rollup[];
-  findings?: OpenDocument;
-  failure?: Failure;
-}
+// the report could not read the branch, and answers every read of it;
+// skipped is how many ledger lines would not parse when the report read them.
+export type { InlineBranch };
 
-// InlineSource is a DataSource that also names the branch its data inlines.
-// branch is undefined when the report recorded none or the data was unreadable.
+// InlineSource is a DataSource that also names what its data inlines beside
+// the history: the branch, the base comparison and the repository. Each is
+// undefined when the report recorded none, the data was unreadable, or the
+// recorded value is not the shape it is read as.
 export interface InlineSource extends DataSource {
   readonly branch?: string;
+  readonly comparison?: BaseComparison;
+  readonly repository?: string;
+}
+
+const comparisonStates: readonly ComparisonState[] = ["recorded", "no-record", "unresolved"];
+
+// validComparison answers the recorded base comparison when its state is a
+// known one and its base_commit, when present, is a string.
+function validComparison(value: unknown): BaseComparison | undefined {
+  if (!isObject(value) || !comparisonStates.includes(value.state as ComparisonState)) {
+    return undefined;
+  }
+  if (value.base_commit !== undefined && typeof value.base_commit !== "string") {
+    return undefined;
+  }
+  return value as unknown as BaseComparison;
 }
 
 // ElementHost is the part of a Document the inline source reads, so the
@@ -213,6 +219,8 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
   };
   return {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
+    comparison: "data" in parsed ? validComparison(parsed.data.comparison) : undefined,
+    repository: "data" in parsed && typeof parsed.data.repository === "string" ? parsed.data.repository : undefined,
     ledger: (name) =>
       section("ledger", name, (data) =>
         branch(data, name, (b) => {
@@ -225,7 +233,8 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
           if (b.skipped !== undefined && typeof b.skipped !== "number") {
             return unavailable(`branch "${name}" skipped is not a number`);
           }
-          return history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          const read = history([{ values: b.ledger, skipped: b.skipped ?? 0 }], name);
+          return isObject(b.window) ? { ...read, window: b.window } : read;
         }),
       ),
     projection: (name) =>

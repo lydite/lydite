@@ -1,5 +1,6 @@
 import { Tabs as BaseTabs, Typography } from "@vipengele/react-ui";
 import type { ReactNode } from "react";
+import { useFragmentTab } from "../hooks.ts";
 
 export const tabs = [
   { id: "overview", label: "Overview" },
@@ -14,10 +15,13 @@ export interface TabsProps {
 }
 
 // Tabs lays out the report's three tabs. A tab whose content the caller does
-// not supply shows an empty panel saying so, never a blank one.
+// not supply shows an empty panel saying so, never a blank one. The selected tab
+// is the URL fragment's (`#/overview`, `#/findings`, `#/components`), overview
+// when it names none.
 export function Tabs({ children = {} }: TabsProps) {
+  const [selected, select] = useFragmentTab(tabs.map(({ id }) => id), "overview");
   return (
-    <BaseTabs defaultValue="overview">
+    <BaseTabs value={selected} onChange={(id) => select(id as TabId)}>
       <BaseTabs.List aria-label="Report sections">
         {tabs.map(({ id, label }) => (
           <BaseTabs.Tab key={id} value={id}>

@@ -150,8 +150,8 @@ referral and no measured number, are not hashed. A figure that moved under an un
 have moved because of one of them.
 
 **A month grows parts; the granularity does not change.** Every file must be independently
-fetchable under the GitHub Contents API's 1 MB cap, because the dashboard reads this branch
-directly with the viewer's own credentials. A busier repository rolls to `2026-09.1.ndjson`,
+fetchable under the GitHub Contents API's 1 MB cap, because a reader fetching this branch
+over the Contents API must be able to take each file whole. A busier repository rolls to `2026-09.1.ndjson`,
 *before* the write that would cross the line rather than after it, so no part is ever over
 the cap even momentarily. The projection is one file **per branch per calendar year**,
 holding one row per day: the last record of that day, plus how many records and gaps the day
@@ -229,8 +229,27 @@ it, one `record` job). It is deliberately absent from `ci-gate`'s `needs`: a bas
 to record is a red job, not a red gate on a commit already merged. The `lydite` branch carries a
 `record for …` commit per recorded push.
 
-**The dashboard is not this slice.** `source/web/report/` is the dashboard shell, with no ledger reader yet (`src/ledger/` and `src/auth/` there are reserved for it); the hosted read path is
-[ADR 0009](../../docs/adr/0009-quality-history-storage-and-access.md)'s later work.
+**`lydite report` reads the history off the local branch.** `gitstate`'s `history.go` resolves
+`refs/heads/lydite` or `refs/remotes/origin/lydite`, and never fetches. When both exist it reads
+the one that descends from the other, and origin when they have diverged, because a hand-made
+local branch stays frozen while a fetch moves only the remote-tracking ref. A checkout that holds
+neither, a ref with no history, a history it cannot read and a base branch with no record are each
+a state the page and `report.json` name, never an empty chart. The base comparison resolves the
+base branch offline too (`ResolveBaseSHA` fetches, so the report does not call it). The page
+inlines the run's documents and the open-findings snapshot whole, and a window of each
+branch's records (up to two windows when it reads base and head): the newest suffix that
+fits 400 KiB, whole records dropped from the oldest end, with the page naming where the window
+starts and how many records it left out ([ADR 0087](../../docs/adr/0087-the-reports-history-window-is-a-byte-budgeted-newest-suffix.md)).
+The page is the embedded bundle with the data inlined as an escaped
+`<script type="application/json" id="lydite-data">` before the first script start tag; a bundle
+that already holds an element with that id is refused. The data also carries `repository` (owner/name on github.com) and `head` (the pull request's
+head commit). Under GitHub Actions (`GITHUB_ACTIONS=true`) `repository` is `GITHUB_REPOSITORY`,
+counted only when it is exactly owner/name and `GITHUB_SERVER_URL` is empty or github.com, and
+`head` is the pull request head in the event payload. Otherwise `repository` is `--dir`'s `origin`
+remote when that is on github.com, and there is no `head`. `head` names a commit that exists on a
+branch, which the synthetic merge commit a pull request run checks out does not. `report.html` and `report.json` are each
+written through a temporary file and a rename, the page first, and `lydite publish`'s document
+reader skips `report.json`.
 
 **A finding's own detail reaches the branch too, as a transition and never as the full open
 set.** Coverage, tests, CRAP and mutation stay scalars-only — that has not changed, and neither
