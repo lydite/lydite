@@ -1,6 +1,5 @@
 import { crapAbove, type History, killedMutants, openFindingsOf, type Select, scoredMutants, testsFailed, testsPassed, trend } from "@lydite/sdk";
 import { Typography } from "@vipengele/react-ui";
-import { LedgerState } from "./States.tsx";
 import { percentOf } from "./OverviewTiles.tsx";
 import { TrendChart } from "./TrendChart.tsx";
 
@@ -53,29 +52,27 @@ function SkippedNote({ skipped }: { skipped: number }) {
 }
 
 export type OverviewChartsProps = {
+  // history is the base branch's ledger, read and gated by the caller's LedgerState.
+  history: History;
   // coverageGate is the coverage percentage the gate requires, drawn as a reference line.
   coverageGate?: number;
 };
 
-// OverviewCharts draws the base branch's history as trend charts, each over
-// its own metric. A metric no entry measured is its gate did-not-run state, not
-// an empty chart. The base's loading, failure and empty states are LedgerState's.
-export function OverviewCharts({ coverageGate }: OverviewChartsProps) {
+// OverviewCharts draws a history as trend charts, each over its own metric. A
+// metric no entry measured is its gate did-not-run state, not an empty chart.
+// The ledger's loading, failure and empty states are the caller's LedgerState.
+export function OverviewCharts({ history: h, coverageGate }: OverviewChartsProps) {
   return (
-    <LedgerState>
-      {(h) => (
-        <>
-          <SkippedNote skipped={h.skipped} />
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(22rem, 1fr))", gap: "var(--vpg-space-4)" }}>
-            {charts(h, coverageGate).map(({ id, title, command, select, gate, formatValue }) => (
-              <section key={id} aria-label={title} data-chart={id}>
-                <Typography variant="h4">{title}</Typography>
-                <TrendChart trend={trend(h, select)} label={title} command={command} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
-              </section>
-            ))}
-          </div>
-        </>
-      )}
-    </LedgerState>
+    <>
+      <SkippedNote skipped={h.skipped} />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(22rem, 1fr))", gap: "var(--vpg-space-4)" }}>
+        {charts(h, coverageGate).map(({ id, title, command, select, gate, formatValue }) => (
+          <section key={id} aria-label={title} data-chart={id}>
+            <Typography variant="h4">{title}</Typography>
+            <TrendChart trend={trend(h, select)} label={title} command={command} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
+          </section>
+        ))}
+      </div>
+    </>
   );
 }

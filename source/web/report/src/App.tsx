@@ -1,4 +1,4 @@
-import { Header, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
+import { Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
 import { type InlineData, InlineElementId, type InlineSource, inlineSource } from "@lydite/sdk";
 import { Stack } from "@vipengele/react-ui";
 import { useMemo } from "react";
@@ -37,8 +37,14 @@ export function App({ source, inline }: AppProps) {
                   <Stack gap="space-5">
                     <ThisRun />
                     <OverviewTiles comparison={extra?.comparison} />
-                    <OverviewCharts />
-                    <WhatChanged repository={extra?.repository} />
+                    <LedgerState>
+                      {(h) => (
+                        <>
+                          <OverviewCharts history={h} />
+                          <WhatChanged history={h} repository={extra?.repository} />
+                        </>
+                      )}
+                    </LedgerState>
                   </Stack>
                 ),
               }}

@@ -1,6 +1,6 @@
 import { type FeedEntry, feed, type History } from "@lydite/sdk";
 import { Typography } from "@vipengele/react-ui";
-import { LedgerState, StatePanel } from "./States.tsx";
+import { StatePanel } from "./States.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -41,13 +41,15 @@ function Entries({ history, repository }: { history: History; repository: string
 }
 
 export type WhatChangedProps = {
+  // history is the base branch's ledger, read and gated by the caller's LedgerState.
+  history: History;
   // repository is `owner/name`; commits link to GitHub only when it is known.
   repository?: string;
 };
 
-// WhatChanged lists the base history's notable records: findings that
-// appeared or resolved, gaps and breaks. A quiet record is not listed, and a
-// history with none says so.
-export function WhatChanged({ repository }: WhatChangedProps) {
-  return <LedgerState>{(h) => <Entries history={h} repository={repository} />}</LedgerState>;
+// WhatChanged lists a history's notable records: findings that appeared or
+// resolved, gaps and breaks. A quiet record is not listed, and a history with
+// none says so.
+export function WhatChanged({ history, repository }: WhatChangedProps) {
+  return <Entries history={history} repository={repository} />;
 }

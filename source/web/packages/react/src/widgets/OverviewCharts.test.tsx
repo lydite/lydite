@@ -1,8 +1,7 @@
-import { fakeSource, history, type Record as LedgerRecord } from "@lydite/sdk";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { history, type Record as LedgerRecord } from "@lydite/sdk";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderWithSource } from "../testing.tsx";
 import { OverviewCharts } from "./OverviewCharts.tsx";
 
 type Props = { data: { x: number; value: number | null }[]; series: { label: string }[]; referenceLines?: unknown[]; renderTooltipDetail: () => ReactNode };
@@ -20,7 +19,6 @@ afterEach(() => {
   seen.length = 0;
 });
 
-const asOf = "2026-01-02T03:04:05Z";
 const entry: LedgerRecord = {
   kind: "entry",
   at: "2026-01-01T00:00:00Z",
@@ -31,8 +29,8 @@ const entry: LedgerRecord = {
     app: { coverage: { covered: 50, total: 100 }, tests: { total: 4, failed: 1, skipped: 0 }, crap: { above: 2, worst: 40 }, mutation: { killed: 3, timed_out: 0, out_of_memory: 0, survived: 1, unviable: 0, acknowledged: 0 }, findings: { gosec: 2 } },
   },
 };
-const show = (skipped: number, props: Parameters<typeof OverviewCharts>[0] = {}) =>
-  renderWithSource(<OverviewCharts {...props} />, { source: fakeSource({ asOf, data: { ledger: { main: history([{ values: [entry], skipped }], "main") } } }), branch: "main" });
+const show = (skipped: number, props: Partial<Parameters<typeof OverviewCharts>[0]> = {}, record: LedgerRecord = entry) =>
+  render(<OverviewCharts history={history([{ values: [record], skipped }], "main")} {...props} />);
 const chart = (label: string) => seen.find((p) => p.series[0]?.label === label);
 
 describe("OverviewCharts", () => {
@@ -67,16 +65,7 @@ describe("OverviewCharts", () => {
   });
 
   it("shows the did-not-run state for a metric nothing measured", async () => {
-    renderWithSource(<OverviewCharts />, {
-      source: fakeSource({ asOf, data: { ledger: { main: history([{ values: [{ ...entry, components: undefined, root_findings: undefined }], skipped: 0 }], "main") } } }),
-      branch: "main",
-    });
+    show(0, {}, { ...entry, components: undefined, root_findings: undefined });
     await waitFor(() => expect(document.querySelector('[data-state="did-not-run"]')).not.toBeNull());
-  });
-
-  it("shows the base's failure state, not charts", async () => {
-    renderWithSource(<OverviewCharts />, { source: fakeSource({ asOf, failures: { ledger: { kind: "no-access" } } }), branch: "main" });
-    await waitFor(() => expect(document.querySelector('[data-state="no-access"]')).not.toBeNull());
-    expect(seen.length).toBe(0);
   });
 });

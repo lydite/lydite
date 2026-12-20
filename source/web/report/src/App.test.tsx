@@ -32,7 +32,16 @@ it("renders the shell: header, parity banner, three tabs and this run", async ()
 
 it("shows the no-history state when the page carries no inlined data", async () => {
   render(<App />);
-  expect((await screen.findAllByText("No history yet")).length).toBeGreaterThan(0);
+  expect(await screen.findByText("No history yet")).toBeDefined();
+  expect(screen.getAllByText("No history yet")).toHaveLength(1);
+});
+
+it("shows a gap in the record once", async () => {
+  const gap: LedgerRecord = { kind: "gap", at: "2026-01-02T00:00:00Z", commit: "deadbeefcafe0000", branch: "main", gap: { missing: 3, reason: "force-push" } };
+  const gapped = fakeSource({ asOf, data: { ledger: { main: history([{ values: [entry, gap], skipped: 0 }], "main") } } });
+  render(<App source={gapped} />);
+  expect(await screen.findByText("A gap in the record")).toBeDefined();
+  expect(screen.getAllByText("A gap in the record")).toHaveLength(1);
 });
 
 it("renders inside a vipengele root pinned to lydite's dark theme", () => {
