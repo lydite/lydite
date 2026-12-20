@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.1 - 2026-12-20
+
+### Other changes
+
+- **deps:** bump golang.org/x/vuln from 1.10.0 to 1.11.0 in /source/cli/internal/golang/go-pin (#523) (4f89e7d)
+
 ## v0.6.0 - 2026-12-20
 
 ### Breaking changes
