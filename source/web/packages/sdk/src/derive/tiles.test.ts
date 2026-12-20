@@ -96,6 +96,12 @@ describe("tiles", () => {
     expect(tiles(i, base).findings).toEqual({ run: null, base: 3, change: null });
   });
 
+  it("reads a run with no scan document as no findings measurement", () => {
+    const i = inline("recorded");
+    i.run!.documents = i.run!.documents!.filter((d) => d.command === "test");
+    expect(tiles(i, base).findings).toEqual({ run: null, base: 3, change: null });
+  });
+
   it("reads a comparison-less report as no record", () => {
     const i = inline("recorded");
     delete i.comparison;

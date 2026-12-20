@@ -47,14 +47,12 @@ function tile(run: number | null, base: number | null): Tile {
   return { run, base, change: run !== null && base !== null ? run - base : null };
 }
 
-// runFindings is the count of findings a run's documents reported, null when the
-// run carries no document.
+// runFindings is the count of findings the run's scan document reported, null
+// when the run has none. The base counts scanner-gate findings only, and other
+// commands' documents can carry findings of their own, so only scan is comparable.
 function runFindings(inline: Inline): number | null {
-  const docs = inline.run?.documents;
-  if (!docs?.length) {
-    return null;
-  }
-  return docs.reduce((n, d) => n + (d.findings?.length ?? 0), 0);
+  const scan = inline.run?.documents?.find((d) => d.command === "scan");
+  return scan === undefined ? null : (scan.findings?.length ?? 0);
 }
 
 // baseFindings is the count a base record holds across the root and every
