@@ -19,6 +19,7 @@
     "@lydite/react": "workspace:*",
     "@lydite/sdk": "workspace:*",
     "@vipengele/react": "^1.0.0",
+    "@vipengele/react-charts": "^1.0.0",
     "@vipengele/react-telemetry": "^1.0.0",
     "@vipengele/react-tokens": "^1.0.0",
     "@vipengele/react-ui": "^1.0.0",
