@@ -164,6 +164,9 @@ describe("ComponentPanel", () => {
     show();
     await screen.findByRole("group", { name: "api figures" });
     const coverage = lines.find((l) => l.series?.[0]?.label === "Coverage: api");
-    expect((coverage?.formatY as (v: number) => string)(12.34)).toBe("12.3%");
+    if (coverage === undefined) {
+      throw new Error("the coverage trend was not drawn");
+    }
+    expect((coverage.formatY as (v: number) => string)(12.34)).toBe("12.3%");
   });
 });
