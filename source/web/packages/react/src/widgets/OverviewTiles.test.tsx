@@ -1,0 +1,89 @@
+import { fakeSource, history, type Record as LedgerRecord, type Run } from "@lydite/sdk";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderWithSource } from "../testing.tsx";
+import { OverviewTiles, percentOf } from "./OverviewTiles.tsx";
+
+vi.mock("@vipengele/react-ui", async (original) => ({
+  ...(await original<object>()),
+  Sparkline: ({ values }: { values: (number | null)[] }) => <div data-testid="spark">{values.join(",")}</div>,
+}));
+
+afterEach(cleanup);
+
+const asOf = "2026-01-02T03:04:05Z";
+const entry = (covered: number, failed: number): LedgerRecord => ({
+  kind: "entry",
+  at: "2026-01-01T00:00:00Z",
+  commit: "c1",
+  branch: "main",
+  components: { app: { coverage: { covered, total: 100 }, tests: { total: 10, failed, skipped: 0 }, crap: { above: 2, worst: 40 }, findings: { gosec: 3 } } },
+});
+const ledger = (...r: LedgerRecord[]) => history([{ values: r, skipped: 0 }], "main");
+const run: Run = {
+  commit: "c2",
+  measurements: { tree: "t", components: { app: { covered: 85, total: 100, crap: { above: 1, worst: 31 } } }, tests: { app: { total: 12, failed: 0, skipped: 0 } } },
+  documents: [{ command: "scan", verdict: "pass", exit: 0, duration_ms: 1, rows: [], findings: [{ gate: "gosec", path: "a", line: 1, message: "m", site: "s", ordinal: 1 }] }],
+};
+const show = (data: Parameters<typeof fakeSource>[0]["data"], props: Parameters<typeof OverviewTiles>[0] = {}, failures = {}) =>
+  renderWithSource(<OverviewTiles {...props} />, { source: fakeSource({ asOf, data, failures }), branch: "main" });
+const tile = (label: string) => screen.getByRole("group", { name: new RegExp(label) });
+
+describe("OverviewTiles", () => {
+  it("shows the run's values against the base when the base was recorded", async () => {
+    show({ run, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state: "recorded" }, coverageGate: 80 });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    expect(tile("Coverage").textContent).toContain("+5 pp vs base");
+    expect(tile("Coverage").textContent).toContain("gate 80%");
+    expect(tile("Tests passed").textContent).toContain("0 failed");
+    expect(tile("Tests passed").textContent).toContain("+3 vs base");
+    expect(tile("CRAP above 30").textContent).toContain("-1 vs base");
+    expect(tile("Open findings").textContent).toContain("-2 vs base");
+    expect(screen.getAllByTestId("spark")[0]?.textContent).toBe("80");
+  });
+
+  it.each(["no-record", "unresolved"] as const)("states there is no base record and no change for a %s comparison", async (state) => {
+    show({ run, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    expect(tile("Coverage").textContent).toContain("no base record");
+    expect(tile("Coverage").textContent).not.toContain("vs base");
+  });
+
+  it("shows the base's latest record, saying so, when the report has no run", async () => {
+    show({ ledger: { main: ledger(entry(80, 1)) } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("80.0%"));
+    expect(tile("Coverage").textContent).toContain("the base's latest record");
+    expect(tile("Tests passed").textContent).toContain("1 failed");
+  });
+
+  it("shows a figure nothing measured as not measured, never zero, and draws no sparkline without history", async () => {
+    show({ run: { commit: "c2" } }, {}, { ledger: { kind: "no-history" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured"));
+    expect(tile("Tests passed").textContent).toContain("not measured failed");
+    expect(screen.queryByTestId("spark")).toBeNull();
+  });
+
+  it("says a recorded base that did not measure a figure did not", async () => {
+    show({ run, ledger: { main: ledger({ kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main" }) } }, { comparison: { state: "recorded" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured on the base"));
+  });
+
+  it("says it is reading while loading", () => {
+    show({ run });
+    expect(screen.getByRole("status").getAttribute("data-state")).toBe("loading");
+  });
+
+  it("shows an empty state with neither a run nor a base record", async () => {
+    show({}, {}, {});
+    await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("empty"));
+  });
+});
+
+describe("percentOf", () => {
+  it.each([
+    [1, 4, 25],
+    [null, 4, null],
+    [1, null, null],
+    [0, 0, null],
+  ])("%s of %s is %s", (part, whole, want) => expect(percentOf(part, whole)).toBe(want));
+});

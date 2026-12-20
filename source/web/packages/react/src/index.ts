@@ -6,3 +6,6 @@ export { type TabId, Tabs, type TabsProps } from "./widgets/Tabs.tsx";
 export { GateDidNotRun, LedgerState, type LedgerStateProps, StatePanel } from "./widgets/States.tsx";
 export { ThisRun } from "./widgets/ThisRun.tsx";
 export { TrendChart, type TrendChartProps } from "./widgets/TrendChart.tsx";
+export { OverviewCharts, type OverviewChartsProps } from "./widgets/OverviewCharts.tsx";
+export { OverviewTiles, type OverviewTilesProps } from "./widgets/OverviewTiles.tsx";
+export { WhatChanged, type WhatChangedProps } from "./widgets/WhatChanged.tsx";
