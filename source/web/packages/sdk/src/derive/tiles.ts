@@ -48,11 +48,16 @@ function tile(run: number | null, base: number | null): Tile {
 }
 
 // runFindings is the count of findings the run's scan document reported, null
-// when the run has none. The base counts scanner-gate findings only, and other
-// commands' documents can carry findings of their own, so only scan is comparable.
-function runFindings(inline: Inline): number | null {
+// when the run has none or the scan ran nothing. The base counts scanner-gate
+// findings only, and other commands' documents can carry findings of their own,
+// so only scan is comparable. complete is false when a scanner crashed: the count
+// is then a floor, and a change against the base would read as an improvement.
+function runFindings(inline: Inline): { count: number | null; complete: boolean } {
   const scan = inline.run?.documents?.find((d) => d.command === "scan");
-  return scan === undefined ? null : (scan.findings?.length ?? 0);
+  if (scan === undefined || scan.rows?.some((r) => r.status === "unmeasured" && r.label === "scan")) {
+    return { count: null, complete: true };
+  }
+  return { count: scan.findings?.length ?? 0, complete: (scan.crashed ?? []).length === 0 };
 }
 
 // baseFindings is the count a base record holds across the root and every
@@ -77,6 +82,8 @@ export function tiles(inline: Inline, base: LedgerRecord | undefined): Tiles {
   const cs = Object.values(againstBase(inline.run?.measurements ?? { tree: "" }, base ?? { kind: "entry", at: "", commit: "", branch: "" }));
   const pair = <T>(pick: (c: Comparison) => Pair<T>, read: (t: T) => number): Tile =>
     tile(sumOf(cs, pick, "run", read), useBase ? sumOf(cs, pick, "base", read) : null);
+  const found = runFindings(inline);
+  const findings = tile(found.count, useBase ? baseFindings(base) : null);
   return {
     source,
     comparison,
@@ -85,6 +92,6 @@ export function tiles(inline: Inline, base: LedgerRecord | undefined): Tiles {
     testsPassed: pair((c) => c.tests, (t) => t.total - t.failed - t.skipped),
     testsFailed: pair((c) => c.tests, (t) => t.failed),
     crapAbove: pair((c) => c.crap, (k) => k.above),
-    findings: tile(runFindings(inline), useBase ? baseFindings(base) : null),
+    findings: found.complete ? findings : { ...findings, change: null },
   };
 }

@@ -102,6 +102,20 @@ describe("tiles", () => {
     expect(tiles(i, base).findings).toEqual({ run: null, base: 3, change: null });
   });
 
+  it("reads an unmeasured scan row as no findings measurement", () => {
+    const i = inline("recorded");
+    const scan = i.run!.documents!.find((d) => d.command === "scan")!;
+    scan.findings = [];
+    scan.rows = [{ status: "unmeasured", label: "scan", value: "nothing ran" }];
+    expect(tiles(i, base).findings).toEqual({ run: null, base: 3, change: null });
+  });
+
+  it("keeps the count but drops the change when a scanner crashed", () => {
+    const i = inline("recorded");
+    i.run!.documents!.find((d) => d.command === "scan")!.crashed = [{ gate: "gosec" }];
+    expect(tiles(i, base).findings).toEqual({ run: 1, base: 3, change: null });
+  });
+
   it("reads a comparison-less report as no record", () => {
     const i = inline("recorded");
     delete i.comparison;
