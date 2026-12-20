@@ -2,6 +2,7 @@ import { rate, type Severity } from "../findings/severity.ts";
 import type { Finding, FindingEvent, OpenDocument, OpenFinding } from "../generated/types.ts";
 import type { Run } from "../source/types.ts";
 import type { History, Recorded } from "./index.ts";
+import { sha256Hex } from "./sha256.ts";
 
 // OpenClaim is one fingerprint open at the end of the history, with what the
 // event that opened it said about where it is.
@@ -88,9 +89,7 @@ const fingerprintVersion = "v1";
 // matches a run against the open snapshot derives it.
 export async function fingerprintOf(f: Finding): Promise<string> {
   const text = [f.gate, f.component ?? "", f.path, f.site, String(f.ordinal)].map((part) => `${part}\0`).join("");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${fingerprintVersion}:${hex.slice(0, 16)}`;
+  return `${fingerprintVersion}:${sha256Hex(text).slice(0, 16)}`;
 }
 
 // FirstSeen says whether a finding is one this change introduced (`new`) or one
