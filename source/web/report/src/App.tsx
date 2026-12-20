@@ -40,7 +40,7 @@ export function App({ source, inline }: AppProps) {
                     </LedgerState>
                   </Stack>
                 ),
-                findings: <FindingsTab repository={repository} head={head} />,
+                findings: <FindingsTab repository={repository} head={head} baseCommit={comparison?.base_commit} />,
               }}
             </Tabs>
           </Stack>

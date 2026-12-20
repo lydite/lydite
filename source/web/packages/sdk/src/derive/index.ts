@@ -93,9 +93,11 @@ export {
   type FirstSeen,
   findingsView,
   fingerprintOf,
+  type OpenBase,
   type OpenClaim,
   openFindings,
   replay,
+  snapshotBase,
   snapshotRow,
 } from "./findings.ts";
 export { compareInstants, type Instant, parseInstant } from "./instant.ts";

@@ -18,12 +18,12 @@ beforeAll(() => {
 });
 
 const row = (extra: Partial<FindingRow>): FindingRow => ({ fingerprint: "f1", gate: "gosec", path: "a.go", severity: "high", firstSeen: "new", ...extra });
-const viewOf = (findings: FindingRow[], extra: Partial<FindingsView> = {}): FindingsView => ({ source: "run", incomplete: false, findings, counts: countBySeverity(findings), crashed: [], ...extra });
+const viewOf = (findings: FindingRow[], extra: Partial<FindingsView> = {}): FindingsView => ({ source: "run", incomplete: false, findings, counts: countBySeverity(findings), crashed: [], firstSeenFrom: "snapshot", ...extra });
 const plain: FindingsState = { filters: {}, sort: "severity" };
-const show = (view: FindingsView, state: FindingsState = plain) => {
+const show = (view: FindingsView, state: FindingsState = plain, commits?: { snapshot: string; mergeBase: string }) => {
   const onSelect = vi.fn();
   const onChange = vi.fn();
-  render(<FindingsList view={view} state={state} onSelect={onSelect} onChange={onChange} />);
+  render(<FindingsList view={view} state={state} onSelect={onSelect} onChange={onChange} commits={commits} />);
   return { onSelect, onChange };
 };
 
@@ -81,6 +81,20 @@ describe("FindingsList", () => {
   it("says a snapshot list is the base branch's open findings", () => {
     show(viewOf([row({ firstSeen: "open" })], { source: "snapshot" }));
     expect(screen.getByText(/the list is the base branch's open findings/)).toBeTruthy();
+  });
+
+  it("badges a finding whose first seen is unknown", () => {
+    show(viewOf([row({ firstSeen: "unknown" })], { firstSeenFrom: "none" }));
+    expect(screen.getByText("first seen unknown")).toBeTruthy();
+    expect(screen.queryByText("new in this change")).toBeNull();
+  });
+
+  it("says first seen cannot be told when the snapshot is recorded at another commit than the merge base", () => {
+    show(viewOf([row({ firstSeen: "unknown" })], { firstSeenFrom: "none" }), plain, { snapshot: "snapsha", mergeBase: "basesha" });
+    expect(screen.getByRole("status").textContent).toContain("recorded at snapsha, not this change's merge base basesha, so whether a finding is new cannot be told");
+    cleanup();
+    show(viewOf([row({})], { firstSeenFrom: "history" }), plain, { snapshot: "snapsha", mergeBase: "basesha" });
+    expect(screen.queryByText(/cannot be told/)).toBeNull();
   });
 
   it("warns that an incomplete snapshot may misreport new findings", () => {

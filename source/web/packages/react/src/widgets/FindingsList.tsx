@@ -10,6 +10,9 @@ export type FindingsListProps = {
   onSelect: (fingerprint: string) => void;
   // onChange reports the next state when the list itself changes it (clearing the filters).
   onChange: (next: FindingsState) => void;
+  // commits names the commit the base's open snapshot is recorded at and the
+  // change's merge base, when first-seen cannot be told because the two differ.
+  commits?: { snapshot: string; mergeBase: string } | undefined;
 };
 
 const mono: CSSProperties = { fontFamily: "var(--vpg-font-mono, monospace)" };
@@ -61,7 +64,14 @@ function columns(selected: string | undefined, onSelect: (fingerprint: string) =
       id: "firstSeen",
       header: "First seen",
       accessor: (r) => r.firstSeen,
-      cell: ({ row }) => (row.firstSeen === "new" ? <Badge variant="accent">new in this change</Badge> : <Badge variant="neutral">already open on base</Badge>),
+      cell: ({ row }) =>
+        row.firstSeen === "new" ? (
+          <Badge variant="accent">new in this change</Badge>
+        ) : row.firstSeen === "unknown" ? (
+          <Badge variant="neutral">first seen unknown</Badge>
+        ) : (
+          <Badge variant="neutral">already open on base</Badge>
+        ),
     },
   ];
   return all.map((c) => ({ ...c, sortable: false }));
@@ -95,8 +105,9 @@ function Counts({ view }: { view: FindingsView }) {
 // windowed table. Each row's first cell is a button that selects it, so a row
 // is reachable and openable from the keyboard. A snapshot view says the list is
 // the base branch's open findings, and an incomplete one warns that "new" may
-// be wrong. The widget reads nothing but its props.
-export function FindingsList({ view, state, onSelect, onChange }: FindingsListProps) {
+// be wrong. A view whose first-seen was told from nothing says why when commits
+// names the snapshot and merge-base commits. The widget reads nothing but its props.
+export function FindingsList({ view, state, onSelect, onChange, commits }: FindingsListProps) {
   // The filter fields are keyed one by one: the state's filters object is rebuilt on every
   // fragment change, and the selection does not change what is listed.
   const { gate, severity, component, firstSeen, search } = state.filters;
@@ -109,6 +120,11 @@ export function FindingsList({ view, state, onSelect, onChange }: FindingsListPr
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
       {view.source === "snapshot" ? <Notice role="status">This report holds no run, so the list is the base branch's open findings.</Notice> : null}
+      {view.firstSeenFrom === "none" && commits !== undefined ? (
+        <Notice role="status">
+          The base's open findings are recorded at {commits.snapshot}, not this change's merge base {commits.mergeBase}, so whether a finding is new cannot be told.
+        </Notice>
+      ) : null}
       {view.incomplete ? <Notice role="alert">The base's open findings are one part of several, so a finding marked "new in this change" may already be open on base in another part.</Notice> : null}
       {view.crashed.length > 0 ? <Notice role="alert">Crashed, so its findings are not a complete answer: {view.crashed.map(crashName).join(", ")}</Notice> : null}
       <Counts view={view} />

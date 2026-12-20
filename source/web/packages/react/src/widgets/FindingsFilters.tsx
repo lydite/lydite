@@ -20,6 +20,7 @@ const sorts: { value: FindingsSort; label: string }[] = [
 const seen: { value: FirstSeen; label: string }[] = [
   { value: "new", label: "new in this change" },
   { value: "open", label: "already open on base" },
+  { value: "unknown", label: "first seen unknown" },
 ];
 
 const distinct = (values: (string | undefined)[]) => [...new Set(values.filter((v): v is string => v !== undefined && v !== ""))].sort();

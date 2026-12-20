@@ -72,6 +72,10 @@ describe("fragment codec", () => {
     expect(decodeFragment(encodeFragment(state))).toEqual(state);
   });
 
+  it("round-trips the unknown first-seen filter", () => {
+    expect(decodeFragment(encodeFragment({ filters: { firstSeen: "unknown" }, sort: "severity" })).filters).toEqual({ firstSeen: "unknown" });
+  });
+
   it("round-trips the default state", () => {
     const state: FindingsState = { filters: {}, sort: "severity" };
     expect(decodeFragment(encodeFragment(state))).toEqual(state);

@@ -1,5 +1,21 @@
 import { FindingPanel, FindingsFilters, FindingsList, type Read, ResolvedFindings, StatePanel, useFindings, useLedger, useRun } from "@lydite/react";
-import { decodeFragment, encodeFragment, type FindingsState, type FindingsView, findingHistory, type OpenDocument, type Run, findingsView, type Failure, resolvedFindings, snapshotRow } from "@lydite/sdk";
+import {
+  decodeFragment,
+  encodeFragment,
+  type Failure,
+  type FindingsState,
+  type FindingsView,
+  findingHistory,
+  findingsView,
+  type Ledger,
+  type OpenBase,
+  type OpenDocument,
+  type Run,
+  replay,
+  resolvedFindings,
+  snapshotBase,
+  snapshotRow,
+} from "@lydite/sdk";
 import { Stack, Typography } from "@vipengele/react-ui";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
@@ -8,9 +24,16 @@ export interface FindingsTabProps {
   repository?: string | undefined;
   /** The commit file links are pinned to. */
   head?: string | undefined;
+  /** The base commit the change is compared against, its merge base. */
+  baseCommit?: string | undefined;
 }
 
-type ViewRead = { status: "loading" } | { status: "ready"; view: FindingsView } | { status: "failed"; failure: Failure };
+type Commits = { snapshot: string; mergeBase: string };
+
+// A ready view carries baseFailure when the base's open findings could not be
+// read, and commits when they are recorded at a commit other than the merge base
+// and the ledger could not be replayed to it.
+type ViewRead = { status: "loading" } | { status: "ready"; view: FindingsView; baseFailure?: Failure; commits?: Commits } | { status: "failed"; failure: Failure };
 
 function onHashChange(notify: () => void): () => void {
   window.addEventListener("hashchange", notify);
@@ -30,39 +53,105 @@ function useFindingsState(): [FindingsState, (next: FindingsState) => void] {
   return [state, set];
 }
 
-// useFindingsView joins the run's findings to the base's open snapshot. A run
-// the report does not carry lists the snapshot alone, and a base with no
-// recorded findings is an empty snapshot, so every finding of the run is new.
-function useFindingsView(run: Read<Run>, open: Read<OpenDocument>): ViewRead {
-  const [view, setView] = useState<{ run: typeof run; open: typeof open; read: ViewRead } | null>(null);
+const emptySnapshot: OpenDocument = { branch: "", commit: "", at: "", part: 1, parts: 1, findings: [] };
+
+// openAt is every fingerprint the ledger leaves open at commit, replayed from its
+// first record up to and including commit's entry. A replay over a truncated
+// window or a ledger with unparsed lines may miss an appearance, so it answers
+// undefined there, as it does when commit has no entry.
+function openAt(ledger: Ledger, commit: string): Set<string> | undefined {
+  if (ledger.skipped > 0 || ledger.window?.truncated) {
+    return undefined;
+  }
+  let end = -1;
+  ledger.records.forEach(({ record }, i) => {
+    if (record.kind === "entry" && record.commit === commit) {
+      end = i;
+    }
+  });
+  if (end < 0) {
+    return undefined;
+  }
+  const open = new Set<string>();
+  for (const fps of replay(ledger.records.slice(0, end + 1)).values()) {
+    for (const fingerprint of fps.keys()) {
+      open.add(fingerprint);
+    }
+  }
+  return open;
+}
+
+type BaseRead = { status: "loading" } | { status: "ready"; base: OpenBase | undefined; commits?: Commits };
+
+// useBase is what base has open at the merge base, for a ready snapshot. The
+// snapshot is base's latest, so it answers only when it is recorded at the merge
+// base, or when no merge base is named; otherwise the ledger is replayed to the
+// merge base, and a ledger that cannot be leaves the base undefined. The ledger
+// is a dependency only when it is replayed, so its settling does not rehash a
+// run whose base is the snapshot.
+function useBase(open: OpenDocument | undefined, ledger: Read<Ledger>, baseCommit: string | undefined): BaseRead {
+  const replays = open !== undefined && baseCommit !== undefined && baseCommit !== open.commit;
+  const used = replays ? ledger : null;
+  return useMemo((): BaseRead => {
+    if (open === undefined) {
+      return { status: "ready", base: undefined };
+    }
+    if (used === null || baseCommit === undefined) {
+      return { status: "ready", base: snapshotBase(open) };
+    }
+    if (used.status === "loading") {
+      return { status: "loading" };
+    }
+    const fps = used.status === "ready" ? openAt(used.data, baseCommit) : undefined;
+    return fps === undefined
+      ? { status: "ready", base: undefined, commits: { snapshot: open.commit, mergeBase: baseCommit } }
+      : { status: "ready", base: { snapshot: open, open: fps, from: "history" } };
+  }, [open, used, baseCommit]);
+}
+
+// useFindingsView joins the run's findings to what base has open at the merge
+// base. A run the report does not carry lists the snapshot alone, and a base
+// with no recorded findings is an empty snapshot, so every finding of the run is
+// new. A readable run whose base could not be read is listed with every finding's
+// first-seen unknown, the base's failure carried beside it.
+function useFindingsView(run: Read<Run>, open: Read<OpenDocument>, ledger: Read<Ledger>, baseCommit: string | undefined): ViewRead {
+  const noRun = run.status === "failed" && run.failure.kind === "no-history";
+  const snapshot = open.status === "ready" ? open.data : open.status === "failed" && open.failure.kind === "no-history" ? emptySnapshot : undefined;
+  // A run the report does not carry lists the snapshot whatever commit it is at.
+  const base = useBase(snapshot, ledger, noRun ? undefined : baseCommit);
+  const [view, setView] = useState<{ run: typeof run; open: typeof open; base: BaseRead; read: ViewRead } | null>(null);
   useEffect(() => {
-    if (run.status === "loading" || open.status === "loading") {
+    if (run.status === "loading" || open.status === "loading" || base.status === "loading") {
       return;
     }
-    const noRun = run.status === "failed" && run.failure.kind === "no-history";
     const noBase = open.status === "failed" && open.failure.kind === "no-history";
     let live = true;
     const abort = new AbortController();
-    const settle = (read: ViewRead) => live && setView({ run, open, read });
+    const settle = (read: ViewRead) => live && setView({ run, open, base, read });
+    const derive = (extra: { baseFailure?: Failure; commits?: Commits }) =>
+      findingsView(run.status === "ready" ? run.data : undefined, base.base, abort.signal).then(
+        (v) => settle({ status: "ready", view: v, ...extra }),
+        (err: unknown) => settle({ status: "failed", failure: { kind: "unavailable", detail: String(err) } }),
+      );
     if (run.status === "failed" && !noRun) {
       settle({ status: "failed", failure: run.failure });
     } else if (open.status === "failed" && !noBase) {
-      settle({ status: "failed", failure: open.failure });
+      if (noRun) {
+        settle({ status: "failed", failure: open.failure });
+      } else {
+        void derive({ baseFailure: open.failure });
+      }
     } else if (noRun && noBase) {
       settle({ status: "failed", failure: { kind: "no-history" } });
     } else {
-      const snapshot = open.status === "ready" ? open.data : { branch: "", commit: "", at: "", part: 1, parts: 1, findings: [] };
-      findingsView(run.status === "ready" ? run.data : undefined, snapshot, abort.signal).then(
-        (v) => settle({ status: "ready", view: v }),
-        (err: unknown) => settle({ status: "failed", failure: { kind: "unavailable", detail: String(err) } }),
-      );
+      void derive(base.commits === undefined ? {} : { commits: base.commits });
     }
     return () => {
       live = false;
       abort.abort();
     };
-  }, [run, open]);
-  return view !== null && view.run === run && view.open === open ? view.read : { status: "loading" };
+  }, [run, open, base, noRun]);
+  return view !== null && view.run === run && view.open === open && view.base === base ? view.read : { status: "loading" };
 }
 
 function Counts({ view }: { view: FindingsView }) {
@@ -77,12 +166,18 @@ function Counts({ view }: { view: FindingsView }) {
   );
 }
 
-export function FindingsTab({ repository, head }: FindingsTabProps) {
+// failureText is a failure's own detail when it carries one, its kind otherwise.
+const failureText = (f: Failure) => (f.kind === "unavailable" && f.detail !== undefined ? f.detail : f.kind);
+
+// unreadable says whether a read failed for a reason other than there being no history to read.
+const unreadable = (r: Read<unknown>) => r.status === "failed" && r.failure.kind !== "no-history";
+
+export function FindingsTab({ repository, head, baseCommit }: FindingsTabProps) {
   const [state, setState] = useFindingsState();
   const run = useRun();
   const open = useFindings();
   const ledger = useLedger();
-  const read = useFindingsView(run, open);
+  const read = useFindingsView(run, open, ledger, baseCommit);
   const resolved = useMemo(() => (ledger.status === "ready" ? resolvedFindings(ledger.data) : undefined), [ledger]);
   const select = (fingerprint: string) => setState({ ...state, selected: fingerprint });
   const close = () => {
@@ -117,9 +212,16 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
   } else {
     findings = (
       <Stack gap="space-4">
+        {read.baseFailure === undefined ? null : (
+          <StatePanel state="base-unavailable" title="Base findings not available" role="alert">
+            <Typography variant="body-md" color="secondary">
+              The base branch's open findings could not be read ({failureText(read.baseFailure)}), so whether a finding is new cannot be told.
+            </Typography>
+          </StatePanel>
+        )}
         <Counts view={read.view} />
         <FindingsFilters rows={read.view.findings} state={state} onChange={setState} />
-        <FindingsList view={read.view} state={state} onSelect={select} onChange={setState} />
+        <FindingsList view={read.view} state={state} onSelect={select} onChange={setState} commits={read.commits} />
       </Stack>
     );
   }
@@ -138,6 +240,12 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
     const runHead = head || (run.status === "ready" ? run.data.commit : undefined);
     const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
+    // A source that could not be read may hold the finding, so its absence from the rest is not evidence.
+    const unread = [
+      ...(unreadable(run) ? ["this run"] : []),
+      ...(unreadable(open) ? ["the base branch's open findings"] : []),
+      ...(unreadable(ledger) ? ["the history"] : []),
+    ];
     if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
       panel = (
         <StatePanel state="loading" title="Loading finding">
@@ -153,6 +261,7 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
           row={row}
           source={absent ? "absent" : inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
           history={history}
+          unread={unread}
           repository={repository}
           head={fromSnapshot && open.status === "ready" ? open.data.commit : runHead}
           onClose={close}

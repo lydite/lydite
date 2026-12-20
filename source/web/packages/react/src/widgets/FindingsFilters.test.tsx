@@ -24,6 +24,7 @@ describe("FindingsFilters", () => {
     ["Severity", "low", { severity: "low" }],
     ["Component", "web", { component: "web" }],
     ["First seen", "already open on base", { firstSeen: "open" }],
+    ["First seen", "first seen unknown", { firstSeen: "unknown" }],
   ])("reports the %s filter chosen", (name, option, filters) => {
     const onChange = show();
     pick(name, option);

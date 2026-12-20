@@ -1,4 +1,4 @@
-import { fakeSource, type Identity, type Record as LedgerRecord } from "@lydite/sdk";
+import { fakeSource, fingerprintOf, type Identity, type Record as LedgerRecord } from "@lydite/sdk";
 import { history } from "@lydite/sdk";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -271,4 +271,65 @@ it("says so when the report holds no run and the base no findings", async () => 
   window.location.hash = "#/findings";
   render(<App source={fakeSource({ asOf, data: {} })} inline={{ at: asOf }} />);
   expect(await screen.findByText("No findings data")).toBeDefined();
+});
+
+const merged = (fp: string, transition: "appeared" | "resolved", at: string, commit: string): LedgerRecord => ({
+  kind: "entry",
+  at,
+  commit,
+  branch: "main",
+  ruleset,
+  finding_events: [{ transition, fingerprint: fp, gate: "gosec", path: "a.go", rule: "G204" }],
+});
+
+// mergeBaseSource is a run of a.go and b.go against a base whose snapshot, at c2,
+// holds nothing: a.go was open at the merge base m1 and fixed on base at c2.
+const mergeBaseSource = async (records: (fp: string) => LedgerRecord[]) => {
+  const fp = await fingerprintOf(finding("a.go", "high") as never);
+  return fakeSource({ asOf, data: { ...findingsData, ledger: { main: history([{ values: records(fp), skipped: 0 }], "main") } } });
+};
+const atMergeBase = { at: asOf, comparison: { state: "recorded" as const, base_commit: "m1" } };
+const firstSeenOf = (path: string) => screen.getByText(`${path}:3`).closest("tr")?.textContent ?? "";
+
+it("tells first seen at the merge base from the replayed history when the snapshot is recorded at a later commit", async () => {
+  window.location.hash = "#/findings";
+  const src = await mergeBaseSource((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "m1"), merged(fp, "resolved", "2026-01-02T00:00:00Z", "c2")]);
+  render(<App source={src} inline={atMergeBase} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(firstSeenOf("a.go")).toContain("already open on base");
+  expect(firstSeenOf("b.go")).toContain("new in this change");
+  expect(screen.queryByText(/cannot be told/)).toBeNull();
+});
+
+it("marks first seen unknown when the snapshot is at another commit and the history does not reach the merge base", async () => {
+  window.location.hash = "#/findings";
+  const src = await mergeBaseSource((fp) => [merged(fp, "resolved", "2026-01-02T00:00:00Z", "c2")]);
+  render(<App source={src} inline={atMergeBase} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(firstSeenOf("a.go")).toContain("first seen unknown");
+  expect(firstSeenOf("b.go")).toContain("first seen unknown");
+  expect(screen.queryByText("new in this change")).toBeNull();
+  expect(screen.getByText(/recorded at c2, not this change's merge base m1, so whether a finding is new cannot be told/)).toBeDefined();
+});
+
+it("lists a readable run's findings with a warning when the base's open findings cannot be read", async () => {
+  window.location.hash = "#/findings";
+  const failing = { ...findingsSource, findings: async () => ({ ok: false, failure: { kind: "unavailable", detail: "snapshot down" } }) } as unknown as typeof findingsSource;
+  render(<App source={failing} inline={{ at: asOf }} />);
+  await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
+  expect(screen.getByText("b.go:3")).toBeDefined();
+  expect(firstSeenOf("a.go")).toContain("first seen unknown");
+  const alert = screen.getByText(/open findings could not be read/).closest("[role=alert]");
+  expect(alert?.textContent).toContain("The base branch's open findings could not be read (snapshot down), so whether a finding is new cannot be told.");
+  expect(screen.queryByText("Findings not available")).toBeNull();
+});
+
+it("says a deep-linked finding may be in the history when the history cannot be read", async () => {
+  window.location.hash = "#/findings?sel=v1%3Agone";
+  const failing = { ...findingsSource, ledger: async () => ({ ok: false, failure: { kind: "unavailable", detail: "ledger down" } }) } as unknown as typeof findingsSource;
+  render(<App source={failing} inline={{ at: asOf }} />);
+  const panel = await screen.findByRole("region", { name: "Finding details" });
+  await waitFor(() => expect(panel.textContent).toContain("Finding not located"));
+  expect(panel.textContent).toContain("the history could not be read, so it may be there");
+  expect(panel.textContent).not.toContain("Finding not found");
 });

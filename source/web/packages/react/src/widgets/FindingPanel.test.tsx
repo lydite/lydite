@@ -109,6 +109,19 @@ describe("FindingPanel", () => {
     expect(screen.getByText("Finding not found")).toBeTruthy();
   });
 
+  it("says a fingerprint missing from the sources read may be in one that could not be read", () => {
+    show({ unread: ["this run", "the history"] });
+    expect(screen.getByText("Finding not located")).toBeTruthy();
+    expect(screen.queryByText("Finding not found")).toBeNull();
+    expect(document.body.textContent).toContain("not in the sources that could be read, and this run, the history could not be read, so it may be there");
+    expect(document.body.textContent).not.toContain("in neither");
+  });
+
+  it("reads first seen unknown as unknown", () => {
+    show({ row: row({ firstSeen: "unknown" }) });
+    expect(screen.getByText("unknown")).toBeTruthy();
+  });
+
   it("says the tool's detail is not recorded for a snapshot row", () => {
     show({ row: row(), source: "snapshot" });
     expect(screen.getByText(/detail is not recorded/)).toBeTruthy();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, OpenDocument, Record as LedgerRecord, Measurements } from "../generated/types.ts";
-import { countBySeverity, findingsView, fingerprintOf, replay, snapshotRow } from "./findings.ts";
+import { countBySeverity, findingsView, fingerprintOf, replay, snapshotBase, snapshotRow } from "./findings.ts";
 import { againstBase, breaks, history, openFindings, series } from "./index.ts";
 
 function entry(at: string, commit: string, parent: string, extra: Partial<LedgerRecord> = {}): LedgerRecord {
@@ -237,7 +237,7 @@ describe("findingsView", () => {
     const fresh = fnd({ site: "fresh", rule: "G101", fix: "rotate", detail: ["d"] });
     const view = await findingsView(
       { documents: [{ findings: [shared, fresh] }] } as never,
-      snapshot([await fingerprintOf(shared)]),
+      snapshotBase(snapshot([await fingerprintOf(shared)])),
     );
     expect(view.source).toBe("run");
     expect(view.findings.map((x) => x.firstSeen)).toEqual(["open", "new"]);
@@ -260,16 +260,16 @@ describe("findingsView", () => {
   it("collects the crashed scanners of every document", async () => {
     const view = await findingsView(
       { documents: [{ crashed: [{ gate: "gosec", component: "api" }] }, {}, { crashed: [{ gate: "semgrep" }] }] } as never,
-      snapshot([]),
+      snapshotBase(snapshot([])),
     );
     expect(view.crashed).toEqual([{ gate: "gosec", component: "api" }, { gate: "semgrep" }]);
-    expect((await findingsView(undefined, snapshot([]))).crashed).toEqual([]);
+    expect((await findingsView(undefined, snapshotBase(snapshot([])))).crashed).toEqual([]);
   });
 
   it("hashes across a batch boundary to the same rows as one batch", async () => {
     const run = { documents: [{ findings: Array.from({ length: 7 }, (_, i) => fnd({ site: `s${i}` })) }] } as never;
-    const whole = await findingsView(run, snapshot([]), undefined, 1000);
-    const batched = await findingsView(run, snapshot([]), undefined, 3);
+    const whole = await findingsView(run, snapshotBase(snapshot([])), undefined, 1000);
+    const batched = await findingsView(run, snapshotBase(snapshot([])), undefined, 3);
     expect(batched).toEqual(whole);
     expect(batched.findings).toHaveLength(7);
   });
@@ -278,22 +278,22 @@ describe("findingsView", () => {
     const run = { documents: [{ findings: Array.from({ length: 7 }, (_, i) => fnd({ site: `s${i}` })) }] } as never;
     const early = new AbortController();
     early.abort(new Error("stop"));
-    await expect(findingsView(run, snapshot([]), early.signal)).rejects.toThrow("stop");
+    await expect(findingsView(run, snapshotBase(snapshot([])), early.signal)).rejects.toThrow("stop");
     const mid = new AbortController();
-    const pending = findingsView(run, snapshot([]), mid.signal, 3);
+    const pending = findingsView(run, snapshotBase(snapshot([])), mid.signal, 3);
     mid.abort(new Error("mid"));
     await expect(pending).rejects.toThrow("mid");
   });
 
   it("lists a finding repeated across documents once", async () => {
     const f = fnd({});
-    const view = await findingsView({ documents: [{ findings: [f] }, { findings: [f] }, {}] } as never, snapshot([]));
+    const view = await findingsView({ documents: [{ findings: [f] }, { findings: [f] }, {}] } as never, snapshotBase(snapshot([])));
     expect(view.findings).toHaveLength(1);
   });
 
   it("lists the snapshot, all open, when the report holds no run", async () => {
     for (const run of [undefined, {}]) {
-      const view = await findingsView(run, snapshot(["v1:a", "v1:b"]));
+      const view = await findingsView(run, snapshotBase(snapshot(["v1:a", "v1:b"])));
       expect(view.source).toBe("snapshot");
       expect(view.findings.map((x) => [x.fingerprint, x.firstSeen, x.severity])).toEqual([
         ["v1:a", "open", "low"],
@@ -304,18 +304,36 @@ describe("findingsView", () => {
   });
 
   it("lists an empty run as empty, not as the snapshot", async () => {
-    const view = await findingsView({ documents: [] }, snapshot(["v1:a"]));
+    const view = await findingsView({ documents: [] }, snapshotBase(snapshot(["v1:a"])));
     expect(view).toMatchObject({ source: "run", findings: [] });
   });
 
   it("reports a snapshot of several parts as incomplete and a null list as empty", async () => {
     const snap = { ...snapshot([], 2), findings: null };
-    expect((await findingsView(undefined, snap)).incomplete).toBe(true);
-    expect((await findingsView(undefined, snap)).findings).toEqual([]);
+    expect((await findingsView(undefined, snapshotBase(snap))).incomplete).toBe(true);
+    expect((await findingsView(undefined, snapshotBase(snap))).findings).toEqual([]);
+  });
+
+  it("marks every run finding unknown when no base is given", async () => {
+    const view = await findingsView({ documents: [{ findings: [fnd({ site: "a" }), fnd({ site: "b" })] }] } as never, undefined);
+    expect(view.findings.map((x) => x.firstSeen)).toEqual(["unknown", "unknown"]);
+    expect(view).toMatchObject({ source: "run", firstSeenFrom: "none", incomplete: false });
+  });
+
+  it("says first-seen was told from the snapshot or the replayed history", async () => {
+    const f = fnd({});
+    const fp = await fingerprintOf(f);
+    const run = { documents: [{ findings: [f, fnd({ site: "other" })] }] } as never;
+    expect((await findingsView(run, snapshotBase(snapshot([fp])))).firstSeenFrom).toBe("snapshot");
+    const replayed = await findingsView(run, { snapshot: snapshot([], 2), open: new Set([fp]), from: "history" });
+    expect(replayed.firstSeenFrom).toBe("history");
+    expect(replayed.findings.map((x) => x.firstSeen)).toEqual(["open", "new"]);
+    expect(replayed.incomplete).toBe(false);
+    expect((await findingsView(undefined, snapshotBase(snapshot(["v1:a"])))).firstSeenFrom).toBe("snapshot");
   });
 
   it("leaves a finding of a gate with no severity words unrated, keeping the word", async () => {
-    const view = await findingsView({ documents: [{ findings: [fnd({ gate: "gitleaks", severity: "weird" })] }] } as never, snapshot([]));
+    const view = await findingsView({ documents: [{ findings: [fnd({ gate: "gitleaks", severity: "weird" })] }] } as never, snapshotBase(snapshot([])));
     expect(view.findings[0]).toMatchObject({ severity: "unrated", word: "weird" });
     expect(countBySeverity(view.findings).unrated).toBe(1);
   });

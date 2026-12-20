@@ -26,7 +26,7 @@ export interface FindingsState {
 const prefix = "#/findings";
 const sorts: readonly FindingsSort[] = ["severity", "gate", "path"];
 const levels: readonly string[] = [...severities, "unrated"];
-const firstSeens: readonly string[] = ["new", "open"];
+const firstSeens: readonly string[] = ["new", "open", "unknown"];
 
 // encodeFragment writes state as `#/findings?key=value&...`, leaving out every
 // value that is the default. Only filters, sort and the selected fingerprint

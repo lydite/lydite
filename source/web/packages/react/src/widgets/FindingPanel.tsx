@@ -13,6 +13,9 @@ export type FindingPanelProps = {
   source?: "run" | "snapshot" | "absent";
   // history is the fingerprint's history in the window, one entry per gate and component it appeared in.
   history?: readonly FindingHistory[];
+  // unread names each source that could not be read, so a finding missing from
+  // the rest may be in it.
+  unread?: readonly string[];
   // repository ("owner/name") and head (a commit sha) locate the file; without both, a path is text.
   repository?: string | undefined;
   head?: string | undefined;
@@ -157,10 +160,23 @@ function Recorded({ fingerprint, history, repository, onClose }: { fingerprint: 
 // tool's own detail, then the rule's link, beside its severity, gate, component
 // and first-seen. A fingerprint with no row but a history opens with the
 // details its events carry, titled and badged resolved only when no bucket is
-// still open; one found nowhere says so. The widget reads
-// nothing but its props.
-export function FindingPanel({ fingerprint, row, source = "run", history = [], repository, head, onClose }: FindingPanelProps) {
+// still open; one found nowhere says so, unless a source could not be read, when
+// it says the finding may be there instead. The widget reads nothing but its props.
+export function FindingPanel({ fingerprint, row, source = "run", history = [], unread = [], repository, head, onClose }: FindingPanelProps) {
   if (row === undefined) {
+    if (history.length === 0 && unread.length > 0) {
+      return (
+        <section aria-label="Finding details" style={box}>
+          <Header title="Finding not located" onClose={onClose} />
+          <Typography variant="body-md">
+            This finding is not in the sources that could be read, and {unread.join(", ")} could not be read, so it may be there.
+          </Typography>
+          <Typography variant="caption" color="secondary" style={mono}>
+            {fingerprint}
+          </Typography>
+        </section>
+      );
+    }
     if (history.length === 0) {
       return (
         <section aria-label="Finding details" style={box}>
@@ -212,7 +228,7 @@ export function FindingPanel({ fingerprint, row, source = "run", history = [], r
       )}
       <Field label="Gate">{row.gate}</Field>
       {row.component === undefined ? null : <Field label="Component">{row.component}</Field>}
-      <Field label="First seen">{row.firstSeen === "new" ? "new in this change" : absent ? "open on base, not in this run" : "already open on base"}</Field>
+      <Field label="First seen">{row.firstSeen === "new" ? "new in this change" : row.firstSeen === "unknown" ? "unknown" : absent ? "open on base, not in this run" : "already open on base"}</Field>
       {history.some((h) => h.open && h.openFor !== undefined) || earlier.length > 0 ? <History entries={history} /> : null}
     </section>
   );

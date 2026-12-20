@@ -92,9 +92,11 @@ export async function fingerprintOf(f: Finding): Promise<string> {
   return `${fingerprintVersion}:${sha256Hex(text).slice(0, 16)}`;
 }
 
-// FirstSeen says whether a finding is one this change introduced (`new`) or one
-// the base branch already has open (`open`).
-export type FirstSeen = "new" | "open";
+// FirstSeen says whether a finding is one this change introduced (`new`), one
+// the base branch already has open (`open`), or one whose standing on base
+// cannot be told because base's open findings at the change's merge base were
+// not read (`unknown`).
+export type FirstSeen = "new" | "open" | "unknown";
 
 // FindingRow is one finding of the findings view. Only what a run document or
 // the open snapshot both say can be relied on; line, message, fix and detail
@@ -129,6 +131,27 @@ export interface FindingsView {
   // crashed is every scanner the run's documents report as crashed. A crashed
   // scanner's findings are not a complete answer; a snapshot view has none.
   crashed: Crash[];
+  // firstSeenFrom is what the rows' first-seen was told from: the base's open
+  // snapshot, the base's ledger replayed to the merge base, or nothing, when
+  // every row is `unknown`.
+  firstSeenFrom: OpenBase["from"] | "none";
+}
+
+// OpenBase is what the base branch has open at the commit a change is compared
+// against.
+export interface OpenBase {
+  // snapshot is the base's open-findings snapshot, listed when the report holds no run.
+  snapshot: OpenDocument;
+  // open is every fingerprint open on base at the compared commit.
+  open: ReadonlySet<string>;
+  // from is `snapshot` when open is the snapshot's own findings, and `history`
+  // when it is the base's ledger replayed up to the compared commit.
+  from: "snapshot" | "history";
+}
+
+// snapshotBase is the base as its open snapshot records it.
+export function snapshotBase(snapshot: OpenDocument): OpenBase {
+  return { snapshot, open: new Set((snapshot.findings ?? []).map((f) => f.fingerprint)), from: "snapshot" };
 }
 
 // SeverityCounts is how many findings sit at each severity.
@@ -180,11 +203,11 @@ export function snapshotRow(f: OpenFinding): FindingRow {
   return row(f, f.fingerprint, "open");
 }
 
-// findingsView joins a run's findings to the base's open snapshot by
-// fingerprint: a finding the snapshot holds is `open`, any other is `new`. A
-// fingerprint repeated across the run's documents is listed once, the first
-// kept. With no run in the report the snapshot's findings are listed, each
-// `open`.
+// findingsView joins a run's findings to what base has open by fingerprint: a
+// finding base holds is `open`, any other is `new`. With no base every run
+// finding is `unknown`. A fingerprint repeated across the run's documents is
+// listed once, the first kept. With no run in the report the base snapshot's
+// findings are listed, each `open`.
 //
 // Hashing is synchronous, so the run's findings are hashed hashBatch at a time
 // with a macrotask yield between batches, which keeps the main thread
@@ -194,22 +217,24 @@ export const hashBatch = 500;
 
 export async function findingsView(
   run: Run | undefined,
-  snapshot: OpenDocument,
+  base: OpenBase | undefined,
   signal?: AbortSignal,
   batch: number = hashBatch,
 ): Promise<FindingsView> {
   signal?.throwIfAborted();
-  const incomplete = snapshot.parts > 1;
-  const open = snapshot.findings ?? [];
+  // Only a snapshot's parts can be missing: a replayed ledger is whole.
+  const incomplete = base?.from === "snapshot" && base.snapshot.parts > 1;
   let rows: FindingRow[];
   let source: FindingsView["source"];
+  let firstSeenFrom: FindingsView["firstSeenFrom"];
   const crashed: Crash[] = [];
   if (run?.documents === undefined) {
     source = "snapshot";
-    rows = open.map((f) => row(f, f.fingerprint, "open"));
+    firstSeenFrom = "snapshot";
+    rows = (base?.snapshot.findings ?? []).map((f) => row(f, f.fingerprint, "open"));
   } else {
     source = "run";
-    const base = new Set(open.map((f) => f.fingerprint));
+    firstSeenFrom = base?.from ?? "none";
     const seen = new Set<string>();
     rows = [];
     let hashed = 0;
@@ -224,10 +249,10 @@ export async function findingsView(
         const fingerprint = await fingerprintOf(f);
         if (!seen.has(fingerprint)) {
           seen.add(fingerprint);
-          rows.push(row(f, fingerprint, base.has(fingerprint) ? "open" : "new"));
+          rows.push(row(f, fingerprint, base === undefined ? "unknown" : base.open.has(fingerprint) ? "open" : "new"));
         }
       }
     }
   }
-  return { source, incomplete, findings: rows, counts: countBySeverity(rows), crashed };
+  return { source, incomplete, findings: rows, counts: countBySeverity(rows), crashed, firstSeenFrom };
 }
