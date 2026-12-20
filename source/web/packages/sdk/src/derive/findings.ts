@@ -1,4 +1,6 @@
-import type { FindingEvent } from "../generated/types.ts";
+import { rate, type Severity } from "../findings/severity.ts";
+import type { Finding, FindingEvent, OpenDocument, OpenFinding } from "../generated/types.ts";
+import type { Run } from "../source/types.ts";
 import type { History, Recorded } from "./index.ts";
 
 // OpenClaim is one fingerprint open at the end of the history, with what the
@@ -74,4 +76,129 @@ export function openFindings(h: History): OpenClaim[] {
 
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// fingerprintVersion prefixes every fingerprint, as the Go derivation's Version does.
+const fingerprintVersion = "v1";
+
+// fingerprintOf derives a run finding's identity exactly as Go's
+// contract.Finding.Fingerprint does: SHA-256 over the gate, component, path,
+// site and ordinal, each followed by a NUL, cut to 16 hex digits. A run
+// document carries the ingredients and not the fingerprint, so a reader that
+// matches a run against the open snapshot derives it.
+export async function fingerprintOf(f: Finding): Promise<string> {
+  const text = [f.gate, f.component ?? "", f.path, f.site, String(f.ordinal)].map((part) => `${part}\0`).join("");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${fingerprintVersion}:${hex.slice(0, 16)}`;
+}
+
+// FirstSeen says whether a finding is one this change introduced (`new`) or one
+// the base branch already has open (`open`).
+export type FirstSeen = "new" | "open";
+
+// FindingRow is one finding of the findings view. Only what a run document or
+// the open snapshot both say can be relied on; line, message, fix and detail
+// are absent where the snapshot is the only source.
+export interface FindingRow {
+  fingerprint: string;
+  gate: string;
+  // component is absent for a root-scoped finding.
+  component?: string;
+  path: string;
+  rule?: string;
+  severity: Severity | "unrated";
+  // word is the tool's own severity word, when it gave one.
+  word?: string;
+  firstSeen: FirstSeen;
+  line?: number;
+  message?: string;
+  fix?: string;
+  detail?: string[];
+}
+
+// FindingsView is the findings the Findings tab lists.
+export interface FindingsView {
+  // source is `run` when the rows are the run's findings, and `snapshot` when
+  // the report holds no run and the base's open findings are listed instead.
+  source: "run" | "snapshot";
+  // incomplete is true when the snapshot is one part of several: its findings
+  // are not merged, so a row marked `new` may be open on base in another part.
+  incomplete: boolean;
+  findings: FindingRow[];
+  counts: SeverityCounts;
+}
+
+// SeverityCounts is how many findings sit at each severity.
+export type SeverityCounts = Record<Severity | "unrated", number>;
+
+// countBySeverity counts rows at each level of lydite's severity scale.
+export function countBySeverity(rows: readonly FindingRow[]): SeverityCounts {
+  const counts: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0, unrated: 0 };
+  for (const row of rows) {
+    counts[row.severity]++;
+  }
+  return counts;
+}
+
+function row(
+  f: Finding | OpenFinding,
+  fingerprint: string,
+  firstSeen: FirstSeen,
+): FindingRow {
+  const { severity, word } = rate(f.gate, f.severity);
+  const out: FindingRow = { fingerprint, gate: f.gate, path: f.path ?? "", severity, firstSeen };
+  if (f.component) {
+    out.component = f.component;
+  }
+  if (f.rule) {
+    out.rule = f.rule;
+  }
+  if (word !== undefined) {
+    out.word = word;
+  }
+  if (f.line) {
+    out.line = f.line;
+  }
+  if (f.message) {
+    out.message = f.message;
+  }
+  if (f.fix) {
+    out.fix = f.fix;
+  }
+  if ("detail" in f && f.detail?.length) {
+    out.detail = f.detail;
+  }
+  return out;
+}
+
+// findingsView joins a run's findings to the base's open snapshot by
+// fingerprint: a finding the snapshot holds is `open`, any other is `new`. A
+// fingerprint repeated across the run's documents is listed once, the first
+// kept. With no run in the report the snapshot's findings are listed, each
+// `open`.
+export async function findingsView(run: Run | undefined, snapshot: OpenDocument): Promise<FindingsView> {
+  const incomplete = snapshot.parts > 1;
+  const open = snapshot.findings ?? [];
+  let rows: FindingRow[];
+  let source: FindingsView["source"];
+  if (run?.documents === undefined) {
+    source = "snapshot";
+    rows = open.map((f) => row(f, f.fingerprint, "open"));
+  } else {
+    source = "run";
+    const base = new Set(open.map((f) => f.fingerprint));
+    const seen = new Set<string>();
+    rows = [];
+    for (const doc of run.documents) {
+      for (const f of doc.findings ?? []) {
+        const fingerprint = await fingerprintOf(f);
+        if (!seen.has(fingerprint)) {
+          seen.add(fingerprint);
+          rows.push(row(f, fingerprint, base.has(fingerprint) ? "open" : "new"));
+        }
+      }
+    }
+  }
+  return { source, incomplete, findings: rows, counts: countBySeverity(rows) };
 }

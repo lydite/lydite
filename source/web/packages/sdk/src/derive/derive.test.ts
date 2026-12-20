@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Record as LedgerRecord, Measurements } from "../generated/types.ts";
-import { replay } from "./findings.ts";
+import type { Finding, OpenDocument, Record as LedgerRecord, Measurements } from "../generated/types.ts";
+import { countBySeverity, findingsView, fingerprintOf, replay } from "./findings.ts";
 import { againstBase, breaks, history, openFindings, series } from "./index.ts";
 
 function entry(at: string, commit: string, parent: string, extra: Partial<LedgerRecord> = {}): LedgerRecord {
@@ -192,5 +192,97 @@ describe("replay", () => {
       entry("2026-09-02T09:00:00Z", "b", "a", events("resolved")),
     );
     expect(replay(h.records).size).toBe(0);
+  });
+});
+
+describe("fingerprintOf", () => {
+  it("matches the Go derivation", async () => {
+    const f = { gate: "gosec", component: "api", path: "a.go", site: "G101 pw", ordinal: 2 } as Finding;
+    expect(await fingerprintOf(f)).toBe("v1:c533f262d8519518");
+    expect(await fingerprintOf({ gate: "gitleaks", path: "a.env", site: "", ordinal: 0 } as Finding)).toBe(
+      "v1:574e51193bb35440",
+    );
+  });
+});
+
+describe("findingsView", () => {
+  const fnd = (over: Partial<Finding>): Finding => ({
+    gate: "gosec",
+    component: "api",
+    path: "a.go",
+    line: 3,
+    message: "m",
+    site: "s",
+    ordinal: 0,
+    severity: "high",
+    ...over,
+  });
+  const snapshot = (fps: string[], parts = 1): OpenDocument => ({
+    branch: "main",
+    commit: "c",
+    at: "2026-11-30T09:00:00Z",
+    part: 0,
+    parts,
+    findings: fps.map((fingerprint) => ({ gate: "gosec", component: "api", path: "old.go", severity: "low", fingerprint })),
+  });
+
+  it("marks a run finding open when the snapshot holds its fingerprint and new otherwise", async () => {
+    const shared = fnd({ site: "shared" });
+    const fresh = fnd({ site: "fresh", rule: "G101", fix: "rotate", detail: ["d"] });
+    const view = await findingsView(
+      { documents: [{ findings: [shared, fresh] }] } as never,
+      snapshot([await fingerprintOf(shared)]),
+    );
+    expect(view.source).toBe("run");
+    expect(view.findings.map((x) => x.firstSeen)).toEqual(["open", "new"]);
+    expect(view.findings[1]).toMatchObject({
+      gate: "gosec",
+      component: "api",
+      path: "a.go",
+      line: 3,
+      rule: "G101",
+      severity: "high",
+      word: "high",
+      message: "m",
+      fix: "rotate",
+      detail: ["d"],
+    });
+    expect(view.counts).toEqual({ critical: 0, high: 2, medium: 0, low: 0, info: 0, unrated: 0 });
+    expect(view.incomplete).toBe(false);
+  });
+
+  it("lists a finding repeated across documents once", async () => {
+    const f = fnd({});
+    const view = await findingsView({ documents: [{ findings: [f] }, { findings: [f] }, {}] } as never, snapshot([]));
+    expect(view.findings).toHaveLength(1);
+  });
+
+  it("lists the snapshot, all open, when the report holds no run", async () => {
+    for (const run of [undefined, {}]) {
+      const view = await findingsView(run, snapshot(["v1:a", "v1:b"]));
+      expect(view.source).toBe("snapshot");
+      expect(view.findings.map((x) => [x.fingerprint, x.firstSeen, x.severity])).toEqual([
+        ["v1:a", "open", "low"],
+        ["v1:b", "open", "low"],
+      ]);
+      expect(view.counts.low).toBe(2);
+    }
+  });
+
+  it("lists an empty run as empty, not as the snapshot", async () => {
+    const view = await findingsView({ documents: [] }, snapshot(["v1:a"]));
+    expect(view).toMatchObject({ source: "run", findings: [] });
+  });
+
+  it("reports a snapshot of several parts as incomplete and a null list as empty", async () => {
+    const snap = { ...snapshot([], 2), findings: null };
+    expect((await findingsView(undefined, snap)).incomplete).toBe(true);
+    expect((await findingsView(undefined, snap)).findings).toEqual([]);
+  });
+
+  it("leaves a finding of a gate with no severity words unrated, keeping the word", async () => {
+    const view = await findingsView({ documents: [{ findings: [fnd({ gate: "gitleaks", severity: "weird" })] }] } as never, snapshot([]));
+    expect(view.findings[0]).toMatchObject({ severity: "unrated", word: "weird" });
+    expect(countBySeverity(view.findings).unrated).toBe(1);
   });
 });
