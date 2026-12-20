@@ -80,6 +80,12 @@ describe("OverviewTiles", () => {
     await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured on the base"));
   });
 
+  it("says a run that did not measure coverage did not, not that the base lacks it", async () => {
+    show({ run: { commit: "c2" }, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state: "recorded", base_commit: "c1" } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("not measured in this run"));
+    expect(tile("Coverage").textContent).not.toContain("not measured on the base");
+  });
+
   it("says the base record was not inlined, not that the base lacks the figures, when the window inlined no records", async () => {
     show({ run, ledger: { main: history([{ values: [], skipped: 3 }], "main") } }, { comparison: { state: "recorded", base_commit: "c1" } });
     await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));

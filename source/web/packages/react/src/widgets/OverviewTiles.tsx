@@ -24,8 +24,9 @@ const allFindings: Select = (p) => {
 const coveragePercent: Select = (p) => percentOf(coveredLines(p), totalLines(p));
 
 // Figure is one tile's text. change is the movement against the base, already
-// formatted, and null when there is none to state.
-type Figure = { label: string; value: string | null; change: string | null; spark: Select; extra?: string };
+// formatted, and null when there is none to state; run and base are whether
+// each side measured the figure, which says why a change is null.
+type Figure = { label: string; value: string | null; change: string | null; run: number | null; base: number | null; spark: Select; extra?: string };
 
 const shown = (source: Tiles["source"], t: Tile) => (source === "run" ? t.run : t.base);
 
@@ -36,20 +37,22 @@ function delta(a: number | null, b: number | null): number | null {
 function figures(t: Tiles, gate: number | undefined): Figure[] {
   const side = (tile: Tile) => shown(t.source, tile);
   const coverage = percentOf(side(t.coveredLines), side(t.totalLines));
-  const coverageChange = delta(coverage, percentOf(t.coveredLines.base, t.totalLines.base));
+  const coverageRun = percentOf(t.coveredLines.run, t.totalLines.run);
+  const coverageBase = percentOf(t.coveredLines.base, t.totalLines.base);
+  const coverageChange = delta(coverageRun, coverageBase);
   const gateText = gate === undefined ? undefined : `gate ${gate}%`;
   return [
-    { label: "Coverage", value: percent(coverage), change: coverageChange === null ? null : `${signed(Number(coverageChange.toFixed(1)))} pp`, spark: coveragePercent, ...(gateText === undefined ? {} : { extra: gateText }) },
-    { label: "Tests passed", value: count(side(t.testsPassed)), change: signed(t.testsPassed.change), spark: testsPassed, extra: `${count(side(t.testsFailed)) ?? "not measured"} failed` },
-    { label: "Open findings", value: count(side(t.findings)), change: signed(t.findings.change), spark: allFindings },
-    { label: "CRAP above 30", value: count(side(t.crapAbove)), change: signed(t.crapAbove.change), spark: crapAbove },
+    { label: "Coverage", value: percent(coverage), change: coverageChange === null ? null : `${signed(Number(coverageChange.toFixed(1)))} pp`, run: coverageRun, base: coverageBase, spark: coveragePercent, ...(gateText === undefined ? {} : { extra: gateText }) },
+    { label: "Tests passed", value: count(side(t.testsPassed)), change: signed(t.testsPassed.change), run: t.testsPassed.run, base: t.testsPassed.base, spark: testsPassed, extra: `${count(side(t.testsFailed)) ?? "not measured"} failed` },
+    { label: "Open findings", value: count(side(t.findings)), change: signed(t.findings.change), run: t.findings.run, base: t.findings.base, spark: allFindings },
+    { label: "CRAP above 30", value: count(side(t.crapAbove)), change: signed(t.crapAbove.change), run: t.crapAbove.run, base: t.crapAbove.base, spark: crapAbove },
   ];
 }
 
 // vsBase says how a tile stands against the base, or why it does not. A
 // recorded comparison with no base record in hand is a record that could not be
 // read or was not inlined, which is not the same as a base that lacks the figure.
-function vsBase(t: Tiles, change: string | null, baseFound: boolean): string {
+function vsBase(t: Tiles, f: Figure, baseFound: boolean): string {
   if (t.source === "base") {
     return "the base's latest record";
   }
@@ -59,7 +62,16 @@ function vsBase(t: Tiles, change: string | null, baseFound: boolean): string {
   if (!baseFound) {
     return "base record could not be read or was not inlined on this page";
   }
-  return change === null ? "not measured on the base" : `${change} vs base`;
+  return f.change === null ? missingSide(f) : `${f.change} vs base`;
+}
+
+// missingSide names the side that did not measure a figure with no change, the
+// run first; a figure both sides measured has no change figure to state.
+function missingSide(f: Figure): string {
+  if (f.run === null) {
+    return "not measured in this run";
+  }
+  return f.base === null ? "not measured on the base" : "no change figure";
 }
 
 function Tilesheet({ t, history, gate, baseFound }: { t: Tiles; history: History | undefined; gate: number | undefined; baseFound: boolean }) {
@@ -71,7 +83,7 @@ function Tilesheet({ t, history, gate, baseFound }: { t: Tiles; history: History
           label={f.label}
           value={f.value}
           placeholder="not measured"
-          supporting={[f.extra, vsBase(t, f.change, baseFound)].filter(Boolean).join(" · ")}
+          supporting={[f.extra, vsBase(t, f, baseFound)].filter(Boolean).join(" · ")}
           {...(history === undefined ? {} : { visual: <Sparkline values={trend(history, f.spark).points.map((p) => p.value)} label={f.label} /> })}
         />
       ))}
