@@ -111,6 +111,15 @@ describe("OverviewTiles", () => {
   });
 });
 
+describe("OverviewTiles layout", () => {
+  it("lets a tile track shrink below its minimum width in a narrow container", async () => {
+    const { container } = show({ run, ledger: { main: ledger(entry(80, 1)) } });
+    await waitFor(() => expect(tile("Coverage").textContent).toContain("85.0%"));
+    const grid = [...container.querySelectorAll<HTMLElement>("div")].find((d) => d.style.gridTemplateColumns !== "");
+    expect(grid?.style.gridTemplateColumns).toContain("min(100%, 14rem)");
+  });
+});
+
 describe("percentOf", () => {
   it.each([
     [1, 4, 25],

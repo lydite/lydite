@@ -84,7 +84,7 @@ function missingSide(f: Figure): string {
 
 function Tilesheet({ t, history, gate, baseFound }: { t: Tiles; history: History | undefined; gate: number | undefined; baseFound: boolean }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))", gap: "var(--vpg-space-3)" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))", gap: "var(--vpg-space-3)" }}>
       {figures(t, gate).map((f) => (
         <StatTile
           key={f.label}
