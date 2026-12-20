@@ -1,0 +1,24 @@
+{
+  "cli": {
+    "covered": 15022,
+    "total": 15737,
+    "producer": "go 1.27.5"
+  },
+  "cloud-services": {
+    "covered": 534,
+    "total": 548,
+    "producer": "vitest 5.1.2, @vitest/coverage-v8 5.1.2"
+  },
+  "react": {
+    "covered": 247,
+    "total": 250
+  },
+  "report": {
+    "covered": 18,
+    "total": 22
+  },
+  "sdk": {
+    "covered": 457,
+    "total": 459
+  }
+}
