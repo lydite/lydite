@@ -1,4 +1,4 @@
-import { type DataSource, type Failure, type Ledger, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
+import { type DataSource, type Failure, type Ledger, type OpenDocument, type Parity, parity, type Result, type Run, runIdentity } from "@lydite/sdk";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Context, type Scope } from "./provider.tsx";
 
@@ -59,11 +59,17 @@ function useAsync<T>(read: (scope: Scope) => Promise<Result<T>>): Read<T> {
 }
 
 const readLedger = ({ source, branch }: Scope) => source.ledger(branch);
+const readFindings = ({ source, branch }: Scope) => source.findings(branch);
 const readRun = ({ source }: Scope) => source.run();
 
 // useLedger is the base branch's recorded history.
 export function useLedger(): Read<Ledger> {
   return useAsync(readLedger);
+}
+
+// useFindings is the base branch's open findings.
+export function useFindings(): Read<OpenDocument> {
+  return useAsync(readFindings);
 }
 
 // useRun is the run the source reports on.

@@ -1,7 +1,7 @@
 import { type DataSource, type Failure, fakeSource, history, type Identity, type Record as LedgerRecord, type Run } from "@lydite/sdk";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { LyditeProvider, useBranch, useLedger, useParity, useRun, useSource } from "./index.ts";
+import { LyditeProvider, useBranch, useFindings, useLedger, useParity, useRun, useSource } from "./index.ts";
 import { renderWithSource } from "./testing.tsx";
 
 afterEach(cleanup);
@@ -33,6 +33,15 @@ async function state(read: () => unknown, source: DataSource): Promise<unknown> 
 }
 
 describe("hooks", () => {
+  it("useFindings reads the base branch's open findings", async () => {
+    const data = { branch: "main", commit: "c1", at: "2026-01-01T00:00:00Z", part: 0, parts: 1, findings: [] };
+    expect(await state(useFindings, fakeSource({ asOf, data: { findings: { main: data } } }))).toEqual({ status: "ready", data, asOf });
+  });
+
+  it("useFindings answers a failure", async () => {
+    expect(await state(useFindings, fakeSource({ asOf, failures: { findings: { kind: "no-access" } } }))).toEqual({ status: "failed", failure: { kind: "no-access" } });
+  });
+
   it("useLedger reads the base branch's ledger", async () => {
     const data = ledger(one);
     expect(await state(useLedger, fakeSource({ asOf, data: { ledger: { main: data } } }))).toEqual(plain({ status: "ready", data, asOf }));
