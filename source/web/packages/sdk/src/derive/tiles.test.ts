@@ -113,7 +113,23 @@ describe("tiles", () => {
   it("keeps the count but drops the change when a scanner crashed", () => {
     const i = inline("recorded");
     i.run!.documents!.find((d) => d.command === "scan")!.crashed = [{ gate: "gosec" }];
-    expect(tiles(i, base).findings).toEqual({ run: 1, base: 3, change: null });
+    const t = tiles(i, base);
+    expect(t.findings).toEqual({ run: 1, base: 3, change: null });
+    expect(t.findingsComplete).toBe(false);
+  });
+
+  it("keeps a crashed scan with no findings as an incomplete zero, not a clean one", () => {
+    const i = inline("recorded");
+    const scan = i.run!.documents!.find((d) => d.command === "scan")!;
+    scan.findings = [];
+    scan.crashed = [{ gate: "gitleaks" }];
+    const t = tiles(i, base);
+    expect(t.findings).toEqual({ run: 0, base: 3, change: null });
+    expect(t.findingsComplete).toBe(false);
+  });
+
+  it("reads a scan with no crashed scanner as complete", () => {
+    expect(tiles(inline("recorded"), base).findingsComplete).toBe(true);
   });
 
   it("reads a comparison-less report as no record", () => {

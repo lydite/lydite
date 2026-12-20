@@ -100,6 +100,17 @@ describe("OverviewTiles", () => {
     expect(tile("Coverage").textContent).not.toContain("not measured on the base");
   });
 
+  it.each([
+    [[], "at least 0"],
+    [run.documents![0]!.findings, "at least 1"],
+  ] as const)("shows a crashed scan's findings as a floor naming the crash, never a bare count", async (findings, floor) => {
+    const crashed: Run = { ...run, documents: [{ ...run.documents![0]!, findings: [...(findings ?? [])], crashed: [{ gate: "gitleaks" }] }] };
+    show({ run: crashed, ledger: { main: ledger(entry(80, 1)) } }, { comparison: { state: "recorded", base_commit: "c1" } });
+    await waitFor(() => expect(tile("Open findings").textContent).toContain(floor));
+    expect(tile("Open findings").textContent).toContain("a scanner crashed");
+    expect(tile("Open findings").textContent).not.toContain("vs base");
+  });
+
   it("says it is reading while loading", () => {
     show({ run });
     expect(screen.getByRole("status").getAttribute("data-state")).toBe("loading");

@@ -20,7 +20,8 @@ export function sparkValues({ points, slots }: Pick<Trend, "points" | "slots">):
 
 const percent = (n: number | null) => (n === null ? null : `${n.toFixed(1)}%`);
 const count = (n: number | null) => (n === null ? null : String(n));
-const signed = (n: number | null) => (n === null ? null : n > 0 ? `+${n}` : String(n));
+const floor = (n: number | null) => (n === null ? null : `at least ${n}`);
+const signed =(n: number | null) => (n === null ? null : n > 0 ? `+${n}` : String(n));
 
 // allFindings is every open finding the point reports, across the root, every
 // component and every gate, null when no scope ran a gate.
@@ -49,10 +50,13 @@ function figures(t: Tiles, gate: number | undefined): Figure[] {
   const coverageBase = percentOf(t.coveredLines.base, t.totalLines.base);
   const coverageChange = delta(coverageRun, coverageBase);
   const gateText = gate === undefined ? undefined : `gate ${gate}%`;
+  // A scan with a crashed scanner reports a floor: a bare count, zero above
+  // all, would read as a scan that ran clean.
+  const findings = t.findingsComplete ? { value: count(side(t.findings)) } : { value: floor(side(t.findings)), extra: "a scanner crashed" };
   return [
     { label: "Coverage", value: percent(coverage), change: coverageChange === null ? null : `${signed(Number(coverageChange.toFixed(1)))} pp`, run: coverageRun, base: coverageBase, spark: coveragePercent, ...(gateText === undefined ? {} : { extra: gateText }) },
     { label: "Tests passed", value: count(side(t.testsPassed)), change: signed(t.testsPassed.change), run: t.testsPassed.run, base: t.testsPassed.base, spark: testsPassed, extra: `${count(side(t.testsFailed)) ?? "not measured"} failed` },
-    { label: "Open findings", value: count(side(t.findings)), change: signed(t.findings.change), run: t.findings.run, base: t.findings.base, spark: allFindings },
+    { label: "Open findings", ...findings, change: signed(t.findings.change), run: t.findings.run, base: t.findings.base, spark: allFindings },
     { label: "CRAP above 30", value: count(side(t.crapAbove)), change: signed(t.crapAbove.change), run: t.crapAbove.run, base: t.crapAbove.base, spark: crapAbove },
   ];
 }

@@ -16,7 +16,9 @@ export interface Tile {
 // source says whose values the tiles hold: "run" when the report carries a run,
 // "base" when it carries none and the tiles show the base's latest record.
 // comparison is the report's own state for the base. Anything but "recorded"
-// leaves a run's tiles with no base value and no change.
+// leaves a run's tiles with no base value and no change. findingsComplete is
+// false when a scanner in the run's scan crashed: findings.run is then a floor,
+// not a count, and findings.change is null.
 export interface Tiles {
   source: "run" | "base";
   comparison: ComparisonState;
@@ -26,6 +28,7 @@ export interface Tiles {
   testsFailed: Tile;
   crapAbove: Tile;
   findings: Tile;
+  findingsComplete: boolean;
 }
 
 type Side = "run" | "base";
@@ -93,5 +96,6 @@ export function tiles(inline: Inline, base: LedgerRecord | undefined): Tiles {
     testsFailed: pair((c) => c.tests, (t) => t.failed),
     crapAbove: pair((c) => c.crap, (k) => k.above),
     findings: found.complete ? findings : { ...findings, change: null },
+    findingsComplete: found.complete,
   };
 }
