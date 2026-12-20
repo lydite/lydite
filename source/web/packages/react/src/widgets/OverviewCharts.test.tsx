@@ -75,4 +75,21 @@ describe("OverviewCharts", () => {
     show(0, {}, { ...entry, components: undefined, root_findings: undefined });
     await waitFor(() => expect(document.querySelector('[data-state="did-not-run"]')).not.toBeNull());
   });
+
+  it("shows the no-rate panel, not did-not-run, for a kill rate whose only mutants are unviable or acknowledged", async () => {
+    const mutation = { killed: 0, timed_out: 0, out_of_memory: 0, survived: 0, unviable: 3, acknowledged: 1 };
+    const { container } = show(0, {}, { ...entry, components: { app: { mutation } } });
+    await waitFor(() => expect(container.querySelector('[data-chart="mutation"]')).not.toBeNull());
+    const section = container.querySelector('[data-chart="mutation"]');
+    expect(section?.querySelector('[data-state="did-not-run"]')).toBeNull();
+    expect(section?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
+  });
+
+  it("shows the no-rate panel for a coverage chart whose component recorded zero total lines", async () => {
+    const { container } = show(0, {}, { ...entry, components: { app: { coverage: { covered: 0, total: 0 } } } });
+    await waitFor(() => expect(container.querySelector('[data-chart="coverage-app"]')).not.toBeNull());
+    const section = container.querySelector('[data-chart="coverage-app"]');
+    expect(section?.querySelector('[data-state="did-not-run"]')).toBeNull();
+    expect(section?.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
+  });
 });

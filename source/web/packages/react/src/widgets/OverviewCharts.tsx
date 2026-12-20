@@ -3,7 +3,10 @@ import { Typography } from "@vipengele/react-ui";
 import { percentOf } from "./OverviewTiles.tsx";
 import { TrendChart } from "./TrendChart.tsx";
 
-type ChartSpec = { id: string; title: string; command: string; select: Select; gate?: number; formatValue?: (value: number) => string };
+// measured reads the measurement select's value is computed from: non-null
+// wherever the command recorded it, including a zero whole that leaves select
+// null. Without it, select itself is the measurement.
+type ChartSpec = { id: string; title: string; command: string; select: Select; measured?: Select; gate?: number; formatValue?: (value: number) => string };
 
 const asPercent = (value: number) => `${value.toFixed(1)}%`;
 
@@ -19,6 +22,11 @@ const coverageOf =
     return lines === undefined ? null : percentOf(lines.covered, lines.total);
   };
 
+const linesOf =
+  (name: string): Select =>
+  (p) =>
+    p.components?.[name]?.coverage?.total ?? null;
+
 const killRate: Select = (p) => percentOf(killedMutants(p), scoredMutants(p));
 
 // charts lists what the history supports: coverage per component, tests, open
@@ -27,12 +35,12 @@ function charts(h: History, coverageGate: number | undefined): ChartSpec[] {
   const components = namesIn(h, (r) => Object.keys(r.components ?? {}));
   const gates = namesIn(h, (r) => [...Object.keys(r.root_findings ?? {}), ...Object.values(r.components ?? {}).flatMap((c) => Object.keys(c.findings ?? {}))]);
   return [
-    ...components.map((name) => ({ id: `coverage-${name}`, title: `Coverage: ${name}`, command: "lydite test", select: coverageOf(name), formatValue: asPercent, ...(coverageGate === undefined ? {} : { gate: coverageGate }) })),
+    ...components.map((name) => ({ id: `coverage-${name}`, title: `Coverage: ${name}`, command: "lydite test", select: coverageOf(name), measured: linesOf(name), formatValue: asPercent, ...(coverageGate === undefined ? {} : { gate: coverageGate }) })),
     { id: "tests-passed", title: "Tests passed", command: "lydite test", select: testsPassed },
     { id: "tests-failed", title: "Tests failed", command: "lydite test", select: testsFailed },
     ...gates.map((gate) => ({ id: `findings-${gate}`, title: `Open findings: ${gate}`, command: "lydite scan", select: openFindingsOf(gate) })),
     { id: "crap", title: "Functions above the CRAP threshold", command: "lydite test", select: crapAbove },
-    { id: "mutation", title: "Mutation kill rate", command: "lydite mutation", select: killRate, formatValue: asPercent },
+    { id: "mutation", title: "Mutation kill rate", command: "lydite mutation", select: killRate, measured: scoredMutants, formatValue: asPercent },
   ];
 }
 
@@ -59,17 +67,18 @@ export type OverviewChartsProps = {
 };
 
 // OverviewCharts draws a history as trend charts, each over its own metric. A
-// metric no entry measured is its gate did-not-run state, not an empty chart.
+// metric no entry measured is its gate did-not-run state, not an empty chart,
+// and a rate measured with nothing to take a proportion of is a no-rate panel.
 // The ledger's loading, failure and empty states are the caller's LedgerState.
 export function OverviewCharts({ history: h, coverageGate }: OverviewChartsProps) {
   return (
     <>
       <SkippedNote skipped={h.skipped} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "var(--vpg-space-4)" }}>
-        {charts(h, coverageGate).map(({ id, title, command, select, gate, formatValue }) => (
+        {charts(h, coverageGate).map(({ id, title, command, select, measured = select, gate, formatValue }) => (
           <section key={id} aria-label={title} data-chart={id}>
             <Typography variant="h4">{title}</Typography>
-            <TrendChart trend={trend(h, select)} label={title} command={command} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
+            <TrendChart trend={trend(h, select)} label={title} command={command} measured={trend(h, measured).points.some((p) => p.value !== null)} {...(gate === undefined ? {} : { gate })} {...(formatValue === undefined ? {} : { formatValue })} />
           </section>
         ))}
       </div>

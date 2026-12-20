@@ -71,4 +71,17 @@ describe("TrendChart", () => {
     expect(screen.queryByTestId("line-chart")).toBeNull();
     expect(document.querySelector('[data-state="did-not-run"]')?.getAttribute("data-command")).toBe("lydite scan");
   });
+
+  it("renders the no-rate panel, not GateDidNotRun, when a measurement was recorded but no point has a value", () => {
+    const none: Trend = { ...trend, points: trend.points.map((p) => ({ ...p, value: null })) };
+    render(<TrendChart trend={none} label="x" command="lydite mutation" measured />);
+    expect(screen.queryByTestId("line-chart")).toBeNull();
+    expect(document.querySelector('[data-state="did-not-run"]')).toBeNull();
+    expect(document.querySelector('[data-state="empty"]')?.textContent).toContain("No rate available in this history");
+  });
+
+  it("draws the chart when a point has a value, whether or not a measurement is flagged", () => {
+    render(<TrendChart trend={trend} label="x" command="lydite scan" measured />);
+    expect(screen.getByTestId("line-chart")).not.toBeNull();
+  });
 });
