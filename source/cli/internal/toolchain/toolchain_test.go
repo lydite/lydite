@@ -585,31 +585,48 @@ func TestTheInstalledVersionIsConfirmedUnderTheSelectionProvisioningMade(t *test
 	}
 }
 
-// Go's identity comes from the toolchain GOTOOLCHAIN selects, not from the one
-// that was ambient a moment ago — so the confirming probe runs under the
-// variables provisioning set, and those win over the probe's own.
-func TestProvisionedGoRecordsTheToolchainItSelected(t *testing.T) {
+// A Go new enough to fetch the declared toolchain does so, and the fetched
+// toolchain's own bin directory leads PATH under GOTOOLCHAIN=local. Naming the
+// version in GOTOOLCHAIN alone leaves the ambient go first on PATH, and a tool
+// that locates the standard library through PATH type-checks it as the older
+// language version.
+//
+// Go's identity comes from the toolchain that was selected, not the one that was
+// ambient a moment ago, so the confirming probe runs under what provisioning set.
+func TestProvisionedGoLeadsPathWithTheFetchedToolchain(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "go.mod", "module x\n\ngo 1.26\n")
 	bin := fakeToolchainBin(t)
+
+	fetched := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(fetched, "bin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeScript(t, filepath.Join(fetched, "bin", "go"), "#!/bin/sh\necho \"go version go1.26.0 linux/amd64\"\n")
+
 	// A go old enough to need the declared toolchain and new enough to fetch
-	// it itself, reporting whichever toolchain GOTOOLCHAIN names — which is
-	// what the real go command does.
+	// it itself: asked for GOROOT under the declared GOTOOLCHAIN it names the
+	// fetched toolchain, as the real go command does.
 	writeScript(t, filepath.Join(bin, "go"), strings.Join([]string{
 		"#!/bin/sh",
-		`case "${GOTOOLCHAIN}" in local|"") v=go1.21.5 ;; *) v="${GOTOOLCHAIN}" ;; esac`,
-		`echo "go version $v linux/amd64"`,
+		`if [ "$1" = env ] && [ "$2" = GOROOT ] && [ "${GOTOOLCHAIN}" = go1.26.0 ]; then echo "` + fetched + `"; exit 0; fi`,
+		`echo "go version go1.21.5 linux/amd64"`,
 		"",
 	}, "\n"))
 
 	var log bytes.Buffer
 	env := ensureOne(t, dir, runner.Go, Overrides{}, &log)
 
-	if !slices.Contains(env.Environ(), "GOTOOLCHAIN=go1.26.0") {
-		t.Fatalf("Environ = %q, want the declared toolchain pinned; log was %q", env.Environ(), log.String())
+	if !slices.Contains(env.Environ(), "GOTOOLCHAIN=local") {
+		t.Fatalf("Environ = %q, want the fetched toolchain selected as local; log was %q", env.Environ(), log.String())
+	}
+	if !slices.ContainsFunc(env.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "PATH="+filepath.Join(fetched, "bin")+string(os.PathListSeparator))
+	}) {
+		t.Fatalf("Environ = %q, want the fetched toolchain's bin first on PATH", env.Environ())
 	}
 	if got := env.Version(); got != "1.26.0" {
-		t.Fatalf("Version = %q, want the toolchain GOTOOLCHAIN selected rather than the %q go.mod declares", got, "1.26")
+		t.Fatalf("Version = %q, want the fetched toolchain's %q rather than the %q go.mod declares", got, "1.26.0", "1.26")
 	}
 }
 
