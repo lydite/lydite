@@ -20,13 +20,14 @@ export type InlineData = Inline;
 export type { InlineBranch };
 
 // InlineSource is a DataSource that also names what its data inlines beside
-// the history: the branch, the base comparison and the repository. Each is
+// the history: the branch, the base comparison, the repository and the head commit. Each is
 // undefined when the report recorded none, the data was unreadable, or the
 // recorded value is not the shape it is read as.
 export interface InlineSource extends DataSource {
   readonly branch?: string;
   readonly comparison?: BaseComparison;
   readonly repository?: string;
+  readonly head?: string;
 }
 
 const comparisonStates: readonly ComparisonState[] = ["recorded", "no-record", "unresolved"];
@@ -221,6 +222,7 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
     comparison: "data" in parsed ? validComparison(parsed.data.comparison) : undefined,
     repository: "data" in parsed && typeof parsed.data.repository === "string" ? parsed.data.repository : undefined,
+    head: "data" in parsed && typeof parsed.data.head === "string" ? parsed.data.head : undefined,
     ledger: (name) =>
       section("ledger", name, (data) =>
         branch(data, name, (b) => {

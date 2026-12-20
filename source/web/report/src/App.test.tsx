@@ -1,9 +1,20 @@
 import { fakeSource, type Identity, type Record as LedgerRecord } from "@lydite/sdk";
 import { history } from "@lydite/sdk";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { brand, surface } from "./theme/tokens";
+
+// jsdom has no layout engine: the windowed tables get a stub observer and a
+// viewport tall enough to mount every row.
+beforeAll(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const box = { x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 800, width: 800, height: 800 };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ ...box, toJSON: () => box });
+  for (const key of ["offsetHeight", "offsetWidth", "clientHeight", "clientWidth"]) {
+    Object.defineProperty(HTMLElement.prototype, key, { configurable: true, value: 800 });
+  }
+});
 
 afterEach(() => {
   cleanup();
@@ -112,4 +123,67 @@ it("reads the base comparison and repository from the page's inlined element", a
   } finally {
     el.remove();
   }
+});
+
+const finding = (path: string, severity: string) => ({ gate: "gosec", path, line: 3, rule: "G204", severity, message: `msg ${path}`, site: path, ordinal: 0 });
+const event = (transition: "appeared" | "resolved", at: string, commit: string) => ({
+  kind: "entry",
+  at,
+  commit,
+  branch: "main",
+  ruleset,
+  finding_events: [{ transition, fingerprint: "v1:gone", gate: "gosec", path: "old.go", rule: "G101" }],
+});
+const findingsSource = fakeSource({
+  asOf,
+  data: {
+    ledger: { main: history([{ values: [event("appeared", "2026-01-01T00:00:00Z", "c1"), event("resolved", "2026-01-02T00:00:00Z", "c2")] as LedgerRecord[], skipped: 0 }], "main") },
+    run: { commit: "9f3c2e1abcdef", documents: [{ command: "scan", verdict: "fail", exit: 1, duration_ms: 1, rows: [], findings: [finding("a.go", "high"), finding("b.go", "low")] }] as never },
+    findings: { main: { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [] } },
+  },
+});
+
+it("lists the run's findings with their counts and the resolved list", async () => {
+  window.location.hash = "#/findings";
+  render(<App source={findingsSource} inline={{ at: asOf }} />);
+  expect(await screen.findByLabelText("Finding totals")).toBeDefined();
+  await waitFor(() => expect(screen.getByLabelText("Finding totals").textContent).toContain("2 findings · 1 high · 1 low"));
+  expect(screen.getByText("a.go:3")).toBeDefined();
+  expect(await screen.findByText("old.go")).toBeDefined();
+});
+
+it("selecting a row opens its panel and writes the fragment", async () => {
+  window.location.hash = "#/findings";
+  render(<App source={findingsSource} inline={{ at: asOf }} />);
+  const [pick] = await screen.findAllByRole("button", { name: /Show details: G204/ });
+  fireEvent.click(pick as HTMLElement);
+  expect(await screen.findByRole("region", { name: "Finding details" })).toBeDefined();
+  expect(window.location.hash).toMatch(/^#\/findings\?.*sel=v1%3A/);
+});
+
+it("restores the filters a fragment names", async () => {
+  window.location.hash = "#/findings?severity=low";
+  render(<App source={findingsSource} inline={{ at: asOf }} />);
+  await waitFor(() => expect(screen.getByText("b.go:3")).toBeDefined());
+  expect(screen.queryByText("a.go:3")).toBeNull();
+});
+
+it("opens a resolved fingerprint from the fragment as resolved", async () => {
+  window.location.hash = "#/findings?sel=v1%3Agone";
+  render(<App source={findingsSource} inline={{ at: asOf }} />);
+  const panel = await screen.findByRole("region", { name: "Finding details" });
+  await waitFor(() => expect(panel.textContent).not.toContain("not found"));
+  expect(panel.textContent).toContain("old.go");
+});
+
+it("says a fingerprint found nowhere is not found", async () => {
+  window.location.hash = "#/findings?sel=v1%3Anothing";
+  render(<App source={findingsSource} inline={{ at: asOf }} />);
+  expect(await screen.findByText("Finding not found")).toBeDefined();
+});
+
+it("says so when the report holds no run and the base no findings", async () => {
+  window.location.hash = "#/findings";
+  render(<App source={fakeSource({ asOf, data: {} })} inline={{ at: asOf }} />);
+  expect(await screen.findByText("No findings data")).toBeDefined();
 });

@@ -110,6 +110,12 @@ describe("inlineSource", () => {
     expect(source.repository).toBe("o/r");
   });
 
+  it("exposes the inlined head commit, and reads a malformed one as undefined", () => {
+    expect(inlineSource({ at: asOf, head: "abc123" }).head).toBe("abc123");
+    expect(inlineSource({ at: asOf, head: 7 } as unknown as InlineData).head).toBeUndefined();
+    expect(inlineSource({ at: asOf }).head).toBeUndefined();
+  });
+
   it("reads a malformed comparison or repository as undefined", () => {
     const bad = (extra: object) => inlineSource({ at: asOf, ...extra } as unknown as InlineData);
     expect(bad({ comparison: "recorded" }).comparison).toBeUndefined();

@@ -2,6 +2,7 @@ import { Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, Par
 import { type InlineData, type InlineSource, inlineSource } from "@lydite/sdk";
 import { Stack } from "@vipengele/react-ui";
 import { useMemo } from "react";
+import { FindingsTab } from "./FindingsTab";
 import { LyditeRoot } from "./theme/LyditeRoot";
 
 export interface AppProps {
@@ -15,6 +16,7 @@ export function App({ source, inline }: AppProps) {
   const data = useMemo(() => source ?? inlineSource(document), [source]);
   const comparison = inline ? inline.comparison : data.comparison;
   const repository = inline ? inline.repository : data.repository;
+  const head = inline ? inline.head : data.head;
   return (
     <LyditeRoot>
       <LyditeProvider source={data} branch={data.branch ?? "main"}>
@@ -38,6 +40,7 @@ export function App({ source, inline }: AppProps) {
                     </LedgerState>
                   </Stack>
                 ),
+                findings: <FindingsTab repository={repository} head={head} />,
               }}
             </Tabs>
           </Stack>
