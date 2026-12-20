@@ -108,3 +108,4 @@ export {
   trend,
   unknownWidth,
 } from "./trend.ts";
+export { type Tile, type Tiles, tiles } from "./tiles.ts";
