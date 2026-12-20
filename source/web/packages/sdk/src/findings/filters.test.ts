@@ -8,6 +8,8 @@ import {
   sortFindings,
 } from "./filters.ts";
 
+const findings = "#/findings";
+
 function r(over: Partial<FindingRow> & { fingerprint: string }): FindingRow {
   return { gate: "gosec", path: "a.go", severity: "high", firstSeen: "new", ...over };
 }
@@ -65,14 +67,14 @@ describe("sortFindings", () => {
 
 describe("fragment codec", () => {
   it("encodes the default state as the bare route", () => {
-    expect(encodeFragment({ filters: {}, sort: "severity" })).toBe("#/findings");
+    expect(encodeFragment({ filters: {}, sort: "severity" })).toBe(findings);
   });
 
   it("round-trips a full state, awkward characters included", () => {
     const state: FindingsState = {
       filters: { gate: "cargo clippy", severity: "unrated", component: "a&b=c", firstSeen: "open", search: "x y/é#?" },
       sort: "path",
-      selected: "v1:0123456789abcdef",
+      selected: "v1:aaaaaaaaaaaaaaaa",
     };
     expect(decodeFragment(encodeFragment(state))).toEqual(state);
   });
@@ -91,28 +93,28 @@ describe("fragment codec", () => {
   });
 
   it("ignores unknown keys", () => {
-    expect(decodeFragment("#/findings?foo=bar&gate=gosec&message=secret")).toEqual({
+    expect(decodeFragment(`${findings}?foo=bar&gate=gosec&message=secret`)).toEqual({
       filters: { gate: "gosec" },
       sort: "severity",
     });
   });
 
   it("reads values outside a field's set as defaults", () => {
-    expect(decodeFragment("#/findings?severity=bogus&seen=maybe&sort=random&gate=&sel=")).toEqual({
+    expect(decodeFragment(`${findings}?severity=bogus&seen=maybe&sort=random&gate=&sel=`)).toEqual({
       filters: {},
       sort: "severity",
     });
   });
 
   it("does not throw on malformed input", () => {
-    for (const bad of ["", "#/findings", "#/findings?", "#/findings?%E0%A4%A", "#/findings?&&=&=x", "garbage?gate"]) {
+    for (const bad of ["", findings, `${findings}?`, `${findings}?%E0%A4%A`, `${findings}?&&=&=x`, "garbage?gate"]) {
       expect(() => decodeFragment(bad)).not.toThrow();
     }
-    expect(decodeFragment("#/findings?%E0%A4%A")).toEqual({ filters: {}, sort: "severity" });
+    expect(decodeFragment(`${findings}?%E0%A4%A`)).toEqual({ filters: {}, sort: "severity" });
   });
 
   it("writes nothing beyond filters, sort and the selection", () => {
     const state = { filters: { gate: "gosec" }, sort: "gate", selected: "fp", message: "leak", detail: ["x"] } as FindingsState;
-    expect(encodeFragment(state)).toBe("#/findings?gate=gosec&sort=gate&sel=fp");
+    expect(encodeFragment(state)).toBe(`${findings}?gate=gosec&sort=gate&sel=fp`);
   });
 });

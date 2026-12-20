@@ -198,6 +198,7 @@ describe("replay", () => {
 describe("fingerprintOf", () => {
   it("matches the Go derivation", async () => {
     const f = { gate: "gosec", component: "api", path: "a.go", site: "G101 pw", ordinal: 2 } as Finding;
+    // biome-ignore lint/security/noSecrets: a known-answer fingerprint the Go derivation produced, not a credential.
     expect(await fingerprintOf(f)).toBe("v1:c533f262d8519518");
     expect(await fingerprintOf({ gate: "gitleaks", path: "a.env", site: "", ordinal: 0 } as Finding)).toBe(
       "v1:574e51193bb35440",

@@ -2,6 +2,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { useFragmentTab } from "./hooks.ts";
 
+const findings = "#/findings";
+
 afterEach(() => {
   cleanup();
   window.location.hash = "";
@@ -21,11 +23,11 @@ function tabAt(hash: string): string | null {
 }
 
 it("selects the tab a plain fragment names", () => {
-  expect(tabAt("#/findings")).toBe("findings");
+  expect(tabAt(findings)).toBe("findings");
 });
 
 it("ignores the query after the tab id", () => {
-  expect(tabAt("#/findings?severity=low")).toBe("findings");
+  expect(tabAt(`${findings}?severity=low`)).toBe("findings");
 });
 
 it("selects the fallback for an unknown tab", () => {

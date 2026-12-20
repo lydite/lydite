@@ -16,7 +16,7 @@ beforeAll(() => {
   }
 });
 
-const resolution = { commit: "abcdef1234567890", at: "2026-03-02T10:00:00Z" };
+const resolution = { commit: "1111111-commit", at: "2026-03-02T10:00:00Z" };
 const finding = (extra: Partial<ResolvedFinding> = {}): ResolvedFinding => ({
   fingerprint: "f1",
   gate: "gosec",
@@ -75,7 +75,7 @@ describe("ResolvedFindings", () => {
 
   it("renders each row's commit, time, rule and path", () => {
     show(listOf([finding()]));
-    expect(screen.getByText("abcdef1")).toBeTruthy();
+    expect(screen.getByText("1111111")).toBeTruthy();
     expect(screen.getByText("2026-03-02T10:00:00Z")).toBeTruthy();
     expect(screen.getByText("G204")).toBeTruthy();
     expect(screen.getByText("a.go")).toBeTruthy();

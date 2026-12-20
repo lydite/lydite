@@ -5,7 +5,7 @@ import { FindingPanel, type FindingPanelProps } from "./FindingPanel.tsx";
 
 afterEach(cleanup);
 
-const sha = "0123456789abcdef0123456789abcdef01234567";
+const sha = "1".repeat(40);
 const row = (extra: Partial<FindingRow> = {}): FindingRow => ({ fingerprint: "f1", gate: "gosec", path: "app/[slug]/a b.go", severity: "high", firstSeen: "new", ...extra });
 const hist = (extra: Partial<FindingHistory> = {}): FindingHistory => ({
   fingerprint: "f1",

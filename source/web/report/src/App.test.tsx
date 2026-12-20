@@ -5,6 +5,8 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { brand, surface } from "./theme/tokens";
 
+const findings = "#/findings";
+
 // jsdom has no layout engine: the windowed tables get a stub observer and a
 // viewport tall enough to mount every row.
 beforeAll(() => {
@@ -78,7 +80,7 @@ it("renders the overview's tiles, charts and what-changed feed", async () => {
 });
 
 it("selects the tab the URL fragment names", () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   render(<App source={source} inline={{ at: asOf }} />);
   expect(screen.getByRole("tab", { name: "Findings" }).getAttribute("aria-selected")).toBe("true");
 });
@@ -142,7 +144,7 @@ const findingsData = {
 const findingsSource = fakeSource({ asOf, data: findingsData });
 
 it("lists the run's findings with their counts and the resolved list", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   expect(await screen.findByLabelText("Finding totals")).toBeDefined();
   await waitFor(() => expect(screen.getByLabelText("Finding totals").textContent).toContain("2 findings · 1 high · 1 low"));
@@ -151,7 +153,7 @@ it("lists the run's findings with their counts and the resolved list", async () 
 });
 
 it("selecting a row opens its panel and writes the fragment", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   const [pick] = await screen.findAllByRole("button", { name: /Show details: G204/ });
   fireEvent.click(pick as HTMLElement);
@@ -160,7 +162,7 @@ it("selecting a row opens its panel and writes the fragment", async () => {
 });
 
 it("links a run finding at the run's commit when the report carries no head, and at the head when it does", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const first = async (inline: { head?: string }) => {
     const view = render(<App source={findingsSource} inline={{ at: asOf, repository: "o/r", ...inline }} />);
     const [pick] = await screen.findAllByRole("button", { name: /Show details: G204/ });
@@ -168,7 +170,7 @@ it("links a run finding at the run's commit when the report carries no head, and
     const panel = await screen.findByRole("region", { name: "Finding details" });
     const href = within(panel).getByRole("link", { name: /a\.go/ }).getAttribute("href");
     view.unmount();
-    window.location.hash = "#/findings";
+    window.location.hash = findings;
     return href;
   };
   expect(await first({})).toContain("blob/9f3c2e1abcdef/");
@@ -176,14 +178,14 @@ it("links a run finding at the run's commit when the report carries no head, and
 });
 
 it("restores the filters a fragment names", async () => {
-  window.location.hash = "#/findings?severity=low";
+  window.location.hash = `${findings}?severity=low`;
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   await waitFor(() => expect(screen.getByText("b.go:3")).toBeDefined());
   expect(screen.queryByText("a.go:3")).toBeNull();
 });
 
 it("opens a resolved fingerprint from the fragment as resolved", async () => {
-  window.location.hash = "#/findings?sel=v1%3Agone";
+  window.location.hash = `${findings}?sel=v1%3Agone`;
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).not.toContain("not found"));
@@ -199,7 +201,7 @@ it("opens a fingerprint only the base snapshot holds with its snapshot row", asy
       findings: { main: { branch: "main", commit: "abcdef1234", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
     } as never,
   });
-  window.location.hash = "#/findings?sel=v1%3Asnap";
+  window.location.hash = `${findings}?sel=v1%3Asnap`;
   render(<App source={snap} inline={{ at: asOf, repository: "o/r" }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
@@ -207,7 +209,7 @@ it("opens a fingerprint only the base snapshot holds with its snapshot row", asy
   expect(panel.textContent).toContain("open on base, not in this run");
   expect(within(panel).getByRole("link", { name: /base\.go/ }).getAttribute("href")).toContain("blob/abcdef1234/");
   expect(panel.textContent).not.toContain("not found");
-  expect(window.location.hash).toContain("sel=v1%3Asnap");
+  expect(window.location.hash).toContain(`sel=${encodeURIComponent("v1:snap")}`);
 });
 
 it("opens a fingerprint only the base snapshot holds when the run fails", async () => {
@@ -219,7 +221,7 @@ it("opens a fingerprint only the base snapshot holds when the run fails", async 
     } as never,
   });
   const failing = { ...base, run: async () => ({ ok: false, failure: { kind: "unavailable", message: "down" } }) } as unknown as typeof base;
-  window.location.hash = "#/findings?sel=v1%3Asnap";
+  window.location.hash = `${findings}?sel=v1%3Asnap`;
   render(<App source={failing} inline={{ at: asOf, repository: "o/r", head: "feedface00" }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
@@ -237,7 +239,7 @@ it("links a snapshot row at the snapshot's commit when the report holds no run",
     } as never,
   });
   const noRun = { ...base, run: async () => ({ ok: false, failure: { kind: "no-history" } }) } as unknown as typeof base;
-  window.location.hash = "#/findings?sel=v1%3Asnap";
+  window.location.hash = `${findings}?sel=v1%3Asnap`;
   render(<App source={noRun} inline={{ at: asOf, repository: "o/r", head: "feedface00" }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
@@ -256,7 +258,7 @@ it("shows the loading state, not the snapshot row, while the run is still loadin
   });
   const release: { run?: () => void } = {};
   const slow = { ...both, run: () => new Promise<Awaited<ReturnType<typeof both.run>>>((resolve) => { release.run = () => resolve(both.run()); }) } as typeof both;
-  window.location.hash = "#/findings?sel=v1%3Aboth";
+  window.location.hash = `${findings}?sel=v1%3Aboth`;
   render(<App source={slow} inline={{ at: asOf, repository: "o/r" }} />);
   await screen.findByText("Loading finding");
   expect(screen.queryByText(/not in this run/)).toBeNull();
@@ -265,7 +267,7 @@ it("shows the loading state, not the snapshot row, while the run is still loadin
 });
 
 it("says a fingerprint found nowhere is not found", async () => {
-  window.location.hash = "#/findings?sel=v1%3Anothing";
+  window.location.hash = `${findings}?sel=v1%3Anothing`;
   render(<App source={findingsSource} inline={{ at: asOf }} />);
   expect(await screen.findByText("Finding not found")).toBeDefined();
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -273,7 +275,7 @@ it("says a fingerprint found nowhere is not found", async () => {
 });
 
 it("says so when the report holds no run and the base no findings", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   render(<App source={fakeSource({ asOf, data: {} })} inline={{ at: asOf }} />);
   expect(await screen.findByText("No findings data")).toBeDefined();
 });
@@ -297,7 +299,7 @@ const atMergeBase = { at: asOf, comparison: { state: "recorded" as const, base_c
 const firstSeenOf = (path: string) => screen.getByText(`${path}:3`).closest("tr")?.textContent ?? "";
 
 it("tells first seen at the merge base from the replayed history when the snapshot is recorded at a later commit", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const src = await mergeBaseSource((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "m1"), merged(fp, "resolved", "2026-01-02T00:00:00Z", "c2")]);
   render(<App source={src} inline={atMergeBase} />);
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -307,7 +309,7 @@ it("tells first seen at the merge base from the replayed history when the snapsh
 });
 
 it("marks first seen unknown when the snapshot is at another commit and the history does not reach the merge base", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const src = await mergeBaseSource((fp) => [merged(fp, "resolved", "2026-01-02T00:00:00Z", "c2")]);
   render(<App source={src} inline={atMergeBase} />);
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -324,7 +326,7 @@ const withLedgerOnly = async (records: (fp: string) => LedgerRecord[]) => {
 };
 
 it("tells first seen from the ledger when the base has a ledger and no snapshot", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const src = await withLedgerOnly((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "m1")]);
   render(<App source={src} inline={atMergeBase} />);
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -333,7 +335,7 @@ it("tells first seen from the ledger when the base has a ledger and no snapshot"
 });
 
 it("marks first seen unknown, with no recorded-at notice, when a base with no snapshot has no ledger entry at the merge base", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const src = await withLedgerOnly((fp) => [merged(fp, "appeared", "2026-01-01T00:00:00Z", "other")]);
   render(<App source={src} inline={atMergeBase} />);
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -343,7 +345,7 @@ it("marks first seen unknown, with no recorded-at notice, when a base with no sn
 });
 
 it("lists a readable run's findings with a warning when the base's open findings cannot be read", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const failing = { ...findingsSource, findings: async () => ({ ok: false, failure: { kind: "unavailable", detail: "snapshot down" } }) } as unknown as typeof findingsSource;
   render(<App source={failing} inline={{ at: asOf }} />);
   await waitFor(() => expect(screen.getByText("a.go:3")).toBeDefined());
@@ -355,7 +357,7 @@ it("lists a readable run's findings with a warning when the base's open findings
 });
 
 it("reads a run's findings as new when the base has no recorded history", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const noHistory = { ok: false, failure: { kind: "no-history" } };
   const src = { ...findingsSource, findings: async () => noHistory, ledger: async () => noHistory } as unknown as typeof findingsSource;
   render(<App source={src} inline={{ at: asOf, comparison: { state: "no-record", base_commit: "m1" } as never }} />);
@@ -365,7 +367,7 @@ it("reads a run's findings as new when the base has no recorded history", async 
 });
 
 it("lists the snapshot when the run carries no documents and the history cannot reach the merge base", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const snap = { branch: "main", commit: "c2", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", path: "base.go", severity: "low", fingerprint: "v1:snap" }] };
   const src = fakeSource({
     asOf,
@@ -377,7 +379,7 @@ it("lists the snapshot when the run carries no documents and the history cannot 
 });
 
 it("does not list an empty base beside an unreadable snapshot when the run carries no documents", async () => {
-  window.location.hash = "#/findings";
+  window.location.hash = findings;
   const src = {
     ...findingsSource,
     run: async () => ({ ok: true, data: { commit: "x" } }),
@@ -390,7 +392,7 @@ it("does not list an empty base beside an unreadable snapshot when the run carri
 });
 
 it("says a deep-linked finding may be in the history when the history cannot be read", async () => {
-  window.location.hash = "#/findings?sel=v1%3Agone";
+  window.location.hash = `${findings}?sel=v1%3Agone`;
   const failing = { ...findingsSource, ledger: async () => ({ ok: false, failure: { kind: "unavailable", detail: "ledger down" } }) } as unknown as typeof findingsSource;
   render(<App source={failing} inline={{ at: asOf }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
