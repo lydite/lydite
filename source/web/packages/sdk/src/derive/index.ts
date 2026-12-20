@@ -99,6 +99,15 @@ export {
 } from "./findings.ts";
 export { compareInstants, type Instant, parseInstant } from "./instant.ts";
 export { type Parity, parity, runIdentity } from "./parity.ts";
+export {
+  type FindingHistory,
+  findingHistory,
+  type HistoryWindow,
+  type ResolvedFinding,
+  type ResolvedList,
+  resolvedFindings,
+  type Transition,
+} from "./resolved.ts";
 export { type MutationCounts, type Point, type PointComponent, series } from "./series.ts";
 export { type FeedEntry, feed } from "./feed.ts";
 export {
