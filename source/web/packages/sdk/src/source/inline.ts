@@ -77,8 +77,9 @@ function isDocument(value: unknown): boolean {
   if (!isObject(value)) {
     return false;
   }
-  const { rows, crashed } = value;
+  const { rows, crashed, findings } = value;
   return (
+    (findings === undefined || (Array.isArray(findings) && findings.every(isObject))) &&
     (crashed === undefined || (Array.isArray(crashed) && crashed.every(isObject))) &&
     (rows === null || (Array.isArray(rows) && rows.every(isRow)))
   );
@@ -232,6 +233,9 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
           if (!Array.isArray(b.ledger) || !b.ledger.every(isObject)) {
             return unavailable(`branch "${name}" ledger is not a list of records`);
           }
+          if (!b.ledger.every((record) => record.finding_events === undefined || (Array.isArray(record.finding_events) && record.finding_events.every(isObject)))) {
+            return unavailable(`branch "${name}" ledger carries finding_events that are not a list`);
+          }
           if (b.skipped !== undefined && typeof b.skipped !== "number") {
             return unavailable(`branch "${name}" skipped is not a number`);
           }
@@ -247,7 +251,19 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
       ),
     findings: (name) =>
       section("findings", name, (data) =>
-        branch(data, name, (b) => (b.findings === undefined || isObject(b.findings) ? b.findings : unavailable(`branch "${name}" findings is not an object`))),
+        branch(data, name, (b) => {
+          if (b.findings === undefined) {
+            return undefined;
+          }
+          if (!isObject(b.findings)) {
+            return unavailable(`branch "${name}" findings is not an object`);
+          }
+          const list = (b.findings as { findings?: unknown }).findings;
+          if (list !== undefined && !(Array.isArray(list) && list.every(isObject))) {
+            return unavailable(`branch "${name}" findings is not a list of findings`);
+          }
+          return b.findings;
+        }),
       ),
     run: () => answer("run", (data) => (data.run === undefined || isRun(data.run) ? data.run : unavailable("run is not a valid run"))),
   };
