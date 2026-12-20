@@ -1,6 +1,6 @@
-import { type FindingRow, type FindingsState, type FindingsView, filterFindings, ruleUrl, severities, sortFindings } from "@lydite/sdk";
+import { type Crash, type FindingRow, type FindingsState, type FindingsView, filterFindings, ruleUrl, severities, sortFindings } from "@lydite/sdk";
 import { Badge, Button, DataTable, type DataTableColumn, Typography } from "@vipengele/react-ui";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { SeverityPill } from "./SeverityPill.tsx";
 
 export type FindingsListProps = {
@@ -67,6 +67,8 @@ function columns(selected: string | undefined, onSelect: (fingerprint: string) =
   return all.map((c) => ({ ...c, sortable: false }));
 }
 
+const crashName = ({ gate, component }: Crash) => (component === undefined || component === "" ? gate : `${gate}(${component})`);
+
 function Notice({ role, children }: { role: "status" | "alert"; children: ReactNode }) {
   return (
     <div role={role} style={{ ...panel, alignItems: "flex-start" }}>
@@ -95,18 +97,30 @@ function Counts({ view }: { view: FindingsView }) {
 // the base branch's open findings, and an incomplete one warns that "new" may
 // be wrong. The widget reads nothing but its props.
 export function FindingsList({ view, state, onSelect, onChange }: FindingsListProps) {
-  const shown = sortFindings(filterFindings(view.findings, state.filters), state.sort);
+  // The filter fields are keyed one by one: the state's filters object is rebuilt on every
+  // fragment change, and the selection does not change what is listed.
+  const { gate, severity, component, firstSeen, search } = state.filters;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the primitive filter fields stand for state.filters.
+  const shown = useMemo(
+    () => sortFindings(filterFindings(view.findings, { gate, severity, component, firstSeen, search }), state.sort),
+    [view.findings, gate, severity, component, firstSeen, search, state.sort],
+  );
   const filtered = Object.keys(state.filters).length > 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--vpg-space-3)" }}>
       {view.source === "snapshot" ? <Notice role="status">This report holds no run, so the list is the base branch's open findings.</Notice> : null}
       {view.incomplete ? <Notice role="alert">The base's open findings are one part of several, so a finding marked "new in this change" may already be open on base in another part.</Notice> : null}
+      {view.crashed.length > 0 ? <Notice role="alert">Crashed, so its findings are not a complete answer: {view.crashed.map(crashName).join(", ")}</Notice> : null}
       <Counts view={view} />
       {view.findings.length === 0 ? (
         <div role="status" data-state="no-findings" style={panel}>
           <Typography variant="h3">No findings</Typography>
           <Typography variant="body-md" color="secondary">
-            {view.source === "snapshot" ? "No findings are open on the base branch." : "This run reports no findings."}
+            {view.source === "snapshot"
+              ? "No findings are open on the base branch."
+              : view.crashed.length > 0
+                ? "This run reports no findings, but a scanner crashed, so this is not a complete answer."
+                : "This run reports no findings."}
           </Typography>
         </div>
       ) : shown.length === 0 ? (

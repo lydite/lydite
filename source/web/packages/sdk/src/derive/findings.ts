@@ -1,5 +1,5 @@
 import { rate, type Severity } from "../findings/severity.ts";
-import type { Finding, FindingEvent, OpenDocument, OpenFinding } from "../generated/types.ts";
+import type { Crash, Finding, FindingEvent, OpenDocument, OpenFinding } from "../generated/types.ts";
 import type { Run } from "../source/types.ts";
 import type { History, Recorded } from "./index.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -126,6 +126,9 @@ export interface FindingsView {
   incomplete: boolean;
   findings: FindingRow[];
   counts: SeverityCounts;
+  // crashed is every scanner the run's documents report as crashed. A crashed
+  // scanner's findings are not a complete answer; a snapshot view has none.
+  crashed: Crash[];
 }
 
 // SeverityCounts is how many findings sit at each severity.
@@ -182,11 +185,25 @@ export function snapshotRow(f: OpenFinding): FindingRow {
 // fingerprint repeated across the run's documents is listed once, the first
 // kept. With no run in the report the snapshot's findings are listed, each
 // `open`.
-export async function findingsView(run: Run | undefined, snapshot: OpenDocument): Promise<FindingsView> {
+//
+// Hashing is synchronous, so the run's findings are hashed hashBatch at a time
+// with a macrotask yield between batches, which keeps the main thread
+// responsive over a large run. An aborted signal stops the work between
+// batches and rejects with the signal's reason.
+export const hashBatch = 500;
+
+export async function findingsView(
+  run: Run | undefined,
+  snapshot: OpenDocument,
+  signal?: AbortSignal,
+  batch: number = hashBatch,
+): Promise<FindingsView> {
+  signal?.throwIfAborted();
   const incomplete = snapshot.parts > 1;
   const open = snapshot.findings ?? [];
   let rows: FindingRow[];
   let source: FindingsView["source"];
+  const crashed: Crash[] = [];
   if (run?.documents === undefined) {
     source = "snapshot";
     rows = open.map((f) => row(f, f.fingerprint, "open"));
@@ -195,8 +212,15 @@ export async function findingsView(run: Run | undefined, snapshot: OpenDocument)
     const base = new Set(open.map((f) => f.fingerprint));
     const seen = new Set<string>();
     rows = [];
+    let hashed = 0;
     for (const doc of run.documents) {
+      crashed.push(...(doc.crashed ?? []));
       for (const f of doc.findings ?? []) {
+        if (hashed > 0 && hashed % batch === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          signal?.throwIfAborted();
+        }
+        hashed++;
         const fingerprint = await fingerprintOf(f);
         if (!seen.has(fingerprint)) {
           seen.add(fingerprint);
@@ -205,5 +229,5 @@ export async function findingsView(run: Run | undefined, snapshot: OpenDocument)
       }
     }
   }
-  return { source, incomplete, findings: rows, counts: countBySeverity(rows) };
+  return { source, incomplete, findings: rows, counts: countBySeverity(rows), crashed };
 }

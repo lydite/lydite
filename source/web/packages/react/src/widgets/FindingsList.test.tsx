@@ -18,7 +18,7 @@ beforeAll(() => {
 });
 
 const row = (extra: Partial<FindingRow>): FindingRow => ({ fingerprint: "f1", gate: "gosec", path: "a.go", severity: "high", firstSeen: "new", ...extra });
-const viewOf = (findings: FindingRow[], extra: Partial<FindingsView> = {}): FindingsView => ({ source: "run", incomplete: false, findings, counts: countBySeverity(findings), ...extra });
+const viewOf = (findings: FindingRow[], extra: Partial<FindingsView> = {}): FindingsView => ({ source: "run", incomplete: false, findings, counts: countBySeverity(findings), crashed: [], ...extra });
 const plain: FindingsState = { filters: {}, sort: "severity" };
 const show = (view: FindingsView, state: FindingsState = plain) => {
   const onSelect = vi.fn();
@@ -34,6 +34,17 @@ describe("FindingsList", () => {
     expect(screen.getByText("cli")).toBeTruthy();
     expect(screen.getByText("new in this change")).toBeTruthy();
     expect(screen.getByText("already open on base")).toBeTruthy();
+  });
+
+  it("says a crashed scanner makes the list incomplete, with and without findings", () => {
+    const crashed = [{ gate: "gosec", component: "api" }, { gate: "semgrep" }];
+    show(viewOf([], { crashed }));
+    expect(screen.getByRole("alert").textContent).toContain("Crashed, so its findings are not a complete answer: gosec(api), semgrep");
+    expect(screen.getByText("This run reports no findings, but a scanner crashed, so this is not a complete answer.")).toBeTruthy();
+    cleanup();
+    show(viewOf([]));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("This run reports no findings.")).toBeTruthy();
   });
 
   it("summarises the counts by severity with labels", () => {

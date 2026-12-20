@@ -1,6 +1,6 @@
 import { type FindingRow, type FindingsFilters as Filters, type FindingsSort, type FindingsState, type FirstSeen, type Severity, severities } from "@lydite/sdk";
 import { Dropdown, SegmentedControl, TextField } from "@vipengele/react-ui";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useMemo } from "react";
 
 export type FindingsFiltersProps = {
   // rows are the view's findings; each dropdown offers the values they hold.
@@ -23,6 +23,9 @@ const seen: { value: FirstSeen; label: string }[] = [
 ];
 
 const distinct = (values: (string | undefined)[]) => [...new Set(values.filter((v): v is string => v !== undefined && v !== ""))].sort();
+
+const plain = (values: string[]) => values.map((v) => ({ value: v, label: v }));
+const levels: (Severity | "unrated")[] = [...severities, "unrated"];
 
 // without drops one filter, which leaves that dimension unfiltered.
 function without(filters: Filters, key: keyof Filters): Filters {
@@ -54,14 +57,17 @@ function Choice({ label, value, options, onPick }: { label: string; value: strin
 export function FindingsFilters({ rows, state, onChange }: FindingsFiltersProps) {
   const { filters } = state;
   const set = (key: keyof Filters, value: string | undefined) => onChange({ ...state, filters: value === undefined || value === "" ? without(filters, key) : { ...filters, [key]: value } });
-  const plain = (values: string[]) => values.map((v) => ({ value: v, label: v }));
-  const levels: (Severity | "unrated")[] = [...severities, "unrated"];
-  const present = new Set(rows.map((r) => r.severity));
+  const gates = useMemo(() => plain(distinct(rows.map((r) => r.gate))), [rows]);
+  const components = useMemo(() => plain(distinct(rows.map((r) => r.component))), [rows]);
+  const severityOptions = useMemo(() => {
+    const present = new Set(rows.map((r) => r.severity));
+    return plain(levels.filter((l) => present.has(l)));
+  }, [rows]);
   return (
     <div role="group" aria-label="Filter findings" style={bar}>
-      <Choice label="Gate" value={filters.gate} options={plain(distinct(rows.map((r) => r.gate)))} onPick={(v) => set("gate", v)} />
-      <Choice label="Severity" value={filters.severity} options={plain(levels.filter((l) => present.has(l)))} onPick={(v) => set("severity", v)} />
-      <Choice label="Component" value={filters.component} options={plain(distinct(rows.map((r) => r.component)))} onPick={(v) => set("component", v)} />
+      <Choice label="Gate" value={filters.gate} options={gates} onPick={(v) => set("gate", v)} />
+      <Choice label="Severity" value={filters.severity} options={severityOptions} onPick={(v) => set("severity", v)} />
+      <Choice label="Component" value={filters.component} options={components} onPick={(v) => set("component", v)} />
       <Choice label="First seen" value={filters.firstSeen} options={seen} onPick={(v) => set("firstSeen", v)} />
       <TextField aria-label="Search path or rule" placeholder="Search path or rule…" clearable value={filters.search ?? ""} onChange={(e) => set("search", e.target.value)} />
       <SegmentedControl aria-label="Sort by" options={sorts} value={state.sort} onChange={(sort) => onChange({ ...state, sort: sort as FindingsSort })} />

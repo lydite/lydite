@@ -42,6 +42,7 @@ function useFindingsView(run: Read<Run>, open: Read<OpenDocument>): ViewRead {
     const noRun = run.status === "failed" && run.failure.kind === "no-history";
     const noBase = open.status === "failed" && open.failure.kind === "no-history";
     let live = true;
+    const abort = new AbortController();
     const settle = (read: ViewRead) => live && setView({ run, open, read });
     if (run.status === "failed" && !noRun) {
       settle({ status: "failed", failure: run.failure });
@@ -51,13 +52,14 @@ function useFindingsView(run: Read<Run>, open: Read<OpenDocument>): ViewRead {
       settle({ status: "failed", failure: { kind: "no-history" } });
     } else {
       const snapshot = open.status === "ready" ? open.data : { branch: "", commit: "", at: "", part: 1, parts: 1, findings: [] };
-      findingsView(run.status === "ready" ? run.data : undefined, snapshot).then(
+      findingsView(run.status === "ready" ? run.data : undefined, snapshot, abort.signal).then(
         (v) => settle({ status: "ready", view: v }),
         (err: unknown) => settle({ status: "failed", failure: { kind: "unavailable", detail: String(err) } }),
       );
     }
     return () => {
       live = false;
+      abort.abort();
     };
   }, [run, open]);
   return view !== null && view.run === run && view.open === open ? view.read : { status: "loading" };
@@ -132,6 +134,8 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
     const inSnapshot = inRun === undefined && read.status !== "loading" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
     const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
     const fromSnapshot = row !== undefined && (inSnapshot !== undefined || (read.status === "ready" && read.view.source === "snapshot"));
+    // The PR head wins when the report carries one; outside a pull_request run it is empty and the run's own checked-out commit stands in.
+    const runHead = head || (run.status === "ready" ? run.data.commit : undefined);
     const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
     if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
@@ -150,7 +154,7 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
           source={absent ? "absent" : inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
           history={history}
           repository={repository}
-          head={fromSnapshot && open.status === "ready" ? open.data.commit : head}
+          head={fromSnapshot && open.status === "ready" ? open.data.commit : runHead}
           onClose={close}
         />
       );

@@ -159,6 +159,22 @@ it("selecting a row opens its panel and writes the fragment", async () => {
   expect(window.location.hash).toMatch(/^#\/findings\?.*sel=v1%3A/);
 });
 
+it("links a run finding at the run's commit when the report carries no head, and at the head when it does", async () => {
+  window.location.hash = "#/findings";
+  const first = async (inline: { head?: string }) => {
+    const view = render(<App source={findingsSource} inline={{ at: asOf, repository: "o/r", ...inline }} />);
+    const [pick] = await screen.findAllByRole("button", { name: /Show details: G204/ });
+    fireEvent.click(pick as HTMLElement);
+    const panel = await screen.findByRole("region", { name: "Finding details" });
+    const href = within(panel).getByRole("link", { name: /a\.go/ }).getAttribute("href");
+    view.unmount();
+    window.location.hash = "#/findings";
+    return href;
+  };
+  expect(await first({})).toContain("blob/9f3c2e1abcdef/");
+  expect(await first({ head: "feedface00" })).toContain("blob/feedface00/");
+});
+
 it("restores the filters a fragment names", async () => {
   window.location.hash = "#/findings?severity=low";
   render(<App source={findingsSource} inline={{ at: asOf }} />);

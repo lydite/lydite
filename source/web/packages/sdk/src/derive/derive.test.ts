@@ -257,6 +257,34 @@ describe("findingsView", () => {
     expect(view.incomplete).toBe(false);
   });
 
+  it("collects the crashed scanners of every document", async () => {
+    const view = await findingsView(
+      { documents: [{ crashed: [{ gate: "gosec", component: "api" }] }, {}, { crashed: [{ gate: "semgrep" }] }] } as never,
+      snapshot([]),
+    );
+    expect(view.crashed).toEqual([{ gate: "gosec", component: "api" }, { gate: "semgrep" }]);
+    expect((await findingsView(undefined, snapshot([]))).crashed).toEqual([]);
+  });
+
+  it("hashes across a batch boundary to the same rows as one batch", async () => {
+    const run = { documents: [{ findings: Array.from({ length: 7 }, (_, i) => fnd({ site: `s${i}` })) }] } as never;
+    const whole = await findingsView(run, snapshot([]), undefined, 1000);
+    const batched = await findingsView(run, snapshot([]), undefined, 3);
+    expect(batched).toEqual(whole);
+    expect(batched.findings).toHaveLength(7);
+  });
+
+  it("rejects with the abort reason when the signal fires", async () => {
+    const run = { documents: [{ findings: Array.from({ length: 7 }, (_, i) => fnd({ site: `s${i}` })) }] } as never;
+    const early = new AbortController();
+    early.abort(new Error("stop"));
+    await expect(findingsView(run, snapshot([]), early.signal)).rejects.toThrow("stop");
+    const mid = new AbortController();
+    const pending = findingsView(run, snapshot([]), mid.signal, 3);
+    mid.abort(new Error("mid"));
+    await expect(pending).rejects.toThrow("mid");
+  });
+
   it("lists a finding repeated across documents once", async () => {
     const f = fnd({});
     const view = await findingsView({ documents: [{ findings: [f] }, { findings: [f] }, {}] } as never, snapshot([]));
