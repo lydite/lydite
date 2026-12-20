@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.6.0 - 2026-12-19
+## v0.6.0 - 2026-12-20
 
 ### Breaking changes
 
@@ -8,6 +8,7 @@
 
 ### Features
 
+- **contract:** carry the run's crap functions, repository and head to the report (#535) (8286957)
 - **report:** add lydite report writing the Report with its data inlined (#519) (e936124)
 - **referral:** measure every ecosystem's dependency bump so a routine one clears (#513) (58c5c06)
 - **ledger:** derive breaks, open findings and run-against-base on the read side (#471) (b74c5c0)
@@ -21,6 +22,8 @@
 
 ### Other changes
 
+- **release:** source/cli@v0.6.0 (#534) (5d3b8b6)
+- **deps:** update cargo-llvm-cov requirement from =0.9.2 to =0.9.4 in /source/cli/internal/runner/cargo-llvm-cov-pin (#496) (adea5d4)
 - **deps:** bump golang.org/x/tools from 0.53.0 to 0.54.0 in /source/cli (#526) (6171711)
 - **deps:** bump semgrep from 1.188.0 to 1.189.0 in /source/cli/internal/semgrep (#528) (14492ec)
 - **release:** source/cli@v0.5.1 (#531) (78ca5bf)
