@@ -28,7 +28,7 @@ export function App({ source, inline }: AppProps) {
                   <Stack gap="space-5">
                     <ThisRun />
                     <OverviewTiles comparison={comparison} />
-                    <LedgerState>
+                    <LedgerState repository={repository}>
                       {(h) => (
                         <>
                           <OverviewCharts history={h} />

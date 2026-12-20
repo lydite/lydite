@@ -119,6 +119,25 @@ describe("LedgerState", () => {
     expect(notice.textContent).toContain(width);
   });
 
+  it.each([
+    ["lydite/lydite", "https://github.com/lydite/lydite/commit/deadbeefcafe"],
+    [undefined, null],
+    ["lydite/../x", null],
+    ["not a repo", null],
+  ])("links a gap's commit only for a well-formed repository (%s)", async (repository, href) => {
+    renderWithSource(<LedgerState repository={repository}>{() => <p />}</LedgerState>, {
+      source: fakeSource({ asOf, data: { ledger: { main: ledger(entry, gap) } } }),
+      branch: "main",
+    });
+    const el = await waitFor(() => {
+      const found = document.querySelector('[data-state="gap"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(el.querySelector("a")?.getAttribute("href") ?? null).toBe(href);
+    expect(el.querySelector("code")?.textContent).toBe("deadbee");
+  });
+
   it("renders only the children for a ledger without a gap", async () => {
     show(fakeSource({ asOf, data: { ledger: { main: ledger(entry) } } }));
     await screen.findByTestId("chart");
