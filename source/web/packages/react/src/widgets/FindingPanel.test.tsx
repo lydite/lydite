@@ -1,0 +1,88 @@
+import type { FindingHistory, FindingRow } from "@lydite/sdk";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FindingPanel, type FindingPanelProps } from "./FindingPanel.tsx";
+
+afterEach(cleanup);
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const row = (extra: Partial<FindingRow> = {}): FindingRow => ({ fingerprint: "f1", gate: "gosec", path: "app/[slug]/a b.go", severity: "high", firstSeen: "new", ...extra });
+const hist = (extra: Partial<FindingHistory> = {}): FindingHistory => ({
+  fingerprint: "f1",
+  gate: "gosec",
+  path: "a.go",
+  open: false,
+  appearances: [{ commit: "aaaaaaa1111", at: "t1" }],
+  resolutions: [{ commit: "bbbbbbb2222", at: "t2" }],
+  ...extra,
+});
+const show = (props: Partial<FindingPanelProps> = {}) => {
+  const onClose = vi.fn();
+  render(<FindingPanel fingerprint="f1" onClose={onClose} {...props} />);
+  return { onClose };
+};
+const pathLink = () => screen.queryByRole("link", { name: /a b\.go/ });
+
+describe("FindingPanel", () => {
+  it("shows the fix, then the tool's detail, then the rule link", () => {
+    show({ row: row({ rule: "G101", fix: "rotate it", detail: ["tool says"], line: 3 }) });
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("rotate it")).toBeLessThan(text.indexOf("tool says"));
+    expect(text.indexOf("tool says")).toBeLessThan(text.lastIndexOf("G101"));
+    const rule = screen.getByRole("link", { name: "G101" });
+    expect(rule.getAttribute("target")).toBe("_blank");
+    expect(rule.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("links the line when positive, the file at line 0 or none, and text without repository and head", () => {
+    const base = "https://github.com/o/r/blob/" + sha + "/app/%5Bslug%5D/a%20b.go";
+    const { unmount } = render(<FindingPanel fingerprint="f1" row={row({ line: 7 })} repository="o/r" head={sha} onClose={() => {}} />);
+    expect(pathLink()?.getAttribute("href")).toBe(`${base}#L7`);
+    expect(pathLink()?.getAttribute("rel")).toBe("noopener noreferrer");
+    unmount();
+    const zero = render(<FindingPanel fingerprint="f1" row={row({ line: 0 })} repository="o/r" head={sha} onClose={() => {}} />);
+    expect(pathLink()?.getAttribute("href")).toBe(base);
+    zero.unmount();
+    show({ row: row({ line: 7 }), repository: "o/r" });
+    expect(pathLink()).toBeNull();
+    expect(screen.getByText("app/[slug]/a b.go:7")).toBeTruthy();
+  });
+
+  it("renders no link for an unsafe repository or head", () => {
+    const a = render(<FindingPanel fingerprint="f1" row={row()} repository="o/r/../x" head={sha} onClose={() => {}} />);
+    expect(pathLink()).toBeNull();
+    a.unmount();
+    show({ row: row(), repository: "o/r", head: "main" });
+    expect(pathLink()).toBeNull();
+  });
+
+  it("opens a fingerprint with only history as resolved with its details", () => {
+    show({ history: [hist({ rule: "G101", component: "cli" })] });
+    expect(screen.getByText("resolved")).toBeTruthy();
+    expect(screen.getByText("cli")).toBeTruthy();
+    expect(screen.getByText(/bbbbbbb \(t2\)/)).toBeTruthy();
+    expect(screen.getByText(/message and severity are not recorded/)).toBeTruthy();
+  });
+
+  it("says a fingerprint found nowhere is found nowhere", () => {
+    show();
+    expect(screen.getByText("Finding not found")).toBeTruthy();
+  });
+
+  it("says the tool's detail is not recorded for a snapshot row", () => {
+    show({ row: row(), source: "snapshot" });
+    expect(screen.getByText(/detail is not recorded/)).toBeTruthy();
+  });
+
+  it("shows the earlier resolution of a reappeared finding and how long it has been open", () => {
+    show({ row: row({ line: 1, fix: "x" }), history: [hist({ open: true, openFor: 2, appearances: [{ commit: "aaaaaaa1111", at: "t1" }, { commit: "ccccccc3333", at: "t3" }] })] });
+    expect(screen.getByText(/bbbbbbb \(t2\)/)).toBeTruthy();
+    expect(screen.getByText("2 records")).toBeTruthy();
+  });
+
+  it("reports close", () => {
+    const { onClose } = show({ row: row({ line: 1 }) });
+    fireEvent.click(screen.getByRole("button", { name: "Close finding details" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
