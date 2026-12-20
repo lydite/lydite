@@ -30,6 +30,10 @@ const (
 	InputOut = "Out"
 	// InputAt is when the report was taken.
 	InputAt = "At"
+	// InputRepository is the repository the report describes, as owner/name.
+	InputRepository = "Repository"
+	// InputHead is the commit the report was taken at.
+	InputHead = "Head"
 	// InputBundle is the page the data is injected into.
 	InputBundle = "Bundle"
 	// InputReader reads the run's documents.
@@ -53,6 +57,8 @@ type Params struct {
 	Reports     string
 	Out         string
 	At          time.Time
+	Repository  string
+	Head        string
 	Bundle      []byte
 	Reader      reportstages.RunReader
 	Diagnostics io.Writer
@@ -65,6 +71,8 @@ func (p Params) Inputs() flow.Inputs {
 		InputReports:     p.Reports,
 		InputOut:         p.Out,
 		InputAt:          p.At,
+		InputRepository:  p.Repository,
+		InputHead:        p.Head,
 		InputBundle:      p.Bundle,
 		InputReader:      p.Reader,
 		InputDiagnostics: p.Diagnostics,
@@ -92,6 +100,8 @@ func New() (*flow.Flow, error) {
 		With("BaseCommit", flow.FromStage(StageLocate, "BaseCommit")).
 		Stage(StageRender, reportstages.Render).
 		With("At", flow.FromInput(InputAt)).
+		With("Repository", flow.FromInput(InputRepository)).
+		With("Head", flow.FromInput(InputHead)).
 		With("Bundle", flow.FromInput(InputBundle)).
 		With("Commit", flow.FromStage(StageLocate, "Commit")).
 		With("Branch", flow.FromStage(StageLocate, "Branch")).

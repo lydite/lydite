@@ -111,6 +111,27 @@ type ComponentMeasurement struct {
 	// removing one from another fails there and nets to zero over the
 	// repository — so nothing downstream has a comparison to make.
 	CRAP *CRAPEntry `json:"crap,omitempty"`
+	// CRAPFunctions is every function of this component scoring above the
+	// threshold, worst first. It is absent for a component with none above the
+	// gate and for an entry carried from the baseline, so those two stay
+	// distinguishable from a measured component that has some.
+	//
+	// Unbounded by decision: the list is the evaluation the report exists to
+	// show, where a finding row caps the names it prints. A sibling of CRAP
+	// rather than a field of CRAPEntry, because CRAPEntry is what the baseline
+	// stores and compares, and a list of names cannot be compared across trees.
+	CRAPFunctions []CRAPFunction `json:"crap_functions,omitempty"`
+}
+
+// CRAPFunction is one function scoring above the CRAP threshold.
+type CRAPFunction struct {
+	Name       string  `json:"name"`
+	File       string  `json:"file"`
+	Line       int     `json:"line"`
+	Complexity int     `json:"complexity"`
+	Covered    int     `json:"covered"`
+	Total      int     `json:"total"`
+	Score      float64 `json:"score"`
 }
 
 // PatchCount is a component's changed lines, and how many of them its coverage

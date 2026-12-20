@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,8 +15,10 @@ import (
 	"go.vipengele.org/cli/spec"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	reportflow "lydite/lydite/internal/flows/report"
+	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/reportbundle"
 	reportstages "lydite/lydite/internal/stages/report"
 	"lydite/lydite/internal/ui"
@@ -69,11 +73,14 @@ func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions)
 	if err != nil {
 		return err
 	}
+	repository, head := reportSource(ctx, opt.dir)
 	r, err := write.Run(ctx, reportflow.Params{
 		Dir:         opt.dir,
 		Reports:     reports,
 		Out:         out,
 		At:          time.Now().UTC(),
+		Repository:  repository,
+		Head:        head,
 		Bundle:      reportbundle.Bundle(),
 		Reader:      reportRunReader{},
 		Diagnostics: stderr,
@@ -147,4 +154,41 @@ func historyValue(b reportstages.Branch) string {
 	default:
 		return string(b.State)
 	}
+}
+
+// githubRemote captures owner and name from a github.com remote; both are held
+// to the characters GitHub names allow, so a query string or fragment never
+// reaches the page. Enterprise managed-user owners carry an underscore.
+var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|(?:https|ssh)://(?:[^@/?#]+@)?github\.com/)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
+
+// githubSlug is exactly owner/name in GitHub's name characters.
+var githubSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
+
+// reportSource is the GitHub repository, as owner/name, and the pull request
+// head the page names for dir.
+//
+// Under GitHub Actions the repository is GITHUB_REPOSITORY, when
+// GITHUB_SERVER_URL is empty or github.com and the value is exactly owner/name,
+// and the head is the pull request head in the event payload: the checked-out
+// commit on a pull_request run is a synthetic merge commit that exists on no
+// branch. Outside Actions, or when the environment names no usable repository,
+// the repository is dir's origin remote when that is on github.com, and there
+// is no head.
+func reportSource(ctx context.Context, dir string) (repository, head string) {
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		server := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_SERVER_URL")), "/")
+		env := strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY"))
+		if (server == "" || server == defaultServerURL) && githubSlug.MatchString(env) {
+			if ref, err := forge.LoadPullRequestRef(os.Getenv("GITHUB_EVENT_PATH")); err == nil {
+				head = ref.SHA
+			}
+			return env, head
+		}
+	}
+	if r := executil.RunQuiet(ctx, dir, "git", "remote", "get-url", "origin"); r.Ok() {
+		if m := githubRemote.FindStringSubmatch(strings.TrimSpace(r.Output)); m != nil {
+			repository = m[1] + "/" + m[2]
+		}
+	}
+	return repository, ""
 }

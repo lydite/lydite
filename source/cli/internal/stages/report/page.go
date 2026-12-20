@@ -33,6 +33,10 @@ type RenderIn struct {
 	Commit string
 	Branch string
 	Base   string
+	// Repository is owner/name on github.com, and Head the pull request's
+	// head commit; either is empty when unknown.
+	Repository string
+	Head       string
 
 	Documents    []json.RawMessage
 	Measurements json.RawMessage
@@ -55,6 +59,8 @@ type RenderOut struct {
 type inline struct {
 	At         time.Time                        `json:"at"`
 	Branch     string                           `json:"branch,omitempty"`
+	Repository string                           `json:"repository,omitempty"`
+	Head       string                           `json:"head,omitempty"`
 	Run        inlineRun                        `json:"run"`
 	Branches   map[string]contract.InlineBranch `json:"branches,omitempty"`
 	Comparison contract.BaseComparison          `json:"comparison"`
@@ -81,8 +87,10 @@ func Render(_ context.Context, in RenderIn) (RenderOut, error) {
 		base = in.Branch
 	}
 	data := inline{
-		At:     in.At,
-		Branch: base,
+		At:         in.At,
+		Branch:     base,
+		Repository: in.Repository,
+		Head:       in.Head,
 		Run: inlineRun{
 			Commit:       in.Commit,
 			Documents:    in.Documents,
