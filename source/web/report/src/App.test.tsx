@@ -203,10 +203,28 @@ it("opens a fingerprint only the base snapshot holds when the run fails", async 
   });
   const failing = { ...base, run: async () => ({ ok: false, failure: { kind: "unavailable", message: "down" } }) } as unknown as typeof base;
   window.location.hash = "#/findings?sel=v1%3Asnap";
-  render(<App source={failing} inline={{ at: asOf, repository: "o/r" }} />);
+  render(<App source={failing} inline={{ at: asOf, repository: "o/r", head: "feedface00" }} />);
   const panel = await screen.findByRole("region", { name: "Finding details" });
   await waitFor(() => expect(panel.textContent).toContain("base.go"));
+  expect(panel.textContent).toContain("The tool's detail is not recorded for this finding.");
+  expect(within(panel).getByRole("link", { name: /base\.go/ }).getAttribute("href")).toContain("blob/abcdef1234/");
   expect(panel.textContent).not.toContain("not found");
+});
+
+it("links a snapshot row at the snapshot's commit when the report holds no run", async () => {
+  const base = fakeSource({
+    asOf,
+    data: {
+      ...findingsData,
+      findings: { main: { branch: "main", commit: "abcdef1234", at: asOf, part: 1, parts: 1, findings: [{ gate: "gosec", component: "api", path: "base.go", severity: "low", fingerprint: "v1:snap" }] } },
+    } as never,
+  });
+  const noRun = { ...base, run: async () => ({ ok: false, failure: { kind: "no-history" } }) } as unknown as typeof base;
+  window.location.hash = "#/findings?sel=v1%3Asnap";
+  render(<App source={noRun} inline={{ at: asOf, repository: "o/r", head: "feedface00" }} />);
+  const panel = await screen.findByRole("region", { name: "Finding details" });
+  await waitFor(() => expect(panel.textContent).toContain("base.go"));
+  expect(within(panel).getByRole("link", { name: /base\.go/ }).getAttribute("href")).toContain("blob/abcdef1234/");
 });
 
 it("shows the loading state, not the snapshot row, while the run is still loading", async () => {

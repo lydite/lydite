@@ -126,10 +126,12 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
   if (state.selected !== undefined) {
     const inRun = read.status === "ready" ? read.view.findings.find((r) => r.fingerprint === state.selected) : undefined;
     // A finding the run lacks may still be open on base: the snapshot holds it.
+    // A row from the base snapshot links at the snapshot's commit, whatever state the view is in.
     // The lookup waits only while the view is loading, because the run may yet hold the finding;
     // a settled view, ready or failed, falls back to the snapshot.
     const inSnapshot = inRun === undefined && read.status !== "loading" && open.status === "ready" ? open.data.findings?.find((f) => f.fingerprint === state.selected) : undefined;
     const row = inRun ?? (inSnapshot === undefined ? undefined : snapshotRow(inSnapshot));
+    const fromSnapshot = row !== undefined && (inSnapshot !== undefined || (read.status === "ready" && read.view.source === "snapshot"));
     const absent = inRun === undefined && row !== undefined && read.status === "ready" && read.view.source === "run";
     const history = resolved === undefined ? [] : findingHistory(resolved, state.selected);
     if (row === undefined && (read.status === "loading" || ledger.status === "loading")) {
@@ -148,7 +150,7 @@ export function FindingsTab({ repository, head }: FindingsTabProps) {
           source={absent ? "absent" : inRun === undefined && row !== undefined ? "snapshot" : read.status === "ready" ? read.view.source : "run"}
           history={history}
           repository={repository}
-          head={absent && open.status === "ready" ? open.data.commit : head}
+          head={fromSnapshot && open.status === "ready" ? open.data.commit : head}
           onClose={close}
         />
       );
