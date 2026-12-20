@@ -60,17 +60,20 @@ interface ComponentsTabProps {
 // ComponentsTab shows the panel over a ledger that has records. A ledger that
 // failed to read, or holds none, still gets the panel over an empty history,
 // because the run's own tiles and CRAP functions do not come from the ledger;
-// the ledger's notice renders above it.
+// the ledger's notice renders above it. One LedgerState stays mounted at the
+// same position in every state, so a settling ledger never remounts it and
+// reads the ledger again.
 function ComponentsTab({ repository, branch, comparison }: ComponentsTabProps) {
   const ledger = useLedger();
   const panel = (history: History) => <ComponentPanel history={history} {...(comparison === undefined ? {} : { comparison })} />;
-  if (ledger.status === "loading" || (ledger.status === "ready" && ledger.data.records.length > 0)) {
-    return <LedgerState repository={repository}>{panel}</LedgerState>;
-  }
+  const fallback =
+    ledger.status === "failed" || (ledger.status === "ready" && ledger.data.records.length === 0)
+      ? panel(ledger.status === "ready" ? ledger.data : { branch, records: [], skipped: 0 })
+      : null;
   return (
     <Stack gap="space-5">
-      <LedgerState repository={repository}>{() => null}</LedgerState>
-      {panel(ledger.status === "ready" ? ledger.data : { branch, records: [], skipped: 0 })}
+      <LedgerState repository={repository}>{panel}</LedgerState>
+      {fallback}
     </Stack>
   );
 }
