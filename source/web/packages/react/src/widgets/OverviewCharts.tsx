@@ -65,7 +65,7 @@ export function OverviewCharts({ history: h, coverageGate }: OverviewChartsProps
   return (
     <>
       <SkippedNote skipped={h.skipped} />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(22rem, 1fr))", gap: "var(--vpg-space-4)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "var(--vpg-space-4)" }}>
         {charts(h, coverageGate).map(({ id, title, command, select, gate, formatValue }) => (
           <section key={id} aria-label={title} data-chart={id}>
             <Typography variant="h4">{title}</Typography>

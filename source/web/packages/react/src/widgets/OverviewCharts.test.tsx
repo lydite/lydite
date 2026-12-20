@@ -54,6 +54,13 @@ describe("OverviewCharts", () => {
     expect(chart("Coverage: app")).not.toHaveProperty("referenceLines");
   });
 
+  it("caps the chart track minimum at the container width so a narrow viewport does not overflow", async () => {
+    const { container } = show(0);
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    const grid = [...container.querySelectorAll<HTMLElement>("div")].find((d) => d.style.gridTemplateColumns !== "");
+    expect(grid?.style.gridTemplateColumns).toContain("min(100%, 22rem)");
+  });
+
   it("notes ledger lines that would not parse", async () => {
     show(2);
     await waitFor(() => expect(screen.getByRole("note").textContent).toContain("2 ledger lines would not parse and are left out"));
