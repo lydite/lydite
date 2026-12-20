@@ -1,5 +1,5 @@
-import { ComponentPanel, Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, WhatChanged } from "@lydite/react";
-import { type InlineData, type InlineSource, inlineSource } from "@lydite/sdk";
+import { ComponentPanel, Header, LedgerState, LyditeProvider, OverviewCharts, OverviewTiles, ParityBanner, Tabs, ThisRun, useLedger, WhatChanged } from "@lydite/react";
+import { type History, type InlineData, type InlineSource, inlineSource } from "@lydite/sdk";
 import { Stack } from "@vipengele/react-ui";
 import { useMemo } from "react";
 import { FindingsTab } from "./FindingsTab";
@@ -41,12 +41,36 @@ export function App({ source, inline }: AppProps) {
                   </Stack>
                 ),
                 findings: <FindingsTab repository={repository} head={head} baseCommit={comparison?.base_commit} />,
-                components: <LedgerState repository={repository}>{(h) => <ComponentPanel history={h} {...(comparison === undefined ? {} : { comparison })} />}</LedgerState>,
+                components: <ComponentsTab repository={repository} branch={data.branch ?? "main"} comparison={comparison} />,
               }}
             </Tabs>
           </Stack>
         </Stack>
       </LyditeProvider>
     </LyditeRoot>
+  );
+}
+
+interface ComponentsTabProps {
+  repository: string | undefined;
+  branch: string;
+  comparison: InlineData["comparison"];
+}
+
+// ComponentsTab shows the panel over a ledger that has records. A ledger that
+// failed to read, or holds none, still gets the panel over an empty history,
+// because the run's own tiles and CRAP functions do not come from the ledger;
+// the ledger's notice renders above it.
+function ComponentsTab({ repository, branch, comparison }: ComponentsTabProps) {
+  const ledger = useLedger();
+  const panel = (history: History) => <ComponentPanel history={history} {...(comparison === undefined ? {} : { comparison })} />;
+  if (ledger.status === "loading" || (ledger.status === "ready" && ledger.data.records.length > 0)) {
+    return <LedgerState repository={repository}>{panel}</LedgerState>;
+  }
+  return (
+    <Stack gap="space-5">
+      <LedgerState repository={repository}>{() => null}</LedgerState>
+      {panel(ledger.status === "ready" ? ledger.data : { branch, records: [], skipped: 0 })}
+    </Stack>
   );
 }

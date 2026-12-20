@@ -425,3 +425,14 @@ it("opens the Components tab on the history's first component when the fragment 
   render(<App source={fakeSource({ asOf, data: { ledger: { main: componentsLedger } } })} inline={{ at: asOf }} />);
   expect(await screen.findByRole("group", { name: "api figures" })).toBeDefined();
 });
+
+it("renders the run's CRAP functions beside the notice when the ledger holds no records", async () => {
+  window.location.hash = "#/components?c=api";
+  const run = {
+    commit: "r1",
+    measurements: { tree: "t", components: { api: { covered: 6, total: 10, crap: { above: 1, worst: 40 }, crap_functions: [{ name: "tangled", file: "api.go", line: 3, complexity: 9, covered: 1, total: 10, score: 40 }] } } },
+  };
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: history([], "main") }, run } })} inline={{ at: asOf }} />);
+  expect(await screen.findByText("No records for main yet")).toBeDefined();
+  expect(await screen.findByText("tangled")).toBeDefined();
+});
