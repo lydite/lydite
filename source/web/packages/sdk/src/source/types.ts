@@ -1,4 +1,4 @@
-import type { Measurements, Mutants, OpenDocument, Rollup, RunDocument } from "../generated/types.ts";
+import type { Measurements, Mutants, OpenDocument, Rollup, RunDocument, Window as LedgerWindow } from "../generated/types.ts";
 import type { History } from "../derive/index.ts";
 
 // Failure is why a read has no data. Each is an expected answer a widget
@@ -15,7 +15,9 @@ export type Failure =
   | { kind: "rate-limited"; retryAt: string }
   // unavailable: the source could not answer — a network failure, a host
   // outage, data that would not parse — and detail says why, when it can.
-  | { kind: "unavailable"; detail?: string };
+  // malformed is set by the inline source when its own embedded data is not
+  // the shape it reads: no fetch repairs that, only regenerating the report.
+  | { kind: "unavailable"; detail?: string; malformed?: true };
 
 export type FailureKind = Failure["kind"];
 
@@ -33,12 +35,18 @@ export interface Run {
   mutants?: Mutants;
 }
 
+// Ledger is a branch's history with the window the report kept of it. window
+// is absent when the source records no window, which is not a truncation.
+export interface Ledger extends History {
+  window?: LedgerWindow;
+}
+
 // DataSource is what every widget reads through. Every read is asynchronous
 // and answers a Result, because a source backed by a host meets every Failure
 // even where an inlined one meets almost none.
 export interface DataSource {
   // ledger is branch's recorded history, ordered.
-  ledger(branch: string): Promise<Result<History>>;
+  ledger(branch: string): Promise<Result<Ledger>>;
   // projection is branch's daily rollups, oldest first.
   projection(branch: string): Promise<Result<Rollup[]>>;
   // findings is branch's open-findings snapshot.

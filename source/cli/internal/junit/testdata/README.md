@@ -65,3 +65,18 @@ pattern reports a perfectly deterministic test as flaky.
 Both rerun captures also show what vitest does that nextest does not: every test in a named file
 is in the report, and the ones `-t` excluded carry `<skipped/>`. Absence from a vitest rerun means
 the file was not named; a skip means either the test skipped itself or the pattern missed it.
+
+## `gotestsum-suite.xml`, `gotestsum-cached.xml`
+
+gotestsum v1.13.0 over a three-package probe module `example.com/probe`: `a` with one test that
+sleeps 300ms, `b` with one passing and one skipped test, `c` with no test files.
+
+```sh
+gotestsum --format pkgname --junitfile gotestsum-suite.xml -- -count=1 ./...
+gotestsum --format pkgname --junitfile gotestsum-cached.xml -- ./...   # run twice; the second reads the cache
+```
+
+Each package is one `<testsuite>` named by its full import path, whose `time` is the package's
+test binary's own run (`a` records 0.846s against its test's 0.3s). `c` is a suite with `tests="0"`
+and `time="0.000000"`. In the cached run every suite records `time="0.000000"` — a package whose
+result came from the test cache is indistinguishable by its time from one with no tests.

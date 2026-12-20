@@ -730,6 +730,15 @@ each of those even when the run as a whole fails; `*threadsstages.OpenError{Lost
 error}`'s `Error()` reads `"<Lost> located finding(s) reached no surface: <Err>"`. Both implement
 `Unwrap`, so `errors.Is`/`errors.As` still reach the underlying cause.
 
+## The report flow
+
+`reportflow.New` (`internal/flows/report`) declares `lydite report`'s stages in this order:
+`read-run`, `locate`, `read-history`, `render`, `write`, a straight line with no condition on
+another stage's output. `internal/stages/report` (`reportstages`) holds them; the run's
+documents arrive through a `RunReader` the CLI implements, so the stages import no other
+command's document type. Nothing in the flow runs a gate or touches the network, and a missing
+input is a state the render stage carries, so the command exits 0 whenever the page was written.
+
 ## The release flow
 
 `releaseflow.New` (`internal/flows/release`) declares `lydite release check`'s stages in this

@@ -26,6 +26,18 @@ type Evidence struct {
 	// change touches moved by a patch or a minor, and the licence and SCA
 	// rows for every component ran and passed.
 	PatchAndMinor bool
+	// UsesOnly names the files, from the repository root, whose every
+	// changed line lydite measured as a `uses:` reference moving to a
+	// verified patch or minor version (see reviewdecision.ManifestDelta). A
+	// workflow named here does not trip the CI-workflow veto: the change to
+	// it is a version bump of the same actions, which the dependency
+	// comparison has already read, not an edit to what CI runs. It removes
+	// that one disqualification and nothing else — the path still has to be
+	// covered by an exemption for the change to clear.
+	//
+	// nil is what a caller that measured nothing passes, and every workflow
+	// edit is then vetoed.
+	UsesOnly map[string]bool
 }
 
 // Decision is the outcome of evaluating one change against the exemption
@@ -75,7 +87,7 @@ type Decision struct {
 // correct argument from a caller that measured nothing.
 func Decide(ch Change, file File, ev Evidence) Decision {
 	d := Decision{
-		Disqualifications: Disqualifications(ch, file.Disqualifiers),
+		Disqualifications: yieldWorkflowVeto(Disqualifications(ch, file.Disqualifiers), ev.UsesOnly),
 		Bundled:           bundledWithExemptions(ch.Paths),
 	}
 
@@ -111,6 +123,20 @@ func Decide(ch Change, file File, ev Evidence) Decision {
 	}
 	d.Referred = len(d.Disqualifications) > 0
 	return d
+}
+
+// yieldWorkflowVeto drops the CI-workflow veto of every workflow whose change
+// was measured as a `uses:` bump alone, and keeps every other disqualification,
+// that file's own included.
+func yieldWorkflowVeto(dqs []Disqualification, usesOnly map[string]bool) []Disqualification {
+	out := dqs[:0:0]
+	for _, dq := range dqs {
+		if dq.Kind == disqualificationWorkflowEdited && usesOnly[dq.Path] {
+			continue
+		}
+		out = append(out, dq)
+	}
+	return out
 }
 
 // bundledWithExemptions returns the paths a change touches besides the
