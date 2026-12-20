@@ -9,3 +9,6 @@ export { TrendChart, type TrendChartProps } from "./widgets/TrendChart.tsx";
 export { OverviewCharts, type OverviewChartsProps } from "./widgets/OverviewCharts.tsx";
 export { OverviewTiles, type OverviewTilesProps } from "./widgets/OverviewTiles.tsx";
 export { WhatChanged, type WhatChangedProps } from "./widgets/WhatChanged.tsx";
+export { FindingsFilters, type FindingsFiltersProps } from "./widgets/FindingsFilters.tsx";
+export { FindingsList, type FindingsListProps } from "./widgets/FindingsList.tsx";
+export { SeverityPill, type SeverityPillProps } from "./widgets/SeverityPill.tsx";
