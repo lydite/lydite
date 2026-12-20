@@ -1,4 +1,4 @@
-import type { Inline, InlineBranch } from "../generated/types.ts";
+import type { BaseComparison, ComparisonState, Inline, InlineBranch } from "../generated/types.ts";
 import { history, parseInstant } from "../derive/index.ts";
 import type { DataSource, Failure, Result, Run } from "./types.ts";
 
@@ -19,10 +19,28 @@ export type InlineData = Inline;
 // skipped is how many ledger lines would not parse when the report read them.
 export type { InlineBranch };
 
-// InlineSource is a DataSource that also names the branch its data inlines.
-// branch is undefined when the report recorded none or the data was unreadable.
+// InlineSource is a DataSource that also names what its data inlines beside
+// the history: the branch, the base comparison and the repository. Each is
+// undefined when the report recorded none, the data was unreadable, or the
+// recorded value is not the shape it is read as.
 export interface InlineSource extends DataSource {
   readonly branch?: string;
+  readonly comparison?: BaseComparison;
+  readonly repository?: string;
+}
+
+const comparisonStates: readonly ComparisonState[] = ["recorded", "no-record", "unresolved"];
+
+// validComparison answers the recorded base comparison when its state is a
+// known one and its base_commit, when present, is a string.
+function validComparison(value: unknown): BaseComparison | undefined {
+  if (!isObject(value) || !comparisonStates.includes(value.state as ComparisonState)) {
+    return undefined;
+  }
+  if (value.base_commit !== undefined && typeof value.base_commit !== "string") {
+    return undefined;
+  }
+  return value as unknown as BaseComparison;
 }
 
 // ElementHost is the part of a Document the inline source reads, so the
@@ -201,6 +219,8 @@ export function inlineSource(from: InlineData | ElementHost): InlineSource {
   };
   return {
     branch: "data" in parsed && typeof parsed.data.branch === "string" ? parsed.data.branch : undefined,
+    comparison: "data" in parsed ? validComparison(parsed.data.comparison) : undefined,
+    repository: "data" in parsed && typeof parsed.data.repository === "string" ? parsed.data.repository : undefined,
     ledger: (name) =>
       section("ledger", name, (data) =>
         branch(data, name, (b) => {
