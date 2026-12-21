@@ -15,7 +15,7 @@ export interface TabsProps {
 }
 
 // Tabs lays out the report's three tabs. A tab whose content the caller does
-// not supply shows an empty panel saying so, never a blank one. The selected tab
+// not supply shows a panel saying it has nothing, never a blank one. The selected tab
 // is the URL fragment's (`#/overview`, `#/findings`, `#/components`), overview
 // when it names none.
 export function Tabs({ children = {} }: TabsProps) {
@@ -33,7 +33,7 @@ export function Tabs({ children = {} }: TabsProps) {
         <BaseTabs.Panel key={id} value={id}>
           {children[id] ?? (
             <Typography variant="body-md" color="secondary">
-              The {label} content comes with the next feature.
+              Nothing to show in {label}.
             </Typography>
           )}
         </BaseTabs.Panel>

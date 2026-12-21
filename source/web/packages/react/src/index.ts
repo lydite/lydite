@@ -14,3 +14,6 @@ export { FindingPanel, type FindingPanelProps } from "./widgets/FindingPanel.tsx
 export { FindingsList, type FindingsListProps } from "./widgets/FindingsList.tsx";
 export { SeverityPill, type SeverityPillProps } from "./widgets/SeverityPill.tsx";
 export { ResolvedFindings, type ResolvedFindingsProps } from "./widgets/ResolvedFindings.tsx";
+export { MutantsByOutcome, type MutantsByOutcomeProps } from "./widgets/MutantsByOutcome.tsx";
+export { CrapFunctions, type CrapFunctionsProps } from "./widgets/CrapFunctions.tsx";
+export { ComponentPanel, type ComponentPanelProps } from "./widgets/ComponentPanel.tsx";

@@ -400,3 +400,75 @@ it("says a deep-linked finding may be in the history when the history cannot be 
   expect(panel.textContent).toContain("the history could not be read, so it may be there");
   expect(panel.textContent).not.toContain("Finding not found");
 });
+
+const componentsLedger = history(
+  [
+    {
+      values: [
+        { kind: "entry", at: "2026-01-01T00:00:00Z", commit: "c1", branch: "main", ruleset, components: { api: { coverage: { covered: 5, total: 10 } }, web: { coverage: { covered: 8, total: 10 } } } } as LedgerRecord,
+      ],
+      skipped: 0,
+    },
+  ],
+  "main",
+);
+
+it("renders the Components tab on the component the fragment names", async () => {
+  window.location.hash = "#/components?c=web";
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: componentsLedger } } })} inline={{ at: asOf }} />);
+  expect(screen.getByRole("tab", { name: "Components" }).getAttribute("aria-selected")).toBe("true");
+  expect(await screen.findByRole("group", { name: "web figures" })).toBeDefined();
+});
+
+it("opens the Components tab on the history's first component when the fragment names none", async () => {
+  window.location.hash = "#/components";
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: componentsLedger } } })} inline={{ at: asOf }} />);
+  expect(await screen.findByRole("group", { name: "api figures" })).toBeDefined();
+});
+
+it("renders the run's CRAP functions beside the notice when the ledger holds no records", async () => {
+  window.location.hash = "#/components?c=api";
+  const run = {
+    commit: "r1",
+    measurements: { tree: "t", components: { api: { covered: 6, total: 10, crap: { above: 1, worst: 40 }, crap_functions: [{ name: "tangled", file: "api.go", line: 3, complexity: 9, covered: 1, total: 10, score: 40 }] } } },
+  };
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: history([], "main") }, run } })} inline={{ at: asOf }} />);
+  expect(await screen.findByText("No records for main yet")).toBeDefined();
+  expect(await screen.findByText("tangled")).toBeDefined();
+});
+
+const crapRun = {
+  commit: "r1",
+  measurements: { tree: "t", components: { api: { covered: 6, total: 10, crap: { above: 1, worst: 40 }, crap_functions: [{ name: "tangled", file: "api.go", line: 3, complexity: 9, covered: 1, total: 10, score: 40 }] } } },
+};
+
+it("keeps the Components tab's ledger notice mounted and reads the ledger once per consumer when it settles empty", async () => {
+  window.location.hash = "#/components?c=api";
+  const src = fakeSource({ asOf, data: { ledger: { main: history([], "main") }, run: crapRun } });
+  const ledger = vi.spyOn(src, "ledger");
+  render(<App source={src} inline={{ at: asOf }} />);
+  expect(await screen.findByText("No records for main yet")).toBeDefined();
+  expect(await screen.findByText("tangled")).toBeDefined();
+  expect(screen.queryByText("Reading the history…")).toBeNull();
+  // ParityBanner, ComponentsTab and its one LedgerState each read the ledger once; a remounted LedgerState would make it four.
+  expect(ledger).toHaveBeenCalledTimes(3);
+});
+
+it("renders the run's CRAP functions beside the failure notice when the ledger cannot be read", async () => {
+  window.location.hash = "#/components?c=api";
+  render(<App source={fakeSource({ asOf, failures: { ledger: { kind: "unavailable" } }, data: { run: crapRun } })} inline={{ at: asOf }} />);
+  expect(await screen.findByText("History not available")).toBeDefined();
+  expect(await screen.findByText("tangled")).toBeDefined();
+});
+
+it("reads the Components tab's base figures from the inline comparison's base commit, not the latest entry", async () => {
+  window.location.hash = "#/components?c=api";
+  const at = (day: string, commit: string, covered: number) =>
+    ({ kind: "entry", at: `2026-01-0${day}T00:00:00Z`, commit, branch: "main", ruleset, components: { api: { coverage: { covered, total: 10 } } } }) as LedgerRecord;
+  const ledger = history([{ values: [at("1", "base1", 5), at("2", "latest", 8)], skipped: 0 }], "main");
+  const run = { commit: "r1", measurements: { tree: "t", components: { api: { covered: 9, total: 10 } } } };
+  render(<App source={fakeSource({ asOf, data: { ledger: { main: ledger }, run } })} inline={{ at: asOf, comparison: { state: "recorded", base_commit: "base1" } }} />);
+  const figures = await screen.findByRole("group", { name: "api figures" });
+  await waitFor(() => expect(figures.textContent).toContain("+40 pp"));
+  expect(figures.textContent).not.toContain("+10 pp");
+});

@@ -71,7 +71,7 @@ describe("Tabs", () => {
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Overview", "Findings", "Components"]);
     expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
-    expect(screen.getByRole("tabpanel").textContent).toContain("comes with the next feature");
+    expect(screen.getByRole("tabpanel").textContent).toContain("Nothing to show in Overview");
   });
 
   it("switches panels on selection", async () => {
