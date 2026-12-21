@@ -20,8 +20,10 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
   dependency; the sdk's `derive/` computes what they show). The Findings tab's severity table, rule
   links, filters and their URL-fragment codec live in the sdk's `findings/`, and fingerprints are
   hashed by a synchronous SHA-256 in `derive/` because `crypto.subtle` is absent in an insecure
-  context. The Report's tabs are selected from the
-  URL fragment (`#/<id>`) through `useFragmentTab`. Whether a package is
+  context. The Components tab's per-component derivations (trends, mutation outcomes, CRAP
+  functions) are the sdk's `derive/components.ts`, shown by `ComponentPanel`. The Report's tabs are selected from the
+  URL fragment (`#/<id>`) through `useFragmentTab`, and the Components tab's component from
+  the same fragment (`#/components?c=<name>`). Whether a package is
   published is its own `private` flag: a package that is not `private` is published, and one that
   is stays internal to the workspace. `@lydite/sdk` and `@lydite/react` are not `private`: the
   workspace resolves their source (`main`/`exports` point at `src/`), and `publishConfig` points at
