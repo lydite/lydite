@@ -80,6 +80,7 @@ func ReadRun(_ context.Context, in ReadRunIn) (ReadRunOut, error) {
 		var (
 			doc    json.RawMessage
 			ok     []string
+			found  []string
 			failed []failure
 		)
 		for _, dir := range in.Reports {
@@ -88,15 +89,17 @@ func ReadRun(_ context.Context, in ReadRunIn) (ReadRunOut, error) {
 			case err == nil:
 				doc = d
 				ok = append(ok, dir)
+				found = append(found, dir)
 			case !errors.Is(err, fs.ErrNotExist):
 				failed = append(failed, failure{dir, err})
+				found = append(found, dir)
 			}
 		}
 		for _, f := range failed {
 			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s in %s could not be read, so the report shows it as missing: %v\n", name, f.dir, f.err)
 		}
-		if len(ok) > 1 {
-			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s is in more than one reports directory (%s), so the report shows it as missing\n", name, strings.Join(ok, ", "))
+		if len(found) > 1 {
+			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s is in more than one reports directory (%s), so the report shows it as missing\n", name, strings.Join(found, ", "))
 		}
 		if len(ok) == 1 && len(failed) == 0 {
 			out.Read = append(out.Read, name)
