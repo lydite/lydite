@@ -439,7 +439,13 @@ func counts(rows []ui.Row) string {
 // It repeats the report verdict's precedence over a different collection
 // because that is the same question asked of a whole run: a comment covering a
 // failed suite and a passing scan says failed.
+//
+// A comment with no section measured nothing, so it is incomplete rather than
+// a pass.
 func verdictOf(sections []ui.CommentSection) contract.Verdict {
+	if len(sections) == 0 {
+		return contract.VerdictIncomplete
+	}
 	verdict := contract.VerdictPass
 	for _, s := range sections {
 		switch s.Status {
@@ -477,6 +483,8 @@ func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 		}
 	}
 	switch {
+	case len(sections) == 0:
+		return "no check reported a result to this comment"
 	case len(failed) > 0:
 		return strings.Join(failed, " and ") + " did not pass"
 	case len(referred) > 0:

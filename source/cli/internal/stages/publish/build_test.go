@@ -400,3 +400,26 @@ func TestAnExpectedConcernFromNoDirectoryIsItsOwnSection(t *testing.T) {
 		t.Errorf("the absent concern's section is %#v", got)
 	}
 }
+
+// A comment holding no section measured nothing, so it is neither a pass nor
+// a clean headline.
+func TestACommentWithNoSectionIsIncomplete(t *testing.T) {
+	for name, in := range map[string]BuildIn{
+		"expectation only": {Expect: []string{"report"}},
+		"report URL only":  {ReportURL: "https://example.com/report"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in.ReadLog, in.TailLines = noLog, tailLines
+			out, err := BuildComment(context.Background(), in)
+			if err != nil {
+				t.Fatalf("BuildComment: %v", err)
+			}
+			if out.Comment.Verdict != contract.VerdictIncomplete {
+				t.Errorf("verdict is %q, want %q", out.Comment.Verdict, contract.VerdictIncomplete)
+			}
+			if want := "no check reported a result to this comment"; out.Comment.Headline != want {
+				t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
+			}
+		})
+	}
+}

@@ -731,3 +731,26 @@ func TestPublishWithNoInputsAtAllErrors(t *testing.T) {
 		t.Fatalf("publish with no inputs rendered a comment:\n%s", run.Stdout)
 	}
 }
+
+// A run that carries only the report line measured nothing, and must not
+// render as a success.
+func TestAReportLineAloneRendersIncomplete(t *testing.T) {
+	for name, args := range map[string][]string{
+		"expectation only": {"--expect", "report"},
+		"report URL only":  {"--report-url", "https://example.com/report"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := executeCmd(context.Background(), newPublishCmd(), append([]string{"publish"}, args...)...)
+			if run.Err != nil || run.Code != 0 {
+				t.Fatalf("publish: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+			}
+			if !strings.Contains(run.Stdout, "### ⚪ Incomplete") ||
+				!strings.Contains(run.Stdout, "no check reported a result to this comment") {
+				t.Errorf("comment does not read as incomplete:\n%s", run.Stdout)
+			}
+			if strings.Contains(run.Stdout, "Success") || strings.Contains(run.Stdout, "every check passed") {
+				t.Errorf("comment reads as a pass:\n%s", run.Stdout)
+			}
+		})
+	}
+}

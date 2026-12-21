@@ -125,6 +125,8 @@ func title(v contract.Verdict) string {
 		return "### " + mark(contract.StatusFail) + " Failure"
 	case contract.VerdictRefer:
 		return "### " + mark(contract.StatusRefer) + " Needs attention"
+	case contract.VerdictIncomplete:
+		return "### " + mark(contract.StatusUnmeasured) + " Incomplete"
 	default:
 		return "### " + string(v)
 	}
