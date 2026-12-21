@@ -250,3 +250,15 @@ func TestTheReportLineSitsAboveTheFooterRule(t *testing.T) {
 		t.Errorf("the missing-report line is absent:\n%s", c.Render())
 	}
 }
+
+func TestAReportURLIsPercentEncodedWhereItWouldEndTheLinkDestination(t *testing.T) {
+	c := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: "https://example.test/r)\n# injected <x>"}
+	body := c.Render()
+	want := "[Open the full report](https://example.test/r%29%0A#%20injected%20%3Cx%3E)\n"
+	if !strings.Contains(body, want) {
+		t.Errorf("the destination was not encoded:\n%s", body)
+	}
+	if strings.Contains(body, "# injected") {
+		t.Errorf("the URL started new markup:\n%s", body)
+	}
+}

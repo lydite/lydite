@@ -159,7 +159,7 @@ func (c Comment) Render() string {
 
 	switch {
 	case c.ReportURL != "":
-		fmt.Fprintf(&b, "\n[Open the full report](%s)\n", c.ReportURL)
+		fmt.Fprintf(&b, "\n[Open the full report](%s)\n", linkDestination.Replace(c.ReportURL))
 	case c.ReportMissing:
 		b.WriteString("\nThe full report could not be produced for this run.\n")
 	}
@@ -282,6 +282,14 @@ func cell(s string) string {
 	}
 	return escapeCell(s)
 }
+
+// linkDestination percent-encodes what ends or breaks a Markdown link
+// destination. A parenthesis closes the link early, whitespace and angle
+// brackets end the destination, and a newline lets the rest of the value start
+// new comment markup. An ordinary URL passes through unchanged.
+var linkDestination = strings.NewReplacer(
+	"(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E", "\r", "%0D", "\n", "%0A",
+)
 
 // escapeCell keeps a value from breaking out of its cell.
 //
