@@ -899,7 +899,7 @@ func TestADeclinedMutationDocumentRendersAsADeclinedSection(t *testing.T) {
 	if _, _, err := runMutationCmd(t, "--dir", root, "--declined"); err != nil {
 		t.Fatalf("a declined run failed: %v", err)
 	}
-	comment := buildComment([]string{reportsDir(root)}, "")
+	comment := buildComment([]string{reportsDir(root)}, "", "")
 	if len(comment.Sections) != 1 {
 		t.Fatalf("sections = %+v, want exactly the mutation section", comment.Sections)
 	}

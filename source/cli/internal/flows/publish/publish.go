@@ -30,6 +30,9 @@ const (
 	// InputBase is the commit the change was measured against, for the
 	// footer.
 	InputBase = "Base"
+	// InputReportURL is where the run's full report is published, linked from
+	// the comment when set.
+	InputReportURL = "ReportURL"
 	// InputVersion is lydite's own version, for the footer.
 	InputVersion = "Version"
 	// InputReadDocuments is the reader gather-reports reads every directory
@@ -60,6 +63,7 @@ type Params struct {
 	Dirs          []string
 	Expect        []string
 	Base          string
+	ReportURL     string
 	Version       string
 	ReadDocuments publishstages.ReadDocuments
 	ReadLog       publishstages.ReadLog
@@ -74,6 +78,7 @@ func (p Params) Inputs() flow.Inputs {
 		InputDirs:          p.Dirs,
 		InputExpect:        p.Expect,
 		InputBase:          p.Base,
+		InputReportURL:     p.ReportURL,
 		InputVersion:       p.Version,
 		InputReadDocuments: p.ReadDocuments,
 		InputReadLog:       p.ReadLog,
@@ -100,6 +105,7 @@ func New() (*flow.Flow, error) {
 		With("Gathered", flow.FromStage(StageGatherReports, "Gathered")).
 		With("Expect", flow.FromInput(InputExpect)).
 		With("Base", flow.FromInput(InputBase)).
+		With("ReportURL", flow.FromInput(InputReportURL)).
 		With("Version", flow.FromInput(InputVersion)).
 		With("ReadLog", flow.FromInput(InputReadLog)).
 		With("TailLines", flow.FromInput(InputTailLines)).

@@ -97,6 +97,13 @@ type Comment struct {
 	// now, not what to do about it; the sections carry that.
 	Headline string
 	Sections []CommentSection
+	// ReportURL is where the run's full report is published. The comment
+	// links it on one line above the footer; the line is not a section and
+	// moves neither the verdict, the headline nor a section count.
+	ReportURL string
+	// ReportMissing says the run expected a full report and has no URL for
+	// one. It is ignored when ReportURL is set.
+	ReportMissing bool
 	// Version and Base are the footer. The design's footer also claims
 	// parity with the reader's local run, which nothing can yet establish,
 	// so it is absent rather than asserted.
@@ -148,6 +155,13 @@ func (c Comment) Render() string {
 
 	for _, section := range c.Sections {
 		section.render(&b)
+	}
+
+	switch {
+	case c.ReportURL != "":
+		fmt.Fprintf(&b, "\n[Open the full report](%s)\n", c.ReportURL)
+	case c.ReportMissing:
+		b.WriteString("\nThe full report could not be produced for this run.\n")
 	}
 
 	b.WriteString("\n---\n\n")

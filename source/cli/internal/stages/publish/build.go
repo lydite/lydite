@@ -32,6 +32,10 @@ var concerns = []struct {
 	{"mutation", "mutation"},
 }
 
+// ReportName is the reserved --expect name for the full report. It is not a
+// concern: it asks for the report line, never for a section.
+const ReportName = "report"
+
 // BuildIn is every directory GatherReports read, and what the comment is
 // rendered with.
 type BuildIn struct {
@@ -39,6 +43,8 @@ type BuildIn struct {
 	// Expect names the commands the run was supposed to produce a report
 	// for.
 	Expect []string
+	// ReportURL is where the run's full report is published, when it was.
+	ReportURL string
 	// Base is the commit the change was measured against, for the footer.
 	Base string
 	// Version is lydite's own version, for the footer.
@@ -84,14 +90,27 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 		}
 	}
 
+	// "report" is the name publish handles itself, so it never reaches the
+	// concern mechanism and cannot become a section, a verdict or a headline.
 	expected := map[string]bool{}
+	expectReport := false
 	for _, command := range in.Expect {
-		if command = strings.TrimSpace(command); command != "" {
+		switch command = strings.TrimSpace(command); command {
+		case "":
+		case ReportName:
+			expectReport = true
+		default:
 			expected[command] = true
 		}
 	}
 
-	comment := ui.Comment{Standing: true, Version: in.Version, Base: shortSHA(in.Base)}
+	comment := ui.Comment{
+		Standing:      true,
+		Version:       in.Version,
+		Base:          shortSHA(in.Base),
+		ReportURL:     in.ReportURL,
+		ReportMissing: expectReport,
+	}
 	for _, concern := range concerns {
 		for _, s := range found[concern.command] {
 			comment.Sections = append(comment.Sections, s.render(concern.title, in.ReadLog, in.TailLines))

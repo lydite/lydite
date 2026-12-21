@@ -68,6 +68,7 @@ command lydite publish
   flag --json shorthand="" type=bool default="false" hidden=false
   flag --no-color shorthand="" type=bool default="false" hidden=false
   flag --out shorthand="" type=string default="-" hidden=false
+  flag --report-url shorthand="" type=string default="" hidden=false
   flag --reports shorthand="" type=stringSlice default="[]" hidden=false
 command lydite release
   flag --help shorthand="h" type=bool default="false" hidden=false

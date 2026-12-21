@@ -27,9 +27,10 @@ import (
 func newPublishCmd() *spec.Command {
 	reports := spec.StringSliceFlag("reports", "a "+runner.ReportDir+" directory to read; repeatable")
 	expect := spec.StringSliceFlag("expect",
-		"a command this run expected a report from; repeatable, and unmeasured when none arrived")
+		"a command this run expected a report from; repeatable, and unmeasured when none arrived; `report` expects the full report")
 	out := spec.StringFlag("out", `file to write the comment to ("-" is stdout)`, spec.Default("-"))
 	base := spec.StringFlag("base", "commit the change was measured against, for the footer")
+	reportURL := spec.StringFlag("report-url", "where the full report is published, linked from the comment")
 	return &spec.Command{
 		Name:    "publish",
 		Summary: "Render the standing pull-request comment from one or more report directories",
@@ -39,8 +40,10 @@ func newPublishCmd() *spec.Command {
 			"posted — the markdown goes to --out, and posting it is a separate step.\n\n" +
 			"--expect names the commands this run was supposed to produce a report for. One that\n" +
 			"reaches no --reports directory at all renders as an unmeasured section naming it,\n" +
-			"rather than being absent from the comment.",
-		Flags: []spec.Flag{reports, expect, out, base},
+			"rather than being absent from the comment. The reserved name `report` is not a command:\n" +
+			"with --expect report and no --report-url the comment says the full report could not be\n" +
+			"produced, and with --report-url it links the report.",
+		Flags: []spec.Flag{reports, expect, out, base, reportURL},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			dirs := reports.Get(inv)
 			if len(dirs) == 0 {
@@ -54,6 +57,7 @@ func newPublishCmd() *spec.Command {
 				Dirs:          dirs,
 				Expect:        expect.Get(inv),
 				Base:          base.Get(inv),
+				ReportURL:     reportURL.Get(inv),
 				Version:       version,
 				ReadDocuments: readDocuments,
 				ReadLog:       readLog,
@@ -83,7 +87,7 @@ func publishError(err error) error {
 // directory could not be read — an unreadable directory is a section of the
 // comment, not a failure — so it panics rather than return an empty comment a
 // caller would read as one that rendered nothing.
-func buildComment(dirs []string, base string, expect ...string) ui.Comment {
+func buildComment(dirs []string, base, reportURL string, expect ...string) ui.Comment {
 	render, err := publishflow.New()
 	if err != nil {
 		panic(err)
@@ -92,6 +96,7 @@ func buildComment(dirs []string, base string, expect ...string) ui.Comment {
 		Dirs:          dirs,
 		Expect:        expect,
 		Base:          base,
+		ReportURL:     reportURL,
 		Version:       version,
 		ReadDocuments: readDocuments,
 		ReadLog:       readLog,

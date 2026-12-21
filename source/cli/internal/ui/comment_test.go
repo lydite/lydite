@@ -237,3 +237,16 @@ func TestARowThatWantsAttentionIsMarkedAndEmphasised(t *testing.T) {
 		t.Errorf("the passing row was emphasised too:\n%s", body)
 	}
 }
+
+func TestTheReportLineSitsAboveTheFooterRule(t *testing.T) {
+	c := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: "https://example.test/r"}
+	body := c.Render()
+	if link, rule := strings.Index(body, "[Open the full report](https://example.test/r)"), strings.Index(body, "\n---\n"); link < 0 || link > rule {
+		t.Errorf("the link is absent or below the rule:\n%s", body)
+	}
+
+	c = Comment{Verdict: contract.VerdictPass, ReportMissing: true}
+	if !strings.Contains(c.Render(), "could not be produced") {
+		t.Errorf("the missing-report line is absent:\n%s", c.Render())
+	}
+}
