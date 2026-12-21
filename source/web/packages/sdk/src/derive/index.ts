@@ -132,3 +132,16 @@ export {
   unknownWidth,
 } from "./trend.ts";
 export { type Tile, type Tiles, tiles } from "./tiles.ts";
+export {
+  componentCovered,
+  componentCrapAbove,
+  componentNames,
+  componentTotal,
+  componentTrend,
+  type CrapView,
+  crapView,
+  defaultComponent,
+  type MutationBar,
+  type MutationView,
+  mutationView,
+} from "./components.ts";
