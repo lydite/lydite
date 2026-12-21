@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -72,9 +73,25 @@ type reportOptions struct {
 	color   bool
 }
 
+// cleanDistinct cleans each path and drops repeats, keeping first-seen order,
+// so one directory spelled two ways is read once rather than reported as a
+// document found in two directories.
+func cleanDistinct(paths []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions) error {
 	defaultDir := reportsDir(opt.dir)
-	reports := opt.reports
+	reports := cleanDistinct(opt.reports)
 	if len(reports) == 0 {
 		reports = []string{defaultDir}
 	}

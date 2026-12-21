@@ -414,6 +414,24 @@ func TestReportDocumentInTwoReportsDirectoriesIsMissingAndWarnedOf(t *testing.T)
 	}
 }
 
+func TestReportReadsADirectoryGivenTwiceUnderDifferentSpellingsOnce(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, root, "scan.json", string(scan))
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", root+string(filepath.Separator)+".")
+	if got := strings.Join(read, ","); got != "scan.json" {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
 func TestReportWithoutReportsReadsTheDefaultDirectory(t *testing.T) {
 	read, _, _ := reportRunDocs(t, reportCheckout(t, "m"))
 	if got := strings.Join(read, ","); got != "scan.json" {
