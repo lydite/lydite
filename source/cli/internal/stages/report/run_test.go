@@ -128,3 +128,42 @@ func TestReadRunTreatsADocumentInTwoDirectoriesAsMissingAndNamesBoth(t *testing.
 		t.Errorf("diagnostics = %q, want a warning naming scan.json and both directories", d)
 	}
 }
+
+// brokenDirReader answers dirReader's documents, and reports every document
+// of the directories named in broken as unreadable.
+type brokenDirReader struct {
+	dirReader
+	broken map[string]bool
+}
+
+func (b brokenDirReader) ReadDocument(dir, command string) (json.RawMessage, error) {
+	if b.broken[dir] {
+		return fakeReader{broken: map[string]bool{DocumentName(command): true}}.answer(DocumentName(command))
+	}
+	return b.dirReader.ReadDocument(dir, command)
+}
+
+func TestReadRunNeverPrefersAReadableCopyOverAnUnreadableOne(t *testing.T) {
+	var diagnostics bytes.Buffer
+	out, err := ReadRun(context.Background(), ReadRunIn{
+		Reports: []string{"a", "b"},
+		Reader: brokenDirReader{
+			dirReader: dirReader{"b": {"scan.json": `{"command":"scan"}`}},
+			broken:    map[string]bool{"a": true},
+		},
+		Diagnostics: &diagnostics,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(out.Missing, ","), "scan.json") || strings.Contains(strings.Join(out.Read, ","), "scan.json") {
+		t.Errorf("read = %v, missing = %v, want scan.json missing", out.Read, out.Missing)
+	}
+	d := diagnostics.String()
+	if !strings.Contains(d, "scan.json in a could not be read") || !strings.Contains(d, "not a lydite report") {
+		t.Errorf("diagnostics = %q, want the read error naming directory a", d)
+	}
+	if strings.Contains(d, "more than one reports directory") {
+		t.Errorf("diagnostics = %q, want no duplicate warning", d)
+	}
+}

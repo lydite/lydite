@@ -68,29 +68,37 @@ type ReadRunOut struct {
 // ReadRun reads every document a run can leave, each from whichever directory
 // holds it. None fails the stage: a run that wrote nothing still gets a page
 // saying so. A document in two directories cannot be told apart from a wiring
-// mistake, so it is missing rather than one of the two chosen.
+// mistake, and one that exists in any directory but cannot be read leaves the
+// run's true copy unknown, so either is missing rather than one copy chosen.
 func ReadRun(_ context.Context, in ReadRunIn) (ReadRunOut, error) {
 	var out ReadRunOut
 	read := func(name string, from func(dir string) (json.RawMessage, error)) json.RawMessage {
+		type failure struct {
+			dir string
+			err error
+		}
 		var (
-			doc   json.RawMessage
-			err   error
-			found []string
+			doc    json.RawMessage
+			ok     []string
+			failed []failure
 		)
 		for _, dir := range in.Reports {
-			d, e := from(dir)
-			if e != nil && errors.Is(e, fs.ErrNotExist) {
-				continue
+			d, err := from(dir)
+			switch {
+			case err == nil:
+				doc = d
+				ok = append(ok, dir)
+			case !errors.Is(err, fs.ErrNotExist):
+				failed = append(failed, failure{dir, err})
 			}
-			doc, err = d, e
-			found = append(found, dir)
 		}
-		switch {
-		case len(found) > 1:
-			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s is in more than one reports directory (%s), so the report shows it as missing\n", name, strings.Join(found, ", "))
-		case err != nil:
-			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s could not be read, so the report shows it as missing: %v\n", name, err)
-		case len(found) == 1:
+		for _, f := range failed {
+			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s in %s could not be read, so the report shows it as missing: %v\n", name, f.dir, f.err)
+		}
+		if len(ok) > 1 {
+			_, _ = fmt.Fprintf(in.Diagnostics, "warning: %s is in more than one reports directory (%s), so the report shows it as missing\n", name, strings.Join(ok, ", "))
+		}
+		if len(ok) == 1 && len(failed) == 0 {
 			out.Read = append(out.Read, name)
 			return doc
 		}
