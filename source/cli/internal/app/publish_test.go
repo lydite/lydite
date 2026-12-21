@@ -704,3 +704,30 @@ func TestTheReportURLFlagReachesTheComment(t *testing.T) {
 		t.Fatalf("--report-url did not reach the run:\n%s", run.Stdout)
 	}
 }
+
+// With no report directory at all, what --expect and --report-url name still
+// renders: the report line, and an unmeasured section for an expected command.
+func TestAnExpectationRendersWithNoReportDirectory(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "report")
+	if run.Err != nil {
+		t.Fatalf("publish --expect report with no --reports failed: %v", run.Err)
+	}
+	if !strings.Contains(run.Stdout, "The full report could not be produced for this run.") {
+		t.Errorf("the could-not-be-produced line is missing:\n%s", run.Stdout)
+	}
+
+	run = executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "test")
+	if run.Err != nil {
+		t.Fatalf("publish --expect test with no --reports failed: %v", run.Err)
+	}
+	if !strings.Contains(run.Stdout, "the run expected a `test` report") {
+		t.Errorf("the expected test section is not reported unmeasured:\n%s", run.Stdout)
+	}
+}
+
+func TestPublishWithNoInputsAtAllErrors(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish")
+	if run.Err == nil {
+		t.Fatalf("publish with no inputs rendered a comment:\n%s", run.Stdout)
+	}
+}

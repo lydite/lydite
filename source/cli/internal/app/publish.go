@@ -46,8 +46,8 @@ func newPublishCmd() *spec.Command {
 		Flags: []spec.Flag{reports, expect, out, base, reportURL},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			dirs := reports.Get(inv)
-			if len(dirs) == 0 {
-				return errors.New("no report directories: pass --reports <dir>, once per directory")
+			if len(dirs) == 0 && len(expect.Get(inv)) == 0 && reportURL.Get(inv) == "" {
+				return errors.New("nothing to render: pass --reports <dir>, once per directory, or --expect or --report-url")
 			}
 			render, err := publishflow.New()
 			if err != nil {
