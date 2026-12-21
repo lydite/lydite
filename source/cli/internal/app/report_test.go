@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -425,6 +426,32 @@ func TestReportReadsADirectoryGivenTwiceUnderDifferentSpellingsOnce(t *testing.T
 
 	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", root+string(filepath.Separator)+".")
 	if got := strings.Join(read, ","); got != "scan.json" {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReportReadsADirectoryGivenRelativeAndAbsoluteOnce(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, root, "scan.json", string(scan))
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(cwd, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", rel, "--reports", root)
+	if got := strings.Join(read, ","); got != "scan.json" || slices.Contains(missing, "scan.json") {
 		t.Errorf("read = %s, missing = %v", got, missing)
 	}
 	if stderr != "" {
