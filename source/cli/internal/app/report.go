@@ -20,6 +20,7 @@ import (
 	reportflow "lydite/lydite/internal/flows/report"
 	"lydite/lydite/internal/forge"
 	"lydite/lydite/internal/reportbundle"
+	"lydite/lydite/internal/runner"
 	reportstages "lydite/lydite/internal/stages/report"
 	"lydite/lydite/internal/ui"
 )
@@ -29,6 +30,7 @@ import (
 func newReportCmd() *spec.Command {
 	dir := spec.StringFlag("dir", "root directory whose run and history are reported", spec.Default("."))
 	out := spec.StringFlag("out", "directory the page and report.json are written into (defaults to the reports directory under --dir)")
+	reports := spec.StringSliceFlag("reports", "a "+runner.ReportDir+" directory to read the run's documents from; repeatable (defaults to the reports directory under --dir)")
 	return &spec.Command{
 		Name:    "report",
 		Summary: "Write the run and its history as one self-contained page",
@@ -39,7 +41,9 @@ inlined into it, and report.json describes what it was written from. Both are
 written into the reports directory unless --out names another.
 
 The run is the documents ` + "`scan`, `test`, `review` and `mutation`" + ` already left in
-the reports directory. The history is read from the checkout's own lydite
+the reports directory, or in each --reports directory when those are given; each
+document is taken from whichever of them holds it. A document found in more than
+one is shown as missing, with a warning naming the directories. The history is read from the checkout's own lydite
 branch, for the base branch and the branch checked out. Nothing is run and
 nothing is fetched, so a report needs no network and no credential; a document
 or a history the checkout does not hold is shown as missing rather than empty.
@@ -48,12 +52,13 @@ The history inlined is the newest records that fit ` + fmt.Sprint(reportstages.W
 where that window starts and how many older records it left out.
 
 A report that was written exits 0, whatever it found missing.`,
-		Flags: []spec.Flag{dir, out},
+		Flags: []spec.Flag{dir, out, reports},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			return runReport(ctx, inv.Env.Stdout, inv.Env.Stderr, reportOptions{
-				dir:   dir.Get(inv),
-				out:   out.Get(inv),
-				color: inv.Output.Color(spec.Stdout),
+				dir:     dir.Get(inv),
+				out:     out.Get(inv),
+				reports: reports.Get(inv),
+				color:   inv.Output.Color(spec.Stdout),
 			})
 		},
 	}
@@ -61,14 +66,19 @@ A report that was written exits 0, whatever it found missing.`,
 
 // reportOptions is what runReport was asked for.
 type reportOptions struct {
-	dir   string
-	out   string
-	color bool
+	dir     string
+	out     string
+	reports []string
+	color   bool
 }
 
 func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions) error {
-	reports := reportsDir(opt.dir)
-	out := firstNonEmpty(opt.out, reports)
+	defaultDir := reportsDir(opt.dir)
+	reports := opt.reports
+	if len(reports) == 0 {
+		reports = []string{defaultDir}
+	}
+	out := firstNonEmpty(opt.out, defaultDir)
 	write, err := reportflow.New()
 	if err != nil {
 		return err
@@ -92,7 +102,7 @@ func runReport(ctx context.Context, stdout, stderr io.Writer, opt reportOptions)
 		}
 		return err
 	}
-	if out == reports {
+	if out == defaultDir {
 		ignoreReports(out)
 	}
 	rows, err := reportPageRows(r)

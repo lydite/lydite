@@ -23,7 +23,7 @@ const Name = "report"
 const (
 	// InputDir is the checkout the report describes.
 	InputDir = "Dir"
-	// InputReports is the reports directory the run's documents are read
+	// InputReports is the reports directories the run's documents are read
 	// from.
 	InputReports = "Reports"
 	// InputOut is the directory the page and report.json are written into.
@@ -54,7 +54,7 @@ const (
 // Params is what one report is written with.
 type Params struct {
 	Dir         string
-	Reports     string
+	Reports     []string
 	Out         string
 	At          time.Time
 	Repository  string

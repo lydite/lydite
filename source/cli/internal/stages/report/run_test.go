@@ -42,6 +42,7 @@ func (f fakeReader) ReadMutants(string) (json.RawMessage, error) { return f.answ
 func TestReadRunNamesEveryDocumentReadOrMissing(t *testing.T) {
 	var diagnostics bytes.Buffer
 	out, err := ReadRun(context.Background(), ReadRunIn{
+		Reports: []string{"a"},
 		Reader: fakeReader{
 			docs:   map[string]string{"test.json": `{"command":"test"}`, "scan.json": `{"command":"scan"}`, MeasurementsName: `{"tree":"t"}`},
 			broken: map[string]bool{"review.json": true},
@@ -62,5 +63,68 @@ func TestReadRunNamesEveryDocumentReadOrMissing(t *testing.T) {
 	}
 	if d := diagnostics.String(); !strings.Contains(d, "review.json") || strings.Contains(d, "mutation.json") {
 		t.Errorf("diagnostics = %q, want a warning for the unreadable document only", d)
+	}
+}
+
+// dirReader answers each document from the directories that hold it.
+type dirReader map[string]map[string]string
+
+func (d dirReader) ReadDocument(dir, command string) (json.RawMessage, error) {
+	return fakeReader{docs: d[dir]}.answer(DocumentName(command))
+}
+
+func (d dirReader) ReadMeasurements(dir string) (json.RawMessage, error) {
+	return fakeReader{docs: d[dir]}.answer(MeasurementsName)
+}
+
+func (d dirReader) ReadMutants(dir string) (json.RawMessage, error) {
+	return fakeReader{docs: d[dir]}.answer(MutantsName)
+}
+
+func TestReadRunTakesEachDocumentFromWhicheverDirectoryHoldsIt(t *testing.T) {
+	var diagnostics bytes.Buffer
+	out, err := ReadRun(context.Background(), ReadRunIn{
+		Reports: []string{"a", "b", "c"},
+		Reader: dirReader{
+			"a": {"scan.json": `{"command":"scan"}`},
+			"c": {"test.json": `{"command":"test"}`, MutantsName: `{}`},
+		},
+		Diagnostics: &diagnostics,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(out.Read, ","); got != "scan.json,test.json,mutants.json" {
+		t.Errorf("read = %s", got)
+	}
+	if got := strings.Join(out.Missing, ","); got != "review.json,mutation.json,measurements.json" {
+		t.Errorf("missing = %s", got)
+	}
+	if diagnostics.Len() != 0 {
+		t.Errorf("diagnostics = %q, want none", diagnostics.String())
+	}
+}
+
+func TestReadRunTreatsADocumentInTwoDirectoriesAsMissingAndNamesBoth(t *testing.T) {
+	var diagnostics bytes.Buffer
+	out, err := ReadRun(context.Background(), ReadRunIn{
+		Reports: []string{"a", "b"},
+		Reader: dirReader{
+			"a": {"scan.json": `{"command":"scan"}`, "test.json": `{"command":"test"}`},
+			"b": {"scan.json": `{"command":"scan"}`},
+		},
+		Diagnostics: &diagnostics,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(out.Read, ","); got != "test.json" {
+		t.Errorf("read = %s", got)
+	}
+	if !strings.Contains(strings.Join(out.Missing, ","), "scan.json") {
+		t.Errorf("missing = %v, want scan.json", out.Missing)
+	}
+	if d := diagnostics.String(); !strings.Contains(d, "scan.json") || !strings.Contains(d, "a, b") {
+		t.Errorf("diagnostics = %q, want a warning naming scan.json and both directories", d)
 	}
 }

@@ -351,3 +351,72 @@ func TestReportSourceFallsBackToTheOriginWhenTheEnvironmentIsNotGitHubOwnerName(
 		}
 	}
 }
+
+// reportRunDocs runs `lydite report` over dir with args and returns the names
+// of the documents the page read and the run.
+func reportRunDocs(t *testing.T, dir string, args ...string) (read, missing []string, stderr string) {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "out")
+	args = append([]string{"report", "--dir", dir, "--out", out}, args...)
+	run := executeCmd(context.Background(), newReportCmd(), args...)
+	if run.Code != 0 {
+		t.Fatalf("exit %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, reportstages.ReportName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report contract.Report
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	return report.Documents.Read, report.Documents.Missing, run.Stderr
+}
+
+func TestReportReadsEachDocumentFromTheReportsDirectoryHoldingIt(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := strings.Replace(string(scan), `"command":"scan"`, `"command":"test"`, 1)
+	root := t.TempDir()
+	// The layouts download-artifact produces: a lone artifact straight into the
+	// root, or one subdirectory per artifact, each given as its own directory.
+	write(t, root, "scan.json", string(scan))
+	write(t, root, filepath.Join("lydite-reports-test", "test.json"), test)
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", filepath.Join(root, "lydite-reports-test"))
+	if got := strings.Join(read, ","); got != "scan.json,test.json" {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReportDocumentInTwoReportsDirectoriesIsMissingAndWarnedOf(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := t.TempDir(), t.TempDir()
+	write(t, a, "scan.json", string(scan))
+	write(t, b, "scan.json", string(scan))
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", a, "--reports", b)
+	if len(read) != 0 || !strings.Contains(strings.Join(missing, ","), "scan.json") {
+		t.Errorf("read = %v, missing = %v", read, missing)
+	}
+	if !strings.Contains(stderr, a) || !strings.Contains(stderr, b) {
+		t.Errorf("stderr = %q, want both directories named", stderr)
+	}
+}
+
+func TestReportWithoutReportsReadsTheDefaultDirectory(t *testing.T) {
+	read, _, _ := reportRunDocs(t, reportCheckout(t, "m"))
+	if got := strings.Join(read, ","); got != "scan.json" {
+		t.Errorf("read = %s", got)
+	}
+}
