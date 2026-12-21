@@ -268,3 +268,20 @@ func TestAReportURLIsPercentEncodedWhereItWouldEndTheLinkDestination(t *testing.
 		t.Errorf("the URL started new markup:\n%s", body)
 	}
 }
+
+func TestAReportURLEncodesATabAmpersandAndBackslash(t *testing.T) {
+	cases := map[string]struct{ url, want string }{
+		"tab":       {"https://example.test/r\tx", "https://example.test/r%09x"},
+		"reference": {"https://example.test/r?a=1&copy;=2&b=3", "https://example.test/r?a=1&amp;copy;=2&amp;b=3"},
+		"backslash": {"https://example.test/r\\&x", "https://example.test/r\\\\&amp;x"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: tc.url}.Render()
+			want := "[Open the full report](" + tc.want + ")\n"
+			if !strings.Contains(body, want) {
+				t.Errorf("want %q in:\n%s", want, body)
+			}
+		})
+	}
+}

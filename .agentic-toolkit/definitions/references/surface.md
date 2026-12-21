@@ -70,7 +70,7 @@ verdict, the headline or a section count. The URL is the signal: `publish` never
 failed `lydite report`, a missing file and a failed upload all read as no URL. The
 could-not-be-produced line is the visibility the rule above demands, without a section's verdict
 weight. `--report-url` is operator-set, like `--base`, and is rendered as the link target without
-an allowlist, percent-encoded for the characters that end a link destination.
+an allowlist, encoded for the characters that end or reinterpret a link destination.
 
 **A section is `unmeasured` only when nothing in it was decided.** Promoting on any single
 unmeasured row would mark ordinary runs as ungated: `--affected` reports every unselected

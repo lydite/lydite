@@ -285,12 +285,17 @@ func cell(s string) string {
 	return escapeCell(s)
 }
 
-// linkDestination percent-encodes what ends or breaks a Markdown link
-// destination. A parenthesis closes the link early, whitespace and angle
-// brackets end the destination, and a newline lets the rest of the value start
-// new comment markup. An ordinary URL passes through unchanged.
+// linkDestination encodes what ends or reinterprets a Markdown link
+// destination. A parenthesis closes the link early, whitespace (space and tab)
+// and angle brackets end the destination, and a newline lets the rest of the
+// value start new comment markup. An ampersand becomes &amp; so a query value
+// like &copy; is not decoded as a character reference, and CommonMark reads
+// &amp; back as a literal & so query separators keep their meaning. A
+// backslash is doubled because it escapes the character after it. An ordinary
+// URL passes through unchanged.
 var linkDestination = strings.NewReplacer(
 	"(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E", "\r", "%0D", "\n", "%0A",
+	"\t", "%09", "&", "&amp;", "\\", "\\\\",
 )
 
 // escapeCell keeps a value from breaking out of its cell.
