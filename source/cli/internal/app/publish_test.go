@@ -672,8 +672,8 @@ func TestTheReportLineFollowsTheReportURLAndTheExpectation(t *testing.T) {
 				if strings.Contains(strings.ToLower(body), "full report") {
 					t.Errorf("a comment with no report mentions one:\n%s", body)
 				}
-			} else if strings.Count(body, c.want) != 1 || strings.Index(body, c.want) > strings.Index(body, "\n---\n") {
-				t.Errorf("the report line is missing or below the footer rule:\n%s", body)
+			} else if at := strings.Index(body, c.want); strings.Count(body, c.want) != 1 || at < strings.LastIndex(body, "</details>") || at > strings.Index(body, "\n---\n") {
+				t.Errorf("the report line is missing, above the last section or below the footer rule:\n%s", body)
 			}
 			if got.Verdict != plain.Verdict || got.Headline != plain.Headline || len(got.Sections) != len(plain.Sections) {
 				t.Errorf("the report line moved the verdict, headline or sections: %+v vs %+v", got, plain)

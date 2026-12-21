@@ -239,10 +239,16 @@ func TestARowThatWantsAttentionIsMarkedAndEmphasised(t *testing.T) {
 }
 
 func TestTheReportLineSitsAboveTheFooterRule(t *testing.T) {
-	c := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: "https://example.test/r"}
+	c := Comment{
+		Verdict:   contract.VerdictPass,
+		Version:   "v1",
+		ReportURL: "https://example.test/r",
+		Sections:  []CommentSection{{Status: contract.StatusPass, Title: "test"}},
+	}
 	body := c.Render()
-	if link, rule := strings.Index(body, "[Open the full report](https://example.test/r)"), strings.Index(body, "\n---\n"); link < 0 || link > rule {
-		t.Errorf("the link is absent or below the rule:\n%s", body)
+	link := strings.Index(body, "[Open the full report](https://example.test/r)")
+	if sectionEnd, rule := strings.LastIndex(body, "</details>\n"), strings.Index(body, "\n---\n"); link < 0 || link < sectionEnd || link > rule {
+		t.Errorf("the link is absent, above the last section or below the rule:\n%s", body)
 	}
 
 	c = Comment{Verdict: contract.VerdictPass, ReportMissing: true}
