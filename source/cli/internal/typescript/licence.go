@@ -789,42 +789,12 @@ func readConfinedManifest(root, path string, manifest any) error {
 // names only candidates for it, so one that is not the copy node loads is
 // skipped too, and a copy node loads that no candidate matches is an error.
 func yarnMemberDependencies(ctx context.Context, root, member string, platform yarnPlatform) ([]licence.Dependency, error) {
-	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
-		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
-			return nil, fmt.Errorf("%s is a Plug'n'Play install, which unpacks no package to read a licence from", filepath.Join(root, name))
-		}
-	}
-	content, err := os.ReadFile(filepath.Join(root, yarnLockFile)) // #nosec G304 -- root is the workspace root resolved for a declared component
+	workspace, err := readYarnWorkspace(root, member)
 	if err != nil {
 		return nil, err
 	}
-	if yarnClassic(content) {
-		return nil, fmt.Errorf("%s is in yarn 1's format, which lists no workspace member to scope the dependencies by", yarnLockFile)
-	}
-	// Without this, a member whose every dependency may be absent reads an
-	// uninstalled tree as an empty set.
-	locators, err := yarnInstalledLocators(root)
-	if err != nil {
-		return nil, err
-	}
-	// Resolved because an installed package's directory is, and the lookup
-	// compares the two.
-	if root, err = filepath.EvalSymlinks(root); err != nil {
-		return nil, err
-	}
-	var workspace struct {
-		Resolutions yarnResolutions `json:"resolutions"`
-	}
-	if err := readManifest(root, &workspace); err != nil {
-		return nil, err
-	}
-	var manifest struct {
-		Name string `json:"name"`
-	}
-	if err := readConfinedManifest(root, member, &manifest); err != nil {
-		return nil, err
-	}
-	edges, err := yarnMemberClosure(ctx, content, workspace.Resolutions, platform, manifest.Name, member)
+	root = workspace.root
+	edges, err := yarnMemberClosure(ctx, workspace.lock, workspace.resolutions, platform, workspace.memberName, member)
 	if err != nil {
 		return nil, err
 	}
@@ -861,32 +831,18 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 		}
 		loaded, matched := map[string]string{}, map[string]bool{} // by peer name
 		for _, e := range from[queue[0].locator] {
-			dir, pkg, err := lookupInstalled(root, queue[0].dir, e, locators)
-			if e.Peer && dir != "" {
-				loaded[e.As] = dir
-				if e.To.Locator == "" {
-					continue
-				}
-			}
-			if e.MayBeAbsent && errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
+			dir, pkg, ok, err := followYarnEdge(root, queue[0].dir, e, workspace.locators)
 			if err != nil {
 				return nil, err
 			}
-			if e.To.Workspace != "" {
-				if want := filepath.Join(root, filepath.FromSlash(e.To.Workspace)); dir != want {
-					if e.Peer {
-						continue
-					}
-					return nil, fmt.Errorf("%s: %q depends on the workspace member at %q, and %q loads %q", yarnLockFile, e.From.Locator, want, e.As, dir)
-				}
-				matched[e.As] = true
-				enqueue(dir, e.To.Locator)
+			if e.Peer && dir != "" {
+				loaded[e.As] = dir
+			}
+			if !ok {
 				continue
 			}
 			matched[e.As] = true
-			if enqueue(dir, e.To.Locator) {
+			if enqueue(dir, e.To.Locator) && e.To.Workspace == "" {
 				out = append(out, licence.Dependency{Package: e.As, Version: pkg.Version, Licence: licenceOf(pkg)})
 			}
 		}
@@ -897,6 +853,83 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 		}
 	}
 	return out, nil
+}
+
+// yarnWorkspace is what a member's dependencies are read from.
+type yarnWorkspace struct {
+	// root is the workspace root with its symlinks resolved, because an
+	// installed package's directory is resolved and the lookup compares the two.
+	root        string
+	lock        []byte
+	locators    map[string]string // yarnInstalledLocators' answer for root
+	resolutions yarnResolutions
+	memberName  string
+}
+
+// readYarnWorkspace reads the workspace at root for the member at the
+// slash-separated path member. An install with no node_modules to look a
+// package up in, and a yarn 1 lockfile, are errors.
+func readYarnWorkspace(root, member string) (yarnWorkspace, error) {
+	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			return yarnWorkspace{}, fmt.Errorf("%s is a Plug'n'Play install, which unpacks no package to read a licence from", filepath.Join(root, name))
+		}
+	}
+	lock, err := os.ReadFile(filepath.Join(root, yarnLockFile)) // #nosec G304 -- root is the workspace root resolved for a declared component
+	if err != nil {
+		return yarnWorkspace{}, err
+	}
+	if yarnClassic(lock) {
+		return yarnWorkspace{}, fmt.Errorf("%s is in yarn 1's format, which lists no workspace member to scope the dependencies by", yarnLockFile)
+	}
+	// Without this, a member whose every dependency may be absent reads an
+	// uninstalled tree as an empty set.
+	locators, err := yarnInstalledLocators(root)
+	if err != nil {
+		return yarnWorkspace{}, err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return yarnWorkspace{}, err
+	}
+	var rootManifest struct {
+		Resolutions yarnResolutions `json:"resolutions"`
+	}
+	if err := readManifest(root, &rootManifest); err != nil {
+		return yarnWorkspace{}, err
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if err := readConfinedManifest(root, member, &manifest); err != nil {
+		return yarnWorkspace{}, err
+	}
+	return yarnWorkspace{root: root, lock: lock, locators: locators, resolutions: rootManifest.Resolutions, memberName: manifest.Name}, nil
+}
+
+// followYarnEdge is lookupInstalled's directory and manifest for e, and whether
+// the copy there is e.To. It is not when e.To may be absent and is, and when a
+// Peer edge's candidate is not the copy node loads; the directory is then the
+// copy node loads instead, or empty where the lookup names none. Any other way
+// to miss e.To is an error.
+func followYarnEdge(root, from string, e yarnEdge, locators map[string]string) (string, npmPackage, bool, error) {
+	dir, pkg, err := lookupInstalled(root, from, e, locators)
+	if e.Peer && dir != "" && e.To.Locator == "" {
+		return dir, npmPackage{}, false, nil
+	}
+	if e.MayBeAbsent && errors.Is(err, fs.ErrNotExist) {
+		return dir, npmPackage{}, false, nil
+	}
+	if err != nil {
+		return "", npmPackage{}, false, err
+	}
+	if e.To.Workspace == "" {
+		return dir, pkg, true, nil
+	}
+	want := filepath.Join(root, filepath.FromSlash(e.To.Workspace))
+	if dir != want && !e.Peer {
+		return "", npmPackage{}, false, fmt.Errorf("%s: %q depends on the workspace member at %q, and %q loads %q", yarnLockFile, e.From.Locator, want, e.As, dir)
+	}
+	return dir, pkg, dir == want, nil
 }
 
 // yarnInstalledLocators is the locator of the package yarn's node-modules

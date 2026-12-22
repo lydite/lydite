@@ -817,8 +817,8 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
 
 // A copy installed under a peer's name that no yarn.lock entry matches is an
 // error naming it, whether the entries of that name are at other versions, there
-// are none, the copy at an entry's version is another package, or yarn recorded
-// the copy from no entry.
+// are none, the copy at an entry's version is another package, yarn recorded
+// the copy from no entry, or it stands where a sibling member was linked.
 func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 	const entries = `
 "forked@npm:1.0.0":
@@ -836,6 +836,7 @@ func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 		"at another version beside a tarball entry": {"forked", "forked", "0.9.0", "forked@npm:0.9.0"},
 		"replaced since yarn recorded it":           {"forked", "forked", "0.9.0", "forked@npm:1.0.0"},
 		"at an entry's version and unrecorded":      {"forked", "forked", "1.0.0", ""},
+		"in place of a sibling member's link":       {"@x/lib", "@x/lib", "1.0.0", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := yarnInstall(t)
@@ -845,10 +846,12 @@ func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 				t.Fatal(err)
 			}
 			const dependency = "    react: \"npm:^18.0.0\"\n"
-			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+tc.peer+": \"*\"\n", 1)+entries)
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    \""+tc.peer+"\": \"*\"\n", 1)+entries)
 			if tc.locator != "" {
 				recordInstalled(t, root, tc.locator, "node_modules/"+tc.peer)
 			}
+			// Removed first, so that a sibling's link is replaced and not written through.
+			removeAll(t, filepath.Join(root, "node_modules", filepath.FromSlash(tc.peer)))
 			install(t, root, tc.peer, fmt.Sprintf(`{"name":%q,"version":%q}`, tc.installed, tc.version))
 
 			got, err := yarnMemberLicences(root, "web")
@@ -967,6 +970,12 @@ func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
 		"yarn 1": {func(t *testing.T, root string) {
 			writeFile(t, filepath.Join(root, "yarn.lock"), "# yarn lockfile v1\n")
 		}, "yarn 1's format"},
+		"malformed root manifest": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "package.json"), "{")
+		}, "unexpected end of JSON input"},
+		"member under another name": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "packages", "web", "package.json"), `{"name":"renamed"}`)
+		}, `no entry for workspace member "renamed@workspace:packages/web"`},
 		"plug'n'play": {func(t *testing.T, root string) {
 			writeFile(t, filepath.Join(root, ".pnp.cjs"), "")
 		}, "Plug'n'Play"},
@@ -1180,6 +1189,33 @@ func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
 				t.Errorf("got %q, %v, want %q and an error", dir, err, tc.dir)
 			}
 		})
+	}
+}
+
+func TestYarnMemberDependenciesWithNoLockfileIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "yarn.lock"))
+	got, err := yarnMemberDependencies(t.Context(), root, "packages/web", linuxX64)
+	if !errors.Is(err, fs.ErrNotExist) || got != nil {
+		t.Fatalf("got %v, %v, want fs.ErrNotExist", got, err)
+	}
+}
+
+// Only a missing manifest reads as absent: one that is there and unreadable is
+// some other error.
+func TestReadConfinedManifestTellsAnAbsentManifestFromAnUnreadableOne(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "unreadable", "package.json"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for path, absent := range map[string]bool{"missing": true, "unreadable": false} {
+		var pkg npmPackage
+		if err := readConfinedManifest(root, path, &pkg); err == nil || errors.Is(err, fs.ErrNotExist) != absent {
+			t.Errorf("%s: got %v, want an error with fs.ErrNotExist %t", path, err, absent)
+		}
 	}
 }
 

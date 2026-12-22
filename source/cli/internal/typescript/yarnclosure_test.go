@@ -118,6 +118,42 @@ func TestHostYarnPlatformNamesTheHostOS(t *testing.T) {
 	}
 }
 
+func TestYarnPlatformOfUsesNodesNames(t *testing.T) {
+	for _, tc := range []struct {
+		goos, goarch string
+		want         yarnPlatform
+	}{
+		{"linux", "amd64", linuxX64},
+		{"darwin", "arm64", darwinArm64},
+		{"windows", "386", yarnPlatform{os: "win32", cpu: "ia32"}},
+	} {
+		if got := yarnPlatformOf(tc.goos, tc.goarch); got != tc.want {
+			t.Errorf("%s/%s = %+v, want %+v", tc.goos, tc.goarch, got, tc.want)
+		}
+	}
+}
+
+func TestYarnResolutionsRefuseMalformedJSON(t *testing.T) {
+	for _, data := range []string{``, `{1: "2.0.0"}`, `{"ms": }`} {
+		var r yarnResolutions
+		if err := r.UnmarshalJSON([]byte(data)); err == nil || r != nil {
+			t.Errorf("%q: got %v, %v, want an error and no resolutions", data, r, err)
+		}
+	}
+}
+
+// A binding that does not decode leaves the descriptor as the lockfile has it.
+func TestUnescapeBindingKeepsWhatItCannotDecode(t *testing.T) {
+	for descriptor, want := range map[string]string{
+		"a@file:./a::locator=r%40workspace%3A.": "a@file:./a::locator=r@workspace:.",
+		"a@file:./a::locator=r%ZZ":              "a@file:./a::locator=r%ZZ",
+	} {
+		if got := unescapeBinding(descriptor); got != want {
+			t.Errorf("%q = %q, want %q", descriptor, got, want)
+		}
+	}
+}
+
 func TestYarnRulesOverrideNothingWhereNoRuleMatches(t *testing.T) {
 	rules := yarnResolutions{{"other/ms", "2.1.3"}}.rules()
 	if got, ok := rules.override("is-odd@npm:3.0.1", "ms", "npm:2.0.0"); got != "" || ok {
@@ -251,6 +287,9 @@ func TestYarnMemberClosureRefusesWhatItCannotResolve(t *testing.T) {
 		{"missing member", lock, "@x/gone", `no entry for workspace member "@x/gone@workspace:packages/app"`},
 		{"dependency with no entry", strings.Replace(lock, `is-odd: "npm:^3.0.0"`, `is-odd: "npm:^4.0.0"`, 1), "@x/app", `depends on "is-odd@npm:^4.0.0", which no entry resolves`},
 		{"patch of nothing", strings.Replace(lock, `resolution: "ms@patch:ms@npm`, `resolution: "ms@patch:npm`, 1), "@x/app", "names no package this can unwrap"},
+		{"patch with a malformed escape", strings.Replace(lock, `resolution: "ms@patch:ms@npm%3A2.1.3`, `resolution: "ms@patch:ms@npm%ZZ2.1.3`, 1), "@x/app", "names no package this can unwrap"},
+		{"scanned member resolving to a patch of nothing", strings.Replace(lock, `resolution: "@x/app@workspace:packages/app"`, `resolution: "@x/app@patch:npm"`, 1), "@x/app", `resolution "@x/app@patch:npm" names no package`},
+		{"peer candidate resolving to a patch of nothing", strings.Replace(lock, `resolution: "react@npm:18.3.1"`, `resolution: "react@patch:npm"`, 1), "@x/app", `resolution "react@patch:npm" names no package`},
 		{"unknown format", strings.Replace(lock, "version: 8", "version: 99", 1), "@x/app", `__metadata.version "99"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

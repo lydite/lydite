@@ -52,7 +52,12 @@ type yarnEdge struct {
 type yarnPlatform struct{ os, cpu string }
 
 func hostYarnPlatform() yarnPlatform {
-	p := yarnPlatform{os: runtime.GOOS, cpu: runtime.GOARCH}
+	return yarnPlatformOf(runtime.GOOS, runtime.GOARCH)
+}
+
+// yarnPlatformOf is the platform Go calls goos and goarch.
+func yarnPlatformOf(goos, goarch string) yarnPlatform {
+	p := yarnPlatform{os: goos, cpu: goarch}
 	if p.os == "windows" {
 		p.os = "win32"
 	}
