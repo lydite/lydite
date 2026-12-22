@@ -11,8 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // yarnPackage is one entry of a berry lockfile.
@@ -86,21 +84,6 @@ func (p yarnPlatform) satisfies(conditions string) bool {
 	return true
 }
 
-// yarnClosureEntry is the part of a berry entry the closure walk follows.
-// Its `peerDependencies` are ranges some other package's dependency satisfies,
-// so no entry is keyed by one, and that other package can be the root or a
-// sibling this member never reaches.
-type yarnClosureEntry struct {
-	Version          string            `yaml:"version"`
-	Resolution       string            `yaml:"resolution"`
-	Conditions       string            `yaml:"conditions"`
-	Dependencies     map[string]string `yaml:"dependencies"`
-	DependenciesMeta map[string]struct {
-		Optional bool `yaml:"optional"`
-	} `yaml:"dependenciesMeta"`
-	PeerDependencies map[string]string `yaml:"peerDependencies"`
-}
-
 // yarnMemberClosure is every dependency edge reachable from the workspace
 // member called name at path, which is slash-separated and relative to the
 // lockfile, sorted by the depending package's locator, the name it uses and the
@@ -122,17 +105,12 @@ type yarnClosureEntry struct {
 // rewrites it. A descriptor with no entry is an error, as is a member the
 // lockfile does not list. The platform decides only which edges may be absent.
 func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yarnPlatform, name, path string) ([]yarnEdge, error) {
-	// Read for its refusals: an unknown format, or an entry with no version or
-	// no resolution naming a package.
-	if _, _, _, err := yarnBerryDependencies(content); err != nil {
+	lock, err := yarnBerryEntries(content)
+	if err != nil {
 		return nil, err
 	}
-	var lock map[string]yarnClosureEntry
-	if err := yaml.Unmarshal(content, &lock); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
-	}
-	entries := map[string]yarnClosureEntry{}
-	named := map[string]map[string]yarnClosureEntry{} // by name, then resolution
+	entries := map[string]yarnBerryEntry{}
+	named := map[string]map[string]yarnBerryEntry{} // by name, then resolution
 	var root string
 	for key, e := range lock {
 		if strings.HasSuffix(e.Resolution, "@workspace:.") {
@@ -143,7 +121,7 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yar
 			entries[descriptor] = e
 			name, _, _ := splitDescriptor(descriptor)
 			if named[name] == nil {
-				named[name] = map[string]yarnClosureEntry{}
+				named[name] = map[string]yarnBerryEntry{}
 			}
 			named[name][e.Resolution] = e
 		}
@@ -156,13 +134,13 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yar
 	}
 	var edges []yarnEdge
 	seen := map[string]bool{start.Resolution: true}
-	for queue := []yarnClosureEntry{start}; len(queue) > 0; queue = queue[1:] {
+	for queue := []yarnBerryEntry{start}; len(queue) > 0; queue = queue[1:] {
 		e := queue[0]
 		from, err := e.pkg()
 		if err != nil {
 			return nil, err
 		}
-		add := func(as string, target yarnClosureEntry, mayBeAbsent, peer bool) error {
+		add := func(as string, target yarnBerryEntry, mayBeAbsent, peer bool) error {
 			to, err := target.pkg()
 			if err != nil {
 				return err
@@ -284,19 +262,19 @@ func unescapeBinding(descriptor string) string {
 // yarnDependencyEntry is the entry a dependency resolves to. Its descriptor is
 // an entry's key as written, bound to the package declaring it, or, in the
 // formats that write a registry range bare, behind the `npm:` left out.
-func yarnDependencyEntry(entries map[string]yarnClosureEntry, from, as, rng string) (yarnClosureEntry, bool) {
+func yarnDependencyEntry(entries map[string]yarnBerryEntry, from, as, rng string) (yarnBerryEntry, bool) {
 	descriptor := as + "@" + rng
 	for _, key := range []string{descriptor, descriptor + yarnBinding + from, as + "@npm:" + rng} {
 		if e, ok := entries[key]; ok {
 			return e, true
 		}
 	}
-	return yarnClosureEntry{}, false
+	return yarnBerryEntry{}, false
 }
 
 // pkg is the package the entry resolves to, unwrapping a `patch:` of a
 // `patch:` as deep as berryProvenance does.
-func (e yarnClosureEntry) pkg() (yarnPackage, error) {
+func (e yarnBerryEntry) pkg() (yarnPackage, error) {
 	p := yarnPackage{Locator: e.Resolution, Version: e.Version}
 	locator := e.Resolution
 	for range berryPatchDepth {

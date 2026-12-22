@@ -252,13 +252,23 @@ func yarnClassicToken(s string) (string, string, error) {
 	return "", "", fmt.Errorf("%q opens a quote it never closes", s)
 }
 
-// yarnBerryEntry is the part of one berry entry a comparison reads. The
-// `__metadata` entry decodes into the same shape, its Version being the
-// lockfile format's.
+// yarnBerryEntry is the part of one berry entry a comparison and the closure
+// walk read. The `__metadata` entry decodes into the same shape, its Version
+// being the lockfile format's.
+//
+// PeerDependencies are ranges some other package's dependency satisfies, so no
+// entry is keyed by one, and that other package can be the root or a sibling a
+// member's closure never reaches.
 type yarnBerryEntry struct {
-	Version    string `yaml:"version"`
-	Resolution string `yaml:"resolution"`
-	Checksum   string `yaml:"checksum"`
+	Version          string            `yaml:"version"`
+	Resolution       string            `yaml:"resolution"`
+	Checksum         string            `yaml:"checksum"`
+	Conditions       string            `yaml:"conditions"`
+	Dependencies     map[string]string `yaml:"dependencies"`
+	DependenciesMeta map[string]struct {
+		Optional bool `yaml:"optional"`
+	} `yaml:"dependenciesMeta"`
+	PeerDependencies map[string]string `yaml:"peerDependencies"`
 }
 
 // yarnBerryFormats are the `__metadata.version` values written by yarn 2
@@ -266,6 +276,35 @@ type yarnBerryEntry struct {
 // in the shape read here. Any other value is refused, because a format this
 // does not know may state a package in a shape it would misread.
 var yarnBerryFormats = map[string]bool{"4": true, "5": true, "6": true, "7": true, "8": true, "10": true}
+
+// yarnBerryEntries decodes berry's YAML into its entries by key, without
+// `__metadata`. Content with no `__metadata`, a format outside
+// yarnBerryFormats, an entry with no resolution naming a package, and an entry
+// outside the repository that states no version are errors.
+func yarnBerryEntries(content []byte) (map[string]yarnBerryEntry, error) {
+	var lock map[string]yarnBerryEntry
+	if err := yaml.Unmarshal(content, &lock); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
+	}
+	metadata, ok := lock["__metadata"]
+	if !ok {
+		return nil, fmt.Errorf("%s: neither a yarn 1 lockfile nor a berry lockfile with __metadata", yarnLockFile)
+	}
+	if !yarnBerryFormats[metadata.Version] {
+		return nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8, or 10)", yarnLockFile, metadata.Version)
+	}
+	delete(lock, "__metadata")
+	for key, e := range lock {
+		_, reference, ok := splitDescriptor(e.Resolution)
+		if !ok {
+			return nil, fmt.Errorf("%s: entry %q has no resolution naming a package", yarnLockFile, key)
+		}
+		if e.Version == "" && !strings.HasPrefix(reference, "workspace:") {
+			return nil, fmt.Errorf("%s: entry %q states no version", yarnLockFile, key)
+		}
+	}
+	return lock, nil
+}
 
 // yarnBerryDependencies reads berry's YAML. Each entry's package comes from
 // its `resolution` locator rather than its descriptors, so an `npm:` alias
@@ -279,31 +318,15 @@ var yarnBerryFormats = map[string]bool{"4": true, "5": true, "6": true, "7": tru
 // upgrade that changes the cache key changes every checksum, which reads as
 // every package's origin moving. The provenance is berryProvenance's.
 func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]string, map[[2]string]string, error) {
-	var lock map[string]yarnBerryEntry
-	if err := yaml.Unmarshal(content, &lock); err != nil {
-		return nil, nil, nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
-	}
-	metadata, ok := lock["__metadata"]
-	if !ok {
-		return nil, nil, nil, fmt.Errorf("%s: neither a yarn 1 lockfile nor a berry lockfile with __metadata", yarnLockFile)
-	}
-	if !yarnBerryFormats[metadata.Version] {
-		return nil, nil, nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8, or 10)", yarnLockFile, metadata.Version)
+	lock, err := yarnBerryEntries(content)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	pins := newLockPins()
-	for key, e := range lock {
-		if key == "__metadata" {
-			continue
-		}
-		name, reference, ok := splitDescriptor(e.Resolution)
-		if !ok {
-			return nil, nil, nil, fmt.Errorf("%s: entry %q has no resolution naming a package", yarnLockFile, key)
-		}
+	for _, e := range lock {
+		name, reference, _ := splitDescriptor(e.Resolution)
 		if strings.HasPrefix(reference, "workspace:") {
 			continue
-		}
-		if e.Version == "" {
-			return nil, nil, nil, fmt.Errorf("%s: entry %q states no version", yarnLockFile, key)
 		}
 		origin := e.Resolution
 		if e.Checksum != "" {
