@@ -70,13 +70,15 @@ func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 			}
 		}
 	})
-	t.Run("edges are sorted, once each, and none leads to a member", func(t *testing.T) {
+	t.Run("edges are sorted, once each, members included", func(t *testing.T) {
 		got := edgeLines(edges)
 		want := []string{
 			app + " > @esbuild/darwin-arm64 = @esbuild/darwin-arm64@0.21.5 ?",
+			app + " > @x/lib = @x/lib@0.0.0-use.local",
 			app + " > alias = is-number@7.0.0",
 			app + " > is-extglob = is-extglob@2.1.1 ?",
 			app + " > ms = ms@2.1.3",
+			lib + " > @x/app = @x/app@0.0.0-use.local",
 			lib + " > is-number = is-number@7.0.0",
 			lib + " > is-odd = is-odd@3.0.1",
 			lib + " > use-sync-external-store = use-sync-external-store@1.7.0",

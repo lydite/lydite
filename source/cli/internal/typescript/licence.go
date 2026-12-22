@@ -729,12 +729,15 @@ func readManifest(dir string, manifest any) error {
 // each edge of the closure is looked up in the tree the way node does it, from
 // the directory of the package that depends on it. A package can be installed
 // in several directories, and each sees its own nested copies, so the walk
-// visits directories rather than locators.
+// visits directories rather than locators. A sibling member is looked up the
+// same way and walked through, but is not listed, because it is the
+// repository's own code.
 //
 // Every way the walk can be unable to measure is an error, never a smaller set
 // and never an Unknown: a tree yarn's node-modules linker did not write, a
-// package that is not installed, a manifest that does not parse, and a
-// registry package at a version other than the one yarn.lock resolved. Only a
+// package that is not installed, a manifest that does not parse, a registry
+// package at a version other than the one yarn.lock resolved, and a sibling
+// member's name loading anything but that member's directory. Only a
 // package an install may leave out by design is skipped when it is missing.
 func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence.Dependency, error) {
 	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
@@ -790,7 +793,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 	from := map[string][]yarnEdge{}
 	for _, e := range edges {
 		from[e.From.Locator] = append(from[e.From.Locator], e)
-		if e.From.Workspace != "" {
+		if e.From.Workspace == member {
 			enqueue(filepath.Join(root, filepath.FromSlash(e.From.Workspace)), e.From.Locator)
 		}
 	}
@@ -806,6 +809,13 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 			}
 			if err != nil {
 				return nil, err
+			}
+			if e.To.Workspace != "" {
+				if want := filepath.Join(root, filepath.FromSlash(e.To.Workspace)); dir != want {
+					return nil, fmt.Errorf("%s: %s depends on the workspace member at %s, and %s loads %s", yarnLockFile, e.From.Locator, want, e.As, dir)
+				}
+				enqueue(dir, e.To.Locator)
+				continue
 			}
 			if enqueue(dir, e.To.Locator) {
 				out = append(out, licence.Dependency{Package: e.As, Version: pkg.Version, Licence: licenceOf(pkg)})

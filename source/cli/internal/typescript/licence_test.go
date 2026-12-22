@@ -758,6 +758,27 @@ func TestLicenceSetOnAMalformedOptionalYarnDependencyIsAnError(t *testing.T) {
 	}
 }
 
+// A sibling member is reached through its link in node_modules, so a tree
+// without that link is not the one yarn.lock describes.
+func TestLicenceSetOnAYarnSiblingWithNoLinkIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@x", "lib"))
+	if got, err := yarnMemberLicences(root, "app"); err == nil {
+		t.Fatalf("got %q, want an error", got)
+	}
+}
+
+// A sibling's name loading any directory but the sibling's own is an error.
+func TestLicenceSetOnAYarnSiblingNameLoadingAnotherDirectoryIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@x", "lib"))
+	installVersion(t, root, "@x/lib", "1.0.0")
+	got, err := yarnMemberLicences(root, "app")
+	if err == nil || !strings.Contains(err.Error(), "depends on the workspace member at") {
+		t.Fatalf("got %q, %v, want an error naming the workspace member", got, err)
+	}
+}
+
 // A dependency name that climbs out of node_modules is an error, optional or
 // not, so no manifest outside the workspace root is read.
 func TestLicenceSetOnAYarnDependencyNamedOutsideNodeModulesIsAnError(t *testing.T) {

@@ -60,10 +60,10 @@ type yarnClosureEntry struct {
 // member called name at path, which is slash-separated and relative to the
 // lockfile, sorted by the depending package's locator and the name it uses.
 //
-// A sibling member is walked through rather than reported, because it is the
-// repository's own code: its dependencies appear with it as their From, and no
-// edge leads to it. A member's `devDependencies` are included, because the
-// lockfile merges them into `dependencies`.
+// A sibling member is walked through: an edge leads to it, with a To.Workspace,
+// and its own dependencies appear with it as their From. A member's
+// `devDependencies` are included, because the lockfile merges them into
+// `dependencies`.
 //
 // The lockfile records what a package asked for, not what the root manifest's
 // `resolutions` replaced it with, so each dependency is looked up as resolutions
@@ -117,12 +117,10 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path s
 			if err != nil {
 				return nil, err
 			}
-			if to.Workspace == "" {
-				edges = append(edges, yarnEdge{
-					From: from, As: as, To: to,
-					MayBeAbsent: target.Conditions != "" || e.DependenciesMeta[as].Optional,
-				})
-			}
+			edges = append(edges, yarnEdge{
+				From: from, As: as, To: to,
+				MayBeAbsent: target.Conditions != "" || e.DependenciesMeta[as].Optional,
+			})
 			if !seen[target.Resolution] {
 				seen[target.Resolution] = true
 				queue = append(queue, target)
