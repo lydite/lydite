@@ -400,3 +400,189 @@ func TestAnExpectedConcernFromNoDirectoryIsItsOwnSection(t *testing.T) {
 		t.Errorf("the absent concern's section is %#v", got)
 	}
 }
+
+// A comment holding no section measured nothing, so it is neither a pass nor
+// a clean headline.
+func TestACommentWithNoSectionIsIncomplete(t *testing.T) {
+	for name, in := range map[string]BuildIn{
+		"expectation only": {Expect: []string{"report"}},
+		"report URL only":  {ReportURL: "https://example.com/report"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in.ReadLog, in.TailLines = noLog, tailLines
+			out, err := BuildComment(context.Background(), in)
+			if err != nil {
+				t.Fatalf("BuildComment: %v", err)
+			}
+			if out.Comment.Verdict != contract.VerdictIncomplete {
+				t.Errorf("verdict is %q, want %q", out.Comment.Verdict, contract.VerdictIncomplete)
+			}
+			if want := "no check reported a result to this comment"; out.Comment.Headline != want {
+				t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
+			}
+		})
+	}
+}
+
+func incompleteMutation(rows ...ui.Row) ReportDir {
+	return ReportDir{Dir: "reports-mutation", Documents: []ui.Document{
+		{Command: "mutation", Verdict: contract.VerdictIncomplete, Rows: rows},
+	}}
+}
+
+// A document that reports it did not finish is an incomplete comment even
+// when its rows passed, and a failure or referral elsewhere still outranks it.
+func TestADocumentThatDidNotFinishMakesTheCommentIncomplete(t *testing.T) {
+	stopped := incompleteMutation(
+		ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"},
+		ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(b)", Value: "deadline"},
+	)
+	comment := buildComment(t, stopped)
+	if comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", comment.Verdict)
+	}
+	if !comment.Sections[0].Incomplete {
+		t.Errorf("section is not marked incomplete: %#v", comment.Sections[0])
+	}
+	if want := "mutation did not finish"; comment.Headline != want {
+		t.Errorf("headline is %q, want %q", comment.Headline, want)
+	}
+	body := comment.Render()
+	if !strings.Contains(body, "### ⚪ Incomplete") || strings.Contains(body, "Success") {
+		t.Errorf("badge is not Incomplete:\n%s", body)
+	}
+	for _, want := range []string{"<summary>⚪ <b>mutation</b>", "| ✅ | mutation(a) |"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+
+	pass := ui.Row{Status: contract.StatusPass, Label: "x", Value: "ok"}
+	for status, want := range map[contract.Status]contract.Verdict{
+		contract.StatusFail:  contract.VerdictFail,
+		contract.StatusRefer: contract.VerdictRefer,
+	} {
+		other := reportDirWith("test", ui.Row{Status: status, Label: "y", Value: "v"}, pass)
+		if got := buildComment(t, stopped, other).Verdict; got != want {
+			t.Errorf("with a %s section the verdict is %q, want %q", status, got, want)
+		}
+	}
+	failing := incompleteMutation(ui.Row{Status: contract.StatusFail, Label: "m", Value: "survived"})
+	if got := buildComment(t, failing); got.Verdict != contract.VerdictFail || got.Sections[0].Incomplete {
+		t.Errorf("a failing incomplete document is %q, incomplete %t", got.Verdict, got.Sections[0].Incomplete)
+	}
+}
+
+// An incomplete document whose rows are all unmeasured (no mutant voted before
+// the deadline) still makes the comment incomplete beside a passing section.
+func TestAnAllUnmeasuredIncompleteDocumentMakesTheCommentIncomplete(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(a)", Value: "deadline"})
+	passing := reportDirWith("test", ui.Row{Status: contract.StatusPass, Label: "x", Value: "ok"})
+	comment := buildComment(t, stopped, passing)
+	if comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", comment.Verdict)
+	}
+	for _, s := range comment.Sections {
+		if s.Title == "mutation" && !s.Incomplete {
+			t.Errorf("mutation section is not marked incomplete: %#v", s)
+		}
+	}
+	if want := "mutation did not finish"; comment.Headline != want {
+		t.Errorf("headline is %q, want %q", comment.Headline, want)
+	}
+	if body := comment.Render(); strings.Contains(body, "Success") {
+		t.Errorf("badge is Success:\n%s", body)
+	}
+}
+
+// An unfinished section and an expected concern with no report are both named.
+func TestAnUnfinishedSectionAndAMissingExpectedConcernAreBothNamed(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"})
+	out, err := BuildComment(context.Background(), BuildIn{
+		Gathered: []ReportDir{stopped}, Expect: []string{"test"}, ReadLog: noLog, TailLines: tailLines,
+	})
+	if err != nil {
+		t.Fatalf("BuildComment: %v", err)
+	}
+	if want := "mutation did not finish, and no verdict came from test"; out.Comment.Headline != want {
+		t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
+	}
+}
+
+// A failed or referred section leads the headline and the gaps follow it, so a
+// run that also stopped early or lost a report does not read as only a failure.
+func TestAFailedOrReferredHeadlineStillNamesTheGaps(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"})
+	row := func(status contract.Status) ui.Row { return ui.Row{Status: status, Label: "x", Value: "v"} }
+	for name, tc := range map[string]struct {
+		dirs    []ReportDir
+		expect  []string
+		verdict contract.Verdict
+		want    string
+	}{
+		"failed with both gaps": {
+			dirs:    []ReportDir{reportDirWith("scan", row(contract.StatusFail)), stopped},
+			expect:  []string{"test"},
+			verdict: contract.VerdictFail,
+			want:    "scan did not pass, mutation did not finish, and no verdict came from test",
+		},
+		"failed with a missing concern": {
+			dirs:    []ReportDir{reportDirWith("scan", row(contract.StatusFail))},
+			expect:  []string{"test"},
+			verdict: contract.VerdictFail,
+			want:    "scan did not pass, and no verdict came from test",
+		},
+		"referred with both gaps": {
+			dirs:    []ReportDir{reportDirWith("test", row(contract.StatusRefer)), stopped},
+			expect:  []string{"coverage"},
+			verdict: contract.VerdictRefer,
+			want:    "test needs a human — comment `/lydite clear` to resolve, mutation did not finish, and no verdict came from coverage",
+		},
+		"referred with a missing concern": {
+			dirs:    []ReportDir{reportDirWith("test", row(contract.StatusRefer))},
+			expect:  []string{"coverage"},
+			verdict: contract.VerdictRefer,
+			want:    "test needs a human — comment `/lydite clear` to resolve, and no verdict came from coverage",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := BuildComment(context.Background(), BuildIn{
+				Gathered: tc.dirs, Expect: tc.expect, ReadLog: noLog, TailLines: tailLines,
+			})
+			if err != nil {
+				t.Fatalf("BuildComment: %v", err)
+			}
+			if out.Comment.Verdict != tc.verdict {
+				t.Errorf("verdict is %q, want %q", out.Comment.Verdict, tc.verdict)
+			}
+			if out.Comment.Headline != tc.want {
+				t.Errorf("headline is %q, want %q", out.Comment.Headline, tc.want)
+			}
+		})
+	}
+}
+
+// A comment whose sections are all unmeasured decided nothing and is
+// incomplete; declined is a decision, and a mix keeps its pass.
+func TestACommentOfOnlyUnmeasuredSectionsIsIncomplete(t *testing.T) {
+	out, err := BuildComment(context.Background(), BuildIn{
+		Expect: []string{"test"}, ReadLog: noLog, TailLines: tailLines,
+	})
+	if err != nil {
+		t.Fatalf("BuildComment: %v", err)
+	}
+	if out.Comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", out.Comment.Verdict)
+	}
+	if want := "no verdict came from test"; out.Comment.Headline != want {
+		t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
+	}
+	if body := out.Comment.Render(); !strings.Contains(body, "### ⚪ Incomplete") {
+		t.Errorf("badge is not Incomplete:\n%s", body)
+	}
+
+	declined := buildComment(t, reportDirWith("mutation", ui.Row{Status: contract.StatusDeclined, Label: "m", Value: "declined"}))
+	if declined.Verdict != contract.VerdictPass || !strings.Contains(declined.Render(), "### ✅ Success") {
+		t.Errorf("an all-declined comment is %q, want pass", declined.Verdict)
+	}
+}

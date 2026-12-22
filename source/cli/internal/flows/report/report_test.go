@@ -29,7 +29,7 @@ func (absentReader) ReadMutants(string) (json.RawMessage, error)      { return n
 func params(dir, out string) Params {
 	return Params{
 		Dir:         dir,
-		Reports:     filepath.Join(dir, ".lydite-reports"),
+		Reports:     []string{filepath.Join(dir, ".lydite-reports")},
 		Out:         out,
 		At:          time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
 		Bundle:      []byte(`<html><script type="module"></script></html>`),

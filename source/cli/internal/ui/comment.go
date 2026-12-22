@@ -69,6 +69,10 @@ type CommentSection struct {
 	// never render as one that ran and found nothing.
 	Status contract.Status
 	Title  string
+	// Incomplete says the section's document reported that it did not finish,
+	// so rows that passed are not the whole concern. The section renders as
+	// unmeasured and the comment cannot be a pass.
+	Incomplete bool
 	// Summary is the counts after the title, on the one line that is visible
 	// while the section is shut.
 	Summary string
@@ -97,6 +101,13 @@ type Comment struct {
 	// now, not what to do about it; the sections carry that.
 	Headline string
 	Sections []CommentSection
+	// ReportURL is where the run's full report is published. The comment
+	// links it on one line above the footer; the line is not a section and
+	// moves neither the verdict, the headline nor a section count.
+	ReportURL string
+	// ReportMissing says the run expected a full report and has no URL for
+	// one. It is ignored when ReportURL is set.
+	ReportMissing bool
 	// Version and Base are the footer. The design's footer also claims
 	// parity with the reader's local run, which nothing can yet establish,
 	// so it is absent rather than asserted.
@@ -118,6 +129,8 @@ func title(v contract.Verdict) string {
 		return "### " + mark(contract.StatusFail) + " Failure"
 	case contract.VerdictRefer:
 		return "### " + mark(contract.StatusRefer) + " Needs attention"
+	case contract.VerdictIncomplete:
+		return "### " + mark(contract.StatusUnmeasured) + " Incomplete"
 	default:
 		return "### " + string(v)
 	}
@@ -148,6 +161,13 @@ func (c Comment) Render() string {
 
 	for _, section := range c.Sections {
 		section.render(&b)
+	}
+
+	switch {
+	case c.ReportURL != "":
+		fmt.Fprintf(&b, "\n[Open the full report](%s)\n", linkDestination.Replace(c.ReportURL))
+	case c.ReportMissing:
+		b.WriteString("\nThe full report could not be produced for this run.\n")
 	}
 
 	b.WriteString("\n---\n\n")
@@ -192,7 +212,11 @@ func (s CommentSection) render(b *strings.Builder) {
 	if s.Status == contract.StatusFail || s.Status == contract.StatusRefer {
 		open = " open"
 	}
-	summary := mark(s.Status) + " <b>" + escapeCell(s.Title) + "</b>"
+	glyph := s.Status
+	if s.Incomplete {
+		glyph = contract.StatusUnmeasured
+	}
+	summary := mark(glyph) + " <b>" + escapeCell(s.Title) + "</b>"
 	if s.Summary != "" {
 		summary += " — " + escapeCell(s.Summary)
 	}
@@ -268,6 +292,19 @@ func cell(s string) string {
 	}
 	return escapeCell(s)
 }
+
+// linkDestination encodes what ends or reinterprets a Markdown link
+// destination. A parenthesis closes the link early, whitespace (space and tab)
+// and angle brackets end the destination, and a newline lets the rest of the
+// value start new comment markup. An ampersand becomes &amp; so a query value
+// like &copy; is not decoded as a character reference, and CommonMark reads
+// &amp; back as a literal & so query separators keep their meaning. A
+// backslash is doubled because it escapes the character after it. An ordinary
+// URL passes through unchanged.
+var linkDestination = strings.NewReplacer(
+	"(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E", "\r", "%0D", "\n", "%0A",
+	"\t", "%09", "&", "&amp;", "\\", "\\\\",
+)
 
 // escapeCell keeps a value from breaking out of its cell.
 //

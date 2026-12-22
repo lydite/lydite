@@ -32,6 +32,10 @@ var concerns = []struct {
 	{"mutation", "mutation"},
 }
 
+// ReportName is the reserved --expect name for the full report. It is not a
+// concern: it asks for the report line, never for a section.
+const ReportName = "report"
+
 // BuildIn is every directory GatherReports read, and what the comment is
 // rendered with.
 type BuildIn struct {
@@ -39,6 +43,8 @@ type BuildIn struct {
 	// Expect names the commands the run was supposed to produce a report
 	// for.
 	Expect []string
+	// ReportURL is where the run's full report is published, when it was.
+	ReportURL string
 	// Base is the commit the change was measured against, for the footer.
 	Base string
 	// Version is lydite's own version, for the footer.
@@ -84,14 +90,27 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 		}
 	}
 
+	// "report" is the name publish handles itself, so it never reaches the
+	// concern mechanism and cannot become a section, a verdict or a headline.
 	expected := map[string]bool{}
+	expectReport := false
 	for _, command := range in.Expect {
-		if command = strings.TrimSpace(command); command != "" {
+		switch command = strings.TrimSpace(command); command {
+		case "":
+		case ReportName:
+			expectReport = true
+		default:
 			expected[command] = true
 		}
 	}
 
-	comment := ui.Comment{Standing: true, Version: in.Version, Base: shortSHA(in.Base)}
+	comment := ui.Comment{
+		Standing:      true,
+		Version:       in.Version,
+		Base:          shortSHA(in.Base),
+		ReportURL:     in.ReportURL,
+		ReportMissing: expectReport,
+	}
 	for _, concern := range concerns {
 		for _, s := range found[concern.command] {
 			comment.Sections = append(comment.Sections, s.render(concern.title, in.ReadLog, in.TailLines))
@@ -160,6 +179,14 @@ type section struct {
 // no comment-rendering code of its own.
 func (s section) render(title string, readLog ReadLog, tailLines int) ui.CommentSection {
 	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
+	// A document that says it did not finish (a mutation run stopped by its
+	// deadline) is not a pass however many of its rows passed. A failure or a
+	// referral keeps its own status, which outranks incomplete; a section whose
+	// rows are all unmeasured is incomplete too, since nothing in it decided.
+	if s.doc.Verdict == contract.VerdictIncomplete &&
+		out.Status != contract.StatusFail && out.Status != contract.StatusRefer {
+		out.Incomplete = true
+	}
 	byRow := map[string][]contract.Finding{}
 	for _, f := range s.doc.Findings {
 		byRow[f.Row] = append(byRow[f.Row], f)
@@ -420,17 +447,32 @@ func counts(rows []ui.Row) string {
 // It repeats the report verdict's precedence over a different collection
 // because that is the same question asked of a whole run: a comment covering a
 // failed suite and a passing scan says failed.
+//
+// Short of a failure or a referral, a comment is a pass only when something in
+// it was decided and no section's document reported that it did not finish. A
+// comment whose sections are all unmeasured, the empty list included, measured
+// nothing to pass on, so it is incomplete. Declined counts as decided, a stated
+// choice and not a gap.
 func verdictOf(sections []ui.CommentSection) contract.Verdict {
-	verdict := contract.VerdictPass
+	var decided, unfinished, referred bool
 	for _, s := range sections {
 		switch s.Status {
 		case contract.StatusFail:
 			return contract.VerdictFail
 		case contract.StatusRefer:
-			verdict = contract.VerdictRefer
+			referred = true
+		case contract.StatusPass, contract.StatusDeclined:
+			decided = true
 		}
+		unfinished = unfinished || s.Incomplete
 	}
-	return verdict
+	if referred {
+		return contract.VerdictRefer
+	}
+	if decided && !unfinished {
+		return contract.VerdictPass
+	}
+	return contract.VerdictIncomplete
 }
 
 // headline is the one sentence under the badge.
@@ -440,33 +482,59 @@ func verdictOf(sections []ui.CommentSection) contract.Verdict {
 // section is called out even when nothing failed: a run that gated less than
 // it was asked to must not read as a clean one.
 //
-// A declined section is not collected here at all. "No verdict came from
-// mutation" is the wardnet#957 sentence for a report that never arrived; a
-// concern the repository chose not to run has nothing missing to report, so
-// it falls through to "every check passed" alongside the sections that
-// genuinely did.
+// A declined section is not collected here at all. "No verdict came from"
+// names a concern whose verdict is missing, and a concern the repository chose
+// not to run has nothing missing to report, so it falls through to "every
+// check passed" alongside the sections that did pass.
 func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
-	var failed, referred, unmeasured []string
+	var failed, referred, unmeasured, unfinished []string
 	for _, s := range sections {
+		if s.Incomplete {
+			unfinished = append(unfinished, s.Title)
+		}
 		switch s.Status {
 		case contract.StatusFail:
 			failed = append(failed, s.Title)
 		case contract.StatusRefer:
 			referred = append(referred, s.Title)
 		case contract.StatusUnmeasured:
-			unmeasured = append(unmeasured, s.Title)
+			// An incomplete section is already named as unfinished.
+			if !s.Incomplete {
+				unmeasured = append(unmeasured, s.Title)
+			}
 		}
 	}
+	var gaps []string
+	if len(unfinished) > 0 {
+		gaps = append(gaps, strings.Join(unfinished, " and ")+" did not finish")
+	}
+	if len(unmeasured) > 0 {
+		gaps = append(gaps, "no verdict came from "+strings.Join(unmeasured, " or "))
+	}
 	switch {
+	case len(sections) == 0:
+		return "no check reported a result to this comment"
 	case len(failed) > 0:
-		return strings.Join(failed, " and ") + " did not pass"
+		return joinClauses(append([]string{strings.Join(failed, " and ") + " did not pass"}, gaps...))
 	case len(referred) > 0:
-		return strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"
+		return joinClauses(append([]string{strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"}, gaps...))
+	case len(gaps) > 0 && (len(unfinished) > 0 || verdict != contract.VerdictPass):
+		return joinClauses(gaps)
 	case len(unmeasured) > 0 && verdict == contract.VerdictPass:
 		return "everything that ran passed, but no verdict came from " + strings.Join(unmeasured, " or ")
 	default:
 		return "every check passed"
 	}
+}
+
+// joinClauses reads clauses as one sentence: the last is introduced by ", and "
+// and any before it are comma-separated.
+func joinClauses(clauses []string) string {
+	n := len(clauses)
+	if n < 2 {
+		return strings.Join(clauses, "")
+	}
+	return strings.Join(clauses[:n-1], ", ") + ", and " + clauses[n-1]
 }
 
 func sortedNames(m map[string]bool) []string {

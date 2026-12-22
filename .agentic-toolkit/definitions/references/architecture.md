@@ -736,7 +736,11 @@ error}`'s `Error()` reads `"<Lost> located finding(s) reached no surface: <Err>"
 `read-run`, `locate`, `read-history`, `render`, `write`, a straight line with no condition on
 another stage's output. `internal/stages/report` (`reportstages`) holds them; the run's
 documents arrive through a `RunReader` the CLI implements, so the stages import no other
-command's document type. Nothing in the flow runs a gate or touches the network, and a missing
+command's document type. The documents come from the `--reports` directories (repeatable;
+the default is the reports directory under `--dir`), each document taken from whichever
+directory holds it. A document found in two directories is treated as missing, with a stderr
+warning naming both, and the page is still written with exit 0. Nothing in the flow runs a
+gate or touches the network, and a missing
 input is a state the render stage carries, so the command exits 0 whenever the page was written.
 
 ## The release flow

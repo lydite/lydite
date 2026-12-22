@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -349,5 +350,188 @@ func TestReportSourceFallsBackToTheOriginWhenTheEnvironmentIsNotGitHubOwnerName(
 		if repository, _ := reportSource(context.Background(), reportCheckout(t, "m")); repository != c.repo {
 			t.Errorf("server %q repository %q resolved %q", c.server, c.repo, repository)
 		}
+	}
+}
+
+// reportRunDocs runs `lydite report` over dir with args and returns the names
+// of the documents the page read and the run.
+func reportRunDocs(t *testing.T, dir string, args ...string) (read, missing []string, stderr string) {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "out")
+	args = append([]string{"report", "--dir", dir, "--out", out}, args...)
+	run := executeCmd(context.Background(), newReportCmd(), args...)
+	if run.Code != 0 {
+		t.Fatalf("exit %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, reportstages.ReportName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report contract.Report
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	return report.Documents.Read, report.Documents.Missing, run.Stderr
+}
+
+func TestReportReadsEachDocumentFromTheReportsDirectoryHoldingIt(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := strings.Replace(string(scan), `"command":"scan"`, `"command":"test"`, 1)
+	root := t.TempDir()
+	// The layouts download-artifact produces: a lone artifact straight into the
+	// root, or one subdirectory per artifact, each given as its own directory.
+	write(t, root, "scan.json", string(scan))
+	write(t, root, filepath.Join("lydite-reports-test", "test.json"), test)
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", filepath.Join(root, "lydite-reports-test"))
+	if got := strings.Join(read, ","); got != "scan.json,test.json" {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReportDocumentInTwoReportsDirectoriesIsMissingAndWarnedOf(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := t.TempDir(), t.TempDir()
+	write(t, a, "scan.json", string(scan))
+	write(t, b, "scan.json", string(scan))
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", a, "--reports", b)
+	if len(read) != 0 || !strings.Contains(strings.Join(missing, ","), "scan.json") {
+		t.Errorf("read = %v, missing = %v", read, missing)
+	}
+	if !strings.Contains(stderr, a) || !strings.Contains(stderr, b) {
+		t.Errorf("stderr = %q, want both directories named", stderr)
+	}
+}
+
+func TestReportReadsADirectoryGivenTwiceUnderDifferentSpellingsOnce(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, root, "scan.json", string(scan))
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", root+string(filepath.Separator)+".")
+	if got := strings.Join(read, ","); got != "scan.json" {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReportReadsADirectoryGivenRelativeAndAbsoluteOnce(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, root, "scan.json", string(scan))
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(cwd, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", rel, "--reports", root)
+	if got := strings.Join(read, ","); got != "scan.json" || slices.Contains(missing, "scan.json") {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestReportReadsASymlinkedAndARealDirectoryOnce(t *testing.T) {
+	dir := reportCheckout(t, "m")
+	scan, err := os.ReadFile(filepath.Join(dir, ".lydite-reports", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, root, "scan.json", string(scan))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	read, missing, stderr := reportRunDocs(t, dir, "--reports", root, "--reports", link)
+	if got := strings.Join(read, ","); got != "scan.json" || slices.Contains(missing, "scan.json") {
+		t.Errorf("read = %s, missing = %v", got, missing)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestCleanDistinctComparesFilesystemIdentityNotSpelling(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	other := filepath.Join(base, "other")
+	for _, d := range []string{real, other} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	missing := filepath.Join(base, "missing")
+
+	got := cleanDistinct([]string{real, link, other, missing, missing + "/", filepath.Join(link, "..", "other")})
+	want := []string{real, other, missing}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Two directories a lexical ".." would collapse stay distinct when one is
+// reached through a symlinked working directory.
+func TestCleanDistinctKeepsDirectoriesALexicalDotDotWouldCollapse(t *testing.T) {
+	base := t.TempDir()
+	// The cwd is base/view, a symlink to base/a/sub. "../artifacts" is
+	// base/a/artifacts physically but base/artifacts lexically.
+	sub := filepath.Join(base, "a", "sub")
+	physical := filepath.Join(base, "a", "artifacts")
+	lexical := filepath.Join(base, "artifacts")
+	for _, d := range []string{sub, physical, lexical} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view := filepath.Join(base, "view")
+	if err := os.Symlink(sub, view); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(view)
+
+	got := cleanDistinct([]string{"../artifacts", lexical})
+	if len(got) != 2 {
+		t.Errorf("got %v, want both kept", got)
+	}
+}
+
+func TestReportWithoutReportsReadsTheDefaultDirectory(t *testing.T) {
+	read, _, _ := reportRunDocs(t, reportCheckout(t, "m"))
+	if got := strings.Join(read, ","); got != "scan.json" {
+		t.Errorf("read = %s", got)
 	}
 }
