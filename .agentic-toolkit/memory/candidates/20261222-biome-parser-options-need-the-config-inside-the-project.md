@@ -1,6 +1,7 @@
 ---
 about: "Biome applies parser options only to files inside the project its config sits in"
-saw: "implementing the in-component Biome config"
+saw:
+  - source/cli/internal/typescript/biome.go
 ---
 
 With Biome 2.6.10, `biome lint --config-path <dir outside the component>` applies lint rules and
