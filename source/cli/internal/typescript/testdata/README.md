@@ -25,5 +25,11 @@ stated there.
 | `node_modules/@lydite/pr-relay` | the `link: true` alias of a workspace member, skipped |
 | `pr-relay` | that member's own source entry, which states no licence because it is the repository's own code, skipped |
 
-`yarnprobe` is the other half of the limit ADR 0042 states: a `yarn.lock` naming a dependency's
-resolution and no licence anywhere in it, and no `node_modules` to read one out of.
+`yarnprobe` is a component at its own workspace root: a `yarn.lock` naming a dependency's
+resolution and no licence anywhere in it, and no `node_modules` to read one out of. A test that
+needs an installed tree writes one into it.
+
+`yarnworkspace` is a Yarn Berry workspace of three members, with the `yarn.lock` yarn wrote for
+it. `app` and `lib` depend on each other and `web` on neither, so a member's dependency closure
+is told apart from the workspace's. Between them they reach an alias, a `patch:`, an optional
+dependency, one with `conditions:`, and `is-number` at two versions.

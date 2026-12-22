@@ -20,7 +20,7 @@ says why it is that way and what breaks if it changes.
 | `treesitter` | [`crap.md`](../../../agentic/references/crap.md) and [`mutation.md`](../../../agentic/references/mutation.md) for the shared grammar tables, function spans and test-code classification both gates read; [`coverage.md`](../../../agentic/references/coverage.md) for exclusion resolution |
 | `finding` | [`findings.md`](../../../agentic/references/findings.md) |
 | `ledger`, `junit` | [`quality-history.md`](../../../agentic/references/quality-history.md) |
-| `typescript` | [`linters.md`](../../../agentic/references/linters.md) |
+| `typescript` | [`linters.md`](../../../agentic/references/linters.md), and [`scanning.md`](../../../agentic/references/scanning.md) for the licence check and how each package manager's dependencies are read |
 | `semgrep` | [`semgrep.md`](../../../agentic/references/semgrep.md) |
 | `rust`, `golang`, `shell`, `executil` | [`scanning.md`](../../../agentic/references/scanning.md) |
 | `licence` | [`scanning.md`](../../../agentic/references/scanning.md) for the merge-base delta, and [`findings.md`](../../../agentic/references/findings.md) for how a pair is identified |
