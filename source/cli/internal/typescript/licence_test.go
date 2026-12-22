@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -997,6 +998,74 @@ func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) 
 				}
 			})
 		}
+	}
+}
+
+// A member whose manifest is outside the workspace root is an error that names
+// nothing the manifest declares, whether yarn.lock places the member out there,
+// its package.json links there, or it is a peer candidate with no installed
+// link.
+func TestLicenceSetOnAYarnMemberManifestOutsideTheRootIsAnError(t *testing.T) {
+	const outsideManifest = `{"name":"@x/lib","dependencies":{"private-dependency":"^1.0.0"}}`
+	edit := func(t *testing.T, root, old, edited string) {
+		t.Helper()
+		lock := filepath.Join(root, "yarn.lock")
+		content, err := os.ReadFile(lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), old) {
+			t.Fatalf("yarn.lock has no %q to edit", old)
+		}
+		writeFile(t, lock, strings.Replace(string(content), old, edited, 1))
+	}
+	linkManifest := func(t *testing.T, root, member, outside string) {
+		t.Helper()
+		manifest := filepath.Join(root, "packages", member, "package.json")
+		removeAll(t, manifest)
+		if err := os.Symlink(filepath.Join(outside, "package.json"), manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		member string
+		escape func(t *testing.T, root, outside string)
+	}{
+		"sibling locator": {"app", func(t *testing.T, root, _ string) {
+			edit(t, root, `resolution: "@x/lib@workspace:packages/lib"`, `resolution: "@x/lib@workspace:../outside"`)
+		}},
+		"sibling manifest link": {"app", func(t *testing.T, root, outside string) {
+			linkManifest(t, root, "lib", outside)
+		}},
+		"scanned member manifest link": {"web", func(t *testing.T, root, outside string) {
+			linkManifest(t, root, "web", outside)
+		}},
+		"peer candidate with no installed link": {"web", func(t *testing.T, root, _ string) {
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			edit(t, root, dependency, dependency+"  peerDependencies:\n    peer: \"*\"\n")
+			edit(t, root, "\n\"react@", "\n\"peer@workspace:../outside\":\n  version: 0.0.0-use.local\n  resolution: \"peer@workspace:../outside\"\n  languageName: unknown\n  linkType: soft\n\n\"react@")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			outside := filepath.Join(filepath.Dir(root), "outside")
+			if err := os.MkdirAll(outside, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(outside, "package.json"), outsideManifest)
+			tc.escape(t, root, outside)
+
+			got, err := yarnMemberLicences(root, tc.member)
+			if err == nil || !strings.Contains(err.Error(), "outside the workspace root") {
+				t.Fatalf("got %q, %v, want an error saying it is outside the workspace root", got, err)
+			}
+			if strings.Contains(err.Error(), "private-dependency") {
+				t.Errorf("error names a dependency of the outside manifest: %v", err)
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the refusal reads as an absent manifest: %v", err)
+			}
+		})
 	}
 }
 

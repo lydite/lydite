@@ -632,9 +632,8 @@ func linkNames(nm string) ([]string, error) {
 
 // declaredDependencies is the names dir's package.json declares under
 // dependencies and devDependencies, which pnpm links into the member's own
-// node_modules and yarn.lock records for the member. A manifest that cannot be
-// read is an error: with no declared set there is nothing to check either
-// against.
+// node_modules. A manifest that cannot be read is an error: with no declared
+// set there is nothing to check the links against.
 func declaredDependencies(dir string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, packageJSONFile)) // #nosec G304 -- dir is a declared component's directory
 	if err != nil {
@@ -724,6 +723,43 @@ func readManifest(dir string, manifest any) error {
 	return nil
 }
 
+// readMemberManifest decodes the package.json of the workspace member at path,
+// slash-separated and relative to root. root has its own symlinks resolved.
+//
+// path can come from yarn.lock, which the change's author writes, and an error
+// names what a manifest declares, so one outside root is refused unread. The
+// refusal does not wrap fs.ErrNotExist, so it never reads as an absent
+// manifest. The read goes through os.Root, which also refuses a link swapped
+// in after the check, and takes the resolved path, because os.Root refuses an
+// absolute link even to a file inside root.
+func readMemberManifest(root, path string, manifest any) error {
+	file := filepath.Join(root, filepath.FromSlash(path), packageJSONFile)
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return err
+	}
+	if outsideStore(root, resolved) {
+		return fmt.Errorf("%s resolves to %s, outside the workspace root %s, so it is not read", file, resolved, root)
+	}
+	name, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return err
+	}
+	confined, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = confined.Close() }()
+	data, err := confined.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, manifest); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
+}
+
 // yarnMemberDependencies is the dependencies one Yarn Berry workspace member
 // resolves, with the licence each one's installed manifest states.
 //
@@ -779,7 +815,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 	var manifest struct {
 		Name string `json:"name"`
 	}
-	if err := readManifest(filepath.Join(root, filepath.FromSlash(member)), &manifest); err != nil {
+	if err := readMemberManifest(root, member, &manifest); err != nil {
 		return nil, err
 	}
 	edges, err := yarnMemberClosure(ctx, content, workspace.Resolutions, platform, manifest.Name, member)
@@ -874,20 +910,19 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 		}
 	}
 	for _, path := range members {
-		dir := filepath.Join(root, filepath.FromSlash(path))
-		declared, err := declaredDependencies(dir)
-		if err != nil {
+		var manifest npmPackage
+		if err := readMemberManifest(root, path, &manifest); err != nil {
 			return err
 		}
 		// yarn.lock records an optional dependency on every platform, unlike
 		// the links pnpm writes, so it is held to the same check.
-		var manifest npmPackage
-		if err := readManifest(dir, &manifest); err != nil {
-			return err
-		}
-		for _, name := range slices.AppendSeq(declared, maps.Keys(manifest.OptionalDependencies)) {
+		declared := slices.Collect(maps.Keys(manifest.Dependencies))
+		declared = slices.AppendSeq(declared, maps.Keys(manifest.DevDependencies))
+		declared = slices.AppendSeq(declared, maps.Keys(manifest.OptionalDependencies))
+		slices.Sort(declared)
+		for _, name := range declared {
 			if !recorded[[2]string{path, name}] {
-				return fmt.Errorf("%s declares %s and %s does not record it for that member", filepath.Join(dir, packageJSONFile), name, yarnLockFile)
+				return fmt.Errorf("%s declares %s and %s does not record it for that member", filepath.Join(root, filepath.FromSlash(path), packageJSONFile), name, yarnLockFile)
 			}
 		}
 	}
