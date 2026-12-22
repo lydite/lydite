@@ -937,6 +937,26 @@ func TestLicenceSetOnAYarnSiblingNameLoadingAnotherDirectoryIsAnError(t *testing
 	}
 }
 
+// A nearer directory with no manifest is one node can load by its index.js, so
+// it is an error, optional or not, and no ancestor's copy is read in its place.
+func TestLicenceSetOnAYarnDependencyDirectoryWithNoManifestIsAnError(t *testing.T) {
+	for _, tc := range []struct{ member, name string }{{"web", "react"}, {"app", "is-extglob"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := yarnInstall(t)
+			nearer := filepath.Join(root, "packages", tc.member, "node_modules", tc.name)
+			if err := os.MkdirAll(nearer, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(nearer, "index.js"), "")
+
+			got, err := yarnMemberLicences(root, tc.member)
+			if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(nearer, root)+" has no package.json") {
+				t.Fatalf("got %q, %v, want an error naming the directory", got, err)
+			}
+		})
+	}
+}
+
 // A dependency name that climbs out of node_modules is an error, optional or
 // not, so no manifest outside the workspace root is read.
 func TestLicenceSetOnAYarnDependencyNamedOutsideNodeModulesIsAnError(t *testing.T) {

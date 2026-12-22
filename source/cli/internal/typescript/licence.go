@@ -737,7 +737,8 @@ func readManifest(dir string, manifest any) error {
 //
 // Every way the walk can be unable to measure is an error, never a smaller set
 // and never an Unknown: a tree yarn's node-modules linker did not write, a
-// package that is not installed, a manifest that does not parse, a registry
+// package that is not installed, an installed directory with no manifest, a
+// manifest that does not parse, a registry
 // package at a version other than the one yarn.lock resolved, a sibling
 // member's name loading anything but that member's directory, and a dependency
 // a walked member declares that yarn.lock does not record for it. Only a
@@ -900,7 +901,8 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 // The error is fs.ErrNotExist when there is none, and also when a registry
 // package is found at another version: node then loads some other package's
 // copy, and the one e names is not installed where from can reach it. That
-// copy's path is returned with the error. A linked
+// copy's path is returned with the error. A directory with no manifest is some
+// other error, so no edge skips it. A linked
 // package is not held to its version, because yarn.lock states a placeholder
 // for it, and neither is a patched one, whose patch can rewrite the manifest,
 // unless e is a Peer edge: the version is then all that tells the patch from the
@@ -916,7 +918,14 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		var pkg npmPackage
 		err := readManifest(path, &pkg)
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			// node loads a directory with no manifest by its index.js, so only
+			// an absent directory lets the lookup climb.
+			if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return "", npmPackage{}, err
+			}
+			return "", npmPackage{}, fmt.Errorf("%s has no %s to read a licence from", path, packageJSONFile)
 		}
 		if err != nil {
 			return "", npmPackage{}, err
