@@ -631,7 +631,7 @@ func yarnMemberLicences(root, member string) ([]string, error) {
 func TestLicenceSetScopesANestedYarnMemberToItsClosure(t *testing.T) {
 	root := yarnInstall(t)
 	for member, want := range map[string][]string{
-		"app": {"@esbuild/darwin-arm64@0.21.5", "alias@7.0.0", "is-extglob@2.1.1", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "ms@2.1.3", "use-sync-external-store@1.7.0"},
+		"app": {"@esbuild/darwin-arm64@0.21.5", "alias@7.0.0", "is-extglob@2.1.1", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "js-tokens@4.0.0", "loose-envify@1.4.0", "ms@2.1.3", "react@18.3.1", "use-sync-external-store@1.7.0"},
 		"web": {"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"},
 	} {
 		got, err := yarnMemberLicences(root, member)
@@ -685,6 +685,125 @@ func TestLicenceSetFollowsEveryInstalledCopyOfAYarnPackage(t *testing.T) {
 	}
 }
 
+// A peer dependency's licence is the one of the copy the member loads, whoever
+// provides it. Each entry of the peer's name that is not that copy depends on a
+// package that is not installed, so walking one is an error.
+func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
+	const absent = "  dependencies:\n    \"@esbuild/linux-x64\": \"npm:0.21.5\"\n"
+	const entries = `
+"@esbuild/linux-x64@npm:0.21.5":
+  version: 0.21.5
+  resolution: "@esbuild/linux-x64@npm:0.21.5"
+
+"peer@npm:1.0.0":
+  version: 1.0.0
+  resolution: "peer@npm:1.0.0"
+  dependencies:
+    ms: "npm:2.1.3"
+
+"peer@npm:2.0.0":
+  version: 2.0.0
+  resolution: "peer@npm:2.0.0"
+` + absent + `
+"peer@npm:other@1.0.0":
+  version: 1.0.0
+  resolution: "other@npm:1.0.0"
+  dependencies:
+    is-extglob: "npm:^2.1.1"
+
+"peer@patch:peer@npm%3A2.0.0#./p.patch::locator=yarnworkspace%40workspace%3A.":
+  version: 2.0.0
+  resolution: "peer@patch:peer@npm%3A2.0.0#./p.patch::version=2.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+` + absent + `
+"peer@workspace:packages/peer":
+  version: 0.0.0-use.local
+  resolution: "peer@workspace:packages/peer"
+  dependencies:
+    is-odd: "npm:^3.0.0"
+`
+	web := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"}
+	for name, tc := range map[string]struct {
+		install func(t *testing.T, root string)
+		want    []string
+	}{
+		"not installed": {func(*testing.T, string) {}, nil},
+		// Two entries are at the installed version, so the edges of both are walked.
+		"installed at the root": {func(t *testing.T, root string) {
+			installVersion(t, root, "peer", "1.0.0")
+		}, []string{"is-extglob@2.1.1", "ms@2.1.3", "peer@1.0.0"}},
+		"a sibling member": {func(t *testing.T, root string) {
+			link(t, root, "peer", filepath.Join(root, "packages", "peer"))
+		}, []string{"is-number@6.0.0", "is-odd@3.0.1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			peer := filepath.Join(root, "packages", "peer")
+			if err := os.MkdirAll(peer, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(peer, "package.json"), `{"name":"peer","version":"3.0.0","dependencies":{"is-odd":"^3.0.0"}}`)
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    peer: \"*\"\n", 1)+entries)
+			tc.install(t, root)
+
+			got, err := yarnMemberLicences(root, "web")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Sorted(slices.Values(slices.Concat(web, tc.want)))
+			if !slices.Equal(got, want) {
+				t.Errorf("web = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A copy installed under a peer's name that no yarn.lock entry matches is an
+// error naming it, whether the entries of that name are at other versions or
+// there are none.
+func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
+	for _, peer := range []string{"ms", "unlisted"} {
+		t.Run(peer, func(t *testing.T) {
+			root := yarnInstall(t)
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+peer+": \"*\"\n", 1))
+			installVersion(t, root, peer, "9.0.0")
+
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", peer)+", which matches no yarn.lock entry") {
+				t.Fatalf("got %q, %v, want an error naming the installed copy", got, err)
+			}
+		})
+	}
+}
+
+// A dependency yarn.lock lists only as the member's peer is not recorded as its
+// dependency.
+func TestLicenceSetOnAYarnDependencyRecordedOnlyAsAPeerIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	manifest := filepath.Join(root, "packages", "lib", "package.json")
+	content, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, manifest, strings.Replace(string(content), `"dependencies": {`, `"devDependencies": {"react": "^18.0.0"}, "dependencies": {`, 1))
+
+	got, err := yarnMemberLicences(root, "app")
+	if err == nil || !strings.Contains(err.Error(), "declares react") {
+		t.Fatalf("got %q, %v, want an error saying react is not recorded", got, err)
+	}
+}
+
 // A package an install may leave out is skipped when it is missing, and when
 // the name reaches only another package's version of it.
 func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
@@ -696,7 +815,7 @@ func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"alias@7.0.0", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "ms@2.1.3", "use-sync-external-store@1.7.0"}; !slices.Equal(got, want) {
+	if want := []string{"alias@7.0.0", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "js-tokens@4.0.0", "loose-envify@1.4.0", "ms@2.1.3", "react@18.3.1", "use-sync-external-store@1.7.0"}; !slices.Equal(got, want) {
 		t.Errorf("app = %q, want %q", got, want)
 	}
 }

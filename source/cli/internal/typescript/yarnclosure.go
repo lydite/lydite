@@ -39,13 +39,19 @@ type yarnEdge struct {
 	To yarnPackage
 	// MayBeAbsent is whether an install can leave To out by design: To states
 	// `conditions:` a platform can fail, or From marks it optional. The edges
-	// out of a package that is absent have nowhere to be looked up from.
+	// out of a package that is absent have nowhere to be looked up from. A Peer
+	// edge always may be.
 	MayBeAbsent bool
+	// Peer is whether To is one candidate for a peer dependency of From: it has
+	// the name From asks for, and only the installed tree says whether it is the
+	// copy From loads. To is empty when no entry has that name.
+	Peer bool
 }
 
 // yarnClosureEntry is the part of a berry entry the closure walk follows.
-// Its `peerDependencies` are left out: a peer is some other package's
-// dependency, and is reached from there.
+// Its `peerDependencies` are ranges some other package's dependency satisfies,
+// so no entry is keyed by one, and that other package can be the root or a
+// sibling this member never reaches.
 type yarnClosureEntry struct {
 	Version          string            `yaml:"version"`
 	Resolution       string            `yaml:"resolution"`
@@ -54,16 +60,24 @@ type yarnClosureEntry struct {
 	DependenciesMeta map[string]struct {
 		Optional bool `yaml:"optional"`
 	} `yaml:"dependenciesMeta"`
+	PeerDependencies map[string]string `yaml:"peerDependencies"`
 }
 
 // yarnMemberClosure is every dependency edge reachable from the workspace
 // member called name at path, which is slash-separated and relative to the
-// lockfile, sorted by the depending package's locator and the name it uses.
+// lockfile, sorted by the depending package's locator, the name it uses and the
+// locator that name leads to.
 //
 // A sibling member is walked through: an edge leads to it, with a To.Workspace,
 // and its own dependencies appear with it as their From. A member's
 // `devDependencies` are included, because the lockfile merges them into
 // `dependencies`.
+//
+// The lockfile does not record which package provides a peer dependency, so a
+// peer the depending package does not also list in `dependencies` has one Peer
+// edge to every entry of that name, whatever its version. A peer no entry has
+// the name of has one Peer edge to an empty To, so that a copy installed anyway
+// is noticed.
 //
 // The lockfile records what a package asked for, not what the root manifest's
 // `resolutions` replaced it with, so each dependency is looked up as resolutions
@@ -80,13 +94,20 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path s
 		return nil, fmt.Errorf("parsing %s: %w", yarnLockFile, err)
 	}
 	entries := map[string]yarnClosureEntry{}
+	named := map[string]map[string]yarnClosureEntry{} // by name, then resolution
 	var root string
 	for key, e := range lock {
 		if strings.HasSuffix(e.Resolution, "@workspace:.") {
 			root = e.Resolution
 		}
 		for descriptor := range strings.SplitSeq(key, ",") {
-			entries[unescapeBinding(strings.TrimSpace(descriptor))] = e
+			descriptor = unescapeBinding(strings.TrimSpace(descriptor))
+			entries[descriptor] = e
+			name, _, _ := splitDescriptor(descriptor)
+			if named[name] == nil {
+				named[name] = map[string]yarnClosureEntry{}
+			}
+			named[name][e.Resolution] = e
 		}
 	}
 
@@ -103,6 +124,18 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path s
 		if err != nil {
 			return nil, err
 		}
+		add := func(as string, target yarnClosureEntry, mayBeAbsent, peer bool) error {
+			to, err := target.pkg()
+			if err != nil {
+				return err
+			}
+			edges = append(edges, yarnEdge{From: from, As: as, To: to, MayBeAbsent: mayBeAbsent, Peer: peer})
+			if !seen[target.Resolution] {
+				seen[target.Resolution] = true
+				queue = append(queue, target)
+			}
+			return nil
+		}
 		for _, as := range slices.Sorted(maps.Keys(e.Dependencies)) {
 			rng, binding := e.Dependencies[as], e.Resolution
 			if reference, ok := resolutions.override(e.Resolution, as, rng); ok {
@@ -113,22 +146,26 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path s
 			if !ok {
 				return nil, fmt.Errorf("%s: %s depends on %s@%s, which no entry resolves", yarnLockFile, e.Resolution, as, rng)
 			}
-			to, err := target.pkg()
-			if err != nil {
+			if err := add(as, target, target.Conditions != "" || e.DependenciesMeta[as].Optional, false); err != nil {
 				return nil, err
 			}
-			edges = append(edges, yarnEdge{
-				From: from, As: as, To: to,
-				MayBeAbsent: target.Conditions != "" || e.DependenciesMeta[as].Optional,
-			})
-			if !seen[target.Resolution] {
-				seen[target.Resolution] = true
-				queue = append(queue, target)
+		}
+		for as := range e.PeerDependencies {
+			if _, ok := e.Dependencies[as]; ok {
+				continue
+			}
+			if len(named[as]) == 0 {
+				edges = append(edges, yarnEdge{From: from, As: as, MayBeAbsent: true, Peer: true})
+			}
+			for _, target := range named[as] {
+				if err := add(as, target, true, true); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
 	slices.SortFunc(edges, func(a, b yarnEdge) int {
-		return cmp.Or(cmp.Compare(a.From.Locator, b.From.Locator), cmp.Compare(a.As, b.As))
+		return cmp.Or(cmp.Compare(a.From.Locator, b.From.Locator), cmp.Compare(a.As, b.As), cmp.Compare(a.To.Locator, b.To.Locator))
 	})
 	return edges, nil
 }

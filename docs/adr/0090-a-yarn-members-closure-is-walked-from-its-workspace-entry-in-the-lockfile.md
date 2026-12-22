@@ -7,8 +7,19 @@ usable. A Berry lockfile does: the member's own `<name>@workspace:<path>` entry 
 `dependencies`, and every other entry's key lists the descriptors it satisfies. The scope of a Berry
 member is the transitive walk of those edges, following `workspace:` descriptors into sibling members
 (a member's key can list both `workspace:*` and `workspace:<path>`) and unwrapping `patch:`
-resolutions, and not following `peerDependencies`, which a package already in the closure satisfies.
-A yarn classic (v1) lockfile has no `workspace:` entries, so a nested classic member stays refused.
+resolutions. A yarn classic (v1) lockfile has no `workspace:` entries, so a nested classic member stays refused.
+
+An installed peer dependency is a dependency, as it is in the npm walk. The lockfile records the range
+a package accepts for a peer but not which package provides it, so every entry with the peer's name is
+a candidate, and the one that counts is the copy Node loads from the depending package's directory. A
+candidate that is not that copy is skipped, and a peer that is not installed drops out. An installed
+copy no candidate matches, from a stale tree or a patch that rewrites the version, is an error, because
+skipping it would leave a licence the member loads unread. Leaving
+`peerDependencies` out, on the ground that another package in the closure satisfies the peer, was
+rejected: when only the root or an unrelated sibling provides it, Yarn hoists it, the member loads it,
+and its licence is never read. Choosing the candidate by evaluating the peer's semver range was also
+rejected: Yarn installs a peer outside its range with a warning, so the range does not say which copy
+is loaded.
 
 The lockfile decides *which* packages belong to the member; each package's licence still comes from its
 installed `package.json`, found the way Node finds it, from the depending package's own `node_modules`

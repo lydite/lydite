@@ -355,8 +355,11 @@ means. `pnpmMemberDependencies` follows the links pnpm writes from the member's 
 **A nested Yarn Berry member's licence set is its dependency closure.** `yarnMemberClosure` walks
 `yarn.lock` from the member's `workspace:` entry, with the root `package.json`'s `resolutions`
 applied, and `yarnMemberDependencies` locates each package the way Node does, from the depending
-package's `node_modules` outward. A sibling member is walked through, not reported. `yarn.lock`
-formats 4 to 8 and 10 are read, and any other `__metadata.version` is refused. A package that
+package's `node_modules` outward. A sibling member is walked through, not reported. An installed peer
+dependency is a dependency: `yarn.lock` does not say which package provides it, so every entry of its
+name is a candidate, the copy Node loads is the one read, an installed copy no candidate matches is an
+error, and a peer that is not installed drops out.
+`yarn.lock` formats 4 to 8 and 10 are read, and any other `__metadata.version` is refused. A package that
 cannot be read, or a registry package installed only at another version, is an error, except one
 absent by design: its lockfile entry states `conditions:`, or the depending package's
 `dependenciesMeta` marks it `optional: true`. See

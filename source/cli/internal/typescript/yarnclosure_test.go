@@ -63,10 +63,10 @@ func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a package reached only as a peer is left out", func(t *testing.T) {
+	t.Run("only an edge to a peer is marked as one", func(t *testing.T) {
 		for _, e := range edges {
-			if e.To.Name == "react" {
-				t.Errorf("react is reached from %s", e.From.Locator)
+			if want := e.To.Name == "react"; e.Peer != want {
+				t.Errorf("%s > %s has Peer %t, want %t", e.From.Locator, e.As, e.Peer, want)
 			}
 		}
 	})
@@ -81,8 +81,12 @@ func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 			lib + " > @x/app = @x/app@0.0.0-use.local",
 			lib + " > is-number = is-number@7.0.0",
 			lib + " > is-odd = is-odd@3.0.1",
+			lib + " > react = react@18.3.1 ?",
 			lib + " > use-sync-external-store = use-sync-external-store@1.7.0",
 			"is-odd@npm:3.0.1 > is-number = is-number@6.0.0",
+			"loose-envify@npm:1.4.0 > js-tokens = js-tokens@4.0.0",
+			"react@npm:18.3.1 > loose-envify = loose-envify@1.4.0",
+			"use-sync-external-store@npm:1.7.0 > react = react@18.3.1 ?",
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -129,6 +133,53 @@ func TestYarnMemberClosureReadsBareRangesAndPackageCycles(t *testing.T) {
 		"b@npm:1.2.0 > a = a@1.0.0",
 		"root@workspace:. > a = a@1.0.0",
 		"root@workspace:. > fsevents = fsevents@2.3.3 ?",
+	}
+	if got := edgeLines(edges); !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A peer leads to every entry of its name, once each, unless the package also
+// depends on that name, and to an empty package where no entry has it.
+func TestYarnMemberClosureLeadsAPeerToEveryEntryOfItsName(t *testing.T) {
+	const lock = `__metadata:
+  version: 8
+
+"@x/a@workspace:packages/a":
+  version: 0.0.0-use.local
+  resolution: "@x/a@workspace:packages/a"
+  dependencies:
+    ms: "npm:2.0.0"
+  peerDependencies:
+    ms: "*"
+    nowhere: "*"
+    p: ^1.0.0
+
+"ms@npm:2.0.0":
+  version: 2.0.0
+  resolution: "ms@npm:2.0.0"
+
+"ms@npm:2.1.3":
+  version: 2.1.3
+  resolution: "ms@npm:2.1.3"
+
+"p@npm:1.0.0, p@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "p@npm:1.0.0"
+
+"p@npm:q@2.0.0, q@npm:2.0.0":
+  version: 2.0.0
+  resolution: "q@npm:2.0.0"
+`
+	edges, err := yarnMemberClosure([]byte(lock), nil, "@x/a", "packages/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"@x/a@workspace:packages/a > ms = ms@2.0.0",
+		"@x/a@workspace:packages/a > nowhere = @ ?",
+		"@x/a@workspace:packages/a > p = p@1.0.0 ?",
+		"@x/a@workspace:packages/a > p = q@2.0.0 ?",
 	}
 	if got := edgeLines(edges); !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

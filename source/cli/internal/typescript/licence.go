@@ -742,6 +742,10 @@ func readManifest(dir string, manifest any) error {
 // member's name loading anything but that member's directory, and a dependency
 // a walked member declares that yarn.lock does not record for it. Only a
 // package an install may leave out by design is skipped when it is missing.
+//
+// An installed peer dependency is a dependency, as it is under npm. yarn.lock
+// names only candidates for it, so one that is not the copy node loads is
+// skipped too, and a copy node loads that no candidate matches is an error.
 func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence.Dependency, error) {
 	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
@@ -787,13 +791,16 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 
 	type installed struct{ dir, locator string }
 	var queue []installed
-	seen := map[string]bool{}
+	// Keyed by the locator too, because two peer candidates can match one
+	// directory, and the edges of whichever came second would go unwalked.
+	seen := map[installed]bool{}
 	enqueue := func(dir, locator string) bool {
-		if seen[dir] {
+		at := installed{dir, locator}
+		if seen[at] {
 			return false
 		}
-		seen[dir] = true
-		queue = append(queue, installed{dir, locator})
+		seen[at] = true
+		queue = append(queue, at)
 		return true
 	}
 	from := map[string][]yarnEdge{}
@@ -808,8 +815,15 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		loaded, matched := map[string]string{}, map[string]bool{} // by peer name
 		for _, e := range from[queue[0].locator] {
 			dir, pkg, err := lookupInstalled(root, queue[0].dir, e)
+			if e.Peer && dir != "" {
+				loaded[e.As] = dir
+				if e.To.Locator == "" {
+					continue
+				}
+			}
 			if e.MayBeAbsent && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -818,13 +832,23 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 			}
 			if e.To.Workspace != "" {
 				if want := filepath.Join(root, filepath.FromSlash(e.To.Workspace)); dir != want {
+					if e.Peer {
+						continue
+					}
 					return nil, fmt.Errorf("%s: %s depends on the workspace member at %s, and %s loads %s", yarnLockFile, e.From.Locator, want, e.As, dir)
 				}
+				matched[e.As] = true
 				enqueue(dir, e.To.Locator)
 				continue
 			}
+			matched[e.As] = true
 			if enqueue(dir, e.To.Locator) {
 				out = append(out, licence.Dependency{Package: e.As, Version: pkg.Version, Licence: licenceOf(pkg)})
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(loaded)) {
+			if !matched[name] {
+				return nil, fmt.Errorf("%s has %s as a peer dependency and loads %s, which matches no %s entry of that name", queue[0].locator, name, loaded[name], yarnLockFile)
 			}
 		}
 	}
@@ -835,11 +859,15 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 // member edges reach, declares a dependency no edge out of that member carries.
 // A stale yarn.lock otherwise drops the dependency from the set unread. Only
 // names are compared, because `resolutions` rewrites a range and never a name.
+// A peer edge records nothing: it is there whether or not yarn.lock lists the
+// name among the member's own dependencies.
 func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 	members := []string{member}
 	recorded := map[[2]string]bool{}
 	for _, e := range edges {
-		recorded[[2]string{e.From.Workspace, e.As}] = true
+		if !e.Peer {
+			recorded[[2]string{e.From.Workspace, e.As}] = true
+		}
 		if e.To.Workspace != "" && !slices.Contains(members, e.To.Workspace) {
 			members = append(members, e.To.Workspace)
 		}
@@ -871,9 +899,12 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 //
 // The error is fs.ErrNotExist when there is none, and also when a registry
 // package is found at another version: node then loads some other package's
-// copy, and the one e names is not installed where from can reach it. Only a
-// registry package is held to its version, because yarn.lock states a
-// placeholder for a linked one and a patch can rewrite the manifest.
+// copy, and the one e names is not installed where from can reach it. That
+// copy's path is returned with the error. A linked
+// package is not held to its version, because yarn.lock states a placeholder
+// for it, and neither is a patched one, whose patch can rewrite the manifest,
+// unless e is a Peer edge: the version is then all that tells the patch from the
+// other candidates.
 func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) {
 	// e.As is a yarn.lock key the change's author writes. The error stays apart
 	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
@@ -893,8 +924,9 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		_, reference, _ := splitDescriptor(e.To.Locator)
 		// Compared as semver, because the registry drops the build metadata a
 		// manifest can carry.
-		if strings.HasPrefix(reference, "npm:") && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
-			return "", npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		versioned := strings.HasPrefix(reference, "npm:") || e.Peer && strings.HasPrefix(reference, "patch:")
+		if versioned && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
+			return path, npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
 		}
 		resolved, err := filepath.EvalSymlinks(path)
 		return resolved, pkg, err
