@@ -13,7 +13,9 @@
       "!**/.bare",
       "!**/.next",
       "!**/coverage",
-      "!**/.lydite-biome-*"
+      "!**/.lydite-biome-*",
+      "!!**/biome.json",
+      "!!**/biome.jsonc"
     ]
   },
   "vcs": { "enabled": false },

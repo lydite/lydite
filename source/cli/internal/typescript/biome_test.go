@@ -123,13 +123,10 @@ func TestBiomeConfigIgnoresMatchesDefaultSkipDirs(t *testing.T) {
 	}
 }
 
-// TestReportableBiomeGatesOnlyOnOurGroups guards the containment described on
-// reportableBiome: a nested biome.json declaring "root": false is merged into
-// lydite's config by Biome, so the scanned project can inject its own rules
-// into our run. Category filtering is the only thing that keeps those out of
-// the verdict — and suppression/unused fires on the project's own biome-ignore
-// comments for rules lydite never enabled. The category is plural —
-// `suppressions/unused`.
+// TestReportableBiomeGatesOnlyOnOurGroups guards the gate described on
+// reportableBiome: only security and correctness rules count, and
+// suppressions/unused fires on the project's own biome-ignore comments for
+// rules lydite never enables. The category is plural — `suppressions/unused`.
 func TestReportableBiomeGatesOnlyOnOurGroups(t *testing.T) {
 	for _, category := range []string{
 		"lint/security/noGlobalEval",
@@ -272,6 +269,26 @@ func TestBiomeConfigExcludesItsOwnDirectory(t *testing.T) {
 	includes, ok := files["includes"].([]any)
 	if !ok || !slices.Contains(includes, any("!**/"+biomeConfigPattern)) {
 		t.Errorf("files.includes missing %q: %v", "!**/"+biomeConfigPattern, includes)
+	}
+}
+
+// Without these exclusions Biome reads the configs below a component: one with
+// no "root" key, or "root": true, aborts the run before anything is linted, and
+// one with "root": false is merged into lydite's and can switch a gated group
+// off. The `!!` form keeps Biome from indexing the file at all.
+func TestBiomeConfigExcludesNestedConfigs(t *testing.T) {
+	files, ok := biomeCfg(t)["files"].(map[string]any)
+	if !ok {
+		t.Fatal("biome.json has no files section")
+	}
+	includes, ok := files["includes"].([]any)
+	if !ok {
+		t.Fatal("biome.json has no files.includes list")
+	}
+	for _, p := range []string{"!!**/biome.json", "!!**/biome.jsonc"} {
+		if !slices.Contains(includes, any(p)) {
+			t.Errorf("files.includes missing %q: %v", p, includes)
+		}
 	}
 }
 

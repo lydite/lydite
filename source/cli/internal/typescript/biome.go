@@ -68,26 +68,15 @@ type biomeDiagnostic struct {
 }
 
 // reportableBiome decides whether a diagnostic is something lydite should fail
-// on. lydite lints with its own bundled config, so anything the scanned
-// project's own configuration drags in is a complaint about the setup we
-// imposed rather than a defect in the code.
+// on. lydite lints with its own bundled config, so a complaint about the
+// scanned project's Biome setup is one about the setup lydite imposes rather
+// than a defect in the code.
 //
 // Only the two groups lydite's bundled config enables count. In particular
-// this drops:
-//
-//   - suppressions/* — Biome reports `suppressions/unused` for a `biome-ignore`
-//     comment naming a rule that isn't enabled, and a project migrating to
-//     Biome is full of suppressions for rules lydite deliberately doesn't run.
-//   - any lint/* group outside security and correctness. This matters more than
-//     it looks: a nested biome.json in the scanned repo that declares
-//     `"root": false` is *merged* into lydite's config by Biome (verified
-//     against 2.5.8), so a project can inject its own style rules into our run.
-//     Filtering by category is what contains that.
-//
-// The same merge is a real limitation in the other direction, and there is no
-// way to close it from here: a nested config could set `"security": "off"` and
-// silently narrow what lydite checks. It is called out in
-// agentic/references/linters.md.
+// this drops suppressions/*: Biome reports `suppressions/unused` for a
+// `biome-ignore` comment naming a rule that isn't enabled, and a project
+// migrating to Biome is full of suppressions for rules lydite deliberately
+// doesn't run.
 //
 // Everything that is *not* a rule opinion is kept: a file lydite could not
 // actually lint is worth knowing about, and dropping it is worse than a false
@@ -109,10 +98,9 @@ func reportableBiome(category string) bool {
 		strings.HasPrefix(category, "assist/"),
 		strings.HasPrefix(category, "suppressions/"),
 		category == "format":
-		// Rule opinions lydite never asked for: other lint groups (which a
-		// nested `"root": false` config can merge in), assist and formatter
-		// output, and suppressions/unused firing on the project's own
-		// biome-ignore comments for rules we do not enable.
+		// Rule opinions lydite never asked for: other lint groups, assist and
+		// formatter output, and suppressions/unused firing on the project's
+		// own biome-ignore comments for rules we do not enable.
 		return false
 	default:
 		return true
@@ -155,8 +143,9 @@ func withBiomeConfig(dir string, run func(configPath string) executil.Result) (e
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
-// and no report at all, when the scanned tree holds a biome.json in a
-// subdirectory that doesn't declare itself non-root.
+// and no report at all, when the scanned tree holds a biome.json or
+// biome.jsonc in a subdirectory that doesn't declare itself non-root and the
+// configuration it was given does not ignore it.
 const biomeNestedRootConfig = "Found a nested root configuration"
 
 // lintDirBiome runs Biome over one package and reports only lydite's own
@@ -195,19 +184,14 @@ func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin string
 	// read as a pass, and must not read as a findings failure either — it is a
 	// fixable configuration conflict, so say exactly that and what fixes it.
 	//
-	// The abort happens only when Biome resolves configuration from the tree
-	// itself. --config-path, which is always passed above, suppresses it: a
-	// nested config is ignored and the lint proceeds normally (checked against
-	// 2.5.8 and 2.5.10). So this branch does not fire today. It is kept
-	// because it stops being unreachable the moment --config-path is dropped,
-	// which is exactly what honouring a project's own Biome config would
-	// require.
+	// --config-path does not suppress this abort for a config inside the
+	// component. The `!!` entries in biome.json do, by hiding every nested
+	// config from Biome, so this branch does not fire while they and
+	// --config-path are in place.
 	if !r.Ok() && strings.Contains(r.Output, biomeNestedRootConfig) {
 		r.Err = fmt.Errorf("nested biome.json conflicts with lydite's bundled config")
-		r.Detail = "Biome refused to run: a biome.json below this package is treated as a second root config.\n" +
-			"Add \"root\": false to it (Biome's own requirement for nested configs), which is also\n" +
-			"how a subdirectory states its own ignores: lydite passes --config-path, which beats a\n" +
-			"root biome.json, and only a nested non-root config is merged into lydite's."
+		r.Detail = "Biome refused to run: a configuration below this package is treated as a second root config.\n" +
+			"Add \"root\": false to it (Biome's own requirement for nested configs)."
 		r.Crashed = true
 		return r
 	}
