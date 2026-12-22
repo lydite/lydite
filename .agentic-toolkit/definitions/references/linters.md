@@ -57,7 +57,7 @@ from outside it, Tailwind stylesheets report `parse` errors. The `!**/.lydite-bi
 `files.includes` keeps the directory, and a sibling component's, out of the lint, including one a
 killed run leaves behind.
 
-Three things about the Biome integration are established against Biome directly rather than
+Four things about the Biome integration are established against Biome directly rather than
 from its docs, on the pinned **2.6.10**. `biome.json`'s `$schema` URL must be bumped with
 the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the same mirror guard
 `internal/golang/pins_test.go` provides for the Go constants.
@@ -70,16 +70,19 @@ the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the sam
   `linter.enabled: false` or `"security": "off"` is ignored, so lydite's verdict doesn't vary with
   what the target repo declares there — the same stance `internal/typescript`'s doc comment takes
   generally.
-- **The `!!**/biome.json` and `!!**/biome.jsonc` entries in `files.includes` hide every nested
-  config from Biome**, whether it has no `root` key, `"root": true` or `"root": false`. None of
-  its settings apply, so a config below the component cannot silence rules for its subtree, and
-  the files under it are linted with lydite's parser options. The entries are load-bearing:
-  `--config-path` alone does not cover a config inside the component, and without them a nested
-  config that declares `"root": true` or no `root` key stops the run with "Found a nested root
-  configuration" and nothing linted, while a `"root": false` one governs the files under it.
-  `lintDirBiome`'s `biomeNestedRootConfig` branch, which turns that message into a failing, crashed
-  row, does not fire while the entries and `--config-path` are in place. It guards against losing
-  either.
+- **A nested `biome.json` or `biome.jsonc` with no `root` key, or `"root": true`, aborts the
+  run** with "Found a nested root configuration" and nothing linted. `--config-path` does not
+  suppress this for a config inside the component. `lintDirBiome`'s `biomeNestedRootConfig` branch
+  turns the message into a failing, crashed row that says to add `"root": false` and
+  `"extends": "//"`. A leftover `.lydite-biome-*` directory does not trigger it, because
+  `files.includes` excludes it.
+- **A nested config declaring `"root": false` is *merged* into lydite's config** for the files
+  under it. This is how a subdirectory states its own exclusions: `"files": {"includes": ["**",
+  "!**"]}` leaves its subtree unlinted. Its rules fire in the run too, and `reportableBiome`'s
+  category filter drops any outside `security` and `correctness`. The limitation in the other
+  direction cannot be closed from here: a nested config can set `"security": "off"` and silently
+  narrow what lydite checks. It also needs `"extends": "//"` to inherit lydite's parser options;
+  under a bare `{"root": false}` a Tailwind stylesheet reports `parse` errors.
 
 **A check whose findings never stream, or whose only stream is its own raw JSON, must set
 `executil.Result.Detail`.** `executil.Run` streams every tool's stdout/stderr live, so for gosec

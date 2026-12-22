@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/contract"
@@ -123,10 +125,13 @@ func TestBiomeConfigIgnoresMatchesDefaultSkipDirs(t *testing.T) {
 	}
 }
 
-// TestReportableBiomeGatesOnlyOnOurGroups guards the gate described on
-// reportableBiome: only security and correctness rules count, and
-// suppressions/unused fires on the project's own biome-ignore comments for
-// rules lydite never enables. The category is plural — `suppressions/unused`.
+// TestReportableBiomeGatesOnlyOnOurGroups guards the containment described on
+// reportableBiome: a nested biome.json declaring "root": false is merged into
+// lydite's config by Biome, so the scanned project can inject its own rules
+// into the run. Category filtering is the only thing that keeps those out of
+// the verdict — and suppressions/unused fires on the project's own biome-ignore
+// comments for rules lydite never enables. The category is plural —
+// `suppressions/unused`.
 func TestReportableBiomeGatesOnlyOnOurGroups(t *testing.T) {
 	for _, category := range []string{
 		"lint/security/noGlobalEval",
@@ -272,11 +277,10 @@ func TestBiomeConfigExcludesItsOwnDirectory(t *testing.T) {
 	}
 }
 
-// Without these exclusions Biome reads the configs below a component: one with
-// no "root" key, or "root": true, aborts the run before anything is linted, and
-// one with "root": false is merged into lydite's and can switch a gated group
-// off. The `!!` form keeps Biome from indexing the file at all.
-func TestBiomeConfigExcludesNestedConfigs(t *testing.T) {
+// A files.includes negation matching a configuration file hides every nested one
+// from Biome, and with it the `"root": false` config a repository puts in a
+// subdirectory to exclude it from the lint.
+func TestBiomeConfigLeavesNestedConfigsVisible(t *testing.T) {
 	files, ok := biomeCfg(t)["files"].(map[string]any)
 	if !ok {
 		t.Fatal("biome.json has no files section")
@@ -285,9 +289,17 @@ func TestBiomeConfigExcludesNestedConfigs(t *testing.T) {
 	if !ok {
 		t.Fatal("biome.json has no files.includes list")
 	}
-	for _, p := range []string{"!!**/biome.json", "!!**/biome.jsonc"} {
-		if !slices.Contains(includes, any(p)) {
-			t.Errorf("files.includes missing %q: %v", p, includes)
+	for _, entry := range includes {
+		pattern, negated := strings.CutPrefix(entry.(string), "!")
+		if !negated {
+			continue
+		}
+		// The last segment is what names a file at any depth.
+		last := path.Base(strings.TrimPrefix(pattern, "!"))
+		for _, name := range []string{"biome.json", "biome.jsonc"} {
+			if matched, err := path.Match(last, name); err != nil || matched {
+				t.Errorf("files.includes entry %q hides a nested %s (%v)", entry, name, err)
+			}
 		}
 	}
 }
@@ -306,6 +318,21 @@ func TestAnUnwritableComponentIsACrashNotAPass(t *testing.T) {
 	r := lintDirBiome(context.Background(), dir, nil, "biome-that-never-runs")
 	if r.Ok() || !r.Crashed || r.Detail == "" || r.Name != GateBiome {
 		t.Errorf("unwritable component reported as %+v", r)
+	}
+}
+
+// An aborted run has linted nothing and writes no report, so it is a crashed
+// row that names the fix rather than a pass or a finding.
+func TestANestedRootConfigIsACrashThatNamesTheFix(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "biome")
+	script := "#!/bin/sh\necho '" + biomeNestedRootConfig + "'\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { // #nosec G306 -- the test executes it
+		t.Fatal(err)
+	}
+
+	r := lintDirBiome(context.Background(), t.TempDir(), nil, bin)
+	if r.Ok() || !r.Crashed || !strings.Contains(r.Detail, `"extends": "//"`) {
+		t.Errorf("aborted run reported as %+v", r)
 	}
 }
 
