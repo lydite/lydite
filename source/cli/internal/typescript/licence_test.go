@@ -1192,6 +1192,34 @@ func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
 	}
 }
 
+// An edge that cannot be followed answers no directory and no match, so the
+// error is the whole answer.
+func TestFollowYarnEdgeAnswersOnlyAnErrorForAnEdgeItCannotFollow(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install(t, root, "sibling", `{"name":"sibling","version":"1.0.0"}`)
+
+	for name, tc := range map[string]struct {
+		edge yarnEdge
+		want string
+	}{
+		"a lookup that fails": {yarnEdge{As: "../climbs"}, "is not a package name"},
+		"a sibling's name loading another directory": {
+			yarnEdge{As: "sibling", To: yarnPackage{Workspace: "packages/sibling"}},
+			"depends on the workspace member at",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _, ok, err := followYarnEdge(root, root, tc.edge, nil)
+			if dir != "" || ok || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %q, %v, %v, want no directory, no match and an error containing %q", dir, ok, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestYarnMemberDependenciesWithNoLockfileIsAnError(t *testing.T) {
 	root := yarnInstall(t)
 	removeAll(t, filepath.Join(root, "yarn.lock"))
