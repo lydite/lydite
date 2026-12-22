@@ -62,11 +62,9 @@ reports nothing.
 A component that refuses the write (no permission, or a read-only filesystem) gets the directory in
 the system temporary directory instead, so it is still linted. Lint rules and `files.includes` apply
 from there and parser options do not, so a Tailwind stylesheet in such a component reports `parse`
-and fails the row. Biome also reads no nested config from there: a `"root": false` exclusion does
-not apply, so what it excludes is linted, and a nested root configuration does not abort the run.
-Any other failure to create the directory is a crashed row.
+and fails the row. Any other failure to create the directory is a crashed row.
 
-Four things about the Biome integration are established against Biome directly rather than
+Three things about the Biome integration are established against Biome directly rather than
 from its docs, on the pinned **2.6.10**. `biome.json`'s `$schema` URL must be bumped with
 the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the same mirror guard
 `internal/golang/pins_test.go` provides for the Go constants.
@@ -79,19 +77,20 @@ the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the sam
   `linter.enabled: false` or `"security": "off"` is ignored, so lydite's verdict doesn't vary with
   what the target repo declares there — the same stance `internal/typescript`'s doc comment takes
   generally.
-- **A nested `biome.json` or `biome.jsonc` with no `root` key, or `"root": true`, aborts the
-  run** with "Found a nested root configuration" and nothing linted. `--config-path` does not
-  suppress this for a config inside the component. `lintDirBiome`'s `biomeNestedRootConfig` branch
-  turns the message into a failing, crashed row that says to add `"root": false` and
-  `"extends": "//"`. A leftover `.lydite-biome-*` directory does not trigger it, because its config
-  is named `lydite-biome.json`.
-- **A nested config declaring `"root": false` is *merged* into lydite's config** for the files
-  under it. This is how a subdirectory states its own exclusions: `"files": {"includes": ["**",
-  "!**"]}` leaves its subtree unlinted. Its rules fire in the run too, and `reportableBiome`'s
-  category filter drops any outside `security` and `correctness`. The limitation in the other
-  direction cannot be closed from here: a nested config can set `"security": "off"` and silently
-  narrow what lydite checks. It also needs `"extends": "//"` to inherit lydite's parser options;
-  under a bare `{"root": false}` a Tailwind stylesheet reports `parse` errors.
+- **Biome reads nested configs below a config inside the component, so the bundled config hides
+  them.** `files.includes` carries `!!**/biome.json`, `!!**/biome.jsonc`, `!!**/.biome.json` and
+  `!!**/.biome.jsonc`, the four names the pinned Biome discovers; `TestBiomeConfigHidesNestedConfigs`
+  guards them, and a Biome bump means checking that it discovers no other name. Without them, a
+  nested config with no `root` key, or `"root": true`, aborts the run with "Found a nested root
+  configuration" and nothing linted, and one declaring `"root": false` is merged in for the files
+  under it, so it can set `"security": "off"` and silently narrow what lydite checks.
+  `lintDirBiome`'s `biomeNestedRootConfig` branch turns the abort into a failing, crashed row; it
+  fires only for a name the entries miss.
+
+**lydite reads no Biome config from the scanned repository, so nothing excludes a subdirectory inside
+a TypeScript component** beyond the directories `files.includes` already skips. A `biome-ignore`
+comment suppresses a rule on a line, and `biome-ignore-all` in a file; both are suppression tokens
+that refer the change adding them (`internal/referral/disqualify.go`).
 
 **A check whose findings never stream, or whose only stream is its own raw JSON, must set
 `executil.Result.Detail`.** `executil.Run` streams every tool's stdout/stderr live, so for gosec

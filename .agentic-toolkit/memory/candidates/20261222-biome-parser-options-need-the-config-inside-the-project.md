@@ -11,12 +11,15 @@ stylesheet fails with `parse` diagnostics. lydite therefore writes its config, a
 (`source/cli/internal/typescript/biome.go`, `withBiomeConfig`). A component that refuses the write
 gets that directory in the system temporary directory, where parser options do not apply.
 
-With the config inside the component, a subdirectory `biome.json` or `biome.jsonc` with no `root`
-key, or `"root": true`, aborts the run; with the config outside it, Biome reads no nested config
-(`biome.go`, `biomeNestedRootConfig` and `withBiomeConfig`). Hiding nested configs with `!!` entries in `files.includes` stops the
-abort but also removes the `"root": false` subdirectory exclusion that
-`docs/adr/0020-scan-on-components.md` documents (`biome_test.go`,
-`TestBiomeConfigLeavesNestedConfigsVisible`).
+With the config inside the component, Biome also reads the configurations below it: one with no
+`root` key, or `"root": true`, aborts the run, and one with `"root": false` is merged in and can
+switch the security rules off for its subtree. With the config outside, Biome reads none. lydite
+hides them with `!!` entries in `files.includes` for all four names Biome 2.6.10 discovers,
+`biome.json`, `biome.jsonc`, `.biome.json` and `.biome.jsonc`
+(`source/cli/internal/typescript/biome.json`; `biome_test.go`, `TestBiomeConfigHidesNestedConfigs`).
+The dot-prefixed names are easy to miss, and hiding only the plain two leaves both failures open.
+So nothing excludes a subdirectory inside a TypeScript component
+(`docs/adr/0020-scan-on-components.md`).
 
 A `--config-path` that contains `..` and starts inside the component does not reproduce the
 parse failure; use a clean absolute path when testing.

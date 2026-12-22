@@ -81,14 +81,12 @@ type biomeDiagnostic struct {
 //   - suppressions/*: Biome reports `suppressions/unused` for a `biome-ignore`
 //     comment naming a rule that isn't enabled, and a project migrating to
 //     Biome is full of suppressions for rules lydite deliberately doesn't run.
-//   - any lint/* group outside security and correctness. A nested biome.json in
-//     the scanned repository that declares `"root": false` is *merged* into
-//     lydite's config by Biome, so a project can inject its own style rules
-//     into the run. Filtering by category is what contains that.
+//   - any lint/* group outside security and correctness, which the bundled
+//     config leaves off.
 //
-// The same merge is a limitation in the other direction that cannot be closed
-// from here: a nested config can set `"security": "off"` and silently narrow
-// what lydite checks.
+// The filter only drops diagnostics. It cannot restore a rule a configuration in
+// the scanned repository switched off, so biome.json hides those files from
+// Biome.
 //
 // Everything that is *not* a rule opinion is kept: a file lydite could not
 // actually lint is worth knowing about, and dropping it is worse than a false
@@ -110,9 +108,8 @@ func reportableBiome(category string) bool {
 		strings.HasPrefix(category, "assist/"),
 		strings.HasPrefix(category, "suppressions/"),
 		category == "format":
-		// Rule opinions lydite never asked for: other lint groups (which a
-		// nested `"root": false` config can merge in), assist and formatter
-		// output, and suppressions/unused firing on the project's own
+		// Rule opinions lydite never asked for: other lint groups, assist and
+		// formatter output, and suppressions/unused firing on the project's own
 		// biome-ignore comments for rules we do not enable.
 		return false
 	default:
@@ -141,8 +138,7 @@ const biomeConfigName = "lydite-biome.json"
 // sits in. A component that refuses the write (no permission, or a read-only
 // filesystem) has the directory made in the system temporary directory instead.
 // The limit there: lint rules and files.includes apply, parser options do not,
-// so a Tailwind stylesheet reports `parse` and fails the run, and Biome reads no
-// nested config, so what one excludes is linted.
+// so a Tailwind stylesheet reports `parse` and fails the run.
 //
 // A process killed by SIGKILL leaves the directory behind, holding one JSON file
 // that lints clean. biome.json excludes no directory of that name, because
@@ -189,8 +185,10 @@ func writeBiomeConfig(dir string) error {
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
-// and no report at all, when the scanned tree holds a biome.json or
-// biome.jsonc in a subdirectory that doesn't declare itself non-root.
+// and no report at all, when it reads a configuration in a subdirectory that
+// doesn't declare itself non-root. The `!!` entries in biome.json hide every
+// configuration name the pinned Biome discovers, so it is printed only for a
+// name they miss.
 const biomeNestedRootConfig = "Found a nested root configuration"
 
 // lintDirBiome runs Biome over one package and reports only lydite's own
@@ -225,17 +223,16 @@ func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin string
 	}
 	r.Name = GateBiome
 
-	// A nested biome.json aborting the run before anything is linted must not
-	// read as a pass, and must not read as a findings failure either — it is a
-	// fixable configuration conflict, so say exactly that and what fixes it.
-	//
-	// --config-path does not suppress this abort for a config inside the
-	// component.
+	// A nested configuration aborting the run before anything is linted must
+	// not read as a pass, and must not read as a findings failure either. The
+	// `!!` entries in biome.json keep Biome from reading one, and
+	// --config-path alone does not for a config inside the component, so this
+	// fires when Biome discovers a name those entries miss.
 	if !r.Ok() && strings.Contains(r.Output, biomeNestedRootConfig) {
-		r.Err = fmt.Errorf("nested biome.json conflicts with lydite's bundled config")
-		r.Detail = "Biome refused to run: a configuration below this package is treated as a second root config.\n" +
-			"Add \"root\": false and \"extends\": \"//\" to it: Biome then merges it into lydite's\n" +
-			"config, and without \"extends\" lydite's parser options do not reach the files under it."
+		r.Err = fmt.Errorf("a nested Biome configuration conflicts with lydite's bundled config")
+		r.Detail = "Biome refused to run and linted nothing: it read a configuration below this package as a second root config.\n" +
+			"lydite hides a repository's Biome configurations from Biome, and its bundled config misses this one's name.\n" +
+			"Remove or rename that file to have this package linted."
 		r.Crashed = true
 		return r
 	}

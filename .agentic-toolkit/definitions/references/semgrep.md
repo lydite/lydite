@@ -45,7 +45,7 @@ file and every default pattern that consequently no longer applies. `internal/ap
 stdout carries the report, and under `--json` a sentence there would make the document unparseable.
 
 It is informational and never gates. A repository's own configuration of its own scan is legitimate
-influence — ADR 0020 says so of a declared `GOFLAGS` and a nested `biome.json` alike — so lydite
+influence — ADR 0020 says so of a declared `GOFLAGS` too — so lydite
 neither merges the file with the defaults nor overrides it. Naming what is lost is the whole of the
 remedy; a consumer who wants the narrower scope has done nothing wrong.
 
