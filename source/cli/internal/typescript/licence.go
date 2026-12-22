@@ -747,7 +747,7 @@ func readManifest(dir string, manifest any) error {
 // An installed peer dependency is a dependency, as it is under npm. yarn.lock
 // names only candidates for it, so one that is not the copy node loads is
 // skipped too, and a copy node loads that no candidate matches is an error.
-func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence.Dependency, error) {
+func yarnMemberDependencies(ctx context.Context, root, member string, platform yarnPlatform) ([]licence.Dependency, error) {
 	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
 			return nil, fmt.Errorf("%s is a Plug'n'Play install, which unpacks no package to read a licence from", filepath.Join(root, name))
@@ -782,7 +782,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 	if err := readManifest(filepath.Join(root, filepath.FromSlash(member)), &manifest); err != nil {
 		return nil, err
 	}
-	edges, err := yarnMemberClosure(content, workspace.Resolutions, manifest.Name, member)
+	edges, err := yarnMemberClosure(content, workspace.Resolutions, platform, manifest.Name, member)
 	if err != nil {
 		return nil, err
 	}
@@ -1016,7 +1016,7 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 		return policy.Reject(deps), nil
 	}
 	if member != "" {
-		deps, err := yarnMemberDependencies(ctx, root, member)
+		deps, err := yarnMemberDependencies(ctx, root, member, hostYarnPlatform())
 		if err != nil {
 			return licence.Set{}, fmt.Errorf("reading the dependency licences of the member %s of the yarn workspace at %s: %w", member, root, err)
 		}

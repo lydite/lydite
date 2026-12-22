@@ -361,7 +361,8 @@ name is a candidate, the copy Node loads is the one read, an installed copy no c
 error, and a peer that is not installed drops out.
 `yarn.lock` formats 4 to 8 and 10 are read, and any other `__metadata.version` is refused. A package that
 cannot be read, or a registry package installed only at another version, is an error, except one
-absent by design: its lockfile entry states `conditions:`, or the depending package's
+absent by design: its lockfile entry states `conditions:` the host's `os` and `cpu` do not certainly
+meet (a `libc` or unrecognised term is never certain), or the depending package's
 `dependenciesMeta` marks it `optional: true`. See
 [ADR 0090](../../docs/adr/0090-a-yarn-members-closure-is-walked-from-its-workspace-entry-in-the-lockfile.md).
 

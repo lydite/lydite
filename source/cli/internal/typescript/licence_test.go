@@ -805,18 +805,29 @@ func TestLicenceSetOnAYarnDependencyRecordedOnlyAsAPeerIsAnError(t *testing.T) {
 }
 
 // A package an install may leave out is skipped when it is missing, and when
-// the name reaches only another package's version of it.
+// the name reaches only another package's version of it. One whose conditions
+// the platform meets is not such a package.
 func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
 	root := yarnInstall(t)
 	removeAll(t, filepath.Join(root, "node_modules", "@esbuild"))
 	installVersion(t, root, "is-extglob", "1.0.0")
 
-	got, err := yarnMemberLicences(root, "app")
+	deps, err := yarnMemberDependencies(context.Background(), root, "packages/app", linuxX64)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var got []string
+	for _, d := range deps {
+		got = append(got, d.Package+"@"+d.Version)
+	}
+	slices.Sort(got)
 	if want := []string{"alias@7.0.0", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "js-tokens@4.0.0", "loose-envify@1.4.0", "ms@2.1.3", "react@18.3.1", "use-sync-external-store@1.7.0"}; !slices.Equal(got, want) {
 		t.Errorf("app = %q, want %q", got, want)
+	}
+
+	deps, err = yarnMemberDependencies(context.Background(), root, "packages/app", darwinArm64)
+	if err == nil || !strings.Contains(err.Error(), "@esbuild/darwin-arm64") {
+		t.Errorf("got %v, %v, want an error naming the package the platform requires", deps, err)
 	}
 }
 

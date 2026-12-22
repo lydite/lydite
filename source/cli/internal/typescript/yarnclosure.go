@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/url"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -37,15 +38,52 @@ type yarnEdge struct {
 	// installed in. It differs from To.Name for an alias.
 	As string
 	To yarnPackage
-	// MayBeAbsent is whether an install can leave To out by design: To states
-	// `conditions:` a platform can fail, or From marks it optional. The edges
-	// out of a package that is absent have nowhere to be looked up from. A Peer
-	// edge always may be.
+	// MayBeAbsent is whether an install can leave To out by design: To's
+	// `conditions:` are not certain to hold on the platform, or From marks it
+	// optional. The edges out of a package that is absent have nowhere to be
+	// looked up from. A Peer edge always may be.
 	MayBeAbsent bool
 	// Peer is whether To is one candidate for a peer dependency of From: it has
 	// the name From asks for, and only the installed tree says whether it is the
 	// copy From loads. To is empty when no entry has that name.
 	Peer bool
+}
+
+// yarnPlatform is the platform an install is for, in the names Node gives it.
+type yarnPlatform struct{ os, cpu string }
+
+func hostYarnPlatform() yarnPlatform {
+	p := yarnPlatform{os: runtime.GOOS, cpu: runtime.GOARCH}
+	if p.os == "windows" {
+		p.os = "win32"
+	}
+	switch p.cpu {
+	case "amd64":
+		p.cpu = "x64"
+	case "386":
+		p.cpu = "ia32"
+	}
+	return p
+}
+
+// satisfies is whether an entry's `conditions:` are certain to hold on p, as
+// they are when there are none. They are terms joined by `&`, each a
+// `name=value` or a parenthesised group of them joined by `|`. A name other
+// than `os` and `cpu`, `libc` among them, is never certain.
+func (p yarnPlatform) satisfies(conditions string) bool {
+	if conditions == "" {
+		return true
+	}
+	for term := range strings.SplitSeq(conditions, "&") {
+		alternatives := strings.Split(strings.Trim(term, " ()"), "|")
+		if !slices.ContainsFunc(alternatives, func(alternative string) bool {
+			alternative = strings.TrimSpace(alternative)
+			return alternative == "os="+p.os || alternative == "cpu="+p.cpu
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // yarnClosureEntry is the part of a berry entry the closure walk follows.
@@ -82,8 +120,8 @@ type yarnClosureEntry struct {
 // The lockfile records what a package asked for, not what the root manifest's
 // `resolutions` replaced it with, so each dependency is looked up as resolutions
 // rewrites it. A descriptor with no entry is an error, as is a member the
-// lockfile does not list.
-func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path string) ([]yarnEdge, error) {
+// lockfile does not list. The platform decides only which edges may be absent.
+func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yarnPlatform, name, path string) ([]yarnEdge, error) {
 	// Read for its refusals: an unknown format, or an entry with no version or
 	// no resolution naming a package.
 	if _, _, _, err := yarnBerryDependencies(content); err != nil {
@@ -146,7 +184,7 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, name, path s
 			if !ok {
 				return nil, fmt.Errorf("%s: %s depends on %s@%s, which no entry resolves", yarnLockFile, e.Resolution, as, rng)
 			}
-			if err := add(as, target, target.Conditions != "" || e.DependenciesMeta[as].Optional, false); err != nil {
+			if err := add(as, target, !platform.satisfies(target.Conditions) || e.DependenciesMeta[as].Optional, false); err != nil {
 				return nil, err
 			}
 		}

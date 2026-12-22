@@ -11,6 +11,11 @@ import (
 	"lydite/lydite/internal/fixture"
 )
 
+var (
+	linuxX64    = yarnPlatform{os: "linux", cpu: "x64"}
+	darwinArm64 = yarnPlatform{os: "darwin", cpu: "arm64"}
+)
+
 // edgeLines renders each edge as `from > as = name@version`, with a trailing
 // `?` when the install may leave it out.
 func edgeLines(edges []yarnEdge) []string {
@@ -36,12 +41,12 @@ func workspaceLock(t *testing.T) []byte {
 
 func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 	const app, lib = "@x/app@workspace:packages/app", "@x/lib@workspace:packages/lib"
-	edges, err := yarnMemberClosure(workspaceLock(t), nil, "@x/app", "packages/app")
+	edges, err := yarnMemberClosure(workspaceLock(t), nil, linuxX64, "@x/app", "packages/app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, edge string }{
-		{"a conditions entry may be absent", app + " > @esbuild/darwin-arm64 = @esbuild/darwin-arm64@0.21.5 ?"},
+		{"an entry whose conditions exclude the platform may be absent", app + " > @esbuild/darwin-arm64 = @esbuild/darwin-arm64@0.21.5 ?"},
 		{"an alias keeps its installed name and names the real package", app + " > alias = is-number@7.0.0"},
 		{"an optional edge may be absent", app + " > is-extglob = is-extglob@2.1.1 ?"},
 		{"a patch names the package it patches", app + " > ms = ms@2.1.3"},
@@ -94,6 +99,34 @@ func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 	})
 }
 
+// A package is required only where its conditions certainly hold, so one that
+// is missing there is noticed.
+func TestYarnPlatformSatisfiesOnlyConditionsItIsCertainOf(t *testing.T) {
+	for _, tc := range []struct {
+		conditions    string
+		linux, darwin bool
+	}{
+		{"", true, true},
+		{"os=darwin", false, true},
+		{"os=darwin & cpu=arm64", false, true},
+		{"os=darwin & cpu=x64", false, false},
+		{"cpu=wasm32", false, false},
+		{"(os=android | os=linux) & cpu=x64", true, false},
+		{"os=darwin & (cpu=x64 | cpu=arm64)", false, true},
+		{"os=linux & cpu=x64 & libc=glibc", false, false},
+		{"os=linux & unknown", false, false},
+	} {
+		t.Run(tc.conditions, func(t *testing.T) {
+			if got := linuxX64.satisfies(tc.conditions); got != tc.linux {
+				t.Errorf("linux x64: got %t, want %t", got, tc.linux)
+			}
+			if got := darwinArm64.satisfies(tc.conditions); got != tc.darwin {
+				t.Errorf("darwin arm64: got %t, want %t", got, tc.darwin)
+			}
+		})
+	}
+}
+
 // A format 6 lockfile writes registry ranges without `npm:`, and an entry can
 // be reached through a builtin patch descriptor and through a package cycle.
 func TestYarnMemberClosureReadsBareRangesAndPackageCycles(t *testing.T) {
@@ -124,7 +157,7 @@ func TestYarnMemberClosureReadsBareRangesAndPackageCycles(t *testing.T) {
     a: ^1.0.0
     fsevents: "patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>"
 `
-	edges, err := yarnMemberClosure([]byte(lock), nil, "root", ".")
+	edges, err := yarnMemberClosure([]byte(lock), nil, linuxX64, "root", ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +204,7 @@ func TestYarnMemberClosureLeadsAPeerToEveryEntryOfItsName(t *testing.T) {
   version: 2.0.0
   resolution: "q@npm:2.0.0"
 `
-	edges, err := yarnMemberClosure([]byte(lock), nil, "@x/a", "packages/a")
+	edges, err := yarnMemberClosure([]byte(lock), nil, linuxX64, "@x/a", "packages/a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +228,7 @@ func TestYarnMemberClosureRefusesWhatItCannotResolve(t *testing.T) {
 		{"unknown format", strings.Replace(lock, "version: 8", "version: 99", 1), "@x/app", `__metadata.version "99"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			edges, err := yarnMemberClosure([]byte(tc.lock), nil, tc.member, "packages/app")
+			edges, err := yarnMemberClosure([]byte(tc.lock), nil, linuxX64, tc.member, "packages/app")
 			if err == nil || !strings.Contains(err.Error(), tc.want) || edges != nil {
 				t.Errorf("got %v, %v; want an error containing %q", edges, err, tc.want)
 			}
@@ -273,7 +306,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 			if err := json.Unmarshal([]byte(tc.resolutions), &resolutions); err != nil {
 				t.Fatal(err)
 			}
-			edges, err := yarnMemberClosure([]byte(lock), resolutions, "@x/a", "packages/a")
+			edges, err := yarnMemberClosure([]byte(lock), resolutions, linuxX64, "@x/a", "packages/a")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -289,7 +322,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 		})
 	}
 	t.Run("a patch path is bound to the root", func(t *testing.T) {
-		edges, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "patch:ms@npm%3A2.0.0#./p.patch"}}, "@x/a", "packages/a")
+		edges, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "patch:ms@npm%3A2.0.0#./p.patch"}}, linuxX64, "@x/a", "packages/a")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +331,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 		}
 	})
 	t.Run("an override with no entry is an error", func(t *testing.T) {
-		_, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "9.0.0"}}, "@x/a", "packages/a")
+		_, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "9.0.0"}}, linuxX64, "@x/a", "packages/a")
 		if err == nil || !strings.Contains(err.Error(), "depends on ms@9.0.0, which no entry resolves") {
 			t.Errorf("got %v", err)
 		}
