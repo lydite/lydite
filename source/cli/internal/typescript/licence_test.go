@@ -800,7 +800,7 @@ func TestLicenceSetOnAYarnDependencyRecordedOnlyAsAPeerIsAnError(t *testing.T) {
 	writeFile(t, manifest, strings.Replace(string(content), `"dependencies": {`, `"devDependencies": {"react": "^18.0.0"}, "dependencies": {`, 1))
 
 	got, err := yarnMemberLicences(root, "app")
-	if err == nil || !strings.Contains(err.Error(), "declares react") {
+	if err == nil || !strings.Contains(err.Error(), `declares "react"`) {
 		t.Fatalf("got %q, %v, want an error saying react is not recorded", got, err)
 	}
 }
@@ -914,11 +914,27 @@ func TestLicenceSetOnAYarnDependencyTheLockfileLacksIsAnError(t *testing.T) {
 			writeFile(t, manifest, string(content))
 
 			got, err := yarnMemberLicences(root, tc.scanned)
-			want := filepath.Join("packages", tc.edited, "package.json") + " declares unrecorded"
+			want := filepath.Join("packages", tc.edited, "package.json") + `" declares "unrecorded"`
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("got %q, %v, want an error containing %q", got, err, want)
 			}
 		})
+	}
+}
+
+// A dependency name is the author's text, so the error naming it carries no raw
+// control character to the terminal.
+func TestLicenceSetEscapesAnUnrecordedYarnDependencyName(t *testing.T) {
+	root := yarnInstall(t)
+	writeFile(t, filepath.Join(root, "packages", "web", "package.json"),
+		`{"name":"@x/web","version":"1.0.0","dependencies":{"evil\n\u001b[2Jname":"^1.0.0"}}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `declares "evil\n\x1b[2Jname"`) {
+		t.Fatalf("got %q, %v, want an error naming the dependency escaped", got, err)
+	}
+	if strings.ContainsAny(err.Error(), "\n\x1b") {
+		t.Fatalf("error carries a raw control character: %q", err.Error())
 	}
 }
 

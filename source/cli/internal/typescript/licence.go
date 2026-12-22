@@ -922,7 +922,7 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 		slices.Sort(declared)
 		for _, name := range declared {
 			if !recorded[[2]string{path, name}] {
-				return fmt.Errorf("%s declares %s and %s does not record it for that member", filepath.Join(root, filepath.FromSlash(path), packageJSONFile), name, yarnLockFile)
+				return fmt.Errorf("%q declares %q and %s does not record it for that member", filepath.Join(root, filepath.FromSlash(path), packageJSONFile), name, yarnLockFile)
 			}
 		}
 	}
