@@ -270,6 +270,25 @@ func TestWithBiomeConfigLivesInTheComponentOnlyForTheRun(t *testing.T) {
 	}
 }
 
+// The staging directory sits in a shared component directory, so an entry
+// already at the config's name may be a symlink to a file of someone else's.
+func TestWriteBiomeConfigRefusesASymlinkAtTheConfigName(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(dir, biomeConfigName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBiomeConfig(dir); err == nil {
+		t.Error("a symlink at the config name was written through")
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "untouched" {
+		t.Errorf("the symlink's target holds %q (%v)", got, err)
+	}
+}
+
 // A directory named like the one a run's config sits in is the repository's own
 // source to lint: a negation matching it would let code hide there.
 func TestBiomeConfigLintsDirectoriesNamedLikeItsStagingDirectory(t *testing.T) {

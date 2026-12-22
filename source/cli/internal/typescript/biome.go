@@ -152,11 +152,30 @@ func withBiomeConfig(dir string, run func(configPath string) executil.Result) (e
 		return executil.Result{}, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	configPath := filepath.Join(tmp, biomeConfigName)
-	if err := os.WriteFile(configPath, biomeConfig, 0o600); err != nil {
+	if err := writeBiomeConfig(tmp); err != nil {
 		return executil.Result{}, err
 	}
-	return run(configPath), nil
+	return run(filepath.Join(tmp, biomeConfigName)), nil
+}
+
+// writeBiomeConfig creates the bundled config in dir and refuses an entry
+// already at its name. The component directory holding dir is shared, so a
+// write that followed a symlink planted there would truncate its target.
+func writeBiomeConfig(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	out, err := root.OpenFile(biomeConfigName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := out.Write(biomeConfig); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
