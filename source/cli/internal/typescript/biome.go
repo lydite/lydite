@@ -177,11 +177,8 @@ func writeBiomeConfig(dir string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := out.Write(biomeConfig); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
+	_, err = out.Write(biomeConfig)
+	return errors.Join(err, out.Close())
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
