@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -631,8 +632,9 @@ func linkNames(nm string) ([]string, error) {
 
 // declaredDependencies is the names dir's package.json declares under
 // dependencies and devDependencies, which pnpm links into the member's own
-// node_modules. A manifest that cannot be read is an error: with no declared
-// set there is nothing to check the installed links against.
+// node_modules and yarn.lock records for the member. A manifest that cannot be
+// read is an error: with no declared set there is nothing to check either
+// against.
 func declaredDependencies(dir string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, packageJSONFile)) // #nosec G304 -- dir is a declared component's directory
 	if err != nil {
@@ -736,8 +738,9 @@ func readManifest(dir string, manifest any) error {
 // Every way the walk can be unable to measure is an error, never a smaller set
 // and never an Unknown: a tree yarn's node-modules linker did not write, a
 // package that is not installed, a manifest that does not parse, a registry
-// package at a version other than the one yarn.lock resolved, and a sibling
-// member's name loading anything but that member's directory. Only a
+// package at a version other than the one yarn.lock resolved, a sibling
+// member's name loading anything but that member's directory, and a dependency
+// a walked member declares that yarn.lock does not record for it. Only a
 // package an install may leave out by design is skipped when it is missing.
 func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence.Dependency, error) {
 	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
@@ -776,6 +779,9 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 	}
 	edges, err := yarnMemberClosure(content, workspace.Resolutions, manifest.Name, member)
 	if err != nil {
+		return nil, err
+	}
+	if err := yarnRecordsDeclared(root, member, edges); err != nil {
 		return nil, err
 	}
 
@@ -823,6 +829,40 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 		}
 	}
 	return out, nil
+}
+
+// yarnRecordsDeclared is an error when the manifest of member, or of a sibling
+// member edges reach, declares a dependency no edge out of that member carries.
+// A stale yarn.lock otherwise drops the dependency from the set unread. Only
+// names are compared, because `resolutions` rewrites a range and never a name.
+func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
+	members := []string{member}
+	recorded := map[[2]string]bool{}
+	for _, e := range edges {
+		recorded[[2]string{e.From.Workspace, e.As}] = true
+		if e.To.Workspace != "" && !slices.Contains(members, e.To.Workspace) {
+			members = append(members, e.To.Workspace)
+		}
+	}
+	for _, path := range members {
+		dir := filepath.Join(root, filepath.FromSlash(path))
+		declared, err := declaredDependencies(dir)
+		if err != nil {
+			return err
+		}
+		// yarn.lock records an optional dependency on every platform, unlike
+		// the links pnpm writes, so it is held to the same check.
+		var manifest npmPackage
+		if err := readManifest(dir, &manifest); err != nil {
+			return err
+		}
+		for _, name := range slices.AppendSeq(declared, maps.Keys(manifest.OptionalDependencies)) {
+			if !recorded[[2]string{path, name}] {
+				return fmt.Errorf("%s declares %s and %s does not record it for that member", filepath.Join(dir, packageJSONFile), name, yarnLockFile)
+			}
+		}
+	}
+	return nil
 }
 
 // lookupInstalled is the directory, symlinks resolved, and the manifest of the

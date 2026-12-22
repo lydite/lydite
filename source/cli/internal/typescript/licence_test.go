@@ -748,6 +748,45 @@ func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
 	}
 }
 
+// A dependency a walked member declares and yarn.lock does not record for it is
+// an error, the scanned member's and a sibling's alike.
+func TestLicenceSetOnAYarnDependencyTheLockfileLacksIsAnError(t *testing.T) {
+	for name, tc := range map[string]struct{ scanned, edited, block string }{
+		"scanned member": {"web", "web", "dependencies"},
+		"sibling":        {"app", "lib", "devDependencies"},
+		"optional":       {"web", "web", "optionalDependencies"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			manifest := filepath.Join(root, "packages", tc.edited, "package.json")
+			content, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(content, &fields); err != nil {
+				t.Fatal(err)
+			}
+			block, ok := fields[tc.block].(map[string]any)
+			if !ok {
+				block = map[string]any{}
+				fields[tc.block] = block
+			}
+			block["unrecorded"] = "^1.0.0"
+			if content, err = json.Marshal(fields); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, manifest, string(content))
+
+			got, err := yarnMemberLicences(root, tc.scanned)
+			want := filepath.Join("packages", tc.edited, "package.json") + " declares unrecorded"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got %q, %v, want an error containing %q", got, err, want)
+			}
+		})
+	}
+}
+
 // An installed package whose manifest does not parse is an error even where its
 // absence is allowed: it is there, and its licence is not read.
 func TestLicenceSetOnAMalformedOptionalYarnDependencyIsAnError(t *testing.T) {
