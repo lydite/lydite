@@ -181,9 +181,10 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
 	// A document that says it did not finish (a mutation run stopped by its
 	// deadline) is not a pass however many of its rows passed. A failure or a
-	// referral keeps its own status, which outranks incomplete.
+	// referral keeps its own status, which outranks incomplete; a section whose
+	// rows are all unmeasured is incomplete too, since nothing in it decided.
 	if s.doc.Verdict == contract.VerdictIncomplete &&
-		(out.Status == contract.StatusPass || out.Status == contract.StatusDeclined) {
+		out.Status != contract.StatusFail && out.Status != contract.StatusRefer {
 		out.Incomplete = true
 	}
 	byRow := map[string][]contract.Finding{}
@@ -481,11 +482,10 @@ func verdictOf(sections []ui.CommentSection) contract.Verdict {
 // section is called out even when nothing failed: a run that gated less than
 // it was asked to must not read as a clean one.
 //
-// A declined section is not collected here at all. "No verdict came from
-// mutation" is the wardnet#957 sentence for a report that never arrived; a
-// concern the repository chose not to run has nothing missing to report, so
-// it falls through to "every check passed" alongside the sections that
-// genuinely did.
+// A declined section is not collected here at all. "No verdict came from"
+// names a concern whose verdict is missing, and a concern the repository chose
+// not to run has nothing missing to report, so it falls through to "every
+// check passed" alongside the sections that did pass.
 func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 	var failed, referred, unmeasured, unfinished []string
 	for _, s := range sections {
@@ -498,7 +498,10 @@ func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 		case contract.StatusRefer:
 			referred = append(referred, s.Title)
 		case contract.StatusUnmeasured:
-			unmeasured = append(unmeasured, s.Title)
+			// An incomplete section is already named as unfinished.
+			if !s.Incomplete {
+				unmeasured = append(unmeasured, s.Title)
+			}
 		}
 	}
 	switch {
@@ -508,6 +511,8 @@ func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 		return strings.Join(failed, " and ") + " did not pass"
 	case len(referred) > 0:
 		return strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"
+	case len(unfinished) > 0 && len(unmeasured) > 0:
+		return strings.Join(unfinished, " and ") + " did not finish, and no verdict came from " + strings.Join(unmeasured, " or ")
 	case len(unfinished) > 0:
 		return strings.Join(unfinished, " and ") + " did not finish"
 	case len(unmeasured) > 0 && verdict == contract.VerdictPass:

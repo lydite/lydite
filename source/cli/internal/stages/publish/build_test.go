@@ -451,6 +451,11 @@ func TestADocumentThatDidNotFinishMakesTheCommentIncomplete(t *testing.T) {
 	if !strings.Contains(body, "### ⚪ Incomplete") || strings.Contains(body, "Success") {
 		t.Errorf("badge is not Incomplete:\n%s", body)
 	}
+	for _, want := range []string{"<summary>⚪ <b>mutation</b>", "| ✅ | mutation(a) |"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
 
 	pass := ui.Row{Status: contract.StatusPass, Label: "x", Value: "ok"}
 	for status, want := range map[contract.Status]contract.Verdict{
@@ -465,6 +470,42 @@ func TestADocumentThatDidNotFinishMakesTheCommentIncomplete(t *testing.T) {
 	failing := incompleteMutation(ui.Row{Status: contract.StatusFail, Label: "m", Value: "survived"})
 	if got := buildComment(t, failing); got.Verdict != contract.VerdictFail || got.Sections[0].Incomplete {
 		t.Errorf("a failing incomplete document is %q, incomplete %t", got.Verdict, got.Sections[0].Incomplete)
+	}
+}
+
+// An incomplete document whose rows are all unmeasured (no mutant voted before
+// the deadline) still makes the comment incomplete beside a passing section.
+func TestAnAllUnmeasuredIncompleteDocumentMakesTheCommentIncomplete(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(a)", Value: "deadline"})
+	passing := reportDirWith("test", ui.Row{Status: contract.StatusPass, Label: "x", Value: "ok"})
+	comment := buildComment(t, stopped, passing)
+	if comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", comment.Verdict)
+	}
+	for _, s := range comment.Sections {
+		if s.Title == "mutation" && !s.Incomplete {
+			t.Errorf("mutation section is not marked incomplete: %#v", s)
+		}
+	}
+	if want := "mutation did not finish"; comment.Headline != want {
+		t.Errorf("headline is %q, want %q", comment.Headline, want)
+	}
+	if body := comment.Render(); strings.Contains(body, "Success") {
+		t.Errorf("badge is Success:\n%s", body)
+	}
+}
+
+// An unfinished section and an expected concern with no report are both named.
+func TestAnUnfinishedSectionAndAMissingExpectedConcernAreBothNamed(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"})
+	out, err := BuildComment(context.Background(), BuildIn{
+		Gathered: []ReportDir{stopped}, Expect: []string{"test"}, ReadLog: noLog, TailLines: tailLines,
+	})
+	if err != nil {
+		t.Fatalf("BuildComment: %v", err)
+	}
+	if want := "mutation did not finish, and no verdict came from test"; out.Comment.Headline != want {
+		t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
 	}
 }
 
