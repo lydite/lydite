@@ -66,7 +66,6 @@ func Check(ctx context.Context, dir string, env executil.Env) []executil.Result 
 		return []executil.Result{{Name: GateBiome, Err: err, Detail: err.Error(), Crashed: true}}
 	}
 	biomeBin := filepath.Join(toolchainDir, "node_modules", ".bin", "biome")
-	configPath := filepath.Join(toolchainDir, "biome.json")
 
-	return []executil.Result{lintDirBiome(ctx, dir, env.Check, biomeBin, configPath)}
+	return []executil.Result{lintDirBiome(ctx, dir, env.Check, biomeBin)}
 }

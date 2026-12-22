@@ -12,7 +12,11 @@
       "!**/.git",
       "!**/.bare",
       "!**/.next",
-      "!**/coverage"
+      "!**/coverage",
+      "!!**/biome.json",
+      "!!**/biome.jsonc",
+      "!!**/.biome.json",
+      "!!**/.biome.jsonc"
     ]
   },
   "vcs": { "enabled": false },

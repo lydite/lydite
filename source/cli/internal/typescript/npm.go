@@ -76,8 +76,8 @@ func ensureNPMToolchain(ctx context.Context, env []string, name, binName string,
 		}
 		// Otherwise the directory exists but has no usable binary, and rename
 		// onto a non-empty directory fails with ENOTEMPTY forever. That state is
-		// reachable in normal use: the bundled config is written into dir *after*
-		// this rename, so anything that removes node_modules while leaving dir
+		// reachable in normal use: the manifest and lockfile sit beside
+		// node_modules, so anything that removes node_modules while leaving dir
 		// behind (cache pruning, a manual delete under ~/.cache/lydite) leaves a
 		// directory that is permanently un-renameable-onto and permanently
 		// missing its binary. The install could never recover — every later scan
