@@ -74,23 +74,29 @@ type reportOptions struct {
 }
 
 // cleanDistinct cleans each path and drops repeats, keeping first-seen order
-// and the first spelling seen, so one directory spelled two ways, relative and
-// absolute included, is read once rather than reported as a document found in
-// two directories. Repeats are matched on the absolute path, or on the cleaned
-// path when that cannot be made; symlinks are not resolved.
+// and the first spelling seen, so one directory spelled two ways, relative,
+// absolute or through a symlink, is read once rather than reported as a
+// document found in two directories. Each spelling is stat'ed as given, which
+// is how the kernel resolves it for the reader, and a path is a repeat when it
+// is the same file as one already kept. A path that cannot be stat'ed is kept
+// unless its cleaned spelling repeats, so the reader reports what it finds.
 func cleanDistinct(paths []string) []string {
 	var out []string
+	var kept []os.FileInfo
 	seen := map[string]bool{}
 	for _, p := range paths {
 		p = filepath.Clean(p)
-		key, err := filepath.Abs(p)
-		if err != nil {
-			key = p
+		if seen[p] {
+			continue
 		}
-		if !seen[key] {
-			seen[key] = true
-			out = append(out, p)
+		seen[p] = true
+		if info, err := os.Stat(p); err == nil {
+			if slices.ContainsFunc(kept, func(k os.FileInfo) bool { return os.SameFile(k, info) }) {
+				continue
+			}
+			kept = append(kept, info)
 		}
+		out = append(out, p)
 	}
 	return out
 }
