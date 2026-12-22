@@ -571,6 +571,46 @@ func TestLoadRejectsADirThatIsAFile(t *testing.T) {
 	}
 }
 
+// lydite writes inside a component's directory, so one that resolves outside
+// the scan root is a write outside it.
+func TestLoadRejectsADirThatEscapesThroughASymlink(t *testing.T) {
+	for name, dir := range map[string]string{
+		"direct": "out",
+		// Lexically "out", though following "sub" first would reach a/out.
+		"behind a dot-dot": "sub/../out",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, FileName, "components:\n  - {name: cli, dir: "+dir+", runner: go-test}\n")
+			write(t, root, "a/b/file.txt", "")
+			write(t, root, "a/out/file.txt", "")
+			symlink(t, t.TempDir(), filepath.Join(root, "out"))
+			symlink(t, filepath.Join("a", "b"), filepath.Join(root, "sub"))
+			_, err := Load(root)
+			if err == nil || !strings.Contains(err.Error(), "(cli)") || !strings.Contains(err.Error(), "escapes") {
+				t.Fatalf("want an escaping-dir error naming the component, got %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadAcceptsARelativeSymlinkWithinTheTree(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, FileName, "components:\n  - {name: cli, dir: link, runner: go-test}\n  - {name: top, dir: ., runner: go-test}\n")
+	write(t, root, "real/file.txt", "")
+	symlink(t, "real", filepath.Join(root, "link"))
+	if _, err := Load(root); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSelect(t *testing.T) {
 	f, err := Parse([]byte("components:\n  - {name: a, dir: cli, runner: go-test}\n  - {name: b, dir: cli, runner: go-test}\n"), "components.yml")
 	if err != nil {
