@@ -1,0 +1,253 @@
+package typescript
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"lydite/lydite/internal/fixture"
+)
+
+// edgeLines renders each edge as `from > as = name@version`, with a trailing
+// `?` when the install may leave it out.
+func edgeLines(edges []yarnEdge) []string {
+	var out []string
+	for _, e := range edges {
+		line := e.From.Locator + " > " + e.As + " = " + e.To.Name + "@" + e.To.Version
+		if e.MayBeAbsent {
+			line += " ?"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func workspaceLock(t *testing.T) []byte {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(fixture.Tree(t, filepath.Join("testdata", "yarnworkspace")), yarnLockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
+	const app, lib = "@x/app@workspace:packages/app", "@x/lib@workspace:packages/lib"
+	edges, err := yarnMemberClosure(workspaceLock(t), nil, "@x/app", "packages/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, edge string }{
+		{"a conditions entry may be absent", app + " > @esbuild/darwin-arm64 = @esbuild/darwin-arm64@0.21.5 ?"},
+		{"an alias keeps its installed name and names the real package", app + " > alias = is-number@7.0.0"},
+		{"an optional edge may be absent", app + " > is-extglob = is-extglob@2.1.1 ?"},
+		{"a patch names the package it patches", app + " > ms = ms@2.1.3"},
+		{"a multi-descriptor key resolves from a second depender", lib + " > is-number = is-number@7.0.0"},
+		{"a sibling workspace is walked through", lib + " > is-odd = is-odd@3.0.1"},
+		{"a sibling's dependency is walked in turn", "is-odd@npm:3.0.1 > is-number = is-number@6.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := edgeLines(edges); !slices.Contains(got, tc.edge) {
+				t.Errorf("no edge %q in:\n%s", tc.edge, strings.Join(got, "\n"))
+			}
+		})
+	}
+	t.Run("a sibling depender is located by its workspace path", func(t *testing.T) {
+		for _, e := range edges {
+			want := map[string]string{app: "packages/app", lib: "packages/lib"}[e.From.Locator]
+			if e.From.Workspace != want {
+				t.Errorf("%s is located at %q, want %q", e.From.Locator, e.From.Workspace, want)
+			}
+		}
+	})
+	t.Run("a package reached only as a peer is left out", func(t *testing.T) {
+		for _, e := range edges {
+			if e.To.Name == "react" {
+				t.Errorf("react is reached from %s", e.From.Locator)
+			}
+		}
+	})
+	t.Run("edges are sorted, once each, and none leads to a member", func(t *testing.T) {
+		got := edgeLines(edges)
+		want := []string{
+			app + " > @esbuild/darwin-arm64 = @esbuild/darwin-arm64@0.21.5 ?",
+			app + " > alias = is-number@7.0.0",
+			app + " > is-extglob = is-extglob@2.1.1 ?",
+			app + " > ms = ms@2.1.3",
+			lib + " > is-number = is-number@7.0.0",
+			lib + " > is-odd = is-odd@3.0.1",
+			lib + " > use-sync-external-store = use-sync-external-store@1.7.0",
+			"is-odd@npm:3.0.1 > is-number = is-number@6.0.0",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}
+
+// A format 6 lockfile writes registry ranges without `npm:`, and an entry can
+// be reached through a builtin patch descriptor and through a package cycle.
+func TestYarnMemberClosureReadsBareRangesAndPackageCycles(t *testing.T) {
+	const lock = `__metadata:
+  version: 6
+
+"a@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "a@npm:1.0.0"
+  dependencies:
+    b: 1
+
+"b@npm:1":
+  version: 1.2.0
+  resolution: "b@npm:1.2.0"
+  dependencies:
+    a: ^1.0.0
+
+"fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>":
+  version: 2.3.3
+  resolution: "fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>::version=2.3.3&hash=df0bf1"
+  conditions: os=darwin
+
+"root@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "root@workspace:."
+  dependencies:
+    a: ^1.0.0
+    fsevents: "patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>"
+`
+	edges, err := yarnMemberClosure([]byte(lock), nil, "root", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"a@npm:1.0.0 > b = b@1.2.0",
+		"b@npm:1.2.0 > a = a@1.0.0",
+		"root@workspace:. > a = a@1.0.0",
+		"root@workspace:. > fsevents = fsevents@2.3.3 ?",
+	}
+	if got := edgeLines(edges); !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestYarnMemberClosureRefusesWhatItCannotResolve(t *testing.T) {
+	lock := string(workspaceLock(t))
+	for _, tc := range []struct{ name, lock, member, want string }{
+		{"missing member", lock, "@x/gone", "no entry for workspace member @x/gone@workspace:packages/app"},
+		{"dependency with no entry", strings.Replace(lock, `is-odd: "npm:^3.0.0"`, `is-odd: "npm:^4.0.0"`, 1), "@x/app", "depends on is-odd@npm:^4.0.0, which no entry resolves"},
+		{"patch of nothing", strings.Replace(lock, `resolution: "ms@patch:ms@npm`, `resolution: "ms@patch:npm`, 1), "@x/app", "names no package this can unwrap"},
+		{"unknown format", strings.Replace(lock, "version: 8", "version: 99", 1), "@x/app", `__metadata.version "99"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edges, err := yarnMemberClosure([]byte(tc.lock), nil, tc.member, "packages/app")
+			if err == nil || !strings.Contains(err.Error(), tc.want) || edges != nil {
+				t.Errorf("got %v, %v; want an error containing %q", edges, err, tc.want)
+			}
+		})
+	}
+}
+
+// The lockfile holds both the overridden and the replacement entries, so a case
+// that picks the wrong one reads a wrong version rather than an error.
+func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
+	const lock = `__metadata:
+  version: 8
+
+"@x/a@workspace:packages/a":
+  version: 0.0.0-use.local
+  resolution: "@x/a@workspace:packages/a"
+  dependencies:
+    is-number: "npm:^6.0.0"
+    is-odd: "npm:3.0.1"
+    ms: "npm:2.0.0"
+
+"is-number@npm:5.0.0":
+  version: 5.0.0
+  resolution: "is-number@npm:5.0.0"
+
+"is-number@npm:^6.0.0":
+  version: 6.0.0
+  resolution: "is-number@npm:6.0.0"
+
+"is-number@npm:7.0.0":
+  version: 7.0.0
+  resolution: "is-number@npm:7.0.0"
+
+"is-odd@npm:3.0.1":
+  version: 3.0.1
+  resolution: "is-odd@npm:3.0.1"
+  dependencies:
+    is-number: "npm:^6.0.0"
+
+"ms@npm:2.0.0":
+  version: 2.0.0
+  resolution: "ms@npm:2.0.0"
+
+"ms@npm:2.1.3":
+  version: 2.1.3
+  resolution: "ms@npm:2.1.3"
+
+"ms@patch:ms@npm%3A2.0.0#./p.patch::locator=r%40workspace%3A.":
+  version: 2.0.0
+  resolution: "ms@patch:ms@npm%3A2.0.0#./p.patch::version=2.0.0&hash=084fed&locator=r%40workspace%3A."
+
+"r@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "r@workspace:."
+`
+	const member, odd = "@x/a@workspace:packages/a > ", "is-odd@npm:3.0.1 > "
+	for _, tc := range []struct {
+		name, resolutions       string
+		memberNumber, oddNumber string
+		ms                      string
+	}{
+		{"none", `null`, "6.0.0", "6.0.0", "2.0.0"},
+		{"a bare name replaces every range", `{"is-number": "7.0.0"}`, "7.0.0", "7.0.0", "2.0.0"},
+		{"a range replaces only itself", `{"is-number@^6.0.0": "7.0.0", "ms@^2.0.0": "2.1.3"}`, "7.0.0", "7.0.0", "2.0.0"},
+		{"a range may state its protocol", `{"ms@npm:2.0.0": "npm:2.1.3"}`, "6.0.0", "6.0.0", "2.1.3"},
+		{"a parent replaces only its own dependency", `{"is-odd/is-number": "5.0.0"}`, "6.0.0", "5.0.0", "2.0.0"},
+		{"a parent is matched by its resolved version", `{"is-odd@^3.0.0/is-number": "7.0.0", "is-odd@3.0.1/is-number": "5.0.0"}`, "6.0.0", "5.0.0", "2.0.0"},
+		{"a scoped parent", `{"@x/a/is-number@^6.0.0": "5.0.0"}`, "5.0.0", "6.0.0", "2.0.0"},
+		{"the first match wins over a more specific one", `{"is-number": "7.0.0", "is-odd/is-number": "5.0.0"}`, "7.0.0", "7.0.0", "2.0.0"},
+		{"a more specific one declared first wins", `{"is-odd/is-number": "5.0.0", "is-number": "7.0.0"}`, "7.0.0", "5.0.0", "2.0.0"},
+		{"keys and values Yarn ignores", `{"**/ms": "9", "a/b/ms": "9", "ms": 9}`, "6.0.0", "6.0.0", "2.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var resolutions yarnResolutions
+			if err := json.Unmarshal([]byte(tc.resolutions), &resolutions); err != nil {
+				t.Fatal(err)
+			}
+			edges, err := yarnMemberClosure([]byte(lock), resolutions, "@x/a", "packages/a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{
+				member + "is-number = is-number@" + tc.memberNumber,
+				member + "is-odd = is-odd@3.0.1",
+				member + "ms = ms@" + tc.ms,
+				odd + "is-number = is-number@" + tc.oddNumber,
+			}
+			if got := edgeLines(edges); !slices.Equal(got, want) {
+				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+	t.Run("a patch path is bound to the root", func(t *testing.T) {
+		edges, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "patch:ms@npm%3A2.0.0#./p.patch"}}, "@x/a", "packages/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(edges, func(e yarnEdge) bool { return e.As == "ms" && strings.HasPrefix(e.To.Locator, "ms@patch:") }) {
+			t.Errorf("ms does not resolve to its patch: %v", edges)
+		}
+	})
+	t.Run("an override with no entry is an error", func(t *testing.T) {
+		_, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "9.0.0"}}, "@x/a", "packages/a")
+		if err == nil || !strings.Contains(err.Error(), "depends on ms@9.0.0, which no entry resolves") {
+			t.Errorf("got %v", err)
+		}
+	})
+}
