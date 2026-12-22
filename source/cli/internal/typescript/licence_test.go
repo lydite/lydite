@@ -1021,6 +1021,22 @@ func TestLicenceSetOnAYarnDependencyTheLockfileLacksIsAnError(t *testing.T) {
 	}
 }
 
+// Of several unrecorded dependencies, the error names the alphabetically first
+// whichever block declares it, so one tree answers the same on every run.
+func TestLicenceSetNamesTheFirstUnrecordedYarnDependencyByName(t *testing.T) {
+	root := yarnInstall(t)
+	writeFile(t, filepath.Join(root, "packages", "web", "package.json"),
+		`{"name":"@x/web","version":"1.0.0",`+
+			`"dependencies":{"unrecorded-e":"^1.0.0","unrecorded-d":"^1.0.0"},`+
+			`"devDependencies":{"unrecorded-c":"^1.0.0","unrecorded-b":"^1.0.0"},`+
+			`"optionalDependencies":{"unrecorded-a":"^1.0.0"}}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `declares "unrecorded-a"`) {
+		t.Fatalf("got %q, %v, want an error naming unrecorded-a", got, err)
+	}
+}
+
 // A dependency name is the author's text, so the error naming it carries no raw
 // control character to the terminal.
 func TestLicenceSetEscapesAnUnrecordedYarnDependencyName(t *testing.T) {
