@@ -754,3 +754,18 @@ func TestAReportLineAloneRendersIncomplete(t *testing.T) {
 		})
 	}
 }
+
+// An expected concern with no report is the only section, and it decided
+// nothing, so the comment is incomplete.
+func TestAnExpectedConcernWithNoReportRendersIncomplete(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "test")
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("publish: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+	}
+	if !strings.Contains(run.Stdout, "### ⚪ Incomplete") || !strings.Contains(run.Stdout, "no verdict came from test") {
+		t.Errorf("comment does not read as incomplete:\n%s", run.Stdout)
+	}
+	if strings.Contains(run.Stdout, "Success") || strings.Contains(run.Stdout, "every check passed") {
+		t.Errorf("comment reads as a pass:\n%s", run.Stdout)
+	}
+}

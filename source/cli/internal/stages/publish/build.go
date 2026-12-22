@@ -179,6 +179,13 @@ type section struct {
 // no comment-rendering code of its own.
 func (s section) render(title string, readLog ReadLog, tailLines int) ui.CommentSection {
 	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
+	// A document that says it did not finish (a mutation run stopped by its
+	// deadline) is not a pass however many of its rows passed. A failure or a
+	// referral keeps its own status, which outranks incomplete.
+	if s.doc.Verdict == contract.VerdictIncomplete &&
+		(out.Status == contract.StatusPass || out.Status == contract.StatusDeclined) {
+		out.Incomplete = true
+	}
 	byRow := map[string][]contract.Finding{}
 	for _, f := range s.doc.Findings {
 		byRow[f.Row] = append(byRow[f.Row], f)
@@ -440,22 +447,31 @@ func counts(rows []ui.Row) string {
 // because that is the same question asked of a whole run: a comment covering a
 // failed suite and a passing scan says failed.
 //
-// A comment with no section measured nothing, so it is incomplete rather than
-// a pass.
+// Short of a failure or a referral, a comment is a pass only when something in
+// it was decided and no section's document reported that it did not finish. A
+// comment whose sections are all unmeasured, the empty list included, measured
+// nothing to pass on, so it is incomplete. Declined counts as decided, a stated
+// choice and not a gap.
 func verdictOf(sections []ui.CommentSection) contract.Verdict {
-	if len(sections) == 0 {
-		return contract.VerdictIncomplete
-	}
-	verdict := contract.VerdictPass
+	var decided, unfinished, referred bool
 	for _, s := range sections {
 		switch s.Status {
 		case contract.StatusFail:
 			return contract.VerdictFail
 		case contract.StatusRefer:
-			verdict = contract.VerdictRefer
+			referred = true
+		case contract.StatusPass, contract.StatusDeclined:
+			decided = true
 		}
+		unfinished = unfinished || s.Incomplete
 	}
-	return verdict
+	if referred {
+		return contract.VerdictRefer
+	}
+	if decided && !unfinished {
+		return contract.VerdictPass
+	}
+	return contract.VerdictIncomplete
 }
 
 // headline is the one sentence under the badge.
@@ -471,8 +487,11 @@ func verdictOf(sections []ui.CommentSection) contract.Verdict {
 // it falls through to "every check passed" alongside the sections that
 // genuinely did.
 func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
-	var failed, referred, unmeasured []string
+	var failed, referred, unmeasured, unfinished []string
 	for _, s := range sections {
+		if s.Incomplete {
+			unfinished = append(unfinished, s.Title)
+		}
 		switch s.Status {
 		case contract.StatusFail:
 			failed = append(failed, s.Title)
@@ -489,8 +508,12 @@ func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 		return strings.Join(failed, " and ") + " did not pass"
 	case len(referred) > 0:
 		return strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"
+	case len(unfinished) > 0:
+		return strings.Join(unfinished, " and ") + " did not finish"
 	case len(unmeasured) > 0 && verdict == contract.VerdictPass:
 		return "everything that ran passed, but no verdict came from " + strings.Join(unmeasured, " or ")
+	case len(unmeasured) > 0:
+		return "no verdict came from " + strings.Join(unmeasured, " or ")
 	default:
 		return "every check passed"
 	}

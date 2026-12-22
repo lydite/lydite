@@ -423,3 +423,72 @@ func TestACommentWithNoSectionIsIncomplete(t *testing.T) {
 		})
 	}
 }
+
+func incompleteMutation(rows ...ui.Row) ReportDir {
+	return ReportDir{Dir: "reports-mutation", Documents: []ui.Document{
+		{Command: "mutation", Verdict: contract.VerdictIncomplete, Rows: rows},
+	}}
+}
+
+// A document that reports it did not finish is an incomplete comment even
+// when its rows passed, and a failure or referral elsewhere still outranks it.
+func TestADocumentThatDidNotFinishMakesTheCommentIncomplete(t *testing.T) {
+	stopped := incompleteMutation(
+		ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"},
+		ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(b)", Value: "deadline"},
+	)
+	comment := buildComment(t, stopped)
+	if comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", comment.Verdict)
+	}
+	if !comment.Sections[0].Incomplete {
+		t.Errorf("section is not marked incomplete: %#v", comment.Sections[0])
+	}
+	if want := "mutation did not finish"; comment.Headline != want {
+		t.Errorf("headline is %q, want %q", comment.Headline, want)
+	}
+	body := comment.Render()
+	if !strings.Contains(body, "### ⚪ Incomplete") || strings.Contains(body, "Success") {
+		t.Errorf("badge is not Incomplete:\n%s", body)
+	}
+
+	pass := ui.Row{Status: contract.StatusPass, Label: "x", Value: "ok"}
+	for status, want := range map[contract.Status]contract.Verdict{
+		contract.StatusFail:  contract.VerdictFail,
+		contract.StatusRefer: contract.VerdictRefer,
+	} {
+		other := reportDirWith("test", ui.Row{Status: status, Label: "y", Value: "v"}, pass)
+		if got := buildComment(t, stopped, other).Verdict; got != want {
+			t.Errorf("with a %s section the verdict is %q, want %q", status, got, want)
+		}
+	}
+	failing := incompleteMutation(ui.Row{Status: contract.StatusFail, Label: "m", Value: "survived"})
+	if got := buildComment(t, failing); got.Verdict != contract.VerdictFail || got.Sections[0].Incomplete {
+		t.Errorf("a failing incomplete document is %q, incomplete %t", got.Verdict, got.Sections[0].Incomplete)
+	}
+}
+
+// A comment whose sections are all unmeasured decided nothing and is
+// incomplete; declined is a decision, and a mix keeps its pass.
+func TestACommentOfOnlyUnmeasuredSectionsIsIncomplete(t *testing.T) {
+	out, err := BuildComment(context.Background(), BuildIn{
+		Expect: []string{"test"}, ReadLog: noLog, TailLines: tailLines,
+	})
+	if err != nil {
+		t.Fatalf("BuildComment: %v", err)
+	}
+	if out.Comment.Verdict != contract.VerdictIncomplete {
+		t.Errorf("verdict is %q, want incomplete", out.Comment.Verdict)
+	}
+	if want := "no verdict came from test"; out.Comment.Headline != want {
+		t.Errorf("headline is %q, want %q", out.Comment.Headline, want)
+	}
+	if body := out.Comment.Render(); !strings.Contains(body, "### ⚪ Incomplete") {
+		t.Errorf("badge is not Incomplete:\n%s", body)
+	}
+
+	declined := buildComment(t, reportDirWith("mutation", ui.Row{Status: contract.StatusDeclined, Label: "m", Value: "declined"}))
+	if declined.Verdict != contract.VerdictPass || !strings.Contains(declined.Render(), "### ✅ Success") {
+		t.Errorf("an all-declined comment is %q, want pass", declined.Verdict)
+	}
+}

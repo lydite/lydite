@@ -69,6 +69,10 @@ type CommentSection struct {
 	// never render as one that ran and found nothing.
 	Status contract.Status
 	Title  string
+	// Incomplete says the section's document reported that it did not finish,
+	// so rows that passed are not the whole concern. The section renders as
+	// unmeasured and the comment cannot be a pass.
+	Incomplete bool
 	// Summary is the counts after the title, on the one line that is visible
 	// while the section is shut.
 	Summary string
@@ -208,7 +212,11 @@ func (s CommentSection) render(b *strings.Builder) {
 	if s.Status == contract.StatusFail || s.Status == contract.StatusRefer {
 		open = " open"
 	}
-	summary := mark(s.Status) + " <b>" + escapeCell(s.Title) + "</b>"
+	glyph := s.Status
+	if s.Incomplete {
+		glyph = contract.StatusUnmeasured
+	}
+	summary := mark(glyph) + " <b>" + escapeCell(s.Title) + "</b>"
 	if s.Summary != "" {
 		summary += " — " + escapeCell(s.Summary)
 	}
