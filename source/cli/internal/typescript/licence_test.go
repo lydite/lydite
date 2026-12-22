@@ -836,8 +836,12 @@ func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
 func TestLicenceSetReadsAYarnDependencyWithBuildMetadata(t *testing.T) {
 	root := yarnInstall(t)
 	installVersion(t, root, "react", "18.3.1+build.5")
-	if _, err := yarnMemberLicences(root, "web"); err != nil {
+	got, err := yarnMemberLicences(root, "web")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1-build.5"}; !slices.Equal(got, want) {
+		t.Errorf("web = %q, want %q", got, want)
 	}
 }
 
