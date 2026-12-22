@@ -27,18 +27,17 @@ func biomeCfg(t *testing.T) map[string]any {
 
 // TestBiomeConfigEnablesOnlyTheGatedGroups pins the contract the linter choice
 // promises: security and correctness gate, and nothing else does. Without
-// recommended:false, Biome's default preset turns on style and suspicious too,
-// and lydite would start failing PRs over formatting-adjacent opinions it never
-// agreed to enforce.
+// preset "none", Biome's default preset turns on style and suspicious too, and
+// lydite fails PRs over formatting-adjacent opinions it never agreed to
+// enforce.
 func TestBiomeConfigEnablesOnlyTheGatedGroups(t *testing.T) {
 	rules, ok := biomeCfg(t)["linter"].(map[string]any)["rules"].(map[string]any)
 	if !ok {
 		t.Fatal("biome.json has no linter.rules object")
 	}
-	// `preset: "none"` rather than the older `recommended: false`: Biome's docs
-	// mark `recommended` deprecated in favour of `preset`, and Dependabot now
-	// bumps @biomejs/biome weekly, so the forward-compatible spelling is the one
-	// to be pinned to. Biome's PresetConfig enum is ["recommended", "all", "none"].
+	// `preset: "none"` turns off Biome's default rules, so only the two enabled
+	// groups gate. `recommended` is deprecated in favour of `preset`, whose
+	// values are "recommended", "all" and "none".
 	if rules["preset"] != "none" {
 		t.Errorf(`linter.rules.preset = %v, want "none" — Biome's default preset would enable style/suspicious too`, rules["preset"])
 	}
@@ -74,16 +73,15 @@ func TestBiomeConfigDisablesFormatterAndAssist(t *testing.T) {
 	}
 }
 
-// TestBiomeConfigEnablesTailwindDirectives guards a failure that had no
-// workaround from the scanned repository. Tailwind v4 moved configuration into
-// ordinary .css files — @theme, @custom-variant, @utility, @source — and
-// Biome's CSS parser rejects all of them unless this is set. The result is a
-// `parse` diagnostic, which reportableBiome keeps on purpose (a file lydite
-// could not lint is worth knowing about), so the TypeScript check failed on a
-// stylesheet that was never wrong.
+// TestBiomeConfigEnablesTailwindDirectives guards valid stylesheets. Tailwind
+// v4 puts configuration in ordinary .css files (@theme, @custom-variant,
+// @utility, @source), and Biome reports `parse` on them unless the effective
+// config sets css.parser.tailwindDirectives. reportableBiome keeps `parse`, so
+// without the option a valid stylesheet fails the check.
 //
-// It belongs in the bundled config because suppression comments do not apply to
-// parse errors, and lydite's --config-path overrides the project's root config.
+// The option belongs in the bundled config because suppression comments do not
+// apply to parse errors, and lydite's --config-path overrides the project's root
+// config.
 func TestBiomeConfigEnablesTailwindDirectives(t *testing.T) {
 	css, ok := biomeCfg(t)["css"].(map[string]any)
 	if !ok {
@@ -388,7 +386,15 @@ func TestAMissingComponentIsACrashNotAPass(t *testing.T) {
 // row that names the fix rather than a pass or a finding.
 func TestANestedRootConfigIsACrashThatNamesTheFix(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "biome")
-	script := "#!/bin/sh\necho '" + biomeNestedRootConfig + "'\nexit 1\n"
+	// The line is captured from the pinned Biome (2.6.10) and is refreshed with
+	// the pin. Printing biomeNestedRootConfig instead would match any spelling
+	// of the constant.
+	script := `#!/bin/sh
+cat <<'EOF'
+  × Found a nested root configuration, but there's already a root configuration.
+EOF
+exit 1
+`
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { // #nosec G306 -- the test executes it
 		t.Fatal(err)
 	}

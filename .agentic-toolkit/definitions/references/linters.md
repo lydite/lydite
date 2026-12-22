@@ -108,7 +108,7 @@ load-bearing rather than cosmetic: a finding quotes source, which can contain an
 source contains — including something shaped like a verdict — and indentation is what stops
 it from beginning a line the way a status row does.
 
-`recommended: false` in the bundled `biome.json` is not tidiness — without it Biome's default
+`preset: "none"` in the bundled `biome.json` is not tidiness — without it Biome's default
 preset enables `style` and `suspicious` too, and lydite would start failing PRs over opinions it
 never agreed to enforce. The formatter and assist are explicitly disabled for the same reason:
 lydite is not a formatter and must never report a formatting diff as a finding.
