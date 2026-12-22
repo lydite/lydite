@@ -143,6 +143,9 @@ all three managers, and a future slice that decides `scan` should install for so
 reason can extend the same opportunistic read; nothing here forecloses that, and nothing here
 pays for it before it is asked for.
 
+[ADR 0090](0090-a-yarn-members-closure-is-walked-from-its-workspace-entry-in-the-lockfile.md)
+supersedes the rest of this section for a Berry member, whose closure is walked from the lockfile.
+
 A **nested yarn member** is blind for a second, independent reason, and stays blind even
 where a tree is installed. Yarn's `node_modules` records no importer entry and no per-entry
 edge — it is a hoisted tree, a flat store of what resolved for the workspace as a whole — so
