@@ -399,6 +399,49 @@ func TestANestedRootConfigIsACrashThatNamesTheFix(t *testing.T) {
 	}
 }
 
+// Biome is told where the bundled config is by --config-path, and resolves it
+// while it runs: the path is absolute, inside the component, and holds the
+// bundled bytes. The fake records both while the config still exists.
+func TestLintDirBiomeHandsBiomeTheBundledConfig(t *testing.T) {
+	scratch := t.TempDir()
+	recordedPath := filepath.Join(scratch, "config-path")
+	recordedConfig := filepath.Join(scratch, "config")
+	script := `#!/bin/sh
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--config-path) config="$2"; shift ;;
+	--reporter-file) report="$2"; shift ;;
+	esac
+	shift
+done
+printf '%s' "$config" > '` + recordedPath + `'
+cp "$config" '` + recordedConfig + `'
+echo '{"diagnostics":[]}' > "$report"
+`
+	bin := filepath.Join(scratch, "biome")
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { // #nosec G306 -- the test executes it
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+
+	r := lintDirBiome(context.Background(), dir, nil, bin)
+	if !r.Ok() || r.Crashed {
+		t.Fatalf("a clean run reported as %+v", r)
+	}
+	configPath, err := os.ReadFile(recordedPath) // #nosec G304 -- the test's own temporary file
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, string(configPath))
+	if !filepath.IsAbs(string(configPath)) || err != nil || !filepath.IsLocal(rel) {
+		t.Errorf("--config-path %q is not an absolute path inside the component %q", configPath, dir)
+	}
+	config, err := os.ReadFile(recordedConfig) // #nosec G304 -- the test's own temporary file
+	if err != nil || string(config) != string(biomeConfig) {
+		t.Errorf("the config Biome is handed is not the bundled one: %v", err)
+	}
+}
+
 // diagnosticAt builds the subset of Biome's report lydite reads.
 func diagnosticAt(path string, line int, category, severity, message string) biomeDiagnostic {
 	var d biomeDiagnostic
