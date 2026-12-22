@@ -223,7 +223,7 @@ Where lydite's verdict is put in front of the person whose change it is about. T
 _Note_: no finding appears in both. Which surface a finding belongs to is decided by how precisely it reaches the change, which the **Gate** that made it already recorded — so the two renderers need no knowledge of each other. A finding that reaches the change nowhere is the comment's.
 _Note_: a concern the surface could not read renders as a section saying so. A section that quietly disappears is indistinguishable from a concern that passed, which is the one way a surface lies — the same rule a **Gate** that could not run follows.
 _Note_: the **Clearance** status is not part of the surface and does not wait for it. A commit status is published as soon as the referral is decided, so a human can begin resolving one while the suites are still running.
-_Note_: the comment links to the **Report** a run uploaded, and carries nothing of it but the link.
+_Note_: the comment links to the **Report** a run uploaded, and carries nothing of it but the link. A report the workflow expected and did not get renders as one line saying so, never as a section: the Report is not a **Gate**, so its absence is stated and moves no verdict.
 _Avoid_: "report" for the surface — the **Report** is the file `lydite report` writes, and a run's JSON outputs are its report documents. Also "the surface" for `docs/design/`'s surface *specifications*, which are the drawings rather than the thing.
 
 **Relay**:

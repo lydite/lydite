@@ -237,3 +237,51 @@ func TestARowThatWantsAttentionIsMarkedAndEmphasised(t *testing.T) {
 		t.Errorf("the passing row was emphasised too:\n%s", body)
 	}
 }
+
+func TestTheReportLineSitsAboveTheFooterRule(t *testing.T) {
+	c := Comment{
+		Verdict:   contract.VerdictPass,
+		Version:   "v1",
+		ReportURL: "https://example.test/r",
+		Sections:  []CommentSection{{Status: contract.StatusPass, Title: "test"}},
+	}
+	body := c.Render()
+	link := strings.Index(body, "[Open the full report](https://example.test/r)")
+	if sectionEnd, rule := strings.LastIndex(body, "</details>\n"), strings.Index(body, "\n---\n"); link < 0 || link < sectionEnd || link > rule {
+		t.Errorf("the link is absent, above the last section or below the rule:\n%s", body)
+	}
+
+	c = Comment{Verdict: contract.VerdictPass, ReportMissing: true}
+	if !strings.Contains(c.Render(), "could not be produced") {
+		t.Errorf("the missing-report line is absent:\n%s", c.Render())
+	}
+}
+
+func TestAReportURLIsPercentEncodedWhereItWouldEndTheLinkDestination(t *testing.T) {
+	c := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: "https://example.test/r)\n# injected <x>"}
+	body := c.Render()
+	want := "[Open the full report](https://example.test/r%29%0A#%20injected%20%3Cx%3E)\n"
+	if !strings.Contains(body, want) {
+		t.Errorf("the destination was not encoded:\n%s", body)
+	}
+	if strings.Contains(body, "# injected") {
+		t.Errorf("the URL started new markup:\n%s", body)
+	}
+}
+
+func TestAReportURLEncodesATabAmpersandAndBackslash(t *testing.T) {
+	cases := map[string]struct{ url, want string }{
+		"tab":       {"https://example.test/r\tx", "https://example.test/r%09x"},
+		"reference": {"https://example.test/r?a=1&copy;=2&b=3", "https://example.test/r?a=1&amp;copy;=2&amp;b=3"},
+		"backslash": {"https://example.test/r\\&x", "https://example.test/r\\\\&amp;x"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := Comment{Verdict: contract.VerdictPass, Version: "v1", ReportURL: tc.url}.Render()
+			want := "[Open the full report](" + tc.want + ")\n"
+			if !strings.Contains(body, want) {
+				t.Errorf("want %q in:\n%s", want, body)
+			}
+		})
+	}
+}

@@ -59,6 +59,19 @@ rendered no referral section at all while its overall verdict still read clean. 
 silently vanish from the surface is the property this guarantee exists to hold, and it was false
 on all four, because the one check that mattered was never in a directory to begin with.
 
+**The comment carries one line for the full report, and it is not a section.** `lydite publish
+--report-url <url>` renders "Open the full report" linking to the URL, between the sections and
+the footer rule. `--expect report` is a reserved name `publish` handles itself, removed from the
+list before the concern mechanism sees it. Three cases: a URL set (with or without `--expect
+report`) renders the link line; no URL but `--expect report` renders one line saying the full
+report could not be produced for this run; neither renders nothing. The line never changes the
+verdict, the headline or a section count. The URL is the signal: `publish` never reads
+`report.json`, and the workflow sets `--report-url` only after its upload step succeeded, so a
+failed `lydite report`, a missing file and a failed upload all read as no URL. The
+could-not-be-produced line is the visibility the rule above demands, without a section's verdict
+weight. `--report-url` is operator-set, like `--base`, and is rendered as the link target without
+an allowlist, encoded for the characters that end or reinterpret a link destination.
+
 **A section is `unmeasured` only when nothing in it was decided.** Promoting on any single
 unmeasured row would mark ordinary runs as ungated: `--affected` reports every unselected
 component as unmeasured, and `review` reports a dirty working tree the same way. A partly

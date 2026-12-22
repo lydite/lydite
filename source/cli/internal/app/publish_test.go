@@ -33,7 +33,7 @@ func reportDirWith(t *testing.T, command string, rows ...ui.Row) string {
 // ran.
 func TestAnAbsentReportDirectoryIsReportedAndNotOmitted(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
-	comment := buildComment([]string{present, filepath.Join(t.TempDir(), "never-uploaded")}, "")
+	comment := buildComment([]string{present, filepath.Join(t.TempDir(), "never-uploaded")}, "", "")
 
 	body := comment.Render()
 	if !strings.Contains(body, "never-uploaded") {
@@ -57,7 +57,7 @@ func TestADirectoryHoldingNoDocumentIsReported(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(empty, "test.log"), []byte("hi\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	body := buildComment([]string{empty}, "").Render()
+	body := buildComment([]string{empty}, "", "").Render()
 	if !strings.Contains(body, "holds no report document") {
 		t.Fatalf("an empty report directory was not reported:\n%s", body)
 	}
@@ -70,7 +70,7 @@ func TestADirectoryHoldingNoDocumentIsReported(t *testing.T) {
 // directory is a section rather than a silence.
 func TestAConcernExpectedFromNoDirectoryAtAllIsNamed(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
-	comment := buildComment([]string{present}, "", "review", "test")
+	comment := buildComment([]string{present}, "", "", "review", "test")
 
 	body := comment.Render()
 	if !strings.Contains(body, "referral") {
@@ -92,7 +92,7 @@ func TestAConcernExpectedFromNoDirectoryAtAllIsNamed(t *testing.T) {
 // is missing one.
 func TestAnUnexpectedConcernIsNotReportedMissing(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
-	comment := buildComment([]string{present}, "", "test")
+	comment := buildComment([]string{present}, "", "", "test")
 
 	if got := comment.Headline; got != "every check passed" {
 		t.Errorf("headline is %q; nothing was missing that the run asked for", got)
@@ -107,7 +107,7 @@ func TestAnUnexpectedConcernIsNotReportedMissing(t *testing.T) {
 // a title lydite recognizes.
 func TestAnExpectedUndeclaredConcernIsNamed(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
-	comment := buildComment([]string{present}, "", "test", "coverage")
+	comment := buildComment([]string{present}, "", "", "test", "coverage")
 
 	body := comment.Render()
 	if !strings.Contains(body, "coverage") {
@@ -126,7 +126,7 @@ func TestAnExpectedUndeclaredConcernIsNamed(t *testing.T) {
 // table.
 func TestAnExpectedUndeclaredConcernThatArrivesIsNotAlsoReportedMissing(t *testing.T) {
 	dir := reportDirWith(t, "coverage", ui.Row{Status: contract.StatusPass, Label: "coverage(cli)", Value: "passed"})
-	comment := buildComment([]string{dir}, "", "coverage")
+	comment := buildComment([]string{dir}, "", "", "coverage")
 
 	if got := comment.Headline; got != "every check passed" {
 		t.Errorf("headline is %q; the expected concern arrived", got)
@@ -155,7 +155,7 @@ func TestTheExpectFlagIsWiredToTheRun(t *testing.T) {
 // concern the run expected.
 func TestABlankExpectEntryIsIgnored(t *testing.T) {
 	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
-	comment := buildComment([]string{present}, "", "test", "", "  ")
+	comment := buildComment([]string{present}, "", "", "test", "", "  ")
 
 	if got := comment.Headline; got != "every check passed" {
 		t.Errorf("headline is %q; a blank --expect entry names no concern", got)
@@ -169,7 +169,7 @@ func TestARowWhoseLogIsMissingStillRenders(t *testing.T) {
 		Status: contract.StatusFail, Label: "gosec(cli)", Value: "failed",
 		Log: ".lydite-reports/scan/gosec-cli-.log",
 	})
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "gosec(cli)") {
 		t.Fatalf("the failing row was dropped with its log:\n%s", body)
 	}
@@ -190,7 +190,7 @@ func TestAFailingRowFallsBackToItsLogForTheReason(t *testing.T) {
 	rep.Add(ui.Row{Status: contract.StatusFail, Label: "gosec(cli)", Value: "failed", Log: rel})
 	saveDocument(root, rep)
 
-	body := buildComment([]string{reportsDir(root)}, "").Render()
+	body := buildComment([]string{reportsDir(root)}, "", "").Render()
 	if !strings.Contains(body, "G306") {
 		t.Fatalf("the log's tail did not reach the comment:\n%s", body)
 	}
@@ -209,7 +209,7 @@ func TestDetailIsPreferredOverTheLog(t *testing.T) {
 	})
 	saveDocument(root, rep)
 
-	body := buildComment([]string{reportsDir(root)}, "").Render()
+	body := buildComment([]string{reportsDir(root)}, "", "").Render()
 	if !strings.Contains(body, "noGlobalEval") {
 		t.Fatalf("the detail did not reach the comment:\n%s", body)
 	}
@@ -235,7 +235,7 @@ func TestAReferralExplainsItselfInTheComment(t *testing.T) {
 	})
 	saveDocument(root, rep)
 
-	body := buildComment([]string{reportsDir(root)}, "").Render()
+	body := buildComment([]string{reportsDir(root)}, "", "").Render()
 	for _, want := range []string{"declares no exemptions", "ask a human to clear this change"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the comment does not carry %q:\n%s", want, body)
@@ -251,7 +251,7 @@ func TestSectionsAreInADeclaredOrder(t *testing.T) {
 		reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"}),
 		reportDirWith(t, "scan", ui.Row{Status: contract.StatusPass, Label: "gosec(cli)", Value: "passed"}),
 	}
-	comment := buildComment(dirs, "")
+	comment := buildComment(dirs, "", "")
 	var titles []string
 	for _, s := range comment.Sections {
 		titles = append(titles, s.Title)
@@ -269,7 +269,7 @@ func TestAFailureOutranksAReferralAcrossSections(t *testing.T) {
 		reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"}),
 		reportDirWith(t, "test", ui.Row{Status: contract.StatusFail, Label: "test(web)", Value: "failed"}),
 	}
-	comment := buildComment(dirs, "")
+	comment := buildComment(dirs, "", "")
 	if comment.Verdict != contract.VerdictFail {
 		t.Fatalf("verdict is %q, want fail", comment.Verdict)
 	}
@@ -282,7 +282,7 @@ func TestAFailureOutranksAReferralAcrossSections(t *testing.T) {
 // how.
 func TestAReferralSaysWhatResolvesIt(t *testing.T) {
 	dir := reportDirWith(t, "review", ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "no exemption matched"})
-	comment := buildComment([]string{dir}, "")
+	comment := buildComment([]string{dir}, "", "")
 	if comment.Verdict != contract.VerdictRefer {
 		t.Fatalf("verdict is %q, want refer", comment.Verdict)
 	}
@@ -300,7 +300,7 @@ func TestOneDirectoryCanHoldEveryCommandsDocument(t *testing.T) {
 		rep.Add(ui.Row{Status: contract.StatusPass, Label: command + "(cli)", Value: "passed"})
 		saveDocument(root, rep)
 	}
-	comment := buildComment([]string{reportsDir(root)}, "")
+	comment := buildComment([]string{reportsDir(root)}, "", "")
 	if len(comment.Sections) != 3 {
 		t.Fatalf("%d sections, want 3", len(comment.Sections))
 	}
@@ -362,7 +362,7 @@ func TestTheSummaryAccountsForRowsThatVoteOnNothing(t *testing.T) {
 		ui.Row{Status: contract.StatusContext, Label: "coverage(repo)", Value: "81.5%"},
 		ui.Row{Status: contract.StatusNew, Label: "coverage(web)", Value: "no baseline yet"},
 	)
-	got := buildComment([]string{dir}, "").Sections[0].Summary
+	got := buildComment([]string{dir}, "", "").Sections[0].Summary
 	for _, want := range []string{"1 passed", "1 new", "2 not gated"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("summary %q is missing %q", got, want)
@@ -377,7 +377,7 @@ func TestADeclinedSectionIsNotUnmeasured(t *testing.T) {
 	dir := reportDirWith(t, "mutation",
 		ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"},
 	)
-	comment := buildComment([]string{dir}, "")
+	comment := buildComment([]string{dir}, "", "")
 	if got := comment.Sections[0].Status; got != contract.StatusDeclined {
 		t.Fatalf("section status is %q, want declined", got)
 	}
@@ -399,7 +399,7 @@ func TestAFailureOutranksADeclinedRowInTheSameSection(t *testing.T) {
 		ui.Row{Status: contract.StatusFail, Label: "mutation(cli)", Value: "failed"},
 		ui.Row{Status: contract.StatusDeclined, Label: "mutation(web)", Value: "declined for this run"},
 	)
-	comment := buildComment([]string{dir}, "")
+	comment := buildComment([]string{dir}, "", "")
 	if got := comment.Sections[0].Status; got != contract.StatusFail {
 		t.Fatalf("section status is %q, want fail", got)
 	}
@@ -415,7 +415,7 @@ func TestTheSummaryNamesADeclinedRow(t *testing.T) {
 	dir := reportDirWith(t, "mutation",
 		ui.Row{Status: contract.StatusDeclined, Label: "mutation", Value: "declined for this run"},
 	)
-	got := buildComment([]string{dir}, "").Sections[0].Summary
+	got := buildComment([]string{dir}, "", "").Sections[0].Summary
 	if !strings.Contains(got, "1 declined") {
 		t.Errorf("summary %q is missing %q", got, "1 declined")
 	}
@@ -433,7 +433,7 @@ func TestTheCommentCarriesMutationAfterTheOtherThreeConcerns(t *testing.T) {
 		reportDirWith(t, "scan", ui.Row{Status: contract.StatusPass, Label: "gosec(cli)", Value: "clean"}),
 		reportDirWith(t, "review", ui.Row{Status: contract.StatusPass, Label: "referral", Value: "exempt"}),
 	}
-	comment := buildComment(dirs, "")
+	comment := buildComment(dirs, "", "")
 
 	var titles []string
 	for _, s := range comment.Sections {
@@ -480,7 +480,7 @@ func TestTheCommentLeavesLocatedFindingsToTheReview(t *testing.T) {
 			Site: "two", Row: "mutation(cli)"},
 	})
 
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "an unreachable survivor") {
 		t.Errorf("a claim that reaches the change nowhere must stay in the comment:\n%s", body)
 	}
@@ -501,7 +501,7 @@ func TestARowWhoseClaimsAreAllLocatedStillSaysSo(t *testing.T) {
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Message: "a finding",
 			Site: "one", Row: "biome(cli)", Anchor: contract.AnchorLine},
 	})
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "1 finding(s) reach a line of this change") {
 		t.Fatalf("a row with every claim on a line reads as a row with nothing under it:\n%s", body)
 	}
@@ -516,7 +516,7 @@ func TestARowWithNoLocatedFindingsCountsNothing(t *testing.T) {
 		{Gate: "crap", Component: "cli", Path: "a.go", Line: 40, Message: "a complex function",
 			Site: "one", Row: "crap(cli)"},
 	})
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "a complex function") {
 		t.Fatalf("the claim is not in the comment:\n%s", body)
 	}
@@ -533,7 +533,7 @@ func TestAScannersClaimNamesTheRuleThatFired(t *testing.T) {
 		{Gate: "biome", Component: "cli", Path: "a.ts", Line: 3, Rule: "lint/suspicious/noExplicitAny",
 			Message: "avoid any", Site: "one", Row: "biome(cli)"},
 	})
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "lint/suspicious/noExplicitAny") {
 		t.Fatalf("the rule is not in the comment:\n%s", body)
 	}
@@ -545,7 +545,7 @@ func TestARowWithNoFindingsQuotesItsOwnDetail(t *testing.T) {
 	row := ui.Row{Status: contract.StatusFail, Label: "cargo clippy(engine)", Value: "failed",
 		Detail: []string{"error: this is the only copy of this text"}}
 	dir := reportDirWithFindings(t, "scan", []ui.Row{row}, nil)
-	body := buildComment([]string{dir}, "").Render()
+	body := buildComment([]string{dir}, "", "").Render()
 	if !strings.Contains(body, "the only copy of this text") {
 		t.Fatalf("a row with no findings lost its detail:\n%s", body)
 	}
@@ -633,7 +633,7 @@ func cargoRowQuoted(t *testing.T, root string, row ui.Row) string {
 	rep := ui.NewReport("scan")
 	rep.Add(row)
 	saveDocument(root, rep)
-	comment := buildComment([]string{reportsDir(root)}, "")
+	comment := buildComment([]string{reportsDir(root)}, "", "")
 	if len(comment.Sections) != 1 || len(comment.Sections[0].Details) != 1 {
 		t.Fatalf("the comment quotes nothing for the row, want one detail block: %+v", comment.Sections)
 	}
@@ -645,4 +645,127 @@ func cargoRowQuoted(t *testing.T, root string, row ui.Row) string {
 // through untouched.
 func unreadableShape(gate, status string) string {
 	return fmt.Sprintf("%s failed (%s) and its JSON report names no finding; the check's log holds the report.", gate, status)
+}
+
+// The report line is a function of --report-url and --expect report alone, and
+// is never a section: the verdict, the headline and the sections are the same
+// with it as without it.
+func TestTheReportLineFollowsTheReportURLAndTheExpectation(t *testing.T) {
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
+	plain := buildComment([]string{present}, "", "")
+
+	cases := []struct {
+		name, url string
+		expect    []string
+		want      string
+	}{
+		{"url set", "https://example.test/r", nil, "[Open the full report](https://example.test/r)"},
+		{"url set and expected", "https://example.test/r", []string{"report"}, "[Open the full report](https://example.test/r)"},
+		{"expected without url", "", []string{"report"}, "The full report could not be produced for this run."},
+		{"neither", "", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := buildComment([]string{present}, "", c.url, c.expect...)
+			body := got.Render()
+			if c.want == "" {
+				if strings.Contains(strings.ToLower(body), "full report") {
+					t.Errorf("a comment with no report mentions one:\n%s", body)
+				}
+			} else if at := strings.Index(body, c.want); strings.Count(body, c.want) != 1 || at < strings.LastIndex(body, "</details>") || at > strings.Index(body, "\n---\n") {
+				t.Errorf("the report line is missing, above the last section or below the footer rule:\n%s", body)
+			}
+			if got.Verdict != plain.Verdict || got.Headline != plain.Headline || len(got.Sections) != len(plain.Sections) {
+				t.Errorf("the report line moved the verdict, headline or sections: %+v vs %+v", got, plain)
+			}
+		})
+	}
+}
+
+// --expect report is handled by publish itself, so the other names keep their
+// own behaviour and report never becomes a section.
+func TestExpectingReportLeavesTheOtherExpectedNamesUntouched(t *testing.T) {
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
+	comment := buildComment([]string{present}, "", "", "report", "review")
+
+	if len(comment.Sections) != 2 {
+		t.Fatalf("sections = %d, want test and the absent review only", len(comment.Sections))
+	}
+	if !strings.Contains(comment.Render(), "the run expected a `review` report") {
+		t.Errorf("review was not reported missing:\n%s", comment.Render())
+	}
+}
+
+func TestTheReportURLFlagReachesTheComment(t *testing.T) {
+	present := reportDirWith(t, "test", ui.Row{Status: contract.StatusPass, Label: "test(cli)", Value: "passed"})
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--reports", present, "--report-url", "https://example.test/r")
+
+	if !strings.Contains(run.Stdout, "[Open the full report](https://example.test/r)") {
+		t.Fatalf("--report-url did not reach the run:\n%s", run.Stdout)
+	}
+}
+
+// With no report directory at all, what --expect and --report-url name still
+// renders: the report line, and an unmeasured section for an expected command.
+func TestAnExpectationRendersWithNoReportDirectory(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "report")
+	if run.Err != nil {
+		t.Fatalf("publish --expect report with no --reports failed: %v", run.Err)
+	}
+	if !strings.Contains(run.Stdout, "The full report could not be produced for this run.") {
+		t.Errorf("the could-not-be-produced line is missing:\n%s", run.Stdout)
+	}
+
+	run = executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "test")
+	if run.Err != nil {
+		t.Fatalf("publish --expect test with no --reports failed: %v", run.Err)
+	}
+	if !strings.Contains(run.Stdout, "the run expected a `test` report") {
+		t.Errorf("the expected test section is not reported unmeasured:\n%s", run.Stdout)
+	}
+}
+
+func TestPublishWithNoInputsAtAllErrors(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish")
+	if run.Err == nil {
+		t.Fatalf("publish with no inputs rendered a comment:\n%s", run.Stdout)
+	}
+}
+
+// A run that carries only the report line measured nothing, and must not
+// render as a success.
+func TestAReportLineAloneRendersIncomplete(t *testing.T) {
+	for name, args := range map[string][]string{
+		"expectation only": {"--expect", "report"},
+		"report URL only":  {"--report-url", "https://example.com/report"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := executeCmd(context.Background(), newPublishCmd(), append([]string{"publish"}, args...)...)
+			if run.Err != nil || run.Code != 0 {
+				t.Fatalf("publish: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+			}
+			if !strings.Contains(run.Stdout, "### ⚪ Incomplete") ||
+				!strings.Contains(run.Stdout, "no check reported a result to this comment") {
+				t.Errorf("comment does not read as incomplete:\n%s", run.Stdout)
+			}
+			if strings.Contains(run.Stdout, "Success") || strings.Contains(run.Stdout, "every check passed") {
+				t.Errorf("comment reads as a pass:\n%s", run.Stdout)
+			}
+		})
+	}
+}
+
+// An expected concern with no report is the only section, and it decided
+// nothing, so the comment is incomplete.
+func TestAnExpectedConcernWithNoReportRendersIncomplete(t *testing.T) {
+	run := executeCmd(context.Background(), newPublishCmd(), "publish", "--expect", "test")
+	if run.Err != nil || run.Code != 0 {
+		t.Fatalf("publish: code %d: %v\n%s%s", run.Code, run.Err, run.Stdout, run.Stderr)
+	}
+	if !strings.Contains(run.Stdout, "### ⚪ Incomplete") || !strings.Contains(run.Stdout, "no verdict came from test") {
+		t.Errorf("comment does not read as incomplete:\n%s", run.Stdout)
+	}
+	if strings.Contains(run.Stdout, "Success") || strings.Contains(run.Stdout, "every check passed") {
+		t.Errorf("comment reads as a pass:\n%s", run.Stdout)
+	}
 }
