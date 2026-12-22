@@ -343,8 +343,9 @@ func TestBiomeConfigLeavesNestedConfigsVisible(t *testing.T) {
 	}
 }
 
-// A component lydite cannot write its config into is one Biome never measured.
-func TestAnUnwritableComponentIsACrashNotAPass(t *testing.T) {
+// A component that refuses the write is still linted, with the config staged
+// outside it and removed afterwards.
+func TestWithBiomeConfigStagesOutsideAnUnwritableComponent(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through the permission bits")
 	}
@@ -354,9 +355,32 @@ func TestAnUnwritableComponentIsACrashNotAPass(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- restores the owner's access for removal
 
-	r := lintDirBiome(context.Background(), dir, nil, "biome-that-never-runs")
+	var configPath string
+	_, err := withBiomeConfig(dir, func(p string) executil.Result {
+		configPath = p
+		data, err := os.ReadFile(p)
+		if err != nil || string(data) != string(biomeConfig) {
+			t.Errorf("the config Biome is handed is not the bundled one: %v", err)
+		}
+		return executil.Result{}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel, err := filepath.Rel(dir, configPath); !filepath.IsAbs(configPath) || err != nil || !strings.HasPrefix(rel, "..") {
+		t.Errorf("config %q is not an absolute path outside the component %q", configPath, dir)
+	}
+	if _, err := os.Stat(filepath.Dir(configPath)); !os.IsNotExist(err) {
+		t.Errorf("the run left %q behind (%v)", filepath.Dir(configPath), err)
+	}
+}
+
+// Only a refused write moves the config outside: any other failure to stage it
+// leaves Biome unrun, which is not a pass.
+func TestAMissingComponentIsACrashNotAPass(t *testing.T) {
+	r := lintDirBiome(context.Background(), filepath.Join(t.TempDir(), "missing"), nil, "biome-that-never-runs")
 	if r.Ok() || !r.Crashed || r.Detail == "" || r.Name != GateBiome {
-		t.Errorf("unwritable component reported as %+v", r)
+		t.Errorf("missing component reported as %+v", r)
 	}
 }
 

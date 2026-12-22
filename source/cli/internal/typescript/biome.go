@@ -4,11 +4,14 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
@@ -122,8 +125,7 @@ func ensureBiome(ctx context.Context, env []string) (string, error) {
 	return ensureNPMToolchain(ctx, env, "biome", "biome", biomePackageJSON, biomePackageLock)
 }
 
-// biomeConfigPattern names the directory a run's config is written to inside
-// the component.
+// biomeConfigPattern names the directory a run's config is written to.
 const biomeConfigPattern = ".lydite-biome-*"
 
 // biomeConfigName is the config's file name in that directory. Biome does not
@@ -136,10 +138,15 @@ const biomeConfigName = "lydite-biome.json"
 //
 // The config sits inside the component because Biome applies its parser options,
 // tailwindDirectives among them, only to files inside the project the config
-// sits in. The limit: a process killed by SIGKILL leaves the directory behind,
-// holding one JSON file that lints clean. biome.json excludes no directory of
-// that name, because whatever a repository puts in one is linted like the rest
-// of its source.
+// sits in. A component that refuses the write (no permission, or a read-only
+// filesystem) has the directory made in the system temporary directory instead.
+// The limit there: lint rules and files.includes apply, parser options do not,
+// so a Tailwind stylesheet reports `parse` and fails the run, and Biome reads no
+// nested config, so what one excludes is linted.
+//
+// A process killed by SIGKILL leaves the directory behind, holding one JSON file
+// that lints clean. biome.json excludes no directory of that name, because
+// whatever a repository puts in one is linted like the rest of its source.
 func withBiomeConfig(dir string, run func(configPath string) executil.Result) (executil.Result, error) {
 	// Absolute, because Biome runs in dir and would resolve a relative config
 	// path a second time from there.
@@ -148,6 +155,9 @@ func withBiomeConfig(dir string, run func(configPath string) executil.Result) (e
 		return executil.Result{}, err
 	}
 	tmp, err := os.MkdirTemp(abs, biomeConfigPattern)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		tmp, err = os.MkdirTemp("", biomeConfigPattern)
+	}
 	if err != nil {
 		return executil.Result{}, err
 	}

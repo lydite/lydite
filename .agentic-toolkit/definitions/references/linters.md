@@ -59,6 +59,13 @@ from outside it, Tailwind stylesheets report `parse` errors. `files.includes` ex
 killed run leaves behind holds only the config, under a name Biome does not discover, and linting it
 reports nothing.
 
+A component that refuses the write (no permission, or a read-only filesystem) gets the directory in
+the system temporary directory instead, so it is still linted. Lint rules and `files.includes` apply
+from there and parser options do not, so a Tailwind stylesheet in such a component reports `parse`
+and fails the row. Biome also reads no nested config from there: a `"root": false` exclusion does
+not apply, so what it excludes is linted, and a nested root configuration does not abort the run.
+Any other failure to create the directory is a crashed row.
+
 Four things about the Biome integration are established against Biome directly rather than
 from its docs, on the pinned **2.6.10**. `biome.json`'s `$schema` URL must be bumped with
 the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the same mirror guard
