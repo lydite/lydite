@@ -263,8 +263,9 @@ type yarnBerryEntry struct {
 
 // yarnBerryFormats are the `__metadata.version` values written by yarn 2
 // through 4, whose entries all state `version`, `resolution` and `checksum`
-// in the shape read here.
-var yarnBerryFormats = map[string]bool{"4": true, "5": true, "6": true, "7": true, "8": true}
+// in the shape read here. Any other value is refused, because a format this
+// does not know may state a package in a shape it would misread.
+var yarnBerryFormats = map[string]bool{"4": true, "5": true, "6": true, "7": true, "8": true, "10": true}
 
 // yarnBerryDependencies reads berry's YAML. Each entry's package comes from
 // its `resolution` locator rather than its descriptors, so an `npm:` alias
@@ -287,7 +288,7 @@ func yarnBerryDependencies(content []byte) (map[string][]string, map[[2]string]s
 		return nil, nil, nil, fmt.Errorf("%s: neither a yarn 1 lockfile nor a berry lockfile with __metadata", yarnLockFile)
 	}
 	if !yarnBerryFormats[metadata.Version] {
-		return nil, nil, nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8)", yarnLockFile, metadata.Version)
+		return nil, nil, nil, fmt.Errorf("%s: __metadata.version %q is not one this reads (4 to 8, or 10)", yarnLockFile, metadata.Version)
 	}
 	pins := newLockPins()
 	for key, e := range lock {
