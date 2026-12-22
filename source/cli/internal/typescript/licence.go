@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/mod/semver"
+
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/licence"
@@ -700,19 +702,149 @@ func outsideStore(resolvedRoot, resolved string) bool {
 // dependency dropped because its licence could not be read is a dependency the
 // gate silently allowed.
 func installedDependency(root, name string) licence.Dependency {
-	d := licence.Dependency{Package: name, Licence: licence.Unknown}
-	// #nosec G304 -- root is a resolved workspace root's node_modules and name is a directory entry read out of it
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name), packageJSONFile))
-	if err != nil {
-		return d
-	}
 	var manifest npmPackage
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return d
+	if err := readManifest(filepath.Join(root, filepath.FromSlash(name)), &manifest); err != nil {
+		return licence.Dependency{Package: name, Licence: licence.Unknown}
 	}
-	d.Version = manifest.Version
-	d.Licence = licenceOf(manifest)
-	return d
+	return licence.Dependency{Package: name, Version: manifest.Version, Licence: licenceOf(manifest)}
+}
+
+// readManifest decodes the package.json in dir into manifest.
+func readManifest(dir string, manifest any) error {
+	path := filepath.Join(dir, packageJSONFile)
+	data, err := os.ReadFile(path) // #nosec G304 -- dir is a component, its workspace root, or a package installed under one
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, manifest); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// yarnMemberDependencies is the dependencies one Yarn Berry workspace member
+// resolves, with the licence each one's installed manifest states.
+//
+// yarn.lock names the member's closure and node_modules holds the licences, so
+// each edge of the closure is looked up in the tree the way node does it, from
+// the directory of the package that depends on it. A package can be installed
+// in several directories, and each sees its own nested copies, so the walk
+// visits directories rather than locators.
+//
+// Every way the walk can be unable to measure is an error, never a smaller set
+// and never an Unknown: a tree yarn's node-modules linker did not write, a
+// package that is not installed, a manifest that does not parse, and a
+// registry package at a version other than the one yarn.lock resolved. Only a
+// package an install may leave out by design is skipped when it is missing.
+func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence.Dependency, error) {
+	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			return nil, fmt.Errorf("%s is a Plug'n'Play install, which unpacks no package to read a licence from", filepath.Join(root, name))
+		}
+	}
+	content, err := os.ReadFile(filepath.Join(root, yarnLockFile)) // #nosec G304 -- root is the workspace root resolved for a declared component
+	if err != nil {
+		return nil, err
+	}
+	if yarnClassic(content) {
+		return nil, fmt.Errorf("%s is in yarn 1's format, which lists no workspace member to scope the dependencies by", yarnLockFile)
+	}
+	// Without this, a member whose every dependency may be absent reads an
+	// uninstalled tree as an empty set.
+	if _, err := os.Stat(filepath.Join(root, nodeModulesDir, ".yarn-state.yml")); err != nil {
+		return nil, fmt.Errorf("no install by yarn's node-modules linker, and this scan runs none: %w", err)
+	}
+	// Resolved because an installed package's directory is, and the lookup
+	// compares the two.
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return nil, err
+	}
+	var workspace struct {
+		Resolutions yarnResolutions `json:"resolutions"`
+	}
+	if err := readManifest(root, &workspace); err != nil {
+		return nil, err
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if err := readManifest(filepath.Join(root, filepath.FromSlash(member)), &manifest); err != nil {
+		return nil, err
+	}
+	edges, err := yarnMemberClosure(content, workspace.Resolutions, manifest.Name, member)
+	if err != nil {
+		return nil, err
+	}
+
+	type installed struct{ dir, locator string }
+	var queue []installed
+	seen := map[string]bool{}
+	enqueue := func(dir, locator string) bool {
+		if seen[dir] {
+			return false
+		}
+		seen[dir] = true
+		queue = append(queue, installed{dir, locator})
+		return true
+	}
+	from := map[string][]yarnEdge{}
+	for _, e := range edges {
+		from[e.From.Locator] = append(from[e.From.Locator], e)
+		if e.From.Workspace != "" {
+			enqueue(filepath.Join(root, filepath.FromSlash(e.From.Workspace)), e.From.Locator)
+		}
+	}
+	var out []licence.Dependency
+	for ; len(queue) > 0; queue = queue[1:] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for _, e := range from[queue[0].locator] {
+			dir, pkg, err := lookupInstalled(root, queue[0].dir, e)
+			if e.MayBeAbsent && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if enqueue(dir, e.To.Locator) {
+				out = append(out, licence.Dependency{Package: e.As, Version: pkg.Version, Licence: licenceOf(pkg)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// lookupInstalled is the directory, symlinks resolved, and the manifest of the
+// package node loads for e from the depending package installed at from: the
+// first `node_modules/<e.As>` in from or an ancestor, up to root.
+//
+// The error is fs.ErrNotExist when there is none, and also when a registry
+// package is found at another version: node then loads some other package's
+// copy, and the one e names is not installed where from can reach it. Only a
+// registry package is held to its version, because yarn.lock states a
+// placeholder for a linked one and a patch can rewrite the manifest.
+func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) {
+	for dir := from; !outsideStore(root, dir); dir = filepath.Dir(dir) {
+		path := filepath.Join(dir, nodeModulesDir, filepath.FromSlash(e.As))
+		var pkg npmPackage
+		err := readManifest(path, &pkg)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", npmPackage{}, err
+		}
+		_, reference, _ := splitDescriptor(e.To.Locator)
+		// Compared as semver, because the registry drops the build metadata a
+		// manifest can carry.
+		if strings.HasPrefix(reference, "npm:") && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
+			return "", npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		return resolved, pkg, err
+	}
+	return "", npmPackage{}, fmt.Errorf("%s, which %s depends on as %s, is not installed: %w", e.To.Locator, from, e.As, fs.ErrNotExist)
 }
 
 // LicenceSet is the component's non-conforming dependencies under policy.
@@ -734,12 +866,14 @@ func installedDependency(root, name string) licence.Dependency {
 // holds the structure that separates a member's dependencies from its
 // siblings' — see memberClosure — so a nested npm component's set is its own
 // closure. yarn and pnpm are read out of an installed `node_modules`, which
-// records no importer and no edge. A nested pnpm member is scoped by the links
-// pnpm writes from the member's own node_modules — see pnpmMemberDependencies —
-// and a nested yarn member has no such structure: it is the error the row
-// reports as `unmeasured`, rather than a set carrying every sibling's
-// dependencies. A component whose own directory holds the
-// lockfile is the workspace root and is read whole, under all three.
+// records no importer. A nested pnpm member is scoped by the links pnpm writes
+// from the member's own node_modules — see pnpmMemberDependencies — and a
+// nested Yarn Berry member by the edges yarn.lock records, looked up in the
+// tree — see yarnMemberDependencies. A nested member of a yarn 1 workspace, or
+// of a Plug'n'Play install, is the error the row reports as `unmeasured`,
+// rather than a set carrying every sibling's dependencies. A component whose
+// own directory holds the lockfile is the workspace root and is read whole,
+// under all three.
 //
 // No install is run, for either manager and on either side of the comparison.
 // npm's lockfile states every dependency's licence outright, and under the
@@ -773,7 +907,11 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 		return policy.Reject(deps), nil
 	}
 	if member != "" {
-		return licence.Set{}, fmt.Errorf("%s is the member %s of the workspace at %s, and %s records no per-member resolution to scope %s by: reading the root's %s whole would report every sibling's dependencies as this component's", dir, member, root, manager, nodeModulesDir, nodeModulesDir)
+		deps, err := yarnMemberDependencies(ctx, root, member)
+		if err != nil {
+			return licence.Set{}, fmt.Errorf("reading the dependency licences of the member %s of the yarn workspace at %s: %w", member, root, err)
+		}
+		return policy.Reject(deps), nil
 	}
 	deps, err := installedDependencies(ctx, root)
 	if err != nil {

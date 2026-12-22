@@ -562,20 +562,199 @@ func TestLicenceSetOnAMemberTheLockfileDoesNotNameIsAnError(t *testing.T) {
 	}
 }
 
-// yarn's installed tree records no importer and no edge to scope by, so a
-// nested yarn member is unmeasured rather than a set carrying every sibling's
-// dependencies.
-func TestLicenceSetOnANestedYarnMemberIsAnError(t *testing.T) {
-	root := fixture.Tree(t, filepath.Join("testdata", "yarnprobe"))
-	install(t, root, "lightningcss", `{"name":"lightningcss","version":"1.33.0","license":"MPL-2.0"}`)
-	member := filepath.Join(root, "packages", "ui")
-	if err := os.MkdirAll(member, 0o750); err != nil {
-		t.Fatalf("creating the workspace member: %v", err)
+// yarnInstall materialises the yarnworkspace probe with the tree yarn's
+// node-modules linker writes for it. Each manifest's licence names
+// its own version, which no allow-list holds, so the set names every package
+// read and the copy it was read from.
+func yarnInstall(t *testing.T) string {
+	t.Helper()
+	root := fixture.Tree(t, filepath.Join("testdata", "yarnworkspace"))
+	for _, p := range []struct{ dir, name, version string }{
+		{"", "@esbuild/darwin-arm64", "0.21.5"},
+		{"", "alias", "7.0.0"},
+		{"", "is-extglob", "2.1.1"},
+		{"", "is-number", "7.0.0"},
+		{"", "is-odd", "3.0.1"},
+		{"node_modules/is-odd", "is-number", "6.0.0"},
+		{"", "js-tokens", "4.0.0"},
+		{"", "loose-envify", "1.4.0"},
+		{"", "ms", "2.1.3"},
+		{"", "react", "18.3.1"},
+		{"", "use-sync-external-store", "1.7.0"},
+	} {
+		installVersion(t, filepath.Join(root, p.dir), p.name, p.version)
 	}
+	for _, member := range []string{"app", "lib", "web"} {
+		link(t, root, "@x/"+member, filepath.Join(root, "packages", member))
+	}
+	writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "__metadata:\n  version: 1\n")
+	return root
+}
 
-	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
-	if err == nil || !strings.Contains(err.Error(), "per-member resolution") {
-		t.Fatalf("yarn records no per-member resolution, want an error naming that rather than the root's whole tree, got %v", err)
+func installVersion(t *testing.T, dir, name, version string) {
+	t.Helper()
+	install(t, dir, name, fmt.Sprintf(`{"name":%q,"version":%q,"license":"LicenseRef-%s"}`, name, version, strings.ReplaceAll(version, "+", "-")))
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func removeAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// yarnMemberLicences is the set of the member at packages/<member>, sorted,
+// each package with the version its licence names.
+func yarnMemberLicences(root, member string) ([]string, error) {
+	set, err := LicenceSet(context.Background(), filepath.Join(root, "packages", member), root, licence.NewPolicy(permissive))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, d := range set.Dependencies() {
+		out = append(out, d.Package+"@"+strings.TrimPrefix(d.Licence, "LicenseRef-"))
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// A nested yarn member's set is its own closure, a sibling's dependencies
+// included and the sibling itself not, with both installed copies of a package
+// two dependers resolve differently.
+func TestLicenceSetScopesANestedYarnMemberToItsClosure(t *testing.T) {
+	root := yarnInstall(t)
+	for member, want := range map[string][]string{
+		"app": {"@esbuild/darwin-arm64@0.21.5", "alias@7.0.0", "is-extglob@2.1.1", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "ms@2.1.3", "use-sync-external-store@1.7.0"},
+		"web": {"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"},
+	} {
+		got, err := yarnMemberLicences(root, member)
+		if err != nil {
+			t.Fatalf("%s: %v", member, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", member, got, want)
+		}
+	}
+}
+
+// A copy in the member's own node_modules is the one it loads, whatever the
+// root holds under the same name.
+func TestLicenceSetReadsAYarnMembersOwnCopyBeforeTheRoots(t *testing.T) {
+	root := yarnInstall(t)
+	installVersion(t, root, "react", "17.0.2")
+	installVersion(t, filepath.Join(root, "packages", "web"), "react", "18.3.1")
+
+	got, err := yarnMemberLicences(root, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"}; !slices.Equal(got, want) {
+		t.Errorf("web = %q, want %q", got, want)
+	}
+}
+
+// One package installed in two directories resolves its own dependencies from
+// each, so a copy nested beside only one of them is still read.
+func TestLicenceSetFollowsEveryInstalledCopyOfAYarnPackage(t *testing.T) {
+	root := yarnInstall(t)
+	app := filepath.Join(root, "packages", "app")
+	lock := filepath.Join(root, "yarn.lock")
+	content, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lock, strings.Replace(string(content), `    "@x/lib": "workspace:*"`, "    \"@x/lib\": \"workspace:*\"\n    is-odd: \"npm:^3.0.0\"", 1))
+	installVersion(t, app, "is-odd", "3.0.1")
+	install(t, filepath.Join(app, "node_modules", "is-odd"), "is-number", `{"version":"6.0.0","license":"LicenseRef-second"}`)
+
+	got, err := yarnMemberLicences(root, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"is-number@6.0.0", "is-number@second"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("app = %q, want %q in it", got, want)
+		}
+	}
+}
+
+// A package an install may leave out is skipped when it is missing, and when
+// the name reaches only another package's version of it.
+func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@esbuild"))
+	installVersion(t, root, "is-extglob", "1.0.0")
+
+	got, err := yarnMemberLicences(root, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"alias@7.0.0", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "ms@2.1.3", "use-sync-external-store@1.7.0"}; !slices.Equal(got, want) {
+		t.Errorf("app = %q, want %q", got, want)
+	}
+}
+
+// The registry drops build metadata from the version it publishes a manifest
+// under, so a manifest carrying it is the version yarn.lock resolved.
+func TestLicenceSetReadsAYarnDependencyWithBuildMetadata(t *testing.T) {
+	root := yarnInstall(t)
+	installVersion(t, root, "react", "18.3.1+build.5")
+	if _, err := yarnMemberLicences(root, "web"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A nested yarn member nothing can be read for is an error naming why, never a
+// smaller set and never an unknown licence.
+func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breakTree func(t *testing.T, root string)
+		want      string
+	}{
+		"no install": {func(t *testing.T, root string) {
+			removeAll(t, filepath.Join(root, "node_modules"))
+		}, "no install by yarn's node-modules linker"},
+		"missing package": {func(t *testing.T, root string) {
+			removeAll(t, filepath.Join(root, "node_modules", "loose-envify"))
+		}, "loose-envify@npm:1.4.0"},
+		"other version": {func(t *testing.T, root string) {
+			installVersion(t, root, "react", "17.0.2")
+		}, "is at version 17.0.2"},
+		"malformed manifest": {func(t *testing.T, root string) {
+			install(t, root, "react", "{")
+		}, "unexpected end of JSON input"},
+		"yarn 1": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "yarn.lock"), "# yarn lockfile v1\n")
+		}, "yarn 1's format"},
+		"plug'n'play": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, ".pnp.cjs"), "")
+		}, "Plug'n'Play"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			tc.breakTree(t, root)
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %q, %v, want an error containing %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// An installed package whose manifest does not parse is an error even where its
+// absence is allowed: it is there, and its licence is not read.
+func TestLicenceSetOnAMalformedOptionalYarnDependencyIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	install(t, root, "is-extglob", "{")
+	if got, err := yarnMemberLicences(root, "app"); err == nil {
+		t.Fatalf("got %q, want an error", got)
 	}
 }
 
