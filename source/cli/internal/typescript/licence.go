@@ -71,6 +71,9 @@ func (l *npmLockfile) UnmarshalJSON(data []byte) error {
 // older single `{type, url}` object — and a typed field for one of them makes
 // the whole lockfile fail to decode over a single dependency using another.
 type npmPackage struct {
+	// Name is the package the manifest says it is, which under an alias is not
+	// the name it is installed or keyed by.
+	Name     string            `json:"name"`
 	Version  string            `json:"version"`
 	License  json.RawMessage   `json:"license"`
 	Licenses []json.RawMessage `json:"licenses"`
@@ -110,6 +113,7 @@ func (p *npmPackage) UnmarshalJSON(data []byte) error {
 		key string
 		dst any
 	}{
+		{"name", &p.Name},
 		{"version", &p.Version},
 		{"license", &p.License},
 		{"licenses", &p.Licenses},
@@ -934,15 +938,18 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 // first `node_modules/<e.As>` in from or an ancestor, up to root.
 //
 // The error is fs.ErrNotExist when there is none, and also when a registry
-// package is found at another version: node then loads some other package's
-// copy, and the one e names is not installed where from can reach it. That
-// copy's path is returned with the error. A directory with no manifest, and a
+// package is found at another version, or a Peer edge's is found under another
+// package's name: node then loads some other package's copy, and the one e names
+// is not installed where from can reach it. That copy's path is returned with
+// the error. A directory with no manifest, and a
 // directory or manifest resolving outside root, are other errors, so no edge
 // skips them. A linked
 // package is not held to its version, because yarn.lock states a placeholder
 // for it, and neither is a patched one, whose patch can rewrite the manifest,
-// unless e is a Peer edge: the version is then all that tells the patch from the
-// other candidates.
+// unless e is a Peer edge: the version and name are then what tell the patch
+// from the other candidates. Only a Peer edge is held to its name, because every
+// other edge that MayBeAbsent skips fs.ErrNotExist, which drops the package from
+// the set.
 func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) {
 	// e.As is a yarn.lock key the change's author writes. The error stays apart
 	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
@@ -993,6 +1000,9 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		versioned := strings.HasPrefix(reference, "npm:") || e.Peer && strings.HasPrefix(reference, "patch:")
 		if versioned && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
 			return path, npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		}
+		if versioned && e.Peer && pkg.Name != e.To.Name {
+			return path, npmPackage{}, fmt.Errorf("%s is the package %q and %s resolves %s: %w", path, pkg.Name, yarnLockFile, e.To.Locator, fs.ErrNotExist)
 		}
 		return resolved, pkg, nil
 	}

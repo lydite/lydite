@@ -716,6 +716,12 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
   version: 2.0.0
   resolution: "peer@patch:peer@npm%3A2.0.0#./p.patch::version=2.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
 ` + absent + `
+"peer@patch:peer@npm%3A1.0.0#./p.patch::locator=yarnworkspace%40workspace%3A.":
+  version: 1.0.0
+  resolution: "peer@patch:peer@npm%3A1.0.0#./p.patch::version=1.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+  dependencies:
+    is-number: "npm:^7.0.0"
+
 "peer@workspace:packages/peer":
   version: 0.0.0-use.local
   resolution: "peer@workspace:packages/peer"
@@ -728,10 +734,14 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
 		want    []string
 	}{
 		"not installed": {func(*testing.T, string) {}, nil},
-		// Two entries are at the installed version, so the edges of both are walked.
+		// An entry and its patch match the installed copy, so the edges of both
+		// are walked. The alias of another package at that version does not.
 		"installed at the root": {func(t *testing.T, root string) {
 			installVersion(t, root, "peer", "1.0.0")
-		}, []string{"is-extglob@2.1.1", "ms@2.1.3", "peer@1.0.0"}},
+		}, []string{"is-number@7.0.0", "ms@2.1.3", "peer@1.0.0"}},
+		"installed under an alias": {func(t *testing.T, root string) {
+			install(t, root, "peer", `{"name":"other","version":"1.0.0","license":"LicenseRef-1.0.0"}`)
+		}, []string{"is-extglob@2.1.1", "peer@1.0.0"}},
 		"a sibling member": {func(t *testing.T, root string) {
 			link(t, root, "peer", filepath.Join(root, "packages", "peer"))
 		}, []string{"is-number@6.0.0", "is-odd@3.0.1"}},
@@ -765,11 +775,15 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
 }
 
 // A copy installed under a peer's name that no yarn.lock entry matches is an
-// error naming it, whether the entries of that name are at other versions or
-// there are none.
+// error naming it, whether the entries of that name are at other versions, there
+// are none, or the copy at an entry's version is another package.
 func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
-	for _, peer := range []string{"ms", "unlisted"} {
-		t.Run(peer, func(t *testing.T) {
+	for name, tc := range map[string]struct{ peer, installed, version string }{
+		"at another version": {"ms", "ms", "9.0.0"},
+		"unlisted":           {"unlisted", "unlisted", "9.0.0"},
+		"another package":    {"ms", "impostor", "2.1.3"},
+	} {
+		t.Run(name, func(t *testing.T) {
 			root := yarnInstall(t)
 			lock := filepath.Join(root, "yarn.lock")
 			content, err := os.ReadFile(lock)
@@ -777,11 +791,11 @@ func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 				t.Fatal(err)
 			}
 			const dependency = "    react: \"npm:^18.0.0\"\n"
-			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+peer+": \"*\"\n", 1))
-			installVersion(t, root, peer, "9.0.0")
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+tc.peer+": \"*\"\n", 1))
+			install(t, root, tc.peer, fmt.Sprintf(`{"name":%q,"version":%q}`, tc.installed, tc.version))
 
 			got, err := yarnMemberLicences(root, "web")
-			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", peer)+", which matches no yarn.lock entry") {
+			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", tc.peer)+", which matches no yarn.lock entry") {
 				t.Fatalf("got %q, %v, want an error naming the installed copy", got, err)
 			}
 		})
