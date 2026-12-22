@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -107,6 +108,20 @@ func TestYarnMemberClosureStopsWhenTheContextIsCancelled(t *testing.T) {
 	_, err := yarnMemberClosure(ctx, workspaceLock(t), nil, linuxX64, "@x/app", "packages/app")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}
+
+// lydite ships for linux and darwin alone, where Node names the OS as Go does.
+func TestHostYarnPlatformNamesTheHostOS(t *testing.T) {
+	if got := hostYarnPlatform().os; got != runtime.GOOS {
+		t.Errorf("os = %q, want %q", got, runtime.GOOS)
+	}
+}
+
+func TestYarnRulesOverrideNothingWhereNoRuleMatches(t *testing.T) {
+	rules := yarnResolutions{{"other/ms", "2.1.3"}}.rules()
+	if got, ok := rules.override("is-odd@npm:3.0.1", "ms", "npm:2.0.0"); got != "" || ok {
+		t.Errorf("override = %q, %t, want %q, false", got, ok, "")
 	}
 }
 

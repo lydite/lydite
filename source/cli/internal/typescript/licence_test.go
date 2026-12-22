@@ -1031,6 +1031,55 @@ func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) 
 	}
 }
 
+// The directory is the caller's sign that node loads some copy, so a lookup
+// that fails names one only for a copy it can read and rejects by its version.
+func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules := filepath.Join(root, "node_modules")
+	install(t, root, "other-version", `{"version":"2.0.0"}`)
+	install(t, root, "other-name", `{"name":"impostor","version":"1.0.0"}`)
+	install(t, root, "malformed", `{`)
+	if err := os.MkdirAll(filepath.Join(modules, "bare"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "package.json"), `{"version":"1.0.0"}`)
+	for target, name := range map[string]string{outside: "linked-outside", filepath.Join(modules, "loop"): "loop"} {
+		if err := os.Symlink(target, filepath.Join(modules, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(modules, "looped-manifest"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("package.json", filepath.Join(modules, "looped-manifest", "package.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ name, dir string }{
+		{"../climbs", ""},
+		{"missing", ""},
+		{"loop", ""},
+		{"bare", ""},
+		{"looped-manifest", ""},
+		{"linked-outside", ""},
+		{"malformed", ""},
+		{"other-version", filepath.Join(modules, "other-version")},
+		{"other-name", filepath.Join(modules, "other-name")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			to := yarnPackage{Locator: tc.name + "@npm:1.0.0", Name: tc.name, Version: "1.0.0"}
+			dir, _, err := lookupInstalled(root, root, yarnEdge{As: tc.name, To: to, Peer: true})
+			if err == nil || dir != tc.dir {
+				t.Errorf("got %q, %v, want %q and an error", dir, err, tc.dir)
+			}
+		})
+	}
+}
+
 // The refusal is not fs.ErrNotExist, which a MayBeAbsent edge skips.
 func TestReadConfinedManifestRefusesALinkOutsideTheRoot(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
