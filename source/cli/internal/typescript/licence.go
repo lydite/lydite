@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/semver"
+	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
@@ -802,8 +803,9 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 	}
 	// Without this, a member whose every dependency may be absent reads an
 	// uninstalled tree as an empty set.
-	if _, err := os.Stat(filepath.Join(root, nodeModulesDir, ".yarn-state.yml")); err != nil {
-		return nil, fmt.Errorf("no install by yarn's node-modules linker, and this scan runs none: %w", err)
+	locators, err := yarnInstalledLocators(root)
+	if err != nil {
+		return nil, err
 	}
 	// Resolved because an installed package's directory is, and the lookup
 	// compares the two.
@@ -832,8 +834,9 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 
 	type installed struct{ dir, locator string }
 	var queue []installed
-	// Keyed by the locator too, because two peer candidates can match one
-	// directory, and the edges of whichever came second would go unwalked.
+	// Keyed by the locator too, because only a Peer edge is held to the locator
+	// yarn recorded: another edge can match the same directory under a different
+	// one, and the edges of whichever came second would go unwalked.
 	seen := map[installed]bool{}
 	enqueue := func(dir, locator string) bool {
 		at := installed{dir, locator}
@@ -858,7 +861,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 		}
 		loaded, matched := map[string]string{}, map[string]bool{} // by peer name
 		for _, e := range from[queue[0].locator] {
-			dir, pkg, err := lookupInstalled(root, queue[0].dir, e)
+			dir, pkg, err := lookupInstalled(root, queue[0].dir, e, locators)
 			if e.Peer && dir != "" {
 				loaded[e.As] = dir
 				if e.To.Locator == "" {
@@ -894,6 +897,44 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 		}
 	}
 	return out, nil
+}
+
+// yarnInstalledLocators is the locator of the package yarn's node-modules
+// linker installed at each location, which is slash-separated and relative to
+// root. A linked package's location is the link's own path, not its target.
+//
+// yarn installs a package with peer dependencies as one virtual instance per
+// depender, `<name>@virtual:<hash>#<reference>`. The locator returned is the one
+// yarn.lock states, without the instance. A `patch:` reference has a `#` of its
+// own, so only the first ends the hash.
+func yarnInstalledLocators(root string) (map[string]string, error) {
+	file := filepath.Join(root, nodeModulesDir, ".yarn-state.yml")
+	content, err := os.ReadFile(file) // #nosec G304 -- root is the workspace root resolved for a declared component
+	if err != nil {
+		return nil, fmt.Errorf("no install by yarn's node-modules linker, and this scan runs none: %w", err)
+	}
+	var state map[string]struct {
+		Locations []string `yaml:"locations"`
+	}
+	if err := yaml.Unmarshal(content, &state); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", file, err)
+	}
+	delete(state, "__metadata")
+	locators := map[string]string{}
+	for locator, installed := range state {
+		name, reference, ok := splitDescriptor(locator)
+		if !ok {
+			return nil, fmt.Errorf("parsing %s: %q names no package", file, locator)
+		}
+		if instance, ok := strings.CutPrefix(reference, "virtual:"); ok {
+			_, reference, _ = strings.Cut(instance, "#")
+			locator = name + "@" + reference
+		}
+		for _, location := range installed.Locations {
+			locators[location] = locator
+		}
+	}
+	return locators, nil
 }
 
 // yarnRecordsDeclared is an error when the manifest of member, or of a sibling
@@ -936,22 +977,27 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 
 // lookupInstalled is the directory, symlinks resolved, and the manifest of the
 // package node loads for e from the depending package installed at from: the
-// first `node_modules/<e.As>` in from or an ancestor, up to root.
+// first `node_modules/<e.As>` in from or an ancestor, up to root. locators is
+// yarnInstalledLocators' answer for root.
 //
 // The error is fs.ErrNotExist when there is none, and also when a registry
 // package is found at another version, or a Peer edge's is found under another
-// package's name: node then loads some other package's copy, and the one e names
-// is not installed where from can reach it. That copy's path is returned with
-// the error. A directory with no manifest, and a
-// directory or manifest resolving outside root, are other errors, so no edge
-// skips them. A linked
-// package is not held to its version, because yarn.lock states a placeholder
-// for it, and neither is a patched one, whose patch can rewrite the manifest,
-// unless e is a Peer edge: the version and name are then what tell the patch
-// from the other candidates. Only a Peer edge is held to its name, because every
-// other edge that MayBeAbsent skips fs.ErrNotExist, which drops the package from
-// the set.
-func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) {
+// package's name or installed from another locator: node then loads some other
+// package's copy, and the one e names is not installed where from can reach it.
+// That copy's path is returned with the error. A directory with no manifest,
+// and a directory or manifest resolving outside root, are other errors, so no
+// edge skips them. A linked package is not held to its version, because
+// yarn.lock states a placeholder for it, and neither is a patched one, whose
+// patch can rewrite the manifest, unless e is a Peer edge.
+//
+// A Peer edge names one candidate of several, and the locator yarn recorded for
+// the copy is what tells them apart: a package and its patch share a name and a
+// version, and a git, tarball, `file:` or linked candidate is held to neither.
+// The version and name are checked as well, because a copy replaced since the
+// install keeps its record. Only a Peer edge is held to its name and locator,
+// because every other edge that MayBeAbsent skips fs.ErrNotExist, which drops
+// the package from the set.
+func lookupInstalled(root, from string, e yarnEdge, locators map[string]string) (string, npmPackage, error) {
 	// e.As is a yarn.lock key the change's author writes. The error stays apart
 	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
 	if !filepath.IsLocal(filepath.FromSlash(e.As)) {
@@ -1003,6 +1049,17 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		}
 		if versioned && e.Peer && pkg.Name != e.To.Name {
 			return path, npmPackage{}, fmt.Errorf("%q is the package %q and %s resolves %q: %w", path, pkg.Name, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		}
+		if e.Peer {
+			// The path before its links are resolved, which is how yarn records a
+			// linked package.
+			location, err := filepath.Rel(root, path)
+			if err != nil {
+				return "", npmPackage{}, err
+			}
+			if locator := locators[filepath.ToSlash(location)]; locator != e.To.Locator {
+				return path, npmPackage{}, fmt.Errorf("%q is installed from %q and %s resolves %q: %w", path, locator, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+			}
 		}
 		return resolved, pkg, nil
 	}

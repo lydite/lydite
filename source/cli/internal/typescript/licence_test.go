@@ -588,8 +588,30 @@ func yarnInstall(t *testing.T) string {
 	for _, member := range []string{"app", "lib", "web"} {
 		link(t, root, "@x/"+member, filepath.Join(root, "packages", member))
 	}
-	writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "__metadata:\n  version: 1\n")
+	writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "__metadata:\n  version: 1\n  nmMode: classic\n")
+	for _, p := range [][2]string{
+		{"@x/app@workspace:packages/app", "node_modules/@x/app"},
+		{"@x/lib@virtual:6ae3ed4c#workspace:packages/lib", "node_modules/@x/lib"},
+		{"@x/web@workspace:packages/web", "node_modules/@x/web"},
+		{"ms@patch:ms@npm%3A2.1.3#./ms.patch::version=2.1.3&hash=96b5db&locator=%40x%2Fapp%40workspace%3Apackages%2Fapp", "node_modules/ms"},
+		{"react@npm:18.3.1", "node_modules/react"},
+		{"use-sync-external-store@virtual:366ba8e9#npm:1.7.0", "node_modules/use-sync-external-store"},
+	} {
+		recordInstalled(t, root, p[0], p[1])
+	}
 	return root
+}
+
+// recordInstalled adds a package to the state yarn's node-modules linker
+// writes, which must not name the locator already.
+func recordInstalled(t *testing.T, root, locator, location string) {
+	t.Helper()
+	state := filepath.Join(root, "node_modules", ".yarn-state.yml")
+	content, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, state, string(content)+fmt.Sprintf("\n%q:\n  locations:\n    - %q\n", locator, location))
 }
 
 func installVersion(t *testing.T, dir, name, version string) {
@@ -727,24 +749,40 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
   resolution: "peer@workspace:packages/peer"
   dependencies:
     is-odd: "npm:^3.0.0"
+
+"peer@https://example.com/absent.tgz":
+  version: 1.0.0
+  resolution: "peer@https://example.com/absent.tgz"
+` + absent + `
+"peer@https://example.com/fork.tgz":
+  version: 1.0.0
+  resolution: "peer@https://example.com/fork.tgz"
+  dependencies:
+    is-extglob: "npm:^2.1.1"
 `
+	const patched = "patch:peer@npm%3A1.0.0#./p.patch::version=1.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+	npmPeer := func(t *testing.T, root string) { installVersion(t, root, "peer", "1.0.0") }
 	web := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"}
 	for name, tc := range map[string]struct {
 		install func(t *testing.T, root string)
+		locator string // what yarn records at node_modules/peer
 		want    []string
 	}{
-		"not installed": {func(*testing.T, string) {}, nil},
-		// An entry and its patch match the installed copy, so the edges of both
-		// are walked. The alias of another package at that version does not.
-		"installed at the root": {func(t *testing.T, root string) {
-			installVersion(t, root, "peer", "1.0.0")
-		}, []string{"is-number@7.0.0", "ms@2.1.3", "peer@1.0.0"}},
+		"not installed": {func(*testing.T, string) {}, "", nil},
+		// An entry and its patch state one name and version, so only the record
+		// says which of them the installed copy is.
+		"installed from the registry":             {npmPeer, "peer@npm:1.0.0", []string{"ms@2.1.3", "peer@1.0.0"}},
+		"installed from a patch":                  {npmPeer, "peer@" + patched, []string{"is-number@7.0.0", "peer@1.0.0"}},
+		"installed as a patch's virtual instance": {npmPeer, "peer@virtual:6ae3ed4c#" + patched, []string{"is-number@7.0.0", "peer@1.0.0"}},
+		"installed from a tarball of another name": {func(t *testing.T, root string) {
+			install(t, root, "peer", `{"name":"fork","version":"1.0.0","license":"LicenseRef-1.0.0"}`)
+		}, "peer@https://example.com/fork.tgz", []string{"is-extglob@2.1.1", "peer@1.0.0"}},
 		"installed under an alias": {func(t *testing.T, root string) {
 			install(t, root, "peer", `{"name":"other","version":"1.0.0","license":"LicenseRef-1.0.0"}`)
-		}, []string{"is-extglob@2.1.1", "peer@1.0.0"}},
+		}, "other@npm:1.0.0", []string{"is-extglob@2.1.1", "peer@1.0.0"}},
 		"a sibling member": {func(t *testing.T, root string) {
 			link(t, root, "peer", filepath.Join(root, "packages", "peer"))
-		}, []string{"is-number@6.0.0", "is-odd@3.0.1"}},
+		}, "peer@workspace:packages/peer", []string{"is-number@6.0.0", "is-odd@3.0.1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := yarnInstall(t)
@@ -761,6 +799,9 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
 			const dependency = "    react: \"npm:^18.0.0\"\n"
 			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    peer: \"*\"\n", 1)+entries)
 			tc.install(t, root)
+			if tc.locator != "" {
+				recordInstalled(t, root, tc.locator, "node_modules/peer")
+			}
 
 			got, err := yarnMemberLicences(root, "web")
 			if err != nil {
@@ -776,12 +817,25 @@ func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
 
 // A copy installed under a peer's name that no yarn.lock entry matches is an
 // error naming it, whether the entries of that name are at other versions, there
-// are none, or the copy at an entry's version is another package.
+// are none, the copy at an entry's version is another package, or yarn recorded
+// the copy from no entry.
 func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
-	for name, tc := range map[string]struct{ peer, installed, version string }{
-		"at another version": {"ms", "ms", "9.0.0"},
-		"unlisted":           {"unlisted", "unlisted", "9.0.0"},
-		"another package":    {"ms", "impostor", "2.1.3"},
+	const entries = `
+"forked@npm:1.0.0":
+  version: 1.0.0
+  resolution: "forked@npm:1.0.0"
+
+"forked@https://example.com/fork.tgz":
+  version: 1.0.0
+  resolution: "forked@https://example.com/fork.tgz"
+`
+	for name, tc := range map[string]struct{ peer, installed, version, locator string }{
+		"at another version": {"ms", "ms", "9.0.0", ""},
+		"unlisted":           {"unlisted", "unlisted", "9.0.0", "unlisted@npm:9.0.0"},
+		"another package":    {"ms", "impostor", "2.1.3", ""},
+		"at another version beside a tarball entry": {"forked", "forked", "0.9.0", "forked@npm:0.9.0"},
+		"replaced since yarn recorded it":           {"forked", "forked", "0.9.0", "forked@npm:1.0.0"},
+		"at an entry's version and unrecorded":      {"forked", "forked", "1.0.0", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := yarnInstall(t)
@@ -791,7 +845,10 @@ func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 				t.Fatal(err)
 			}
 			const dependency = "    react: \"npm:^18.0.0\"\n"
-			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+tc.peer+": \"*\"\n", 1))
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    "+tc.peer+": \"*\"\n", 1)+entries)
+			if tc.locator != "" {
+				recordInstalled(t, root, tc.locator, "node_modules/"+tc.peer)
+			}
 			install(t, root, tc.peer, fmt.Sprintf(`{"name":%q,"version":%q}`, tc.installed, tc.version))
 
 			got, err := yarnMemberLicences(root, "web")
@@ -892,6 +949,12 @@ func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
 		"no install": {func(t *testing.T, root string) {
 			removeAll(t, filepath.Join(root, "node_modules"))
 		}, "no install by yarn's node-modules linker"},
+		"malformed install state": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "{")
+		}, "parsing "},
+		"install state naming no package": {func(t *testing.T, root string) {
+			recordInstalled(t, root, "nameless", "node_modules/nameless")
+		}, `"nameless" names no package`},
 		"missing package": {func(t *testing.T, root string) {
 			removeAll(t, filepath.Join(root, "node_modules", "loose-envify"))
 		}, "loose-envify@npm:1.4.0"},
@@ -1054,7 +1117,7 @@ func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) 
 }
 
 // The directory is the caller's sign that node loads some copy, so a lookup
-// that fails names one only for a copy it can read and rejects by its version.
+// that fails names one only for a copy it can read and rejects.
 func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -1063,6 +1126,7 @@ func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
 	modules := filepath.Join(root, "node_modules")
 	install(t, root, "other-version", `{"version":"2.0.0"}`)
 	install(t, root, "other-name", `{"name":"impostor","version":"1.0.0"}`)
+	install(t, root, "other-locator", `{"name":"other-locator","version":"1.0.0"}`)
 	install(t, root, "malformed", `{`)
 	if err := os.MkdirAll(filepath.Join(modules, "bare"), 0o750); err != nil {
 		t.Fatal(err)
@@ -1091,10 +1155,11 @@ func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
 		{"malformed", ""},
 		{"other-version", filepath.Join(modules, "other-version")},
 		{"other-name", filepath.Join(modules, "other-name")},
+		{"other-locator", filepath.Join(modules, "other-locator")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			to := yarnPackage{Locator: tc.name + "@npm:1.0.0", Name: tc.name, Version: "1.0.0"}
-			dir, _, err := lookupInstalled(root, root, yarnEdge{As: tc.name, To: to, Peer: true})
+			dir, _, err := lookupInstalled(root, root, yarnEdge{As: tc.name, To: to, Peer: true}, nil)
 			if err == nil || dir != tc.dir {
 				t.Errorf("got %q, %v, want %q and an error", dir, err, tc.dir)
 			}

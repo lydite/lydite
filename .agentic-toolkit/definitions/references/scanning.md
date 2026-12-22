@@ -357,8 +357,9 @@ means. `pnpmMemberDependencies` follows the links pnpm writes from the member's 
 applied, and `yarnMemberDependencies` locates each package the way Node does, from the depending
 package's `node_modules` outward. A sibling member is walked through, not reported. An installed peer
 dependency is a dependency: `yarn.lock` does not say which package provides it, so every entry of its
-name is a candidate, the copy Node loads is the one read, an installed copy no candidate matches is an
-error, and a peer that is not installed drops out.
+name is a candidate, and the one read is the entry whose `resolution` is the locator
+`node_modules/.yarn-state.yml` records for the copy Node loads. An installed copy no candidate matches is
+an error, and a peer that is not installed drops out.
 `yarn.lock` formats 4 to 8 and 10 are read, and any other `__metadata.version` is refused. A package that
 cannot be read, or a registry package installed only at another version, is an error, except one
 absent by design: its lockfile entry states `conditions:` the host's `os` and `cpu` do not certainly
@@ -366,7 +367,7 @@ meet (a `libc` or unrecognised term is never certain), or the depending package'
 `dependenciesMeta` marks it `optional: true`. See
 [ADR 0090](../../docs/adr/0090-a-yarn-members-closure-is-walked-from-its-workspace-entry-in-the-lockfile.md).
 
-A Yarn 1 member, a Plug'n'Play install and a tree with no `node_modules/.yarn-state.yml` are each
+A Yarn 1 member, a Plug'n'Play install and a tree with no readable `node_modules/.yarn-state.yml` are each
 an error and an `unmeasured` row, never a set carrying every sibling's dependencies. Yarn catalogs
 are not followed, and fail loudly the same way. Per ADR 0042's consequences, a gate that never
 passes also holds the lockfile-bump exemption in `internal/referral` shut for such a member.

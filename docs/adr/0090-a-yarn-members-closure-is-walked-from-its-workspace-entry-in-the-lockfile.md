@@ -12,14 +12,22 @@ resolutions. A yarn classic (v1) lockfile has no `workspace:` entries, so a nest
 An installed peer dependency is a dependency, as it is in the npm walk. The lockfile records the range
 a package accepts for a peer but not which package provides it, so every entry with the peer's name is
 a candidate, and the one that counts is the copy Node loads from the depending package's directory. A
-candidate that is not that copy is skipped, and a peer that is not installed drops out. An installed
-copy no candidate matches, from a stale tree or a patch that rewrites the version, is an error, because
-skipping it would leave a licence the member loads unread. Leaving
-`peerDependencies` out, on the ground that another package in the closure satisfies the peer, was
-rejected: when only the root or an unrelated sibling provides it, Yarn hoists it, the member loads it,
-and its licence is never read. Choosing the candidate by evaluating the peer's semver range was also
-rejected: Yarn installs a peer outside its range with a warning, so the range does not say which copy
-is loaded.
+candidate that is not that copy is skipped, and a peer that is not installed drops out.
+
+The copy is identified by the locator Yarn recorded for its location in `node_modules/.yarn-state.yml`,
+which is the `resolution` of the entry it was installed from once the `virtual:<hash>#` of a per-depender
+instance is removed. Identifying it by the name and version in its manifest alone was rejected: an entry
+and its patch share both, so both would be walked, and a git, tarball, `file:`, `link:` or `portal:`
+candidate need share neither, so it would match any copy and hide a stale one. A registry or patch
+candidate's name and version are still compared with the manifest, because a copy replaced after the
+install keeps its record. An installed copy no candidate matches, from a stale tree or a patch that
+rewrites the version, is an error, because skipping it would leave a licence the member loads unread.
+
+Leaving `peerDependencies` out, on the ground that another package in the closure satisfies the peer,
+was rejected: when only the root or an unrelated sibling provides it, Yarn hoists it, the member loads
+it, and its licence is never read. Choosing the candidate by evaluating the peer's semver range was also
+rejected: Yarn installs a peer outside its range with a warning, so the range does not say which copy is
+loaded.
 
 The lockfile decides *which* packages belong to the member; each package's licence still comes from its
 installed `package.json`, found the way Node finds it, from the depending package's own `node_modules`
