@@ -1001,6 +1001,24 @@ func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) 
 	}
 }
 
+// The refusal is not fs.ErrNotExist, which a MayBeAbsent edge skips.
+func TestReadConfinedManifestRefusesALinkOutsideTheRoot(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "package.json")
+	writeFile(t, outside, `{"version":"1.0.0"}`)
+	if err := os.Symlink(outside, filepath.Join(root, "package.json")); err != nil {
+		t.Fatal(err)
+	}
+	var pkg npmPackage
+	err = readConfinedManifest(root, ".", &pkg)
+	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "outside the workspace root") {
+		t.Fatalf("got %v, want a refusal that is not fs.ErrNotExist", err)
+	}
+}
+
 // A member whose manifest is outside the workspace root is an error that names
 // nothing the manifest declares, whether yarn.lock places the member out there,
 // its package.json links there, or it is a peer candidate with no installed

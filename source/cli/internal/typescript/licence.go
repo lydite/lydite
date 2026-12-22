@@ -723,16 +723,16 @@ func readManifest(dir string, manifest any) error {
 	return nil
 }
 
-// readMemberManifest decodes the package.json of the workspace member at path,
+// readConfinedManifest decodes the package.json of the directory at path,
 // slash-separated and relative to root. root has its own symlinks resolved.
 //
-// path can come from yarn.lock, which the change's author writes, and an error
-// names what a manifest declares, so one outside root is refused unread. The
-// refusal does not wrap fs.ErrNotExist, so it never reads as an absent
-// manifest. The read goes through os.Root, which also refuses a link swapped
-// in after the check, and takes the resolved path, because os.Root refuses an
-// absolute link even to a file inside root.
-func readMemberManifest(root, path string, manifest any) error {
+// path can come from yarn.lock or from a link in node_modules, both of which the
+// change's author can write, and an error names what a manifest declares, so one
+// outside root is refused unread. The refusal does not wrap fs.ErrNotExist, so
+// it never reads as an absent manifest. The read goes through os.Root, which
+// also refuses a link swapped in after the check, and takes the resolved path,
+// because os.Root refuses an absolute link even to a file inside root.
+func readConfinedManifest(root, path string, manifest any) error {
 	file := filepath.Join(root, filepath.FromSlash(path), packageJSONFile)
 	resolved, err := filepath.EvalSymlinks(file)
 	if err != nil {
@@ -815,7 +815,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 	var manifest struct {
 		Name string `json:"name"`
 	}
-	if err := readMemberManifest(root, member, &manifest); err != nil {
+	if err := readConfinedManifest(root, member, &manifest); err != nil {
 		return nil, err
 	}
 	edges, err := yarnMemberClosure(ctx, content, workspace.Resolutions, platform, manifest.Name, member)
@@ -911,7 +911,7 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 	}
 	for _, path := range members {
 		var manifest npmPackage
-		if err := readMemberManifest(root, path, &manifest); err != nil {
+		if err := readConfinedManifest(root, path, &manifest); err != nil {
 			return err
 		}
 		// yarn.lock records an optional dependency on every platform, unlike
@@ -975,8 +975,16 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 				return "", npmPackage{}, fmt.Errorf("%s resolves to %s, outside the workspace root %s, so its licence is not read", path, target, root)
 			}
 		}
+		name, err := filepath.Rel(root, resolved)
+		if err != nil {
+			return "", npmPackage{}, err
+		}
 		var pkg npmPackage
-		if err := readManifest(path, &pkg); err != nil {
+		if err := readConfinedManifest(root, filepath.ToSlash(name), &pkg); err != nil {
+			// A manifest gone since it was resolved is not an absent package.
+			if errors.Is(err, fs.ErrNotExist) {
+				return "", npmPackage{}, fmt.Errorf("%s: %v", path, err)
+			}
 			return "", npmPackage{}, err
 		}
 		_, reference, _ := splitDescriptor(e.To.Locator)
