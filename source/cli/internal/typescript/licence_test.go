@@ -957,6 +957,34 @@ func TestLicenceSetOnAYarnDependencyDirectoryWithNoManifestIsAnError(t *testing.
 	}
 }
 
+// An installed package directory or manifest linked outside the workspace root
+// is an error, optional or not, so no licence is read from there.
+func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) {
+	for _, tc := range []struct{ member, name string }{{"web", "react"}, {"app", "is-extglob"}} {
+		for _, linked := range []string{"directory", "manifest"} {
+			t.Run(tc.name+" "+linked, func(t *testing.T) {
+				root := yarnInstall(t)
+				outside := t.TempDir()
+				writeFile(t, filepath.Join(outside, "package.json"), `{"version":"1.0.0","license":"LicenseRef-outside"}`)
+				installed := filepath.Join(root, "node_modules", tc.name)
+				target := outside
+				if linked == "manifest" {
+					installed, target = filepath.Join(installed, "package.json"), filepath.Join(outside, "package.json")
+				}
+				removeAll(t, installed)
+				if err := os.Symlink(target, installed); err != nil {
+					t.Fatal(err)
+				}
+
+				got, err := yarnMemberLicences(root, tc.member)
+				if err == nil || !strings.Contains(err.Error(), "outside the workspace root") {
+					t.Fatalf("got %q, %v, want an error saying it is outside the workspace root", got, err)
+				}
+			})
+		}
+	}
+}
+
 // A dependency name that climbs out of node_modules is an error, optional or
 // not, so no manifest outside the workspace root is read.
 func TestLicenceSetOnAYarnDependencyNamedOutsideNodeModulesIsAnError(t *testing.T) {

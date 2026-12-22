@@ -901,8 +901,9 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 // The error is fs.ErrNotExist when there is none, and also when a registry
 // package is found at another version: node then loads some other package's
 // copy, and the one e names is not installed where from can reach it. That
-// copy's path is returned with the error. A directory with no manifest is some
-// other error, so no edge skips it. A linked
+// copy's path is returned with the error. A directory with no manifest, and a
+// directory or manifest resolving outside root, are other errors, so no edge
+// skips them. A linked
 // package is not held to its version, because yarn.lock states a placeholder
 // for it, and neither is a patched one, whose patch can rewrite the manifest,
 // unless e is a Peer edge: the version is then all that tells the patch from the
@@ -915,19 +916,32 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 	}
 	for dir := from; !outsideStore(root, dir); dir = filepath.Dir(dir) {
 		path := filepath.Join(dir, nodeModulesDir, filepath.FromSlash(e.As))
-		var pkg npmPackage
-		err := readManifest(path, &pkg)
+		resolved, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", npmPackage{}, err
+		}
+		// Neither refusal wraps fs.ErrNotExist, which a MayBeAbsent edge skips.
+		// The directory and its manifest are each checked, because either can be
+		// a link out of the workspace.
+		manifest, err := filepath.EvalSymlinks(filepath.Join(resolved, packageJSONFile))
 		if errors.Is(err, fs.ErrNotExist) {
 			// node loads a directory with no manifest by its index.js, so only
 			// an absent directory lets the lookup climb.
-			if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-				continue
-			} else if err != nil {
-				return "", npmPackage{}, err
-			}
 			return "", npmPackage{}, fmt.Errorf("%s has no %s to read a licence from", path, packageJSONFile)
 		}
 		if err != nil {
+			return "", npmPackage{}, err
+		}
+		for _, target := range []string{resolved, manifest} {
+			if outsideStore(root, target) {
+				return "", npmPackage{}, fmt.Errorf("%s resolves to %s, outside the workspace root %s, so its licence is not read", path, target, root)
+			}
+		}
+		var pkg npmPackage
+		if err := readManifest(path, &pkg); err != nil {
 			return "", npmPackage{}, err
 		}
 		_, reference, _ := splitDescriptor(e.To.Locator)
@@ -937,8 +951,7 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		if versioned && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
 			return path, npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
 		}
-		resolved, err := filepath.EvalSymlinks(path)
-		return resolved, pkg, err
+		return resolved, pkg, nil
 	}
 	return "", npmPackage{}, fmt.Errorf("%s, which %s depends on as %s, is not installed: %w", e.To.Locator, from, e.As, fs.ErrNotExist)
 }
