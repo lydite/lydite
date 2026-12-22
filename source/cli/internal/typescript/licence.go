@@ -876,7 +876,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 					if e.Peer {
 						continue
 					}
-					return nil, fmt.Errorf("%s: %s depends on the workspace member at %s, and %s loads %s", yarnLockFile, e.From.Locator, want, e.As, dir)
+					return nil, fmt.Errorf("%s: %q depends on the workspace member at %q, and %q loads %q", yarnLockFile, e.From.Locator, want, e.As, dir)
 				}
 				matched[e.As] = true
 				enqueue(dir, e.To.Locator)
@@ -889,7 +889,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 		}
 		for _, name := range slices.Sorted(maps.Keys(loaded)) {
 			if !matched[name] {
-				return nil, fmt.Errorf("%s has %s as a peer dependency and loads %s, which matches no %s entry of that name", queue[0].locator, name, loaded[name], yarnLockFile)
+				return nil, fmt.Errorf("%q has %q as a peer dependency and loads %q, which matches no %s entry of that name", queue[0].locator, name, loaded[name], yarnLockFile)
 			}
 		}
 	}
@@ -916,7 +916,8 @@ func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
 	for _, path := range members {
 		var manifest npmPackage
 		if err := readConfinedManifest(root, path, &manifest); err != nil {
-			return err
+			// path is yarn.lock's text, and the error spells it out raw.
+			return fmt.Errorf("%q", err.Error())
 		}
 		// yarn.lock records an optional dependency on every platform, unlike
 		// the links pnpm writes, so it is held to the same check.
@@ -954,7 +955,7 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 	// e.As is a yarn.lock key the change's author writes. The error stays apart
 	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
 	if !filepath.IsLocal(filepath.FromSlash(e.As)) {
-		return "", npmPackage{}, fmt.Errorf("%s: %s depends on %q, which is not a package name", yarnLockFile, e.From.Locator, e.As)
+		return "", npmPackage{}, fmt.Errorf("%s: %q depends on %q, which is not a package name", yarnLockFile, e.From.Locator, e.As)
 	}
 	for dir := from; !outsideStore(root, dir); dir = filepath.Dir(dir) {
 		path := filepath.Join(dir, nodeModulesDir, filepath.FromSlash(e.As))
@@ -963,7 +964,9 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 			continue
 		}
 		if err != nil {
-			return "", npmPackage{}, err
+			// The filesystem's errors spell the path out raw, so they are quoted
+			// whole, here and below.
+			return "", npmPackage{}, fmt.Errorf("%q", err.Error())
 		}
 		// Neither refusal wraps fs.ErrNotExist, which a MayBeAbsent edge skips.
 		// The directory and its manifest are each checked, because either can be
@@ -972,14 +975,14 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		if errors.Is(err, fs.ErrNotExist) {
 			// node loads a directory with no manifest by its index.js, so only
 			// an absent directory lets the lookup climb.
-			return "", npmPackage{}, fmt.Errorf("%s has no %s to read a licence from", path, packageJSONFile)
+			return "", npmPackage{}, fmt.Errorf("%q has no %s to read a licence from", path, packageJSONFile)
 		}
 		if err != nil {
-			return "", npmPackage{}, err
+			return "", npmPackage{}, fmt.Errorf("%q", err.Error())
 		}
 		for _, target := range []string{resolved, manifest} {
 			if outsideStore(root, target) {
-				return "", npmPackage{}, fmt.Errorf("%s resolves to %s, outside the workspace root %s, so its licence is not read", path, target, root)
+				return "", npmPackage{}, fmt.Errorf("%q resolves to %q, outside the workspace root %q, so its licence is not read", path, target, root)
 			}
 		}
 		name, err := filepath.Rel(root, resolved)
@@ -989,24 +992,21 @@ func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) 
 		var pkg npmPackage
 		if err := readConfinedManifest(root, filepath.ToSlash(name), &pkg); err != nil {
 			// A manifest gone since it was resolved is not an absent package.
-			if errors.Is(err, fs.ErrNotExist) {
-				return "", npmPackage{}, fmt.Errorf("%s: %v", path, err)
-			}
-			return "", npmPackage{}, err
+			return "", npmPackage{}, fmt.Errorf("%q: %q", path, err.Error())
 		}
 		_, reference, _ := splitDescriptor(e.To.Locator)
 		// Compared as semver, because the registry drops the build metadata a
 		// manifest can carry.
 		versioned := strings.HasPrefix(reference, "npm:") || e.Peer && strings.HasPrefix(reference, "patch:")
 		if versioned && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
-			return path, npmPackage{}, fmt.Errorf("%s is at version %s and %s resolves %s: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+			return path, npmPackage{}, fmt.Errorf("%q is at version %q and %s resolves %q: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
 		}
 		if versioned && e.Peer && pkg.Name != e.To.Name {
-			return path, npmPackage{}, fmt.Errorf("%s is the package %q and %s resolves %s: %w", path, pkg.Name, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+			return path, npmPackage{}, fmt.Errorf("%q is the package %q and %s resolves %q: %w", path, pkg.Name, yarnLockFile, e.To.Locator, fs.ErrNotExist)
 		}
 		return resolved, pkg, nil
 	}
-	return "", npmPackage{}, fmt.Errorf("%s, which %s depends on as %s, is not installed: %w", e.To.Locator, from, e.As, fs.ErrNotExist)
+	return "", npmPackage{}, fmt.Errorf("%q, which %q depends on as %q, is not installed: %w", e.To.Locator, from, e.As, fs.ErrNotExist)
 }
 
 // LicenceSet is the component's non-conforming dependencies under policy.

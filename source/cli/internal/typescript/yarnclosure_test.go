@@ -248,8 +248,8 @@ func TestYarnMemberClosureLeadsAPeerToEveryEntryOfItsName(t *testing.T) {
 func TestYarnMemberClosureRefusesWhatItCannotResolve(t *testing.T) {
 	lock := string(workspaceLock(t))
 	for _, tc := range []struct{ name, lock, member, want string }{
-		{"missing member", lock, "@x/gone", "no entry for workspace member @x/gone@workspace:packages/app"},
-		{"dependency with no entry", strings.Replace(lock, `is-odd: "npm:^3.0.0"`, `is-odd: "npm:^4.0.0"`, 1), "@x/app", "depends on is-odd@npm:^4.0.0, which no entry resolves"},
+		{"missing member", lock, "@x/gone", `no entry for workspace member "@x/gone@workspace:packages/app"`},
+		{"dependency with no entry", strings.Replace(lock, `is-odd: "npm:^3.0.0"`, `is-odd: "npm:^4.0.0"`, 1), "@x/app", `depends on "is-odd@npm:^4.0.0", which no entry resolves`},
 		{"patch of nothing", strings.Replace(lock, `resolution: "ms@patch:ms@npm`, `resolution: "ms@patch:npm`, 1), "@x/app", "names no package this can unwrap"},
 		{"unknown format", strings.Replace(lock, "version: 8", "version: 99", 1), "@x/app", `__metadata.version "99"`},
 	} {
@@ -358,7 +358,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 	})
 	t.Run("an override with no entry is an error", func(t *testing.T) {
 		_, err := yarnMemberClosure(t.Context(), []byte(lock), yarnResolutions{{"ms", "9.0.0"}}, linuxX64, "@x/a", "packages/a")
-		if err == nil || !strings.Contains(err.Error(), "depends on ms@9.0.0, which no entry resolves") {
+		if err == nil || !strings.Contains(err.Error(), `depends on "ms@9.0.0", which no entry resolves`) {
 			t.Errorf("got %v", err)
 		}
 	})

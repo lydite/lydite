@@ -131,7 +131,7 @@ func yarnMemberClosure(ctx context.Context, content []byte, resolutions yarnReso
 	member := name + "@workspace:" + path
 	start, ok := entries[member]
 	if !ok {
-		return nil, fmt.Errorf("%s: no entry for workspace member %s", yarnLockFile, member)
+		return nil, fmt.Errorf("%s: no entry for workspace member %q", yarnLockFile, member)
 	}
 	rules := resolutions.rules()
 	var edges []yarnEdge
@@ -165,7 +165,7 @@ func yarnMemberClosure(ctx context.Context, content []byte, resolutions yarnReso
 			}
 			target, ok := yarnDependencyEntry(entries, binding, as, rng)
 			if !ok {
-				return nil, fmt.Errorf("%s: %s depends on %s@%s, which no entry resolves", yarnLockFile, e.Resolution, as, rng)
+				return nil, fmt.Errorf("%s: %q depends on %q, which no entry resolves", yarnLockFile, e.Resolution, as+"@"+rng)
 			}
 			if err := add(as, target, !platform.satisfies(target.Conditions) || e.DependenciesMeta[as].Optional, false); err != nil {
 				return nil, err

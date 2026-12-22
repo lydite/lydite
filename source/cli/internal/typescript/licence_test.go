@@ -795,10 +795,32 @@ func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
 			install(t, root, tc.peer, fmt.Sprintf(`{"name":%q,"version":%q}`, tc.installed, tc.version))
 
 			got, err := yarnMemberLicences(root, "web")
-			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", tc.peer)+", which matches no yarn.lock entry") {
+			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", tc.peer)+`", which matches no yarn.lock entry`) {
 				t.Fatalf("got %q, %v, want an error naming the installed copy", got, err)
 			}
 		})
+	}
+}
+
+// A peer's name and its installed path are the author's text, so the error
+// naming them carries no raw control character to the terminal.
+func TestLicenceSetEscapesAnUnmatchedYarnPeerName(t *testing.T) {
+	root := yarnInstall(t)
+	lock := filepath.Join(root, "yarn.lock")
+	content, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dependency = "    react: \"npm:^18.0.0\"\n"
+	writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    \"x\\x1b[2Jy\": \"*\"\n", 1))
+	install(t, root, "x\x1b[2Jy", `{"version":"1.0.0"}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `x\x1b[2Jy", which matches no yarn.lock entry`) {
+		t.Fatalf("got %q, %v, want an error naming the peer escaped", got, err)
+	}
+	if strings.ContainsRune(err.Error(), '\x1b') {
+		t.Fatalf("error carries a raw control character: %q", err.Error())
 	}
 }
 
@@ -875,7 +897,7 @@ func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
 		}, "loose-envify@npm:1.4.0"},
 		"other version": {func(t *testing.T, root string) {
 			installVersion(t, root, "react", "17.0.2")
-		}, "is at version 17.0.2"},
+		}, `is at version "17.0.2"`},
 		"malformed manifest": {func(t *testing.T, root string) {
 			install(t, root, "react", "{")
 		}, "unexpected end of JSON input"},
@@ -996,7 +1018,7 @@ func TestLicenceSetOnAYarnDependencyDirectoryWithNoManifestIsAnError(t *testing.
 			writeFile(t, filepath.Join(nearer, "index.js"), "")
 
 			got, err := yarnMemberLicences(root, tc.member)
-			if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(nearer, root)+" has no package.json") {
+			if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(nearer, root)+`" has no package.json`) {
 				t.Fatalf("got %q, %v, want an error naming the directory", got, err)
 			}
 		})
