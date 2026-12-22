@@ -509,6 +509,59 @@ func TestAnUnfinishedSectionAndAMissingExpectedConcernAreBothNamed(t *testing.T)
 	}
 }
 
+// A failed or referred section leads the headline and the gaps follow it, so a
+// run that also stopped early or lost a report does not read as only a failure.
+func TestAFailedOrReferredHeadlineStillNamesTheGaps(t *testing.T) {
+	stopped := incompleteMutation(ui.Row{Status: contract.StatusPass, Label: "mutation(a)", Value: "killed"})
+	row := func(status contract.Status) ui.Row { return ui.Row{Status: status, Label: "x", Value: "v"} }
+	for name, tc := range map[string]struct {
+		dirs    []ReportDir
+		expect  []string
+		verdict contract.Verdict
+		want    string
+	}{
+		"failed with both gaps": {
+			dirs:    []ReportDir{reportDirWith("scan", row(contract.StatusFail)), stopped},
+			expect:  []string{"test"},
+			verdict: contract.VerdictFail,
+			want:    "scan did not pass, mutation did not finish, and no verdict came from test",
+		},
+		"failed with a missing concern": {
+			dirs:    []ReportDir{reportDirWith("scan", row(contract.StatusFail))},
+			expect:  []string{"test"},
+			verdict: contract.VerdictFail,
+			want:    "scan did not pass, and no verdict came from test",
+		},
+		"referred with both gaps": {
+			dirs:    []ReportDir{reportDirWith("test", row(contract.StatusRefer)), stopped},
+			expect:  []string{"coverage"},
+			verdict: contract.VerdictRefer,
+			want:    "test needs a human — comment `/lydite clear` to resolve, mutation did not finish, and no verdict came from coverage",
+		},
+		"referred with a missing concern": {
+			dirs:    []ReportDir{reportDirWith("test", row(contract.StatusRefer))},
+			expect:  []string{"coverage"},
+			verdict: contract.VerdictRefer,
+			want:    "test needs a human — comment `/lydite clear` to resolve, and no verdict came from coverage",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := BuildComment(context.Background(), BuildIn{
+				Gathered: tc.dirs, Expect: tc.expect, ReadLog: noLog, TailLines: tailLines,
+			})
+			if err != nil {
+				t.Fatalf("BuildComment: %v", err)
+			}
+			if out.Comment.Verdict != tc.verdict {
+				t.Errorf("verdict is %q, want %q", out.Comment.Verdict, tc.verdict)
+			}
+			if out.Comment.Headline != tc.want {
+				t.Errorf("headline is %q, want %q", out.Comment.Headline, tc.want)
+			}
+		})
+	}
+}
+
 // A comment whose sections are all unmeasured decided nothing and is
 // incomplete; declined is a decision, and a mix keeps its pass.
 func TestACommentOfOnlyUnmeasuredSectionsIsIncomplete(t *testing.T) {

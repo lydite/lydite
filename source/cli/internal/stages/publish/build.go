@@ -504,24 +504,37 @@ func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 			}
 		}
 	}
+	var gaps []string
+	if len(unfinished) > 0 {
+		gaps = append(gaps, strings.Join(unfinished, " and ")+" did not finish")
+	}
+	if len(unmeasured) > 0 {
+		gaps = append(gaps, "no verdict came from "+strings.Join(unmeasured, " or "))
+	}
 	switch {
 	case len(sections) == 0:
 		return "no check reported a result to this comment"
 	case len(failed) > 0:
-		return strings.Join(failed, " and ") + " did not pass"
+		return joinClauses(append([]string{strings.Join(failed, " and ") + " did not pass"}, gaps...))
 	case len(referred) > 0:
-		return strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"
-	case len(unfinished) > 0 && len(unmeasured) > 0:
-		return strings.Join(unfinished, " and ") + " did not finish, and no verdict came from " + strings.Join(unmeasured, " or ")
-	case len(unfinished) > 0:
-		return strings.Join(unfinished, " and ") + " did not finish"
+		return joinClauses(append([]string{strings.Join(referred, " and ") + " needs a human — comment `/lydite clear` to resolve"}, gaps...))
+	case len(gaps) > 0 && (len(unfinished) > 0 || verdict != contract.VerdictPass):
+		return joinClauses(gaps)
 	case len(unmeasured) > 0 && verdict == contract.VerdictPass:
 		return "everything that ran passed, but no verdict came from " + strings.Join(unmeasured, " or ")
-	case len(unmeasured) > 0:
-		return "no verdict came from " + strings.Join(unmeasured, " or ")
 	default:
 		return "every check passed"
 	}
+}
+
+// joinClauses reads clauses as one sentence: the last is introduced by ", and "
+// and any before it are comma-separated.
+func joinClauses(clauses []string) string {
+	n := len(clauses)
+	if n < 2 {
+		return strings.Join(clauses, "")
+	}
+	return strings.Join(clauses[:n-1], ", ") + ", and " + clauses[n-1]
 }
 
 func sortedNames(m map[string]bool) []string {
