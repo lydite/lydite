@@ -825,6 +825,11 @@ func yarnMemberDependencies(ctx context.Context, root, member string) ([]licence
 // registry package is held to its version, because yarn.lock states a
 // placeholder for a linked one and a patch can rewrite the manifest.
 func lookupInstalled(root, from string, e yarnEdge) (string, npmPackage, error) {
+	// e.As is a yarn.lock key the change's author writes. The error stays apart
+	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
+	if !filepath.IsLocal(filepath.FromSlash(e.As)) {
+		return "", npmPackage{}, fmt.Errorf("%s: %s depends on %q, which is not a package name", yarnLockFile, e.From.Locator, e.As)
+	}
 	for dir := from; !outsideStore(root, dir); dir = filepath.Dir(dir) {
 		path := filepath.Join(dir, nodeModulesDir, filepath.FromSlash(e.As))
 		var pkg npmPackage

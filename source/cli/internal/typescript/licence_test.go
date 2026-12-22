@@ -758,6 +758,40 @@ func TestLicenceSetOnAMalformedOptionalYarnDependencyIsAnError(t *testing.T) {
 	}
 }
 
+// A dependency name that climbs out of node_modules is an error, optional or
+// not, so no manifest outside the workspace root is read.
+func TestLicenceSetOnAYarnDependencyNamedOutsideNodeModulesIsAnError(t *testing.T) {
+	const name = "../../../../outside"
+	for _, optional := range []bool{false, true} {
+		t.Run(fmt.Sprintf("optional=%t", optional), func(t *testing.T) {
+			root := yarnInstall(t)
+			installed := filepath.Join(filepath.Dir(root), "outside")
+			if err := os.MkdirAll(installed, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(installed, "package.json"), `{"version":"1.0.0","license":"LicenseRef-outside"}`)
+
+			dependencies := "    react: \"npm:^18.0.0\"\n    \"" + name + "\": \"npm:1.0.0\"\n"
+			if optional {
+				dependencies += "  dependenciesMeta:\n    \"" + name + "\":\n      optional: true\n"
+			}
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := strings.Replace(string(content), "    react: \"npm:^18.0.0\"\n", dependencies, 1)
+			entry := "\n\"" + name + "@npm:1.0.0\":\n  version: 1.0.0\n  resolution: \"" + name + "@npm:1.0.0\"\n"
+			writeFile(t, lock, edited+entry)
+
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), "is not a package name") {
+				t.Fatalf("got %q, %v, want an error saying it is not a package name", got, err)
+			}
+		})
+	}
+}
+
 // A nested pnpm member's set is the closure over the links pnpm writes from the
 // member's own node_modules: its direct dependencies and each one's own
 // dependencies beside it in the store, and never a sibling member's.
