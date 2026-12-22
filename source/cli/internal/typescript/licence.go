@@ -782,7 +782,7 @@ func yarnMemberDependencies(ctx context.Context, root, member string, platform y
 	if err := readManifest(filepath.Join(root, filepath.FromSlash(member)), &manifest); err != nil {
 		return nil, err
 	}
-	edges, err := yarnMemberClosure(content, workspace.Resolutions, platform, manifest.Name, member)
+	edges, err := yarnMemberClosure(ctx, content, workspace.Resolutions, platform, manifest.Name, member)
 	if err != nil {
 		return nil, err
 	}

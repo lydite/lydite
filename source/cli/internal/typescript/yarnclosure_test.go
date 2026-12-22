@@ -1,7 +1,9 @@
 package typescript
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +43,7 @@ func workspaceLock(t *testing.T) []byte {
 
 func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 	const app, lib = "@x/app@workspace:packages/app", "@x/lib@workspace:packages/lib"
-	edges, err := yarnMemberClosure(workspaceLock(t), nil, linuxX64, "@x/app", "packages/app")
+	edges, err := yarnMemberClosure(t.Context(), workspaceLock(t), nil, linuxX64, "@x/app", "packages/app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +99,15 @@ func TestYarnMemberClosureWalksARealWorkspace(t *testing.T) {
 			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	})
+}
+
+func TestYarnMemberClosureStopsWhenTheContextIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := yarnMemberClosure(ctx, workspaceLock(t), nil, linuxX64, "@x/app", "packages/app")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
 }
 
 // A package is required only where its conditions certainly hold, so one that
@@ -157,7 +168,7 @@ func TestYarnMemberClosureReadsBareRangesAndPackageCycles(t *testing.T) {
     a: ^1.0.0
     fsevents: "patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>"
 `
-	edges, err := yarnMemberClosure([]byte(lock), nil, linuxX64, "root", ".")
+	edges, err := yarnMemberClosure(t.Context(), []byte(lock), nil, linuxX64, "root", ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +215,7 @@ func TestYarnMemberClosureLeadsAPeerToEveryEntryOfItsName(t *testing.T) {
   version: 2.0.0
   resolution: "q@npm:2.0.0"
 `
-	edges, err := yarnMemberClosure([]byte(lock), nil, linuxX64, "@x/a", "packages/a")
+	edges, err := yarnMemberClosure(t.Context(), []byte(lock), nil, linuxX64, "@x/a", "packages/a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +239,7 @@ func TestYarnMemberClosureRefusesWhatItCannotResolve(t *testing.T) {
 		{"unknown format", strings.Replace(lock, "version: 8", "version: 99", 1), "@x/app", `__metadata.version "99"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			edges, err := yarnMemberClosure([]byte(tc.lock), nil, linuxX64, tc.member, "packages/app")
+			edges, err := yarnMemberClosure(t.Context(), []byte(tc.lock), nil, linuxX64, tc.member, "packages/app")
 			if err == nil || !strings.Contains(err.Error(), tc.want) || edges != nil {
 				t.Errorf("got %v, %v; want an error containing %q", edges, err, tc.want)
 			}
@@ -306,7 +317,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 			if err := json.Unmarshal([]byte(tc.resolutions), &resolutions); err != nil {
 				t.Fatal(err)
 			}
-			edges, err := yarnMemberClosure([]byte(lock), resolutions, linuxX64, "@x/a", "packages/a")
+			edges, err := yarnMemberClosure(t.Context(), []byte(lock), resolutions, linuxX64, "@x/a", "packages/a")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -322,7 +333,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 		})
 	}
 	t.Run("a patch path is bound to the root", func(t *testing.T) {
-		edges, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "patch:ms@npm%3A2.0.0#./p.patch"}}, linuxX64, "@x/a", "packages/a")
+		edges, err := yarnMemberClosure(t.Context(), []byte(lock), yarnResolutions{{"ms", "patch:ms@npm%3A2.0.0#./p.patch"}}, linuxX64, "@x/a", "packages/a")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +342,7 @@ func TestYarnMemberClosureAppliesResolutions(t *testing.T) {
 		}
 	})
 	t.Run("an override with no entry is an error", func(t *testing.T) {
-		_, err := yarnMemberClosure([]byte(lock), yarnResolutions{{"ms", "9.0.0"}}, linuxX64, "@x/a", "packages/a")
+		_, err := yarnMemberClosure(t.Context(), []byte(lock), yarnResolutions{{"ms", "9.0.0"}}, linuxX64, "@x/a", "packages/a")
 		if err == nil || !strings.Contains(err.Error(), "depends on ms@9.0.0, which no entry resolves") {
 			t.Errorf("got %v", err)
 		}

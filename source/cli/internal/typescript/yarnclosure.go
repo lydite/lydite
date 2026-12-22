@@ -3,6 +3,7 @@ package typescript
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -104,7 +105,7 @@ func (p yarnPlatform) satisfies(conditions string) bool {
 // `resolutions` replaced it with, so each dependency is looked up as resolutions
 // rewrites it. A descriptor with no entry is an error, as is a member the
 // lockfile does not list. The platform decides only which edges may be absent.
-func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yarnPlatform, name, path string) ([]yarnEdge, error) {
+func yarnMemberClosure(ctx context.Context, content []byte, resolutions yarnResolutions, platform yarnPlatform, name, path string) ([]yarnEdge, error) {
 	lock, err := yarnBerryEntries(content)
 	if err != nil {
 		return nil, err
@@ -132,9 +133,13 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yar
 	if !ok {
 		return nil, fmt.Errorf("%s: no entry for workspace member %s", yarnLockFile, member)
 	}
+	rules := resolutions.rules()
 	var edges []yarnEdge
 	seen := map[string]bool{start.Resolution: true}
 	for queue := []yarnBerryEntry{start}; len(queue) > 0; queue = queue[1:] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		e := queue[0]
 		from, err := e.pkg()
 		if err != nil {
@@ -154,7 +159,7 @@ func yarnMemberClosure(content []byte, resolutions yarnResolutions, platform yar
 		}
 		for _, as := range slices.Sorted(maps.Keys(e.Dependencies)) {
 			rng, binding := e.Dependencies[as], e.Resolution
-			if reference, ok := resolutions.override(e.Resolution, as, rng); ok {
+			if reference, ok := rules.override(e.Resolution, as, rng); ok {
 				// A relative path in an override is relative to the root manifest.
 				rng, binding = reference, root
 			}
@@ -222,19 +227,38 @@ func (r *yarnResolutions) UnmarshalJSON(data []byte) error {
 // ignores a key outside it, such as a glob or a path of two parents.
 var yarnResolutionPattern = regexp.MustCompile(`^(?:((?:@[^/@]+/)?[^/@]+)(?:@([^/]+))?/)?((?:@[^/@]+/)?[^/@]+)(?:@([^/]+))?$`)
 
+// yarnRule is one `resolutions` entry, with its key split into its parts. An
+// empty part matches anything.
+type yarnRule struct {
+	parent, reference, rng, replacement string
+}
+
+// yarnRules is the rules for each dependency name, in declaration order.
+type yarnRules map[string][]yarnRule
+
+// rules drops every key outside Yarn's grammar.
+func (r yarnResolutions) rules() yarnRules {
+	rules := yarnRules{}
+	for _, o := range r {
+		if m := yarnResolutionPattern.FindStringSubmatch(o.Pattern); m != nil {
+			rules[m[3]] = append(rules[m[3]], yarnRule{parent: m[1], reference: m[2], rng: m[4], replacement: o.Reference})
+		}
+	}
+	return rules
+}
+
 // override is the range that replaces rng where the package located at from
 // depends on as. A pattern's range is compared as text, never as semver, and
 // its parent reference is the resolved one, not the range asked for.
-func (r yarnResolutions) override(from, as, rng string) (string, bool) {
+func (r yarnRules) override(from, as, rng string) (string, bool) {
 	parent, reference, _ := splitDescriptor(from)
 	// `npm:` is implied where a range or a reference names no protocol.
 	same := func(pattern, actual string) bool {
 		return pattern == "" || strings.TrimPrefix(pattern, "npm:") == strings.TrimPrefix(actual, "npm:")
 	}
-	for _, o := range r {
-		m := yarnResolutionPattern.FindStringSubmatch(o.Pattern)
-		if m != nil && (m[1] == "" || m[1] == parent) && same(m[2], reference) && m[3] == as && same(m[4], rng) {
-			return o.Reference, true
+	for _, o := range r[as] {
+		if (o.parent == "" || o.parent == parent) && same(o.reference, reference) && same(o.rng, rng) {
+			return o.replacement, true
 		}
 	}
 	return "", false
