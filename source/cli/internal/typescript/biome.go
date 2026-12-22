@@ -68,7 +68,7 @@ type biomeDiagnostic struct {
 }
 
 // reportableBiome decides whether a diagnostic is something lydite should fail
-// on. lydite lints with its own standalone config, so anything the scanned
+// on. lydite lints with its own bundled config, so anything the scanned
 // project's own configuration drags in is a complaint about the setup we
 // imposed rather than a defect in the code.
 //
@@ -119,17 +119,39 @@ func reportableBiome(category string) bool {
 	}
 }
 
-// ensureBiome installs the pinned Biome from biome-pin/ and writes the bundled
-// config alongside it.
+// ensureBiome installs the pinned Biome from biome-pin/ into the cache.
 func ensureBiome(ctx context.Context, env []string) (string, error) {
-	dir, err := ensureNPMToolchain(ctx, env, "biome", "biome", biomePackageJSON, biomePackageLock)
+	return ensureNPMToolchain(ctx, env, "biome", "biome", biomePackageJSON, biomePackageLock)
+}
+
+// biomeConfigPattern names the directory a run's config is written to inside
+// the component. biome.json excludes it from linting.
+const biomeConfigPattern = ".lydite-biome-*"
+
+// withBiomeConfig writes the bundled config into a fresh directory inside dir,
+// hands run its absolute path, and removes the directory once run returns.
+//
+// The config sits inside the component because Biome applies its parser options,
+// tailwindDirectives among them, only to files inside the project the config
+// sits in. The limit: a process killed by SIGKILL leaves the directory behind,
+// and the exclusion in biome.json keeps a later run from linting it.
+func withBiomeConfig(dir string, run func(configPath string) executil.Result) (executil.Result, error) {
+	// Absolute, because Biome runs in dir and would resolve a relative config
+	// path a second time from there.
+	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return "", err
+		return executil.Result{}, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "biome.json"), biomeConfig, 0o600); err != nil {
-		return "", err
+	tmp, err := os.MkdirTemp(abs, biomeConfigPattern)
+	if err != nil {
+		return executil.Result{}, err
 	}
-	return dir, nil
+	defer func() { _ = os.RemoveAll(tmp) }()
+	configPath := filepath.Join(tmp, "biome.json")
+	if err := os.WriteFile(configPath, biomeConfig, 0o600); err != nil {
+		return executil.Result{}, err
+	}
+	return run(configPath), nil
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
@@ -144,7 +166,7 @@ const biomeNestedRootConfig = "Found a nested root configuration"
 // the self-scan runs Biome over source/cloud-services on every run; a
 // unit test here would test the machine's Biome rather than lydite's
 // invocation, which internal/typescript's own tests assert as argv]
-func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin, configPath string) executil.Result {
+func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin string) executil.Result {
 	out, err := os.CreateTemp("", "lydite-biome-*.json")
 	if err != nil {
 		// Detail as well as Err, for the reason the install failure carries
@@ -160,8 +182,13 @@ func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin, confi
 	// --reporter-file keeps the machine-readable report out of the combined
 	// stdout/stderr stream: Biome writes its own diagnostics there, including
 	// an "experimental reporter" notice, which JSON parsing must not trip over.
-	r := executil.RunEnv(ctx, dir, env, biomeBin, "lint",
-		"--config-path", configPath, "--reporter", "json", "--reporter-file", outPath, ".")
+	r, err := withBiomeConfig(dir, func(configPath string) executil.Result {
+		return executil.RunEnv(ctx, dir, env, biomeBin, "lint",
+			"--config-path", configPath, "--reporter", "json", "--reporter-file", outPath, ".")
+	})
+	if err != nil {
+		return executil.Result{Name: GateBiome, Err: err, Detail: err.Error(), Crashed: true}
+	}
 	r.Name = GateBiome
 
 	// A nested biome.json aborting the run before anything is linted must not

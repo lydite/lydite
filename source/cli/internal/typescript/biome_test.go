@@ -1,12 +1,15 @@
 package typescript
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 )
 
 // biomeCfg decodes the embedded config so assertions read against structure
@@ -34,8 +37,7 @@ func TestBiomeConfigEnablesOnlyTheGatedGroups(t *testing.T) {
 	// `preset: "none"` rather than the older `recommended: false`: Biome's docs
 	// mark `recommended` deprecated in favour of `preset`, and Dependabot now
 	// bumps @biomejs/biome weekly, so the forward-compatible spelling is the one
-	// to be pinned to. Verified byte-identical output on a real fixture against
-	// 2.5.8, whose PresetConfig enum is ["recommended", "all", "none"].
+	// to be pinned to. Biome's PresetConfig enum is ["recommended", "all", "none"].
 	if rules["preset"] != "none" {
 		t.Errorf(`linter.rules.preset = %v, want "none" — Biome's default preset would enable style/suspicious too`, rules["preset"])
 	}
@@ -79,9 +81,8 @@ func TestBiomeConfigDisablesFormatterAndAssist(t *testing.T) {
 // could not lint is worth knowing about), so the TypeScript check failed on a
 // stylesheet that was never wrong.
 //
-// A repository cannot fix it locally, which is why it belongs here: suppression
-// comments do not apply to parse errors, and a nested biome.json is ignored
-// when Biome runs under --config-path, as lintDirBiome does.
+// It belongs in the bundled config because suppression comments do not apply to
+// parse errors, and lydite's --config-path overrides the project's root config.
 func TestBiomeConfigEnablesTailwindDirectives(t *testing.T) {
 	css, ok := biomeCfg(t)["css"].(map[string]any)
 	if !ok {
@@ -96,11 +97,9 @@ func TestBiomeConfigEnablesTailwindDirectives(t *testing.T) {
 	}
 }
 
-// TestBiomeConfigIgnoresMatchesDefaultSkipDirs guards a failure verified
-// against Biome directly, on 2.5.8 and again on 2.5.10: with these negations
-// removed, Biome lints
-// dist/ and reports findings inside a minified production bundle. The ignores
-// are load-bearing, not decorative.
+// TestBiomeConfigIgnoresMatchesDefaultSkipDirs guards the ignores: without
+// these negations Biome lints dist/ and reports findings inside a minified
+// production bundle.
 func TestBiomeConfigIgnoresMatchesDefaultSkipDirs(t *testing.T) {
 	files, ok := biomeCfg(t)["files"].(map[string]any)
 	if !ok {
@@ -130,7 +129,7 @@ func TestBiomeConfigIgnoresMatchesDefaultSkipDirs(t *testing.T) {
 // into our run. Category filtering is the only thing that keeps those out of
 // the verdict — and suppression/unused fires on the project's own biome-ignore
 // comments for rules lydite never enabled. The category is plural —
-// `suppressions/unused` — verified against Biome 2.5.8, not guessed from docs.
+// `suppressions/unused`.
 func TestReportableBiomeGatesOnlyOnOurGroups(t *testing.T) {
 	for _, category := range []string{
 		"lint/security/noGlobalEval",
@@ -141,8 +140,7 @@ func TestReportableBiomeGatesOnlyOnOurGroups(t *testing.T) {
 			t.Errorf("reportableBiome(%q) = false, want true", category)
 		}
 	}
-	// A file Biome cannot parse emits only `parse` diagnostics (category verified
-	// against 2.5.8 with a deliberately broken .ts file). Filtering those out
+	// A file Biome cannot parse emits only `parse` diagnostics. Filtering those out
 	// leaves count == 0, which clears the error and prints "no findings" — a
 	// package where nothing was linted would report as a clean pass.
 	// Failure categories, none of which are rule opinions: a package where these
@@ -219,6 +217,78 @@ func TestIdenticalBiomeSitesAreNumbered(t *testing.T) {
 	}
 	if got[0].Fingerprint() == got[1].Fingerprint() {
 		t.Errorf("two identical sites share the fingerprint %s", got[0].Fingerprint())
+	}
+}
+
+// The config has to sit inside the component for its parser options to reach
+// the component's files, and the component is the scanned repository's tree, so
+// nothing of it may outlive the run, whether the run passed or failed. A
+// relative component directory still yields an absolute config path, since
+// Biome resolves it from the component.
+func TestWithBiomeConfigLivesInTheComponentOnlyForTheRun(t *testing.T) {
+	for name, result := range map[string]executil.Result{
+		"success": {},
+		"failure": {Err: os.ErrInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			var configPath string
+			got, err := withBiomeConfig(".", func(p string) executil.Result {
+				configPath = p
+				data, err := os.ReadFile(p)
+				if err != nil || string(data) != string(biomeConfig) {
+					t.Errorf("the config Biome is handed is not the bundled one: %v", err)
+				}
+				return result
+			})
+			if err != nil || got.Err != result.Err {
+				t.Fatalf("got %v, %v; want the run's own result", got.Err, err)
+			}
+			if !filepath.IsAbs(configPath) {
+				t.Errorf("config path %q is relative", configPath)
+			}
+			inside, err := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(configPath)))
+			want, wantErr := filepath.EvalSymlinks(dir)
+			if err != nil || wantErr != nil || inside != want {
+				t.Errorf("config %q is not in a directory of the component %q", configPath, dir)
+			}
+			if matched, _ := filepath.Match(biomeConfigPattern, filepath.Base(filepath.Dir(configPath))); !matched {
+				t.Errorf("config directory of %q does not match %q", configPath, biomeConfigPattern)
+			}
+			left, err := os.ReadDir(dir)
+			if err != nil || len(left) != 0 {
+				t.Errorf("the run left %v in the component (%v)", left, err)
+			}
+		})
+	}
+}
+
+func TestBiomeConfigExcludesItsOwnDirectory(t *testing.T) {
+	files, ok := biomeCfg(t)["files"].(map[string]any)
+	if !ok {
+		t.Fatal("biome.json has no files section")
+	}
+	includes, ok := files["includes"].([]any)
+	if !ok || !slices.Contains(includes, any("!**/"+biomeConfigPattern)) {
+		t.Errorf("files.includes missing %q: %v", "!**/"+biomeConfigPattern, includes)
+	}
+}
+
+// A component lydite cannot write its config into is one Biome never measured.
+func TestAnUnwritableComponentIsACrashNotAPass(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through the permission bits")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- a directory the test makes unwritable
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- restores the owner's access for removal
+
+	r := lintDirBiome(context.Background(), dir, nil, "biome-that-never-runs")
+	if r.Ok() || !r.Crashed || r.Detail == "" || r.Name != GateBiome {
+		t.Errorf("unwritable component reported as %+v", r)
 	}
 }
 

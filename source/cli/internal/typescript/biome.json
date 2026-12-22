@@ -12,7 +12,8 @@
       "!**/.git",
       "!**/.bare",
       "!**/.next",
-      "!**/coverage"
+      "!**/coverage",
+      "!**/.lydite-biome-*"
     ]
   },
   "vcs": { "enabled": false },
