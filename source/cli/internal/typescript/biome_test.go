@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -258,6 +257,11 @@ func TestWithBiomeConfigLivesInTheComponentOnlyForTheRun(t *testing.T) {
 			if matched, _ := filepath.Match(biomeConfigPattern, filepath.Base(filepath.Dir(configPath))); !matched {
 				t.Errorf("config directory of %q does not match %q", configPath, biomeConfigPattern)
 			}
+			// A name Biome discovers would make a leftover copy a nested root
+			// configuration.
+			if name := filepath.Base(configPath); name == "biome.json" || name == "biome.jsonc" {
+				t.Errorf("config %q has a name Biome discovers", configPath)
+			}
 			left, err := os.ReadDir(dir)
 			if err != nil || len(left) != 0 {
 				t.Errorf("the run left %v in the component (%v)", left, err)
@@ -266,14 +270,30 @@ func TestWithBiomeConfigLivesInTheComponentOnlyForTheRun(t *testing.T) {
 	}
 }
 
-func TestBiomeConfigExcludesItsOwnDirectory(t *testing.T) {
+// A directory named like the one a run's config sits in is the repository's own
+// source to lint: a negation matching it would let code hide there.
+func TestBiomeConfigLintsDirectoriesNamedLikeItsStagingDirectory(t *testing.T) {
 	files, ok := biomeCfg(t)["files"].(map[string]any)
 	if !ok {
 		t.Fatal("biome.json has no files section")
 	}
 	includes, ok := files["includes"].([]any)
-	if !ok || !slices.Contains(includes, any("!**/"+biomeConfigPattern)) {
-		t.Errorf("files.includes missing %q: %v", "!**/"+biomeConfigPattern, includes)
+	if !ok {
+		t.Fatal("biome.json has no files.includes list")
+	}
+	for _, entry := range includes {
+		pattern, negated := strings.CutPrefix(entry.(string), "!")
+		if !negated {
+			continue
+		}
+		for _, segment := range strings.Split(strings.TrimPrefix(pattern, "!"), "/") {
+			if segment == "**" {
+				continue
+			}
+			if matched, err := path.Match(segment, ".lydite-biome-x"); err != nil || matched {
+				t.Errorf("negation %q matches a .lydite-biome-x directory (%v)", entry, err)
+			}
+		}
 	}
 }
 

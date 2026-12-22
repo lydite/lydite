@@ -123,8 +123,13 @@ func ensureBiome(ctx context.Context, env []string) (string, error) {
 }
 
 // biomeConfigPattern names the directory a run's config is written to inside
-// the component. biome.json excludes it from linting.
+// the component.
 const biomeConfigPattern = ".lydite-biome-*"
+
+// biomeConfigName is the config's file name in that directory. Biome does not
+// discover a file of this name, so a leftover copy is never read as a nested
+// root configuration.
+const biomeConfigName = "lydite-biome.json"
 
 // withBiomeConfig writes the bundled config into a fresh directory inside dir,
 // hands run its absolute path, and removes the directory once run returns.
@@ -132,8 +137,9 @@ const biomeConfigPattern = ".lydite-biome-*"
 // The config sits inside the component because Biome applies its parser options,
 // tailwindDirectives among them, only to files inside the project the config
 // sits in. The limit: a process killed by SIGKILL leaves the directory behind,
-// and the exclusion in biome.json keeps a later run from linting it or reading
-// its config as a nested root.
+// holding one JSON file that lints clean. biome.json excludes no directory of
+// that name, because whatever a repository puts in one is linted like the rest
+// of its source.
 func withBiomeConfig(dir string, run func(configPath string) executil.Result) (executil.Result, error) {
 	// Absolute, because Biome runs in dir and would resolve a relative config
 	// path a second time from there.
@@ -146,7 +152,7 @@ func withBiomeConfig(dir string, run func(configPath string) executil.Result) (e
 		return executil.Result{}, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	configPath := filepath.Join(tmp, "biome.json")
+	configPath := filepath.Join(tmp, biomeConfigName)
 	if err := os.WriteFile(configPath, biomeConfig, 0o600); err != nil {
 		return executil.Result{}, err
 	}

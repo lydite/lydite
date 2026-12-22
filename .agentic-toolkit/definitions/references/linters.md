@@ -49,13 +49,15 @@ amendment), a different gate from the one this file governs, and its `typescript
 api-extractor's own, not one lydite chose or a repository's own version can cross. Biome's own
 lint still needs no `typescript` package and still cannot be broken by one.
 
-lydite writes its bundled `biome.json` into a fresh `<component>/.lydite-biome-*` directory for
-each run, passes it with `--config-path`, and removes the directory afterwards (`withBiomeConfig`).
+lydite writes its bundled `biome.json`, as `lydite-biome.json`, into a fresh
+`<component>/.lydite-biome-*` directory for
+each run, passes that file with `--config-path`, and removes the directory afterwards (`withBiomeConfig`).
 The config sits inside the component because Biome applies its parser options,
 `css.parser.tailwindDirectives` among them, only to files inside the project the config sits in:
-from outside it, Tailwind stylesheets report `parse` errors. The `!**/.lydite-biome-*` negation in
-`files.includes` keeps the directory, and a sibling component's, out of the lint, including one a
-killed run leaves behind.
+from outside it, Tailwind stylesheets report `parse` errors. `files.includes` excludes no
+`.lydite-biome-*` directory, so source a repository puts under that name is linted. A directory a
+killed run leaves behind holds only the config, under a name Biome does not discover, and linting it
+reports nothing.
 
 Four things about the Biome integration are established against Biome directly rather than
 from its docs, on the pinned **2.6.10**. `biome.json`'s `$schema` URL must be bumped with
@@ -74,8 +76,8 @@ the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the sam
   run** with "Found a nested root configuration" and nothing linted. `--config-path` does not
   suppress this for a config inside the component. `lintDirBiome`'s `biomeNestedRootConfig` branch
   turns the message into a failing, crashed row that says to add `"root": false` and
-  `"extends": "//"`. A leftover `.lydite-biome-*` directory does not trigger it, because
-  `files.includes` excludes it.
+  `"extends": "//"`. A leftover `.lydite-biome-*` directory does not trigger it, because its config
+  is named `lydite-biome.json`.
 - **A nested config declaring `"root": false` is *merged* into lydite's config** for the files
   under it. This is how a subdirectory states its own exclusions: `"files": {"includes": ["**",
   "!**"]}` leaves its subtree unlinted. Its rules fire in the run too, and `reportableBiome`'s
