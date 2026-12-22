@@ -1,6 +1,7 @@
 package component
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -601,6 +602,14 @@ func TestLoadAcceptsARelativeSymlinkWithinTheTree(t *testing.T) {
 	symlink(t, "real", filepath.Join(root, "link"))
 	if _, err := Load(root); err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+}
+
+// A scan root that cannot be opened leaves every dir unchecked, which is not a
+// valid tree even when no component is declared.
+func TestValidateTreeReportsARootItCannotOpen(t *testing.T) {
+	if err := (File{}).validateTree(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("want the root's own open error, got %v", err)
 	}
 }
 

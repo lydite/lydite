@@ -144,24 +144,23 @@ const biomeConfigName = "lydite-biome.json"
 // that lints clean. biome.json excludes no directory of that name, because
 // whatever a repository puts in one is linted like the rest of its source.
 func withBiomeConfig(dir string, run func(configPath string) executil.Result) (executil.Result, error) {
-	// Absolute, because Biome runs in dir and would resolve a relative config
-	// path a second time from there.
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return executil.Result{}, err
-	}
-	tmp, err := os.MkdirTemp(abs, biomeConfigPattern)
+	// Cleaned, because MkdirTemp reads an empty dir as the system temporary
+	// directory rather than the working one.
+	tmp, err := os.MkdirTemp(filepath.Clean(dir), biomeConfigPattern)
 	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
 		tmp, err = os.MkdirTemp("", biomeConfigPattern)
 	}
-	if err != nil {
+	if err == nil {
+		defer func() { _ = os.RemoveAll(tmp) }()
+		err = writeBiomeConfig(tmp)
+	}
+	// Absolute, because Biome runs in dir and would resolve a relative config
+	// path a second time from there.
+	configPath, absErr := filepath.Abs(filepath.Join(tmp, biomeConfigName))
+	if err := errors.Join(err, absErr); err != nil {
 		return executil.Result{}, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := writeBiomeConfig(tmp); err != nil {
-		return executil.Result{}, err
-	}
-	return run(filepath.Join(tmp, biomeConfigName)), nil
+	return run(configPath), nil
 }
 
 // writeBiomeConfig creates the bundled config in dir and refuses an entry

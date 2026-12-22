@@ -286,6 +286,14 @@ func TestWriteBiomeConfigRefusesASymlinkAtTheConfigName(t *testing.T) {
 	}
 }
 
+// A directory that cannot be opened holds no config, and Biome would be handed a
+// path to nothing.
+func TestWriteBiomeConfigReportsADirectoryItCannotOpen(t *testing.T) {
+	if err := writeBiomeConfig(filepath.Join(t.TempDir(), "missing")); !os.IsNotExist(err) {
+		t.Errorf("want the directory's own open error, got %v", err)
+	}
+}
+
 // A directory named like the one a run's config sits in is the repository's own
 // source to lint: a negation matching it would let code hide there.
 func TestBiomeConfigLintsDirectoriesNamedLikeItsStagingDirectory(t *testing.T) {
@@ -441,6 +449,48 @@ echo '{"diagnostics":[]}' > "$report"
 	config, err := os.ReadFile(recordedConfig) // #nosec G304 -- the test's own temporary file
 	if err != nil || string(config) != string(biomeConfig) {
 		t.Errorf("the config Biome is handed is not the bundled one: %v", err)
+	}
+}
+
+// The binary Check runs is the one npm ci installs into lydite's cache, and what
+// that binary reports is the component's result. The fake npm refuses any other
+// subcommand and installs a fake Biome that reports one finding.
+func TestCheckRunsTheBiomeItInstalls(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	// Both, because os.UserCacheDir reads XDG_CACHE_HOME on Linux and HOME on
+	// darwin.
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	npm := `#!/bin/sh
+[ "$1" = ci ] && [ -f package-lock.json ] || exit 1
+mkdir -p node_modules/.bin
+cat > node_modules/.bin/biome <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+	[ "$1" = --reporter-file ] && report="$2"
+	shift
+done
+echo '{"diagnostics":[{"severity":"error","message":"eval() is dangerous","category":"lint/security/noGlobalEval","location":{"path":"bad.ts","start":{"line":1,"column":1}}}]}' > "$report"
+exit 1
+EOF
+chmod +x node_modules/.bin/biome
+`
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(npm), 0o700); err != nil { // #nosec G306 -- the test executes it
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad.ts"), []byte("eval(x)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Check(context.Background(), dir, executil.Env{})
+	if len(got) != 1 {
+		t.Fatalf("Check returned %d results, want 1", len(got))
+	}
+	r := got[0]
+	if r.Name != GateBiome || r.Ok() || r.Crashed || len(r.Findings) != 1 || r.Findings[0].Rule != "lint/security/noGlobalEval" {
+		t.Errorf("the installed Biome's finding reported as %+v", r)
 	}
 }
 
