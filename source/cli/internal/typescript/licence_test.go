@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -562,20 +563,807 @@ func TestLicenceSetOnAMemberTheLockfileDoesNotNameIsAnError(t *testing.T) {
 	}
 }
 
-// yarn's installed tree records no importer and no edge to scope by, so a
-// nested yarn member is unmeasured rather than a set carrying every sibling's
-// dependencies.
-func TestLicenceSetOnANestedYarnMemberIsAnError(t *testing.T) {
-	root := fixture.Tree(t, filepath.Join("testdata", "yarnprobe"))
-	install(t, root, "lightningcss", `{"name":"lightningcss","version":"1.33.0","license":"MPL-2.0"}`)
-	member := filepath.Join(root, "packages", "ui")
-	if err := os.MkdirAll(member, 0o750); err != nil {
-		t.Fatalf("creating the workspace member: %v", err)
+// yarnInstall materialises the yarnworkspace probe with the tree yarn's
+// node-modules linker writes for it. Each manifest's licence names
+// its own version, which no allow-list holds, so the set names every package
+// read and the copy it was read from.
+func yarnInstall(t *testing.T) string {
+	t.Helper()
+	root := fixture.Tree(t, filepath.Join("testdata", "yarnworkspace"))
+	for _, p := range []struct{ dir, name, version string }{
+		{"", "@esbuild/darwin-arm64", "0.21.5"},
+		{"", "alias", "7.0.0"},
+		{"", "is-extglob", "2.1.1"},
+		{"", "is-number", "7.0.0"},
+		{"", "is-odd", "3.0.1"},
+		{"node_modules/is-odd", "is-number", "6.0.0"},
+		{"", "js-tokens", "4.0.0"},
+		{"", "loose-envify", "1.4.0"},
+		{"", "ms", "2.1.3"},
+		{"", "react", "18.3.1"},
+		{"", "use-sync-external-store", "1.7.0"},
+	} {
+		installVersion(t, filepath.Join(root, p.dir), p.name, p.version)
+	}
+	for _, member := range []string{"app", "lib", "web"} {
+		link(t, root, "@x/"+member, filepath.Join(root, "packages", member))
+	}
+	writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "__metadata:\n  version: 1\n  nmMode: classic\n")
+	for _, p := range [][2]string{
+		{"@x/app@workspace:packages/app", "node_modules/@x/app"},
+		{"@x/lib@virtual:6ae3ed4c#workspace:packages/lib", "node_modules/@x/lib"},
+		{"@x/web@workspace:packages/web", "node_modules/@x/web"},
+		{"ms@patch:ms@npm%3A2.1.3#./ms.patch::version=2.1.3&hash=96b5db&locator=%40x%2Fapp%40workspace%3Apackages%2Fapp", "node_modules/ms"},
+		{"react@npm:18.3.1", "node_modules/react"},
+		{"use-sync-external-store@virtual:366ba8e9#npm:1.7.0", "node_modules/use-sync-external-store"},
+	} {
+		recordInstalled(t, root, p[0], p[1])
+	}
+	return root
+}
+
+// recordInstalled adds a package to the state yarn's node-modules linker
+// writes, which must not name the locator already.
+func recordInstalled(t *testing.T, root, locator, location string) {
+	t.Helper()
+	state := filepath.Join(root, "node_modules", ".yarn-state.yml")
+	content, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, state, string(content)+fmt.Sprintf("\n%q:\n  locations:\n    - %q\n", locator, location))
+}
+
+func installVersion(t *testing.T, dir, name, version string) {
+	t.Helper()
+	install(t, dir, name, fmt.Sprintf(`{"name":%q,"version":%q,"license":"LicenseRef-%s"}`, name, version, strings.ReplaceAll(version, "+", "-")))
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func removeAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// yarnMemberLicences is the set of the member at packages/<member>, sorted,
+// each package with the version its licence names.
+func yarnMemberLicences(root, member string) ([]string, error) {
+	set, err := LicenceSet(context.Background(), filepath.Join(root, "packages", member), root, licence.NewPolicy(permissive))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, d := range set.Dependencies() {
+		out = append(out, d.Package+"@"+strings.TrimPrefix(d.Licence, "LicenseRef-"))
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// A nested yarn member's set is its own closure, a sibling's dependencies
+// included and the sibling itself not, with both installed copies of a package
+// two dependers resolve differently.
+func TestLicenceSetScopesANestedYarnMemberToItsClosure(t *testing.T) {
+	root := yarnInstall(t)
+	for member, want := range map[string][]string{
+		"app": {"@esbuild/darwin-arm64@0.21.5", "alias@7.0.0", "is-extglob@2.1.1", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "js-tokens@4.0.0", "loose-envify@1.4.0", "ms@2.1.3", "react@18.3.1", "use-sync-external-store@1.7.0"},
+		"web": {"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"},
+	} {
+		got, err := yarnMemberLicences(root, member)
+		if err != nil {
+			t.Fatalf("%s: %v", member, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", member, got, want)
+		}
+	}
+}
+
+// A copy in the member's own node_modules is the one it loads, whatever the
+// root holds under the same name.
+func TestLicenceSetReadsAYarnMembersOwnCopyBeforeTheRoots(t *testing.T) {
+	root := yarnInstall(t)
+	installVersion(t, root, "react", "17.0.2")
+	installVersion(t, filepath.Join(root, "packages", "web"), "react", "18.3.1")
+
+	got, err := yarnMemberLicences(root, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"}; !slices.Equal(got, want) {
+		t.Errorf("web = %q, want %q", got, want)
+	}
+}
+
+// One package installed in two directories resolves its own dependencies from
+// each, so a copy nested beside only one of them is still read.
+func TestLicenceSetFollowsEveryInstalledCopyOfAYarnPackage(t *testing.T) {
+	root := yarnInstall(t)
+	app := filepath.Join(root, "packages", "app")
+	lock := filepath.Join(root, "yarn.lock")
+	content, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lock, strings.Replace(string(content), `    "@x/lib": "workspace:*"`, "    \"@x/lib\": \"workspace:*\"\n    is-odd: \"npm:^3.0.0\"", 1))
+	installVersion(t, app, "is-odd", "3.0.1")
+	install(t, filepath.Join(app, "node_modules", "is-odd"), "is-number", `{"version":"6.0.0","license":"LicenseRef-second"}`)
+
+	got, err := yarnMemberLicences(root, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"is-number@6.0.0", "is-number@second"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("app = %q, want %q in it", got, want)
+		}
+	}
+}
+
+// A peer dependency's licence is the one of the copy the member loads, whoever
+// provides it. Each entry of the peer's name that is not that copy depends on a
+// package that is not installed, so walking one is an error.
+func TestLicenceSetReadsAYarnPeerFromTheCopyInstalled(t *testing.T) {
+	const absent = "  dependencies:\n    \"@esbuild/linux-x64\": \"npm:0.21.5\"\n"
+	const entries = `
+"@esbuild/linux-x64@npm:0.21.5":
+  version: 0.21.5
+  resolution: "@esbuild/linux-x64@npm:0.21.5"
+
+"peer@npm:1.0.0":
+  version: 1.0.0
+  resolution: "peer@npm:1.0.0"
+  dependencies:
+    ms: "npm:2.1.3"
+
+"peer@npm:2.0.0":
+  version: 2.0.0
+  resolution: "peer@npm:2.0.0"
+` + absent + `
+"peer@npm:other@1.0.0":
+  version: 1.0.0
+  resolution: "other@npm:1.0.0"
+  dependencies:
+    is-extglob: "npm:^2.1.1"
+
+"peer@patch:peer@npm%3A2.0.0#./p.patch::locator=yarnworkspace%40workspace%3A.":
+  version: 2.0.0
+  resolution: "peer@patch:peer@npm%3A2.0.0#./p.patch::version=2.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+` + absent + `
+"peer@patch:peer@npm%3A1.0.0#./p.patch::locator=yarnworkspace%40workspace%3A.":
+  version: 1.0.0
+  resolution: "peer@patch:peer@npm%3A1.0.0#./p.patch::version=1.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+  dependencies:
+    is-number: "npm:^7.0.0"
+
+"peer@workspace:packages/peer":
+  version: 0.0.0-use.local
+  resolution: "peer@workspace:packages/peer"
+  dependencies:
+    is-odd: "npm:^3.0.0"
+
+"peer@https://example.com/absent.tgz":
+  version: 1.0.0
+  resolution: "peer@https://example.com/absent.tgz"
+` + absent + `
+"peer@https://example.com/fork.tgz":
+  version: 1.0.0
+  resolution: "peer@https://example.com/fork.tgz"
+  dependencies:
+    is-extglob: "npm:^2.1.1"
+`
+	const patched = "patch:peer@npm%3A1.0.0#./p.patch::version=1.0.0&hash=084fed&locator=yarnworkspace%40workspace%3A."
+	npmPeer := func(t *testing.T, root string) { installVersion(t, root, "peer", "1.0.0") }
+	web := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1"}
+	for name, tc := range map[string]struct {
+		install func(t *testing.T, root string)
+		locator string // what yarn records at node_modules/peer
+		want    []string
+	}{
+		"not installed": {func(*testing.T, string) {}, "", nil},
+		// An entry and its patch state one name and version, so only the record
+		// says which of them the installed copy is.
+		"installed from the registry":             {npmPeer, "peer@npm:1.0.0", []string{"ms@2.1.3", "peer@1.0.0"}},
+		"installed from a patch":                  {npmPeer, "peer@" + patched, []string{"is-number@7.0.0", "peer@1.0.0"}},
+		"installed as a patch's virtual instance": {npmPeer, "peer@virtual:6ae3ed4c#" + patched, []string{"is-number@7.0.0", "peer@1.0.0"}},
+		"installed from a tarball of another name": {func(t *testing.T, root string) {
+			install(t, root, "peer", `{"name":"fork","version":"1.0.0","license":"LicenseRef-1.0.0"}`)
+		}, "peer@https://example.com/fork.tgz", []string{"is-extglob@2.1.1", "peer@1.0.0"}},
+		"installed under an alias": {func(t *testing.T, root string) {
+			install(t, root, "peer", `{"name":"other","version":"1.0.0","license":"LicenseRef-1.0.0"}`)
+		}, "other@npm:1.0.0", []string{"is-extglob@2.1.1", "peer@1.0.0"}},
+		"a sibling member": {func(t *testing.T, root string) {
+			link(t, root, "peer", filepath.Join(root, "packages", "peer"))
+		}, "peer@workspace:packages/peer", []string{"is-number@6.0.0", "is-odd@3.0.1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			peer := filepath.Join(root, "packages", "peer")
+			if err := os.MkdirAll(peer, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(peer, "package.json"), `{"name":"peer","version":"3.0.0","dependencies":{"is-odd":"^3.0.0"}}`)
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    peer: \"*\"\n", 1)+entries)
+			tc.install(t, root)
+			if tc.locator != "" {
+				recordInstalled(t, root, tc.locator, "node_modules/peer")
+			}
+
+			got, err := yarnMemberLicences(root, "web")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Sorted(slices.Values(slices.Concat(web, tc.want)))
+			if !slices.Equal(got, want) {
+				t.Errorf("web = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A copy installed under a peer's name that no yarn.lock entry matches is an
+// error naming it, whether the entries of that name are at other versions, there
+// are none, the copy at an entry's version is another package, yarn recorded
+// the copy from no entry, or it stands where a sibling member was linked.
+func TestLicenceSetOnAYarnPeerNoEntryMatchesIsAnError(t *testing.T) {
+	const entries = `
+"forked@npm:1.0.0":
+  version: 1.0.0
+  resolution: "forked@npm:1.0.0"
+
+"forked@https://example.com/fork.tgz":
+  version: 1.0.0
+  resolution: "forked@https://example.com/fork.tgz"
+`
+	for name, tc := range map[string]struct{ peer, installed, version, locator string }{
+		"at another version": {"ms", "ms", "9.0.0", ""},
+		"unlisted":           {"unlisted", "unlisted", "9.0.0", "unlisted@npm:9.0.0"},
+		"another package":    {"ms", "impostor", "2.1.3", ""},
+		"at another version beside a tarball entry": {"forked", "forked", "0.9.0", "forked@npm:0.9.0"},
+		"replaced since yarn recorded it":           {"forked", "forked", "0.9.0", "forked@npm:1.0.0"},
+		"at an entry's version and unrecorded":      {"forked", "forked", "1.0.0", ""},
+		"in place of a sibling member's link":       {"@x/lib", "@x/lib", "1.0.0", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    \""+tc.peer+"\": \"*\"\n", 1)+entries)
+			if tc.locator != "" {
+				recordInstalled(t, root, tc.locator, "node_modules/"+tc.peer)
+			}
+			// Removed first, so that a sibling's link is replaced and not written through.
+			removeAll(t, filepath.Join(root, "node_modules", filepath.FromSlash(tc.peer)))
+			install(t, root, tc.peer, fmt.Sprintf(`{"name":%q,"version":%q}`, tc.installed, tc.version))
+
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), filepath.Join("node_modules", tc.peer)+`", which matches no yarn.lock entry`) {
+				t.Fatalf("got %q, %v, want an error naming the installed copy", got, err)
+			}
+		})
+	}
+}
+
+// A peer's name and its installed path are the author's text, so the error
+// naming them carries no raw control character to the terminal.
+func TestLicenceSetEscapesAnUnmatchedYarnPeerName(t *testing.T) {
+	root := yarnInstall(t)
+	lock := filepath.Join(root, "yarn.lock")
+	content, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dependency = "    react: \"npm:^18.0.0\"\n"
+	writeFile(t, lock, strings.Replace(string(content), dependency, dependency+"  peerDependencies:\n    \"x\\x1b[2Jy\": \"*\"\n", 1))
+	install(t, root, "x\x1b[2Jy", `{"version":"1.0.0"}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `x\x1b[2Jy", which matches no yarn.lock entry`) {
+		t.Fatalf("got %q, %v, want an error naming the peer escaped", got, err)
+	}
+	if strings.ContainsRune(err.Error(), '\x1b') {
+		t.Fatalf("error carries a raw control character: %q", err.Error())
+	}
+}
+
+// A dependency yarn.lock lists only as the member's peer is not recorded as its
+// dependency.
+func TestLicenceSetOnAYarnDependencyRecordedOnlyAsAPeerIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	manifest := filepath.Join(root, "packages", "lib", "package.json")
+	content, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, manifest, strings.Replace(string(content), `"dependencies": {`, `"devDependencies": {"react": "^18.0.0"}, "dependencies": {`, 1))
+
+	got, err := yarnMemberLicences(root, "app")
+	if err == nil || !strings.Contains(err.Error(), `declares "react"`) {
+		t.Fatalf("got %q, %v, want an error saying react is not recorded", got, err)
+	}
+}
+
+// A package an install may leave out is skipped when it is missing, and when
+// the name reaches only another package's version of it. One whose conditions
+// the platform meets is not such a package.
+func TestLicenceSetSkipsAnAbsentOptionalYarnDependency(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@esbuild"))
+	installVersion(t, root, "is-extglob", "1.0.0")
+
+	deps, err := yarnMemberDependencies(context.Background(), root, "packages/app", linuxX64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range deps {
+		got = append(got, d.Package+"@"+d.Version)
+	}
+	slices.Sort(got)
+	if want := []string{"alias@7.0.0", "is-number@6.0.0", "is-number@7.0.0", "is-odd@3.0.1", "js-tokens@4.0.0", "loose-envify@1.4.0", "ms@2.1.3", "react@18.3.1", "use-sync-external-store@1.7.0"}; !slices.Equal(got, want) {
+		t.Errorf("app = %q, want %q", got, want)
 	}
 
-	_, err := LicenceSet(context.Background(), member, root, licence.NewPolicy(permissive))
-	if err == nil || !strings.Contains(err.Error(), "per-member resolution") {
-		t.Fatalf("yarn records no per-member resolution, want an error naming that rather than the root's whole tree, got %v", err)
+	deps, err = yarnMemberDependencies(context.Background(), root, "packages/app", darwinArm64)
+	if err == nil || !strings.Contains(err.Error(), "@esbuild/darwin-arm64") {
+		t.Errorf("got %v, %v, want an error naming the package the platform requires", deps, err)
+	}
+}
+
+// The registry drops build metadata from the version it publishes a manifest
+// under, so a manifest carrying it is the version yarn.lock resolved.
+func TestLicenceSetReadsAYarnDependencyWithBuildMetadata(t *testing.T) {
+	root := yarnInstall(t)
+	installVersion(t, root, "react", "18.3.1+build.5")
+	got, err := yarnMemberLicences(root, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"js-tokens@4.0.0", "loose-envify@1.4.0", "react@18.3.1-build.5"}; !slices.Equal(got, want) {
+		t.Errorf("web = %q, want %q", got, want)
+	}
+}
+
+// A nested yarn member nothing can be read for is an error naming why, never a
+// smaller set and never an unknown licence.
+func TestLicenceSetOnAYarnMemberItCannotReadIsAnError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breakTree func(t *testing.T, root string)
+		want      string
+	}{
+		"no install": {func(t *testing.T, root string) {
+			removeAll(t, filepath.Join(root, "node_modules"))
+		}, "no install by yarn's node-modules linker"},
+		"malformed install state": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "node_modules", ".yarn-state.yml"), "{")
+		}, "parsing "},
+		"install state naming no package": {func(t *testing.T, root string) {
+			recordInstalled(t, root, "nameless", "node_modules/nameless")
+		}, `"nameless" names no package`},
+		"missing package": {func(t *testing.T, root string) {
+			removeAll(t, filepath.Join(root, "node_modules", "loose-envify"))
+		}, "loose-envify@npm:1.4.0"},
+		"other version": {func(t *testing.T, root string) {
+			installVersion(t, root, "react", "17.0.2")
+		}, `is at version "17.0.2"`},
+		"malformed manifest": {func(t *testing.T, root string) {
+			install(t, root, "react", "{")
+		}, "unexpected end of JSON input"},
+		"yarn 1": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "yarn.lock"), "# yarn lockfile v1\n")
+		}, "yarn 1's format"},
+		"malformed root manifest": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "package.json"), "{")
+		}, "unexpected end of JSON input"},
+		"member under another name": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "packages", "web", "package.json"), `{"name":"renamed"}`)
+		}, `no entry for workspace member "renamed@workspace:packages/web"`},
+		"plug'n'play": {func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, ".pnp.cjs"), "")
+		}, "Plug'n'Play"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			tc.breakTree(t, root)
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %q, %v, want an error containing %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// A dependency a walked member declares and yarn.lock does not record for it is
+// an error, the scanned member's and a sibling's alike.
+func TestLicenceSetOnAYarnDependencyTheLockfileLacksIsAnError(t *testing.T) {
+	for name, tc := range map[string]struct{ scanned, edited, block string }{
+		"scanned member": {"web", "web", "dependencies"},
+		"sibling":        {"app", "lib", "devDependencies"},
+		"optional":       {"web", "web", "optionalDependencies"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			manifest := filepath.Join(root, "packages", tc.edited, "package.json")
+			content, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(content, &fields); err != nil {
+				t.Fatal(err)
+			}
+			block, ok := fields[tc.block].(map[string]any)
+			if !ok {
+				block = map[string]any{}
+				fields[tc.block] = block
+			}
+			block["unrecorded"] = "^1.0.0"
+			if content, err = json.Marshal(fields); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, manifest, string(content))
+
+			got, err := yarnMemberLicences(root, tc.scanned)
+			want := filepath.Join("packages", tc.edited, "package.json") + `" declares "unrecorded"`
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got %q, %v, want an error containing %q", got, err, want)
+			}
+		})
+	}
+}
+
+// Of several unrecorded dependencies, the error names the alphabetically first
+// whichever block declares it, so one tree answers the same on every run.
+func TestLicenceSetNamesTheFirstUnrecordedYarnDependencyByName(t *testing.T) {
+	root := yarnInstall(t)
+	writeFile(t, filepath.Join(root, "packages", "web", "package.json"),
+		`{"name":"@x/web","version":"1.0.0",`+
+			`"dependencies":{"unrecorded-e":"^1.0.0","unrecorded-d":"^1.0.0"},`+
+			`"devDependencies":{"unrecorded-c":"^1.0.0","unrecorded-b":"^1.0.0"},`+
+			`"optionalDependencies":{"unrecorded-a":"^1.0.0"}}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `declares "unrecorded-a"`) {
+		t.Fatalf("got %q, %v, want an error naming unrecorded-a", got, err)
+	}
+}
+
+// A dependency name is the author's text, so the error naming it carries no raw
+// control character to the terminal.
+func TestLicenceSetEscapesAnUnrecordedYarnDependencyName(t *testing.T) {
+	root := yarnInstall(t)
+	writeFile(t, filepath.Join(root, "packages", "web", "package.json"),
+		`{"name":"@x/web","version":"1.0.0","dependencies":{"evil\n\u001b[2Jname":"^1.0.0"}}`)
+
+	got, err := yarnMemberLicences(root, "web")
+	if err == nil || !strings.Contains(err.Error(), `declares "evil\n\x1b[2Jname"`) {
+		t.Fatalf("got %q, %v, want an error naming the dependency escaped", got, err)
+	}
+	if strings.ContainsAny(err.Error(), "\n\x1b") {
+		t.Fatalf("error carries a raw control character: %q", err.Error())
+	}
+}
+
+// An installed package whose manifest does not parse is an error even where its
+// absence is allowed: it is there, and its licence is not read.
+func TestLicenceSetOnAMalformedOptionalYarnDependencyIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	install(t, root, "is-extglob", "{")
+	if got, err := yarnMemberLicences(root, "app"); err == nil {
+		t.Fatalf("got %q, want an error", got)
+	}
+}
+
+// A sibling member is reached through its link in node_modules, so a tree
+// without that link is not the one yarn.lock describes.
+func TestLicenceSetOnAYarnSiblingWithNoLinkIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@x", "lib"))
+	if got, err := yarnMemberLicences(root, "app"); err == nil {
+		t.Fatalf("got %q, want an error", got)
+	}
+}
+
+// A sibling's name loading any directory but the sibling's own is an error.
+func TestLicenceSetOnAYarnSiblingNameLoadingAnotherDirectoryIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "node_modules", "@x", "lib"))
+	installVersion(t, root, "@x/lib", "1.0.0")
+	got, err := yarnMemberLicences(root, "app")
+	if err == nil || !strings.Contains(err.Error(), "depends on the workspace member at") {
+		t.Fatalf("got %q, %v, want an error naming the workspace member", got, err)
+	}
+}
+
+// A nearer directory with no manifest is one node can load by its index.js, so
+// it is an error, optional or not, and no ancestor's copy is read in its place.
+func TestLicenceSetOnAYarnDependencyDirectoryWithNoManifestIsAnError(t *testing.T) {
+	for _, tc := range []struct{ member, name string }{{"web", "react"}, {"app", "is-extglob"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := yarnInstall(t)
+			nearer := filepath.Join(root, "packages", tc.member, "node_modules", tc.name)
+			if err := os.MkdirAll(nearer, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(nearer, "index.js"), "")
+
+			got, err := yarnMemberLicences(root, tc.member)
+			if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(nearer, root)+`" has no package.json`) {
+				t.Fatalf("got %q, %v, want an error naming the directory", got, err)
+			}
+		})
+	}
+}
+
+// An installed package directory or manifest linked outside the workspace root
+// is an error, optional or not, so no licence is read from there.
+func TestLicenceSetOnAYarnDependencyLinkedOutsideTheRootIsAnError(t *testing.T) {
+	for _, tc := range []struct{ member, name string }{{"web", "react"}, {"app", "is-extglob"}} {
+		for _, linked := range []string{"directory", "manifest"} {
+			t.Run(tc.name+" "+linked, func(t *testing.T) {
+				root := yarnInstall(t)
+				outside := t.TempDir()
+				writeFile(t, filepath.Join(outside, "package.json"), `{"version":"1.0.0","license":"LicenseRef-outside"}`)
+				installed := filepath.Join(root, "node_modules", tc.name)
+				target := outside
+				if linked == "manifest" {
+					installed, target = filepath.Join(installed, "package.json"), filepath.Join(outside, "package.json")
+				}
+				removeAll(t, installed)
+				if err := os.Symlink(target, installed); err != nil {
+					t.Fatal(err)
+				}
+
+				got, err := yarnMemberLicences(root, tc.member)
+				if err == nil || !strings.Contains(err.Error(), "outside the workspace root") {
+					t.Fatalf("got %q, %v, want an error saying it is outside the workspace root", got, err)
+				}
+			})
+		}
+	}
+}
+
+// The directory is the caller's sign that node loads some copy, so a lookup
+// that fails names one only for a copy it can read and rejects.
+func TestLookupInstalledNamesADirectoryOnlyForACopyItReads(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules := filepath.Join(root, "node_modules")
+	install(t, root, "other-version", `{"version":"2.0.0"}`)
+	install(t, root, "other-name", `{"name":"impostor","version":"1.0.0"}`)
+	install(t, root, "other-locator", `{"name":"other-locator","version":"1.0.0"}`)
+	install(t, root, "malformed", `{`)
+	if err := os.MkdirAll(filepath.Join(modules, "bare"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "package.json"), `{"version":"1.0.0"}`)
+	for target, name := range map[string]string{outside: "linked-outside", filepath.Join(modules, "loop"): "loop"} {
+		if err := os.Symlink(target, filepath.Join(modules, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(modules, "looped-manifest"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("package.json", filepath.Join(modules, "looped-manifest", "package.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ name, dir string }{
+		{"../climbs", ""},
+		{"missing", ""},
+		{"loop", ""},
+		{"bare", ""},
+		{"looped-manifest", ""},
+		{"linked-outside", ""},
+		{"malformed", ""},
+		{"other-version", filepath.Join(modules, "other-version")},
+		{"other-name", filepath.Join(modules, "other-name")},
+		{"other-locator", filepath.Join(modules, "other-locator")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			to := yarnPackage{Locator: tc.name + "@npm:1.0.0", Name: tc.name, Version: "1.0.0"}
+			dir, _, err := lookupInstalled(root, root, yarnEdge{As: tc.name, To: to, Peer: true}, nil)
+			if err == nil || dir != tc.dir {
+				t.Errorf("got %q, %v, want %q and an error", dir, err, tc.dir)
+			}
+		})
+	}
+}
+
+// An edge that cannot be followed answers no directory and no match, so the
+// error is the whole answer.
+func TestFollowYarnEdgeAnswersOnlyAnErrorForAnEdgeItCannotFollow(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install(t, root, "sibling", `{"name":"sibling","version":"1.0.0"}`)
+
+	for name, tc := range map[string]struct {
+		edge yarnEdge
+		want string
+	}{
+		"a lookup that fails": {yarnEdge{As: "../climbs"}, "is not a package name"},
+		"a sibling's name loading another directory": {
+			yarnEdge{As: "sibling", To: yarnPackage{Workspace: "packages/sibling"}},
+			"depends on the workspace member at",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _, ok, err := followYarnEdge(root, root, tc.edge, nil)
+			if dir != "" || ok || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %q, %v, %v, want no directory, no match and an error containing %q", dir, ok, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestYarnMemberDependenciesWithNoLockfileIsAnError(t *testing.T) {
+	root := yarnInstall(t)
+	removeAll(t, filepath.Join(root, "yarn.lock"))
+	got, err := yarnMemberDependencies(t.Context(), root, "packages/web", linuxX64)
+	if !errors.Is(err, fs.ErrNotExist) || got != nil {
+		t.Fatalf("got %v, %v, want fs.ErrNotExist", got, err)
+	}
+}
+
+// Only a missing manifest reads as absent: one that is there and unreadable is
+// some other error.
+func TestReadConfinedManifestTellsAnAbsentManifestFromAnUnreadableOne(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "unreadable", "package.json"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for path, absent := range map[string]bool{"missing": true, "unreadable": false} {
+		var pkg npmPackage
+		if err := readConfinedManifest(root, path, &pkg); err == nil || errors.Is(err, fs.ErrNotExist) != absent {
+			t.Errorf("%s: got %v, want an error with fs.ErrNotExist %t", path, err, absent)
+		}
+	}
+}
+
+// The refusal is not fs.ErrNotExist, which a MayBeAbsent edge skips.
+func TestReadConfinedManifestRefusesALinkOutsideTheRoot(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "package.json")
+	writeFile(t, outside, `{"version":"1.0.0"}`)
+	if err := os.Symlink(outside, filepath.Join(root, "package.json")); err != nil {
+		t.Fatal(err)
+	}
+	var pkg npmPackage
+	err = readConfinedManifest(root, ".", &pkg)
+	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "outside the workspace root") {
+		t.Fatalf("got %v, want a refusal that is not fs.ErrNotExist", err)
+	}
+}
+
+// A member whose manifest is outside the workspace root is an error that names
+// nothing the manifest declares, whether yarn.lock places the member out there,
+// its package.json links there, or it is a peer candidate with no installed
+// link.
+func TestLicenceSetOnAYarnMemberManifestOutsideTheRootIsAnError(t *testing.T) {
+	const outsideManifest = `{"name":"@x/lib","dependencies":{"private-dependency":"^1.0.0"}}`
+	edit := func(t *testing.T, root, old, edited string) {
+		t.Helper()
+		lock := filepath.Join(root, "yarn.lock")
+		content, err := os.ReadFile(lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), old) {
+			t.Fatalf("yarn.lock has no %q to edit", old)
+		}
+		writeFile(t, lock, strings.Replace(string(content), old, edited, 1))
+	}
+	linkManifest := func(t *testing.T, root, member, outside string) {
+		t.Helper()
+		manifest := filepath.Join(root, "packages", member, "package.json")
+		removeAll(t, manifest)
+		if err := os.Symlink(filepath.Join(outside, "package.json"), manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		member string
+		escape func(t *testing.T, root, outside string)
+	}{
+		"sibling locator": {"app", func(t *testing.T, root, _ string) {
+			edit(t, root, `resolution: "@x/lib@workspace:packages/lib"`, `resolution: "@x/lib@workspace:../outside"`)
+		}},
+		"sibling manifest link": {"app", func(t *testing.T, root, outside string) {
+			linkManifest(t, root, "lib", outside)
+		}},
+		"scanned member manifest link": {"web", func(t *testing.T, root, outside string) {
+			linkManifest(t, root, "web", outside)
+		}},
+		"peer candidate with no installed link": {"web", func(t *testing.T, root, _ string) {
+			const dependency = "    react: \"npm:^18.0.0\"\n"
+			edit(t, root, dependency, dependency+"  peerDependencies:\n    peer: \"*\"\n")
+			edit(t, root, "\n\"react@", "\n\"peer@workspace:../outside\":\n  version: 0.0.0-use.local\n  resolution: \"peer@workspace:../outside\"\n  languageName: unknown\n  linkType: soft\n\n\"react@")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := yarnInstall(t)
+			outside := filepath.Join(filepath.Dir(root), "outside")
+			if err := os.MkdirAll(outside, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(outside, "package.json"), outsideManifest)
+			tc.escape(t, root, outside)
+
+			got, err := yarnMemberLicences(root, tc.member)
+			if err == nil || !strings.Contains(err.Error(), "outside the workspace root") {
+				t.Fatalf("got %q, %v, want an error saying it is outside the workspace root", got, err)
+			}
+			if strings.Contains(err.Error(), "private-dependency") {
+				t.Errorf("error names a dependency of the outside manifest: %v", err)
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the refusal reads as an absent manifest: %v", err)
+			}
+		})
+	}
+}
+
+// A dependency name that climbs out of node_modules is an error, optional or
+// not, so no manifest outside the workspace root is read.
+func TestLicenceSetOnAYarnDependencyNamedOutsideNodeModulesIsAnError(t *testing.T) {
+	const name = "../../../../outside"
+	for _, optional := range []bool{false, true} {
+		t.Run(fmt.Sprintf("optional=%t", optional), func(t *testing.T) {
+			root := yarnInstall(t)
+			installed := filepath.Join(filepath.Dir(root), "outside")
+			if err := os.MkdirAll(installed, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(installed, "package.json"), `{"version":"1.0.0","license":"LicenseRef-outside"}`)
+
+			dependencies := "    react: \"npm:^18.0.0\"\n    \"" + name + "\": \"npm:1.0.0\"\n"
+			if optional {
+				dependencies += "  dependenciesMeta:\n    \"" + name + "\":\n      optional: true\n"
+			}
+			lock := filepath.Join(root, "yarn.lock")
+			content, err := os.ReadFile(lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := strings.Replace(string(content), "    react: \"npm:^18.0.0\"\n", dependencies, 1)
+			entry := "\n\"" + name + "@npm:1.0.0\":\n  version: 1.0.0\n  resolution: \"" + name + "@npm:1.0.0\"\n"
+			writeFile(t, lock, edited+entry)
+
+			got, err := yarnMemberLicences(root, "web")
+			if err == nil || !strings.Contains(err.Error(), "is not a package name") {
+				t.Fatalf("got %q, %v, want an error saying it is not a package name", got, err)
+			}
+		})
 	}
 }
 

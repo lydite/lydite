@@ -131,6 +131,54 @@ func TestYarnLockDependenciesReadsABerryLockfile(t *testing.T) {
 	}
 }
 
+// A format 10 lockfile is read as berry: workspace members listed under two
+// descriptors are the repository's own code, a builtin patch is the package it
+// patches, and a platform-conditional native without a checksum is a pin.
+func TestYarnLockDependenciesReadsAFormat10Lockfile(t *testing.T) {
+	const lock = `__metadata:
+  version: 10
+  cacheKey: 10c0
+
+"@app/shared@workspace:*, @app/shared@workspace:packages/shared":
+  version: 0.0.0-use.local
+  resolution: "@app/shared@workspace:packages/shared"
+  peerDependencies:
+    react: ^18.2.0
+  peerDependenciesMeta:
+    react:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@esbuild/darwin-arm64@npm:0.25.0":
+  version: 0.25.0
+  resolution: "@esbuild/darwin-arm64@npm:0.25.0"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>":
+  version: 2.3.3
+  resolution: "fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>::version=2.3.3&hash=df0bf1"
+  conditions: os=darwin
+  languageName: node
+  linkType: hard
+`
+	versions, _, _, err := YarnLockDependencies([]byte(lock))
+	if err != nil {
+		t.Fatalf("YarnLockDependencies: %v", err)
+	}
+	want := map[string][]string{"@esbuild/darwin-arm64": {"0.25.0"}, "fsevents": {"2.3.3"}}
+	if len(versions) != len(want) {
+		t.Fatalf("versions = %v, want %v", versions, want)
+	}
+	for name, vs := range want {
+		if !slices.Equal(versions[name], vs) {
+			t.Errorf("%s = %v, want %v", name, versions[name], vs)
+		}
+	}
+}
+
 // Anything this cannot read completely is an error, never a partial set.
 func TestYarnLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 	for name, tc := range map[string]struct{ content, want string }{
@@ -145,6 +193,7 @@ func TestYarnLockDependenciesRefusesWhatItCannotRead(t *testing.T) {
 		"classic field twice":           {"# yarn lockfile v1\n\na@^1:\n  version \"1.0.0\"\n  version \"1.0.1\"\n", "twice"},
 		"berry malformed":               {"__metadata:\n  version: 8\n\"a@npm:^1\": [\n", "parsing"},
 		"berry unknown version":         {"__metadata:\n  version: 3\n", "__metadata.version"},
+		"berry unlisted version":        {"__metadata:\n  version: 11\n", "__metadata.version"},
 		"berry no resolution":           {"__metadata:\n  version: 8\n\"a@npm:^1\":\n  version: 1.0.0\n", "no resolution"},
 		"berry no version":              {"__metadata:\n  version: 8\n\"a@npm:^1\":\n  resolution: \"a@npm:1.0.0\"\n", "no version"},
 		"neither format":                {"\"left-pad@npm:^1.3.0\":\n  version: 1.3.0\n", "neither"},

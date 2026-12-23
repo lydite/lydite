@@ -377,10 +377,9 @@ const (
 // scope because a repository said so.
 //
 // A subdirectory inside a component that should not be linted is stated to
-// that language's own tooling — and for TypeScript that means a biome.json in
-// the subdirectory carrying `"root": false`, not the project's root config:
-// lydite always passes --config-path, which beats a root biome.json outright,
-// and only a nested non-root config is merged into lydite's own.
+// that language's own tooling where lydite reads it. For TypeScript nothing
+// does: lydite reads no Biome config from the scanned repository, at the
+// component's root or below it, so no setting excludes a subdirectory there.
 const excludeKeyRemoved = "lydite scans what .lydite/components.yml declares rather than walking for manifests, so there is no detection left to narrow"
 
 // rejectRemoved refuses a config file that still carries a key lydite has

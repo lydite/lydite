@@ -346,11 +346,31 @@ to the member it points at, whose dependencies a package depending on that membe
 an edge the lockfile resolved nowhere — an optional dependency skipped on this platform — drops
 out of the walk. A member the lockfile names no importer entry for is an error and an
 `unmeasured` row, not an empty closure. A component that owns the lockfile is the empty member
-and is read whole. Under yarn and pnpm there is no such structure: `node_modules` is a hoisted
-tree recording no importer and no edge, scoping it needs an install `scan` never runs, and a
-nested member is therefore an error and an `unmeasured` row rather than a set carrying every
-sibling's dependencies. Those members stay blind, and per ADR 0042's consequences a gate that
-never passes also holds the lockfile-bump exemption in `internal/referral` shut for them.
+and is read whole.
+
+An installed `node_modules` records no importer, so yarn and pnpm members are scoped by other
+means. `pnpmMemberDependencies` follows the links pnpm writes from the member's own
+`node_modules` into the root's `.pnpm` store.
+
+**A nested Yarn Berry member's licence set is its dependency closure.** `yarnMemberClosure` walks
+`yarn.lock` from the member's `workspace:` entry, with the root `package.json`'s `resolutions`
+applied, and `yarnMemberDependencies` locates each package the way Node does, from the depending
+package's `node_modules` outward. A sibling member is walked through, not reported. An installed peer
+dependency is a dependency: `yarn.lock` does not say which package provides it, so every entry of its
+name is a candidate, and the one read is the entry whose `resolution` is the locator
+`node_modules/.yarn-state.yml` records for the copy Node loads. An installed copy no candidate matches is
+an error, and a peer that is not installed drops out.
+`yarn.lock` formats 4 to 8 and 10 are read, and any other `__metadata.version` is refused. A package that
+cannot be read, or a registry package installed only at another version, is an error, except one
+absent by design: its lockfile entry states `conditions:` the host's `os` and `cpu` do not certainly
+meet (a `libc` or unrecognised term is never certain), or the depending package's
+`dependenciesMeta` marks it `optional: true`. See
+[ADR 0090](../../docs/adr/0090-a-yarn-members-closure-is-walked-from-its-workspace-entry-in-the-lockfile.md).
+
+A Yarn 1 member, a Plug'n'Play install and a tree with no readable `node_modules/.yarn-state.yml` are each
+an error and an `unmeasured` row, never a set carrying every sibling's dependencies. Yarn catalogs
+are not followed, and fail loudly the same way. Per ADR 0042's consequences, a gate that never
+passes also holds the lockfile-bump exemption in `internal/referral` shut for such a member.
 
 **TypeScript's source depends on the package manager, and neither one runs an install.**
 Under npm, `lockfileDependencies` reads
@@ -362,10 +382,10 @@ objects composed through `licence.Expression` the way Go's `classifyModule` comp
 classified files into one SPDX `OR` — a package offering either of two licences conforms if either
 is allowed. An entry marked `link: true` is a workspace's own local package pointing back into the
 repository rather than at a downloaded tarball, and is skipped the way Go skips its own main
-module: a repository's own licence is not a dependency's, and is not this gate's to judge. Under
-yarn or pnpm — where the component is the root itself, the only case those two are measured in —
-neither lockfile format states a licence at all, so `installedDependencies` reads whatever
-`node_modules` an earlier step already installed there. A symlink there is not, by itself, a
+module: a repository's own licence is not a dependency's, and is not this gate's to judge. Neither
+yarn's nor pnpm's lockfile states a licence at all, so where the component is the root itself
+`installedDependencies` reads whatever `node_modules` an earlier step already installed there. A
+symlink there is not, by itself, a
 workspace member: pnpm's default layout symlinks every registry package into its own `.pnpm`
 store, not only a workspace member the way yarn does, so `workspaceLocal` tells the two apart by
 resolving where the link actually points — inside `node_modules` (itself resolved first, so a

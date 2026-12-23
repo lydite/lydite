@@ -112,13 +112,16 @@ repository wanting a subdirectory inside a component left unlinted states that i
 that language's own tool configuration, which is where the rest of its lint
 policy already lives.
 
-For TypeScript that is narrower than it sounds, and worth saying rather than
-leaving to be discovered: lydite always passes `--config-path`, which beats the
-scanned project's own root `biome.json`, so ignores written there have no effect
-on lydite's run. What does work is a `biome.json` in the subdirectory carrying
-`"root": false`, which Biome merges into lydite's config — the same merge that
-is a real limitation in the other direction, since such a file can also narrow
-what lydite checks.
+TypeScript is the exception, and worth saying rather than leaving to be
+discovered: lydite reads no Biome config from the scanned repository. It always
+passes `--config-path`, which beats the project's own root `biome.json`, and its
+bundled config hides every nested one from Biome. So ignores written in either
+have no effect on lydite's run, and nothing lydite offers excludes a
+subdirectory inside a TypeScript component. Reading a nested config is what
+would offer it, and is refused because the same file can set `"security": "off"`
+and narrow what lydite checks while the run still passes. What a repository has
+is a `biome-ignore` comment on a line or a file, which sits in the source under
+review and refers the change that adds it.
 
 ## Toolchains resolve per component
 
@@ -214,8 +217,8 @@ it.
 
 This does not make a scan immune to the repository it scans, and it is not
 meant to. A declared `GOFLAGS` still changes which files gosec compiles, and a
-declared `GOVULNDB` still points govulncheck at another database — as a nested
-`biome.json` narrows Biome and a `.semgrepignore` narrows Semgrep
+declared `GOVULNDB` still points govulncheck at another database — as a
+`.semgrepignore` narrows Semgrep
 ([#28](https://github.com/lydite/lydite/issues/28),
 [#56](https://github.com/lydite/lydite/issues/56)). A repository has real
 influence over its own scan through its own configuration, and lydite has never
@@ -230,8 +233,7 @@ unattended.
 > The `.semgrepignore` half is closed by naming what the file drops: `lydite scan`
 > warns on stderr, before Semgrep runs, with every default ignore pattern a
 > `.semgrepignore` at the scan root stops Semgrep applying. The warning never gates
-> the scan, and the file stays the repository's own. A nested `biome.json` narrowing
-> Biome is the same shape and is not addressed. See
+> the scan, and the file stays the repository's own. See
 > [`semgrep.md`](../../agentic/references/semgrep.md).
 
 > The declared-environment half is closed the same way, by

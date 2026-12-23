@@ -111,6 +111,7 @@ func TestUnparseableContentIsAnErrorAndNotAnEmptySet(t *testing.T) {
 		"yarn.lock (classic)":                 "# yarn lockfile v1\n\nleft-pad@^1.3.0\n  version \"1.3.0\"\n",
 		"yarn.lock (berry)":                   "__metadata:\n  version: 8\n\"left-pad@npm:^1.3.0\": [\n",
 		"yarn.lock at berry version 3":        "__metadata:\n  version: 3\n\"left-pad@npm:^1.3.0\":\n  version: 1.3.0\n  resolution: \"left-pad@npm:1.3.0\"\n",
+		"yarn.lock at berry version 11":       "__metadata:\n  version: 11\n\"left-pad@npm:^1.3.0\":\n  version: 1.3.0\n  resolution: \"left-pad@npm:1.3.0\"\n",
 		"yarn.lock in neither format":         "left-pad: 1.3.0\n",
 		"requirements.txt with a range":       "requests>=2.32\n",
 		"requirements.txt with a URL":         "requests @ https://example.com/requests-2.32.3.tar.gz\n",
@@ -157,9 +158,10 @@ func TestYarnPnpmAndPipManifestsAreReadable(t *testing.T) {
 // code and never a dependency.
 func TestAYarnOrPnpmDeltaClassifiesEachMove(t *testing.T) {
 	for dir, manifest := range map[string]string{
-		"pnpm":         "pnpm-lock.yaml",
-		"yarn-classic": "yarn.lock",
-		"yarn-berry":   "yarn.lock",
+		"pnpm":          "pnpm-lock.yaml",
+		"yarn-classic":  "yarn.lock",
+		"yarn-berry":    "yarn.lock",
+		"yarn-berry-10": "yarn.lock",
 	} {
 		t.Run(dir, func(t *testing.T) {
 			d := compare(t, dir, manifest)

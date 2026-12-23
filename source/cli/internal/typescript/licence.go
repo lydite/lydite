@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+
+	"golang.org/x/mod/semver"
+	"gopkg.in/yaml.v3"
 
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
@@ -68,6 +72,9 @@ func (l *npmLockfile) UnmarshalJSON(data []byte) error {
 // older single `{type, url}` object — and a typed field for one of them makes
 // the whole lockfile fail to decode over a single dependency using another.
 type npmPackage struct {
+	// Name is the package the manifest says it is, which under an alias is not
+	// the name it is installed or keyed by.
+	Name     string            `json:"name"`
 	Version  string            `json:"version"`
 	License  json.RawMessage   `json:"license"`
 	Licenses []json.RawMessage `json:"licenses"`
@@ -107,6 +114,7 @@ func (p *npmPackage) UnmarshalJSON(data []byte) error {
 		key string
 		dst any
 	}{
+		{"name", &p.Name},
 		{"version", &p.Version},
 		{"license", &p.License},
 		{"licenses", &p.Licenses},
@@ -630,7 +638,7 @@ func linkNames(nm string) ([]string, error) {
 // declaredDependencies is the names dir's package.json declares under
 // dependencies and devDependencies, which pnpm links into the member's own
 // node_modules. A manifest that cannot be read is an error: with no declared
-// set there is nothing to check the installed links against.
+// set there is nothing to check the links against.
 func declaredDependencies(dir string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, packageJSONFile)) // #nosec G304 -- dir is a declared component's directory
 	if err != nil {
@@ -700,19 +708,395 @@ func outsideStore(resolvedRoot, resolved string) bool {
 // dependency dropped because its licence could not be read is a dependency the
 // gate silently allowed.
 func installedDependency(root, name string) licence.Dependency {
-	d := licence.Dependency{Package: name, Licence: licence.Unknown}
-	// #nosec G304 -- root is a resolved workspace root's node_modules and name is a directory entry read out of it
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name), packageJSONFile))
-	if err != nil {
-		return d
-	}
 	var manifest npmPackage
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return d
+	if err := readManifest(filepath.Join(root, filepath.FromSlash(name)), &manifest); err != nil {
+		return licence.Dependency{Package: name, Licence: licence.Unknown}
 	}
-	d.Version = manifest.Version
-	d.Licence = licenceOf(manifest)
-	return d
+	return licence.Dependency{Package: name, Version: manifest.Version, Licence: licenceOf(manifest)}
+}
+
+// readManifest decodes the package.json in dir into manifest.
+func readManifest(dir string, manifest any) error {
+	path := filepath.Join(dir, packageJSONFile)
+	data, err := os.ReadFile(path) // #nosec G304 -- dir is a component, its workspace root, or a package installed under one
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, manifest); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// readConfinedManifest decodes the package.json of the directory at path,
+// slash-separated and relative to root. root has its own symlinks resolved.
+//
+// path can come from yarn.lock or from a link in node_modules, both of which the
+// change's author can write, and an error names what a manifest declares, so one
+// outside root is refused unread. The refusal does not wrap fs.ErrNotExist, so
+// it never reads as an absent manifest. The read goes through os.Root, which
+// also refuses a link swapped in after the check, and takes the resolved path,
+// because os.Root refuses an absolute link even to a file inside root.
+func readConfinedManifest(root, path string, manifest any) error {
+	file := filepath.Join(root, filepath.FromSlash(path), packageJSONFile)
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return err
+	}
+	if outsideStore(root, resolved) {
+		return fmt.Errorf("%s resolves to %s, outside the workspace root %s, so it is not read", file, resolved, root)
+	}
+	name, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return err
+	}
+	confined, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = confined.Close() }()
+	data, err := confined.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, manifest); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
+}
+
+// yarnMemberDependencies is the dependencies one Yarn Berry workspace member
+// resolves, with the licence each one's installed manifest states.
+//
+// yarn.lock names the member's closure and node_modules holds the licences, so
+// each edge of the closure is looked up in the tree the way node does it, from
+// the directory of the package that depends on it. A package can be installed
+// in several directories, and each sees its own nested copies, so the walk
+// visits directories rather than locators. A sibling member is looked up the
+// same way and walked through, but is not listed, because it is the
+// repository's own code.
+//
+// Every way the walk can be unable to measure is an error, never a smaller set
+// and never an Unknown: a tree yarn's node-modules linker did not write, a
+// package that is not installed, an installed directory with no manifest, a
+// manifest that does not parse, a registry
+// package at a version other than the one yarn.lock resolved, a sibling
+// member's name loading anything but that member's directory, and a dependency
+// a walked member declares that yarn.lock does not record for it. Only a
+// package an install may leave out by design is skipped when it is missing.
+//
+// An installed peer dependency is a dependency, as it is under npm. yarn.lock
+// names only candidates for it, so one that is not the copy node loads is
+// skipped too, and a copy node loads that no candidate matches is an error.
+func yarnMemberDependencies(ctx context.Context, root, member string, platform yarnPlatform) ([]licence.Dependency, error) {
+	workspace, err := readYarnWorkspace(root, member)
+	if err != nil {
+		return nil, err
+	}
+	root = workspace.root
+	edges, err := yarnMemberClosure(ctx, workspace.lock, workspace.resolutions, platform, workspace.memberName, member)
+	if err != nil {
+		return nil, err
+	}
+	if err := yarnRecordsDeclared(root, member, edges); err != nil {
+		return nil, err
+	}
+
+	type installed struct{ dir, locator string }
+	var queue []installed
+	// Keyed by the locator too, because only a Peer edge is held to the locator
+	// yarn recorded: another edge can match the same directory under a different
+	// one, and the edges of whichever came second would go unwalked.
+	seen := map[installed]bool{}
+	enqueue := func(dir, locator string) bool {
+		at := installed{dir, locator}
+		if seen[at] {
+			return false
+		}
+		seen[at] = true
+		queue = append(queue, at)
+		return true
+	}
+	from := map[string][]yarnEdge{}
+	for _, e := range edges {
+		from[e.From.Locator] = append(from[e.From.Locator], e)
+		if e.From.Workspace == member {
+			enqueue(filepath.Join(root, filepath.FromSlash(e.From.Workspace)), e.From.Locator)
+		}
+	}
+	var out []licence.Dependency
+	for ; len(queue) > 0; queue = queue[1:] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		loaded, matched := map[string]string{}, map[string]bool{} // by peer name
+		for _, e := range from[queue[0].locator] {
+			dir, pkg, ok, err := followYarnEdge(root, queue[0].dir, e, workspace.locators)
+			if err != nil {
+				return nil, err
+			}
+			if e.Peer && dir != "" {
+				loaded[e.As] = dir
+			}
+			if !ok {
+				continue
+			}
+			matched[e.As] = true
+			if enqueue(dir, e.To.Locator) && e.To.Workspace == "" {
+				out = append(out, licence.Dependency{Package: e.As, Version: pkg.Version, Licence: licenceOf(pkg)})
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(loaded)) {
+			if !matched[name] {
+				return nil, fmt.Errorf("%q has %q as a peer dependency and loads %q, which matches no %s entry of that name", queue[0].locator, name, loaded[name], yarnLockFile)
+			}
+		}
+	}
+	return out, nil
+}
+
+// yarnWorkspace is what a member's dependencies are read from.
+type yarnWorkspace struct {
+	// root is the workspace root with its symlinks resolved, because an
+	// installed package's directory is resolved and the lookup compares the two.
+	root        string
+	lock        []byte
+	locators    map[string]string // yarnInstalledLocators' answer for root
+	resolutions yarnResolutions
+	memberName  string
+}
+
+// readYarnWorkspace reads the workspace at root for the member at the
+// slash-separated path member. An install with no node_modules to look a
+// package up in, and a yarn 1 lockfile, are errors.
+func readYarnWorkspace(root, member string) (yarnWorkspace, error) {
+	for _, name := range []string{".pnp.cjs", ".pnp.js"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			return yarnWorkspace{}, fmt.Errorf("%s is a Plug'n'Play install, which unpacks no package to read a licence from", filepath.Join(root, name))
+		}
+	}
+	lock, err := os.ReadFile(filepath.Join(root, yarnLockFile)) // #nosec G304 -- root is the workspace root resolved for a declared component
+	if err != nil {
+		return yarnWorkspace{}, err
+	}
+	if yarnClassic(lock) {
+		return yarnWorkspace{}, fmt.Errorf("%s is in yarn 1's format, which lists no workspace member to scope the dependencies by", yarnLockFile)
+	}
+	// Without this, a member whose every dependency may be absent reads an
+	// uninstalled tree as an empty set.
+	locators, err := yarnInstalledLocators(root)
+	if err != nil {
+		return yarnWorkspace{}, err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return yarnWorkspace{}, err
+	}
+	var rootManifest struct {
+		Resolutions yarnResolutions `json:"resolutions"`
+	}
+	if err := readManifest(root, &rootManifest); err != nil {
+		return yarnWorkspace{}, err
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if err := readConfinedManifest(root, member, &manifest); err != nil {
+		return yarnWorkspace{}, err
+	}
+	return yarnWorkspace{root: root, lock: lock, locators: locators, resolutions: rootManifest.Resolutions, memberName: manifest.Name}, nil
+}
+
+// followYarnEdge is lookupInstalled's directory and manifest for e, and whether
+// the copy there is e.To. It is not when e.To may be absent and is, and when a
+// Peer edge's candidate is not the copy node loads; the directory is then the
+// copy node loads instead, or empty where the lookup names none. Any other way
+// to miss e.To is an error.
+func followYarnEdge(root, from string, e yarnEdge, locators map[string]string) (string, npmPackage, bool, error) {
+	dir, pkg, err := lookupInstalled(root, from, e, locators)
+	if e.Peer && dir != "" && e.To.Locator == "" {
+		return dir, npmPackage{}, false, nil
+	}
+	if e.MayBeAbsent && errors.Is(err, fs.ErrNotExist) {
+		return dir, npmPackage{}, false, nil
+	}
+	if err != nil {
+		return "", npmPackage{}, false, err
+	}
+	if e.To.Workspace == "" {
+		return dir, pkg, true, nil
+	}
+	want := filepath.Join(root, filepath.FromSlash(e.To.Workspace))
+	if dir != want && !e.Peer {
+		return "", npmPackage{}, false, fmt.Errorf("%s: %q depends on the workspace member at %q, and %q loads %q", yarnLockFile, e.From.Locator, want, e.As, dir)
+	}
+	return dir, pkg, dir == want, nil
+}
+
+// yarnInstalledLocators is the locator of the package yarn's node-modules
+// linker installed at each location, which is slash-separated and relative to
+// root. A linked package's location is the link's own path, not its target.
+//
+// yarn installs a package with peer dependencies as one virtual instance per
+// depender, `<name>@virtual:<hash>#<reference>`. The locator returned is the one
+// yarn.lock states, without the instance. A `patch:` reference has a `#` of its
+// own, so only the first ends the hash.
+func yarnInstalledLocators(root string) (map[string]string, error) {
+	file := filepath.Join(root, nodeModulesDir, ".yarn-state.yml")
+	content, err := os.ReadFile(file) // #nosec G304 -- root is the workspace root resolved for a declared component
+	if err != nil {
+		return nil, fmt.Errorf("no install by yarn's node-modules linker, and this scan runs none: %w", err)
+	}
+	var state map[string]struct {
+		Locations []string `yaml:"locations"`
+	}
+	if err := yaml.Unmarshal(content, &state); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", file, err)
+	}
+	delete(state, "__metadata")
+	locators := map[string]string{}
+	for locator, installed := range state {
+		name, reference, ok := splitDescriptor(locator)
+		if !ok {
+			return nil, fmt.Errorf("parsing %s: %q names no package", file, locator)
+		}
+		if instance, ok := strings.CutPrefix(reference, "virtual:"); ok {
+			_, reference, _ = strings.Cut(instance, "#")
+			locator = name + "@" + reference
+		}
+		for _, location := range installed.Locations {
+			locators[location] = locator
+		}
+	}
+	return locators, nil
+}
+
+// yarnRecordsDeclared is an error when the manifest of member, or of a sibling
+// member edges reach, declares a dependency no edge out of that member carries.
+// A stale yarn.lock otherwise drops the dependency from the set unread. Only
+// names are compared, because `resolutions` rewrites a range and never a name.
+// A peer edge records nothing: it is there whether or not yarn.lock lists the
+// name among the member's own dependencies.
+func yarnRecordsDeclared(root, member string, edges []yarnEdge) error {
+	members := []string{member}
+	recorded := map[[2]string]bool{}
+	for _, e := range edges {
+		if !e.Peer {
+			recorded[[2]string{e.From.Workspace, e.As}] = true
+		}
+		if e.To.Workspace != "" && !slices.Contains(members, e.To.Workspace) {
+			members = append(members, e.To.Workspace)
+		}
+	}
+	for _, path := range members {
+		var manifest npmPackage
+		if err := readConfinedManifest(root, path, &manifest); err != nil {
+			// path is yarn.lock's text, and the error spells it out raw.
+			return fmt.Errorf("%q", err.Error())
+		}
+		// yarn.lock records an optional dependency on every platform, unlike
+		// the links pnpm writes, so it is held to the same check.
+		declared := slices.Collect(maps.Keys(manifest.Dependencies))
+		declared = slices.AppendSeq(declared, maps.Keys(manifest.DevDependencies))
+		declared = slices.AppendSeq(declared, maps.Keys(manifest.OptionalDependencies))
+		slices.Sort(declared)
+		for _, name := range declared {
+			if !recorded[[2]string{path, name}] {
+				return fmt.Errorf("%q declares %q and %s does not record it for that member", filepath.Join(root, filepath.FromSlash(path), packageJSONFile), name, yarnLockFile)
+			}
+		}
+	}
+	return nil
+}
+
+// lookupInstalled is the directory, symlinks resolved, and the manifest of the
+// package node loads for e from the depending package installed at from: the
+// first `node_modules/<e.As>` in from or an ancestor, up to root. locators is
+// yarnInstalledLocators' answer for root.
+//
+// The error is fs.ErrNotExist when there is none, and also when a registry
+// package is found at another version, or a Peer edge's is found under another
+// package's name or installed from another locator: node then loads some other
+// package's copy, and the one e names is not installed where from can reach it.
+// That copy's path is returned with the error. A directory with no manifest,
+// and a directory or manifest resolving outside root, are other errors, so no
+// edge skips them. A linked package is not held to its version, because
+// yarn.lock states a placeholder for it, and neither is a patched one, whose
+// patch can rewrite the manifest, unless e is a Peer edge.
+//
+// A Peer edge names one candidate of several, and the locator yarn recorded for
+// the copy is what tells them apart: a package and its patch share a name and a
+// version, and a git, tarball, `file:` or linked candidate is held to neither.
+// The version and name are checked as well, because a copy replaced since the
+// install keeps its record. Only a Peer edge is held to its name and locator,
+// because every other edge that MayBeAbsent skips fs.ErrNotExist, which drops
+// the package from the set.
+func lookupInstalled(root, from string, e yarnEdge, locators map[string]string) (string, npmPackage, error) {
+	// e.As is a yarn.lock key the change's author writes. The error stays apart
+	// from fs.ErrNotExist, which a MayBeAbsent edge skips.
+	if !filepath.IsLocal(filepath.FromSlash(e.As)) {
+		return "", npmPackage{}, fmt.Errorf("%s: %q depends on %q, which is not a package name", yarnLockFile, e.From.Locator, e.As)
+	}
+	for dir := from; !outsideStore(root, dir); dir = filepath.Dir(dir) {
+		path := filepath.Join(dir, nodeModulesDir, filepath.FromSlash(e.As))
+		resolved, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			// The filesystem's errors spell the path out raw, so they are quoted
+			// whole, here and below.
+			return "", npmPackage{}, fmt.Errorf("%q", err.Error())
+		}
+		// Neither refusal wraps fs.ErrNotExist, which a MayBeAbsent edge skips.
+		// The directory and its manifest are each checked, because either can be
+		// a link out of the workspace.
+		manifest, err := filepath.EvalSymlinks(filepath.Join(resolved, packageJSONFile))
+		if errors.Is(err, fs.ErrNotExist) {
+			// node loads a directory with no manifest by its index.js, so only
+			// an absent directory lets the lookup climb.
+			return "", npmPackage{}, fmt.Errorf("%q has no %s to read a licence from", path, packageJSONFile)
+		}
+		if err != nil {
+			return "", npmPackage{}, fmt.Errorf("%q", err.Error())
+		}
+		for _, target := range []string{resolved, manifest} {
+			if outsideStore(root, target) {
+				return "", npmPackage{}, fmt.Errorf("%q resolves to %q, outside the workspace root %q, so its licence is not read", path, target, root)
+			}
+		}
+		name, err := filepath.Rel(root, resolved)
+		if err != nil {
+			return "", npmPackage{}, err
+		}
+		var pkg npmPackage
+		if err := readConfinedManifest(root, filepath.ToSlash(name), &pkg); err != nil {
+			// A manifest gone since it was resolved is not an absent package.
+			return "", npmPackage{}, fmt.Errorf("%q: %q", path, err.Error())
+		}
+		_, reference, _ := splitDescriptor(e.To.Locator)
+		// Compared as semver, because the registry drops the build metadata a
+		// manifest can carry.
+		versioned := strings.HasPrefix(reference, "npm:") || e.Peer && strings.HasPrefix(reference, "patch:")
+		if versioned && semver.Compare("v"+strings.TrimLeft(pkg.Version, "v="), "v"+e.To.Version) != 0 {
+			return path, npmPackage{}, fmt.Errorf("%q is at version %q and %s resolves %q: %w", path, pkg.Version, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		}
+		if versioned && e.Peer && pkg.Name != e.To.Name {
+			return path, npmPackage{}, fmt.Errorf("%q is the package %q and %s resolves %q: %w", path, pkg.Name, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+		}
+		if e.Peer {
+			// The path before its links are resolved, which is how yarn records a
+			// linked package.
+			location, err := filepath.Rel(root, path)
+			if err != nil {
+				return "", npmPackage{}, err
+			}
+			if locator := locators[filepath.ToSlash(location)]; locator != e.To.Locator {
+				return path, npmPackage{}, fmt.Errorf("%q is installed from %q and %s resolves %q: %w", path, locator, yarnLockFile, e.To.Locator, fs.ErrNotExist)
+			}
+		}
+		return resolved, pkg, nil
+	}
+	return "", npmPackage{}, fmt.Errorf("%q, which %q depends on as %q, is not installed: %w", e.To.Locator, from, e.As, fs.ErrNotExist)
 }
 
 // LicenceSet is the component's non-conforming dependencies under policy.
@@ -734,12 +1118,14 @@ func installedDependency(root, name string) licence.Dependency {
 // holds the structure that separates a member's dependencies from its
 // siblings' — see memberClosure — so a nested npm component's set is its own
 // closure. yarn and pnpm are read out of an installed `node_modules`, which
-// records no importer and no edge. A nested pnpm member is scoped by the links
-// pnpm writes from the member's own node_modules — see pnpmMemberDependencies —
-// and a nested yarn member has no such structure: it is the error the row
-// reports as `unmeasured`, rather than a set carrying every sibling's
-// dependencies. A component whose own directory holds the
-// lockfile is the workspace root and is read whole, under all three.
+// records no importer. A nested pnpm member is scoped by the links pnpm writes
+// from the member's own node_modules — see pnpmMemberDependencies — and a
+// nested Yarn Berry member by the edges yarn.lock records, looked up in the
+// tree — see yarnMemberDependencies. A nested member of a yarn 1 workspace, or
+// of a Plug'n'Play install, is the error the row reports as `unmeasured`,
+// rather than a set carrying every sibling's dependencies. A component whose
+// own directory holds the lockfile is the workspace root and is read whole,
+// under all three.
 //
 // No install is run, for either manager and on either side of the comparison.
 // npm's lockfile states every dependency's licence outright, and under the
@@ -773,7 +1159,11 @@ func LicenceSet(ctx context.Context, dir, scanRoot string, policy licence.Policy
 		return policy.Reject(deps), nil
 	}
 	if member != "" {
-		return licence.Set{}, fmt.Errorf("%s is the member %s of the workspace at %s, and %s records no per-member resolution to scope %s by: reading the root's %s whole would report every sibling's dependencies as this component's", dir, member, root, manager, nodeModulesDir, nodeModulesDir)
+		deps, err := yarnMemberDependencies(ctx, root, member, hostYarnPlatform())
+		if err != nil {
+			return licence.Set{}, fmt.Errorf("reading the dependency licences of the member %s of the yarn workspace at %s: %w", member, root, err)
+		}
+		return policy.Reject(deps), nil
 	}
 	deps, err := installedDependencies(ctx, root)
 	if err != nil {

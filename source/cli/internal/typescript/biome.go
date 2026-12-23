@@ -4,11 +4,14 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
@@ -68,26 +71,22 @@ type biomeDiagnostic struct {
 }
 
 // reportableBiome decides whether a diagnostic is something lydite should fail
-// on. lydite lints with its own standalone config, so anything the scanned
-// project's own configuration drags in is a complaint about the setup we
-// imposed rather than a defect in the code.
+// on. lydite lints with its own bundled config, so a complaint about the
+// scanned project's Biome setup is one about the setup lydite imposes rather
+// than a defect in the code.
 //
 // Only the two groups lydite's bundled config enables count. In particular
 // this drops:
 //
-//   - suppressions/* — Biome reports `suppressions/unused` for a `biome-ignore`
+//   - suppressions/*: Biome reports `suppressions/unused` for a `biome-ignore`
 //     comment naming a rule that isn't enabled, and a project migrating to
 //     Biome is full of suppressions for rules lydite deliberately doesn't run.
-//   - any lint/* group outside security and correctness. This matters more than
-//     it looks: a nested biome.json in the scanned repo that declares
-//     `"root": false` is *merged* into lydite's config by Biome (verified
-//     against 2.5.8), so a project can inject its own style rules into our run.
-//     Filtering by category is what contains that.
+//   - any lint/* group outside security and correctness, which the bundled
+//     config leaves off.
 //
-// The same merge is a real limitation in the other direction, and there is no
-// way to close it from here: a nested config could set `"security": "off"` and
-// silently narrow what lydite checks. It is called out in
-// agentic/references/linters.md.
+// The filter only drops diagnostics. It cannot restore a rule a configuration in
+// the scanned repository switched off, so biome.json hides those files from
+// Biome.
 //
 // Everything that is *not* a rule opinion is kept: a file lydite could not
 // actually lint is worth knowing about, and dropping it is worse than a false
@@ -109,9 +108,8 @@ func reportableBiome(category string) bool {
 		strings.HasPrefix(category, "assist/"),
 		strings.HasPrefix(category, "suppressions/"),
 		category == "format":
-		// Rule opinions lydite never asked for: other lint groups (which a
-		// nested `"root": false` config can merge in), assist and formatter
-		// output, and suppressions/unused firing on the project's own
+		// Rule opinions lydite never asked for: other lint groups, assist and
+		// formatter output, and suppressions/unused firing on the project's own
 		// biome-ignore comments for rules we do not enable.
 		return false
 	default:
@@ -119,22 +117,74 @@ func reportableBiome(category string) bool {
 	}
 }
 
-// ensureBiome installs the pinned Biome from biome-pin/ and writes the bundled
-// config alongside it.
+// ensureBiome installs the pinned Biome from biome-pin/ into the cache.
 func ensureBiome(ctx context.Context, env []string) (string, error) {
-	dir, err := ensureNPMToolchain(ctx, env, "biome", "biome", biomePackageJSON, biomePackageLock)
+	return ensureNPMToolchain(ctx, env, "biome", "biome", biomePackageJSON, biomePackageLock)
+}
+
+// biomeConfigPattern names the directory a run's config is written to.
+const biomeConfigPattern = ".lydite-biome-*"
+
+// biomeConfigName is the config's file name in that directory. Biome does not
+// discover a file of this name, so a leftover copy is never read as a nested
+// root configuration.
+const biomeConfigName = "lydite-biome.json"
+
+// withBiomeConfig writes the bundled config into a fresh directory inside dir,
+// hands run its absolute path, and removes the directory once run returns.
+//
+// The config sits inside the component because Biome applies its parser options,
+// tailwindDirectives among them, only to files inside the project the config
+// sits in. A component that refuses the write (no permission, or a read-only
+// filesystem) has the directory made in the system temporary directory instead.
+// The limit there: lint rules and files.includes apply, parser options do not,
+// so a Tailwind stylesheet reports `parse` and fails the run.
+//
+// A process killed by SIGKILL leaves the directory behind, holding one JSON file
+// that lints clean. biome.json excludes no directory of that name, because
+// whatever a repository puts in one is linted like the rest of its source.
+func withBiomeConfig(dir string, run func(configPath string) executil.Result) (executil.Result, error) {
+	// Cleaned, because MkdirTemp reads an empty dir as the system temporary
+	// directory rather than the working one.
+	tmp, err := os.MkdirTemp(filepath.Clean(dir), biomeConfigPattern)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		tmp, err = os.MkdirTemp("", biomeConfigPattern)
+	}
+	if err == nil {
+		defer func() { _ = os.RemoveAll(tmp) }()
+		err = writeBiomeConfig(tmp)
+	}
+	// Absolute, because Biome runs in dir and would resolve a relative config
+	// path a second time from there.
+	configPath, absErr := filepath.Abs(filepath.Join(tmp, biomeConfigName))
+	if err := errors.Join(err, absErr); err != nil {
+		return executil.Result{}, err
+	}
+	return run(configPath), nil
+}
+
+// writeBiomeConfig creates the bundled config in dir and refuses an entry
+// already at its name. The component directory holding dir is shared, so a
+// write that followed a symlink planted there would truncate its target.
+func writeBiomeConfig(dir string) error {
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "biome.json"), biomeConfig, 0o600); err != nil {
-		return "", err
+	defer func() { _ = root.Close() }()
+	out, err := root.OpenFile(biomeConfigName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
 	}
-	return dir, nil
+	_, err = out.Write(biomeConfig)
+	return errors.Join(err, out.Close())
 }
 
 // biomeNestedRootConfig is the message Biome prints, alongside a non-zero exit
-// and no report at all, when the scanned tree holds a biome.json in a
-// subdirectory that doesn't declare itself non-root.
+// and no report at all, when it reads a configuration in a subdirectory that
+// doesn't declare itself non-root. The `!!` entries in biome.json hide every
+// configuration name the pinned Biome discovers, so it is printed only for a
+// name they miss.
 const biomeNestedRootConfig = "Found a nested root configuration"
 
 // lintDirBiome runs Biome over one package and reports only lydite's own
@@ -144,7 +194,7 @@ const biomeNestedRootConfig = "Found a nested root configuration"
 // the self-scan runs Biome over source/cloud-services on every run; a
 // unit test here would test the machine's Biome rather than lydite's
 // invocation, which internal/typescript's own tests assert as argv]
-func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin, configPath string) executil.Result {
+func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin string) executil.Result {
 	out, err := os.CreateTemp("", "lydite-biome-*.json")
 	if err != nil {
 		// Detail as well as Err, for the reason the install failure carries
@@ -160,27 +210,25 @@ func lintDirBiome(ctx context.Context, dir string, env []string, biomeBin, confi
 	// --reporter-file keeps the machine-readable report out of the combined
 	// stdout/stderr stream: Biome writes its own diagnostics there, including
 	// an "experimental reporter" notice, which JSON parsing must not trip over.
-	r := executil.RunEnv(ctx, dir, env, biomeBin, "lint",
-		"--config-path", configPath, "--reporter", "json", "--reporter-file", outPath, ".")
+	r, err := withBiomeConfig(dir, func(configPath string) executil.Result {
+		return executil.RunEnv(ctx, dir, env, biomeBin, "lint",
+			"--config-path", configPath, "--reporter", "json", "--reporter-file", outPath, ".")
+	})
+	if err != nil {
+		return executil.Result{Name: GateBiome, Err: err, Detail: err.Error(), Crashed: true}
+	}
 	r.Name = GateBiome
 
-	// A nested biome.json aborting the run before anything is linted must not
-	// read as a pass, and must not read as a findings failure either — it is a
-	// fixable configuration conflict, so say exactly that and what fixes it.
-	//
-	// The abort happens only when Biome resolves configuration from the tree
-	// itself. --config-path, which is always passed above, suppresses it: a
-	// nested config is ignored and the lint proceeds normally (checked against
-	// 2.5.8 and 2.5.10). So this branch does not fire today. It is kept
-	// because it stops being unreachable the moment --config-path is dropped,
-	// which is exactly what honouring a project's own Biome config would
-	// require.
+	// A nested configuration aborting the run before anything is linted must
+	// not read as a pass, and must not read as a findings failure either. The
+	// `!!` entries in biome.json keep Biome from reading one, and
+	// --config-path alone does not for a config inside the component, so this
+	// fires when Biome discovers a name those entries miss.
 	if !r.Ok() && strings.Contains(r.Output, biomeNestedRootConfig) {
-		r.Err = fmt.Errorf("nested biome.json conflicts with lydite's bundled config")
-		r.Detail = "Biome refused to run: a biome.json below this package is treated as a second root config.\n" +
-			"Add \"root\": false to it (Biome's own requirement for nested configs), which is also\n" +
-			"how a subdirectory states its own ignores: lydite passes --config-path, which beats a\n" +
-			"root biome.json, and only a nested non-root config is merged into lydite's."
+		r.Err = fmt.Errorf("a nested Biome configuration conflicts with lydite's bundled config")
+		r.Detail = "Biome refused to run and linted nothing: it read a configuration below this package as a second root config.\n" +
+			"lydite hides a repository's Biome configurations from Biome, and its bundled config misses this one's name.\n" +
+			"Remove or rename that file to have this package linted."
 		r.Crashed = true
 		return r
 	}

@@ -49,39 +49,48 @@ amendment), a different gate from the one this file governs, and its `typescript
 api-extractor's own, not one lydite chose or a repository's own version can cross. Biome's own
 lint still needs no `typescript` package and still cannot be broken by one.
 
-Four things about the Biome integration were established against Biome directly rather than
-from its docs. The pin is now **2.5.10**, and `biome.json`'s `$schema` URL must be bumped with
-it — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the same mirror guard
-`internal/golang/pins_test.go` provides for the Go constants. Re-verified on 2.5.10 where
-noted:
+lydite writes its bundled `biome.json`, as `lydite-biome.json`, into a fresh
+`<component>/.lydite-biome-*` directory for
+each run, passes that file with `--config-path`, and removes the directory afterwards (`withBiomeConfig`).
+The config sits inside the component because Biome applies its parser options,
+`css.parser.tailwindDirectives` among them, only to files inside the project the config sits in:
+from outside it, Tailwind stylesheets report `parse` errors. `files.includes` excludes no
+`.lydite-biome-*` directory, so source a repository puts under that name is linted. A directory a
+killed run leaves behind holds only the config, under a name Biome does not discover, and linting it
+reports nothing.
 
-- **`files.includes` negations work from an out-of-tree config** (re-verified on 2.5.10: an
-  `eval` inside `dist/` is not reported). Biome resolves config globs
-  "relative to the folder the configuration file is in", and lydite stages `biome.json` in its
-  cache directory — so this looked like it would silently ignore nothing. It doesn't: `**`-prefixed
-  negations are depth-agnostic and match correctly. But they are doing real work — with them
-  removed, Biome lints `dist/` and reports findings inside a minified production bundle.
-  `TestBiomeConfigIgnoresMatchesDefaultSkipDirs` guards it.
-- **`--config-path` beats the scanned project's own root `biome.json`** (re-verified on 2.5.10).
-  A project config setting
-  `linter.enabled: false` is ignored, so lydite's verdict doesn't vary with what the target repo
-  declares — the same stance `internal/typescript`'s doc comment takes generally.
-- **A `biome.json` in a *subdirectory* does NOT abort lydite's run**, and the earlier claim that
-  it does was a mis-scoped reproduction. Biome errors with "Found a nested root configuration, but
-  there's already a root configuration" **only when it resolves configuration from the tree
-  itself**. lydite always passes `--config-path`, and under that flag a nested `biome.json` —
-  with `"root": true`, or with no `root` key at all — is simply ignored: Biome exits 0, lints
-  normally, and the report is clean. Confirmed on 2.5.8 and 2.5.10 with lydite's exact
-  invocation, so this was never version drift.
-  The consequence is that `lintDirBiome`'s `biomeNestedRootConfig` branch is unreachable as long
-  as `--config-path` is passed. It stays, because it stops being unreachable the moment anyone
-  drops that flag — and dropping it is a plausible change, since it is what would let a project's
-  own Biome config be honoured. What must not survive is the claim that it fires today.
-- **A nested config declaring `"root": false` is *merged* into lydite's config.** Its rules then
-  fire in our run. `reportableBiome`'s category allowlist contains that — merged `lint/style/*`
-  is dropped. The same merge is a real limitation in the other direction that cannot be closed
-  from here: a nested config could set `"security": "off"` and silently narrow what lydite
-  checks.
+A component that refuses the write (no permission, or a read-only filesystem) gets the directory in
+the system temporary directory instead, so it is still linted. Lint rules and `files.includes` apply
+from there and parser options do not, so a Tailwind stylesheet in such a component reports `parse`
+and fails the row. Any other failure to create the directory is a crashed row.
+
+Three things about the Biome integration are established against Biome directly rather than
+from its docs, on the pinned **2.6.10**. `biome.json`'s `$schema` URL must be bumped with
+the pin — `TestBiomePinMatchesConfigSchema` fails the build otherwise, the same mirror guard
+`internal/golang/pins_test.go` provides for the Go constants.
+
+- **`files.includes` negations work from the config's own subdirectory.** An `eval` inside `dist/`,
+  at any depth, is not reported, because `**`-prefixed negations are depth-agnostic. They are doing
+  real work: with them removed, Biome lints `dist/`. `TestBiomeConfigIgnoresMatchesDefaultSkipDirs`
+  guards the list.
+- **`--config-path` beats the scanned component's own root `biome.json`.** A project config setting
+  `linter.enabled: false` or `"security": "off"` is ignored, so lydite's verdict doesn't vary with
+  what the target repo declares there — the same stance `internal/typescript`'s doc comment takes
+  generally.
+- **Biome reads nested configs below a config inside the component, so the bundled config hides
+  them.** `files.includes` carries `!!**/biome.json`, `!!**/biome.jsonc`, `!!**/.biome.json` and
+  `!!**/.biome.jsonc`, the four names the pinned Biome discovers; `TestBiomeConfigHidesNestedConfigs`
+  guards them, and a Biome bump means checking that it discovers no other name. Without them, a
+  nested config with no `root` key, or `"root": true`, aborts the run with "Found a nested root
+  configuration" and nothing linted, and one declaring `"root": false` is merged in for the files
+  under it, so it can set `"security": "off"` and silently narrow what lydite checks.
+  `lintDirBiome`'s `biomeNestedRootConfig` branch turns the abort into a failing, crashed row; it
+  fires only for a name the entries miss.
+
+**lydite reads no Biome config from the scanned repository, so nothing excludes a subdirectory inside
+a TypeScript component** beyond the directories `files.includes` already skips. A `biome-ignore`
+comment suppresses a rule on a line, and `biome-ignore-all` in a file; both are suppression tokens
+that refer the change adding them (`internal/referral/disqualify.go`).
 
 **A check whose findings never stream, or whose only stream is its own raw JSON, must set
 `executil.Result.Detail`.** `executil.Run` streams every tool's stdout/stderr live, so for gosec
@@ -98,7 +107,7 @@ load-bearing rather than cosmetic: a finding quotes source, which can contain an
 source contains — including something shaped like a verdict — and indentation is what stops
 it from beginning a line the way a status row does.
 
-`recommended: false` in the bundled `biome.json` is not tidiness — without it Biome's default
+`preset: "none"` in the bundled `biome.json` is not tidiness — without it Biome's default
 preset enables `style` and `suspicious` too, and lydite would start failing PRs over opinions it
 never agreed to enforce. The formatter and assist are explicitly disabled for the same reason:
 lydite is not a formatter and must never report a formatting diff as a finding.

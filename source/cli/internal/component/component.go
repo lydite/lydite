@@ -737,15 +737,25 @@ func (f File) validateDeps(source string) error {
 // skipped, the code it names is tested by nobody, and the build stays green.
 // That is the failure mode a declared list has and a discovered one does not,
 // so it is checked where the declaration is read.
+//
+// A dir that resolves outside the scan root through a symlink is refused,
+// because lydite writes inside a component's directory. os.Root enforces that,
+// and it also refuses an absolute symlink even when it points back inside the
+// root. The path checked is the cleaned one, which is what filepath.Join hands
+// every consumer of dir.
 func (f File) validateTree(root string) error {
+	tree, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tree.Close() }()
 	for _, c := range f.Components {
-		dir := filepath.Join(root, filepath.FromSlash(c.Dir))
-		info, err := os.Stat(dir)
+		info, err := tree.Stat(filepath.FromSlash(path.Clean(c.Dir)))
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%s (%s): dir %q does not exist", FileName, c.Name, c.Dir)
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("%s (%s): dir %q: %w", FileName, c.Name, c.Dir, err)
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("%s (%s): dir %q is not a directory", FileName, c.Name, c.Dir)

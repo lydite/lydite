@@ -1,0 +1,13 @@
+{
+  "name": "@x/app",
+  "version": "1.0.0",
+  "dependencies": {
+    "@esbuild/darwin-arm64": "0.21.5",
+    "@x/lib": "workspace:*",
+    "alias": "npm:is-number@^7.0.0",
+    "ms": "patch:ms@npm%3A2.1.3#./ms.patch"
+  },
+  "optionalDependencies": {
+    "is-extglob": "^2.1.1"
+  }
+}
