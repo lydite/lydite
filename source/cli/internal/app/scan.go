@@ -50,11 +50,11 @@ func newScanCmd() *spec.Command {
 			root, stderr := dir.Get(inv), inv.Env.Stderr
 
 			if dependenciesOnly.Get(inv) && diffBase.Get(inv) != "" {
-				unchanged, err := dependenciesUnchanged(ctx, root, diffBase.Get(inv), baseBranch.Get(inv))
+				changed, err := scanflow.ManifestsChanged(ctx, root, diffBase.Get(inv), baseBranch.Get(inv))
 				if err != nil {
-					return err
+					return scanError(err)
 				}
-				if unchanged {
+				if !changed.Changed {
 					// Shown and not saved: a document would be read as the
 					// evidence of a scan, and none ran.
 					rep.Add(ui.Row{
@@ -149,20 +149,6 @@ func newScanCmd() *spec.Command {
 			return report(inv.Env.Stdout, rep, root, scanned.results, scanned.findings, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
-}
-
-// dependenciesUnchanged reports whether the change since diffBase touches no
-// dependency manifest.
-func dependenciesUnchanged(ctx context.Context, root, diffBase, baseBranch string) (bool, error) {
-	base, err := scanstages.ResolveDiffBase(ctx, scanstages.ResolveDiffBaseIn{Dir: root, DiffBase: diffBase, BaseBranch: baseBranch})
-	if err != nil {
-		return false, err
-	}
-	changed, err := scanstages.ChangesManifest(ctx, root, base.SHA)
-	if err != nil {
-		return false, err
-	}
-	return !changed, nil
 }
 
 // gatesLeftOut is each gate of a component a dependencies-only scan does not

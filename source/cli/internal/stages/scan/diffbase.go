@@ -87,16 +87,29 @@ func ResolveDiffBase(ctx context.Context, in ResolveDiffBaseIn) (ResolveDiffBase
 	return ResolveDiffBaseOut{SHA: resolved}, nil
 }
 
-// ChangesManifest reports whether the change since baseSHA touches a file the
-// referral reads dependency versions from, a workflow's `uses:` pins included.
-func ChangesManifest(ctx context.Context, dir, baseSHA string) (bool, error) {
-	paths, err := gitdiff.Changed(ctx, dir, baseSHA)
+// DetectManifestsIn names the scan root and the commit the change is measured
+// from.
+type DetectManifestsIn struct {
+	Dir     string
+	BaseSHA string
+}
+
+// DetectManifestsOut is whether the change touches a file the referral reads
+// dependency versions from, a workflow's `uses:` pins included.
+type DetectManifestsOut struct {
+	Changed bool
+}
+
+// DetectManifests looks for a dependency manifest among the paths the change
+// touches.
+func DetectManifests(ctx context.Context, in DetectManifestsIn) (DetectManifestsOut, error) {
+	paths, err := gitdiff.Changed(ctx, in.Dir, in.BaseSHA)
 	if err != nil {
-		return false, err
+		return DetectManifestsOut{}, err
 	}
-	return slices.ContainsFunc(paths.All, func(p string) bool {
+	return DetectManifestsOut{Changed: slices.ContainsFunc(paths.All, func(p string) bool {
 		return depdelta.Detect(p) != depdelta.ManifestNone
-	}), nil
+	})}, nil
 }
 
 // ReadChangedLinesIn names the scan root and the commit the change is

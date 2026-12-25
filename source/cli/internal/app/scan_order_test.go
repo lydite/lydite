@@ -211,9 +211,6 @@ func TestADependenciesOnlyScanSkipsAChangeToNoManifest(t *testing.T) {
 	if _, _, err := scanOrderRun(t, dir, "--dependencies-only", "--diff-base", "no-such-commit"); err == nil {
 		t.Error("an unresolvable base was read as a change to nothing")
 	}
-	if unchanged, err := dependenciesUnchanged(context.Background(), dir, "no-such-commit", ""); err == nil || unchanged {
-		t.Errorf("an unresolvable base = (%v, %v), want an error that says to skip nothing", unchanged, err)
-	}
 
 	scanOrderWrite(t, dir, "b/go.mod", "module b\n\ngo 1.26.0\n")
 	commit()
