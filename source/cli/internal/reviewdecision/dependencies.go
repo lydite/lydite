@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -293,10 +294,16 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			continue
 		}
 		if len(m.Delta.Added) > 0 {
+			// Each name on its own, so no name is long enough to hide the
+			// others or the count Capped ends with.
+			added := slices.Clone(Capped(m.Delta.Added))
+			for i, name := range added {
+				added[i] = reportable(name)
+			}
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyAdded,
 				Path:     m.Path,
-				Evidence: reportable(fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", "))),
+				Evidence: fmt.Sprintf("%s pins %s", reportable(m.Path), strings.Join(added, ", ")),
 			})
 		}
 	}

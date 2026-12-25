@@ -208,9 +208,9 @@ passing `--diff-base auto` therefore now needs `fetch-depth: 0`.
 `cargo-audit`), with neither root-scoped scanner. It exists for the evidence a `versions:`
 exemption reads: `lydite/actions` runs it in a job that restores no cache, because a cache is
 writable by the jobs running the change's own code, and gosec, which type-checks by compiling
-every dependency, is what needs one. It adds an `unmeasured` `scan` row naming the flag, so its
-document is not mistaken for a whole scan's. Never hand that document to `lydite record`, which
-would read every gosec claim as resolved.
+every dependency, is what needs one. It adds an `unmeasured` `scan` row naming the flag, and names
+every gate it left out in the document's `crashed`, so `lydite record` never reads their absent
+findings as resolved.
 
 **`cargo fmt` gets no parser.** lydite is not a formatter and must never report a formatting diff
 as a finding (see [Linters](linters.md)). That its row still fails a Rust component contradicts

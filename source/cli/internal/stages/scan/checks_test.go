@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -302,6 +303,44 @@ func TestRunChecksRefusesALanguageItHasNoChecksFor(t *testing.T) {
 		if _, err := checksFor(lang); err != nil {
 			t.Errorf("checksFor(%s): %v, want every language with a scanner handled", lang, err)
 		}
+	}
+}
+
+// Under DependenciesOnly each language runs its advisory check and nothing
+// else, and one that cannot be installed is that component's crashed result:
+// the cancelled context and the empty home leave no tool to run and no way to
+// fetch one.
+func TestDependenciesOnlyRunsEachLanguagesAdvisoryCheckAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	want := map[runner.Lang][]string{
+		runner.Go:         {"govulncheck(c)"},
+		runner.Rust:       {"cargo-audit(c)"},
+		runner.TypeScript: nil,
+		runner.Shell:      nil,
+	}
+	for lang, rows := range want {
+		plan := []Planned{{Component: component.Component{Name: "c"}, Lang: lang, Disposition: Scan, Dir: t.TempDir()}}
+		out, err := RunChecks(ctx, RunChecksIn{Plan: plan, Environment: testEnvironment{}, DependenciesOnly: true, Diagnostics: io.Discard})
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		var got []string
+		for _, r := range out.Checks[0].Results {
+			got = append(got, r.Name)
+			if r.Ok() || !r.Crashed || r.Detail == "" {
+				t.Errorf("%s = %+v, want a crash saying why nothing was installed", r.Name, r)
+			}
+		}
+		if !slices.Equal(got, rows) {
+			t.Errorf("%s ran %q, want %q", lang, got, rows)
+		}
+	}
+	if _, err := advisoriesFor(runner.Python); err == nil {
+		t.Error("a language with no checks was handed an advisory check")
 	}
 }
 

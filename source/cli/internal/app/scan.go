@@ -21,6 +21,7 @@ import (
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/scanlang"
+	"lydite/lydite/internal/secrets"
 	"lydite/lydite/internal/semgrep"
 	"lydite/lydite/internal/shell"
 	scanstages "lydite/lydite/internal/stages/scan"
@@ -75,7 +76,7 @@ func newScanCmd() *spec.Command {
 				return fmt.Errorf("scan interrupted: %w", ctx.Err())
 			}
 
-			if err := recordComponents(rep, root, r); err != nil {
+			if err := recordComponents(rep, root, r, dependenciesOnly.Get(inv)); err != nil {
 				return err
 			}
 			scanned, err := rootScanned(r)
@@ -113,8 +114,11 @@ func newScanCmd() *spec.Command {
 			}
 
 			// Absent rows for the checks this run left out would read as checks
-			// that ran and found nothing.
+			// that ran and found nothing, and so would their absent findings to
+			// a recording, which resolves every open finding of a gate it takes
+			// as having answered.
 			if dependenciesOnly.Get(inv) {
+				rep.AddCrashed(contract.Crash{Gate: semgrep.Gate}, contract.Crash{Gate: secrets.Gate})
 				rep.Add(ui.Row{
 					Status: contract.StatusUnmeasured,
 					Label:  "scan",
@@ -128,6 +132,21 @@ func newScanCmd() *spec.Command {
 			return report(inv.Env.Stdout, rep, root, scanned.results, scanned.findings, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
+}
+
+// gatesLeftOut is each gate of a component a dependencies-only scan does not
+// run, as a gate whose findings are not a complete answer: every one but the
+// advisory check and the licence gate.
+func gatesLeftOut(component string, lang runner.Lang) []contract.Crash {
+	var out []contract.Crash
+	for _, gate := range scannerGates(lang) {
+		switch gate {
+		case golang.GateGovulncheck, rust.GateAudit, licence.Gate:
+		default:
+			out = append(out, contract.Crash{Gate: gate, Component: component})
+		}
+	}
+	return out
 }
 
 // scanToolchains is the toolchain provisioning the scan flow is handed: the
@@ -171,7 +190,7 @@ func scanError(err error) error {
 // A scanned component's check results and licence verdict sit at the same
 // index as its plan entry, which is what keeps one component's verdict from
 // ever being rendered under another's name.
-func recordComponents(rep *ui.Report, root string, r *flow.Result) error {
+func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesOnly bool) error {
 	planned, err := flow.Output[scanstages.PlanComponentsOut](r, scanflow.StagePlanComponents)
 	if err != nil {
 		return err
@@ -217,6 +236,9 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result) error {
 		case scanstages.Scan:
 			ch := checked.Checks[i]
 			rep.AddCrashed(ch.Crashes...)
+			if dependenciesOnly {
+				rep.AddCrashed(gatesLeftOut(name, p.Lang)...)
+			}
 			record(rep, root, ch.Results, ch.Findings)
 			recordLicence(rep, name, p.Lang, gated.Licences[i])
 		default:

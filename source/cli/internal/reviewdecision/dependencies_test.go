@@ -549,3 +549,13 @@ func TestAnAddedPackagesNameIsPrintable(t *testing.T) {
 		t.Errorf("disqualifications = %q, want one with no line break in it", d.Disqualifications)
 	}
 }
+
+// One long name hides neither the names after it nor how many were left out.
+func TestALongAddedNameHidesNoOther(t *testing.T) {
+	added := []string{strings.Repeat("a", 70000), "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	var d referral.Decision
+	referDependencies(&d, []ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Added: added}}})
+	if got := d.Disqualifications[0].Evidence; !strings.HasSuffix(got, "…, b, c, d, e, f, g, h, …and 2 more") || len(got) > 1000 {
+		t.Errorf("evidence is %d bytes ending %q, want every name and the count", len(got), got[max(0, len(got)-60):])
+	}
+}

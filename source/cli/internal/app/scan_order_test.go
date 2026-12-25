@@ -159,6 +159,27 @@ func TestADependenciesOnlyScanRunsNoCodeCheckAndSaysSo(t *testing.T) {
 	}
 }
 
+// A recording resolves every open finding of a gate it takes as having
+// answered, so a dependencies-only document names each gate it left out.
+func TestADependenciesOnlyScanNamesEveryGateItLeftOut(t *testing.T) {
+	stdout, _, err := scanOrderRun(t, scanOrderRepo(t), "--json", "--dependencies-only")
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	doc, err := ui.ReadDocument(strings.NewReader(stdout))
+	if err != nil {
+		t.Fatalf("reading the document: %v\n%s", err, stdout)
+	}
+	var got []string
+	for _, c := range doc.Crashed {
+		got = append(got, c.Gate+" "+scanOrderOrDash(c.Component))
+	}
+	want := []string{"gosec order-a", "licence order-a", "gosec order-b", "licence order-b", "semgrep -", "gitleaks -"}
+	if !slices.Equal(got, want) {
+		t.Errorf("crashed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // scanOrderRepo builds the repository the order is pinned over, fresh on every
 // call: a run writes its logs and its document under the scan root, and a
 // second run over the same tree would scan them.
