@@ -322,7 +322,7 @@ func referralRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 			Status: status,
 			Label:  "referral",
 			Value:  referralReason(d, o.Exemptions),
-			Detail: referralDetail(d, o.Exemptions),
+			Detail: referralDetail(d, o.Exemptions, o.Ineligible),
 		}
 	// Only a referral that passed says there was nothing to review: the
 	// API-surface check can refer a change from its title or its commit
@@ -359,7 +359,10 @@ func referralReason(d referral.Decision, declared int) string {
 
 // referralDetail is the reason, then the cause, then a runnable next step,
 // per the copy rules in docs/design/tokens.md.
-func referralDetail(d referral.Decision, declared int) []string {
+//
+// ineligible is what a `versions:` condition failed on, empty when the versions
+// met it and the scan evidence did not.
+func referralDetail(d referral.Decision, declared int, ineligible []string) []string {
 	if d.Empty {
 		return []string{
 			"the disqualifier row above stands on its own evidence, not on a changed path",
@@ -379,10 +382,11 @@ func referralDetail(d referral.Decision, declared int) []string {
 	// otherwise be told every path is covered by more than one exemption —
 	// sending them after a second declaration that is not there.
 	case len(d.Unsatisfied) > 0:
-		return []string{
-			"a conditional exemption covers the paths, and the condition is a further test the change has to pass",
-			"every dependency version must move by a patch or a minor, and the licence and SCA rows for every component must have run and passed in a scan document given to --reports",
-			"ask a human to clear this change",
+		if len(ineligible) > 0 {
+			detail = append(detail, "every dependency version must move by a patch, or by a minor outside 0.x:")
+			detail = append(detail, capped(ineligible)...)
+		} else {
+			detail = append(detail, "the licence and SCA rows for every component must have run and passed in a scan document given to --reports")
 		}
 	case len(d.Uncovered) > 0:
 		detail = append(detail, fmt.Sprintf("%d path(s) covered by no exemption:", len(d.Uncovered)))

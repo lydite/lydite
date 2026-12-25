@@ -1,6 +1,9 @@
 package depdelta
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // Change is one package present at both sides of a comparison, pinned at a
 // different version, a different origin or provenance, or any of them.
@@ -128,16 +131,26 @@ func sameVersionMoved(base, head Set, name string, b, h []string) bool {
 // go.sum hash), so an ordinary bump changes it as a matter of course, and the
 // provenance is what carries where those bytes come from.
 func (c Change) PatchOrMinorEligible() bool {
+	return c.Ineligible() == ""
+}
+
+// Ineligible is why this package's move is not eligible, naming the package,
+// and empty when it is.
+func (c Change) Ineligible() string {
 	if len(c.Base) != 1 || len(c.Head) != 1 {
-		return false
+		return c.Name + " is pinned at more than one version"
 	}
+	pair := fmt.Sprintf("%s %s to %s", c.Name, c.Base[0], c.Head[0])
 	if c.BaseProvenance != c.HeadProvenance {
-		return false
+		return pair + " is fetched from a different place"
 	}
 	if c.Base[0] == c.Head[0] && c.BaseOrigin != c.HeadOrigin {
-		return false
+		return fmt.Sprintf("%s %s names different content under the same version", c.Name, c.Base[0])
 	}
-	return PatchOrMinorEligible(c.Base[0], c.Head[0])
+	if reason := ineligible(c.Base[0], c.Head[0]); reason != "" {
+		return pair + " " + reason
+	}
+	return ""
 }
 
 // PatchOrMinorEligible reports whether every version pair in the delta is

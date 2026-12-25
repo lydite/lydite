@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -311,12 +312,33 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 // manifest at all has no pair to disqualify it and passes this half, leaving
 // the licence and SCA evidence to decide.
 func versionsPatchAndMinor(deltas []ManifestDelta) bool {
-	for _, m := range deltas {
-		if m.Unmeasured != "" || m.NotVersionOnly != "" || !m.Delta.PatchOrMinorEligible() {
-			return false
+	return len(ineligibleVersions(deltas)) == 0
+}
+
+// ineligibleVersions is every reason versionsPatchAndMinor is false, each
+// naming the package or the manifest it is about, and empty when it is true.
+// A move several manifests carry, go.mod and go.sum say, is one reason.
+func ineligibleVersions(deltas []ManifestDelta) []string {
+	var out []string
+	add := func(reason string) {
+		if reason != "" && !slices.Contains(out, reason) {
+			out = append(out, reason)
 		}
 	}
-	return true
+	for _, m := range deltas {
+		if m.Unmeasured != "" {
+			add(m.Path + " could not be measured")
+			continue
+		}
+		if m.NotVersionOnly != "" {
+			add(m.Path + ": " + m.NotVersionOnly)
+			continue
+		}
+		for _, c := range m.Delta.Changed {
+			add(c.Ineligible())
+		}
+	}
+	return out
 }
 
 // usesOnly is the set of manifests whose change is a measured `uses:` bump

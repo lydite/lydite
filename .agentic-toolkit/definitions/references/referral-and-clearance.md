@@ -291,6 +291,11 @@ the ones given, and a document that will not parse are all the same answer: the 
 ever supply evidence, so its absence is the absence of the exemption and the change is referred
 exactly as it was before the flag existed. Every local run is that case.
 
+**The referral row says which half failed.** When a version is not eligible it names each package
+and why (`golang.org/x/crypto v0.61.0 to v0.62.0 is a minor bump inside 0.x`), from
+`Outcome.Ineligible`; when every version is eligible it names the scan evidence. The evidence is not
+read once a version has failed, so the first message says nothing about the scan.
+
 `internal/referral` learns none of this. It takes a `referral.Evidence` — one boolean,
 `PatchAndMinor` — beside the change and the file, the same separation the API-break declaration
 has: `internal/app` measures, and the package is handed only the verdict. A caller that measured

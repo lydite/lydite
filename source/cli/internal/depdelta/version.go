@@ -63,25 +63,33 @@ func Classify(base, head string) Level {
 // move inside `0.x` is not eligible however plainly it reads as a minor, and
 // no move at all inside `0.0.*` is eligible.
 func PatchOrMinorEligible(base, head string) bool {
-	b, ok := canonical(base)
-	if !ok {
-		return false
-	}
-	h, ok := canonical(head)
-	if !ok {
-		return false
-	}
+	return ineligible(base, head) == ""
+}
+
+// ineligible is why a version pair is not eligible, as the end of a sentence
+// naming the pair, and empty when it is.
+func ineligible(base, head string) string {
 	switch Classify(base, head) {
-	case LevelMajor, LevelNotComparable:
-		return false
+	case LevelNotComparable:
+		return "is not a pair of comparable versions"
+	case LevelMajor:
+		return "is a major bump"
 	case LevelPatch, LevelMinor:
 	}
-	if semver.Major(b) != "v0" {
-		return true
-	}
+	// Both parse: Classify answered with a distance.
+	b, _ := canonical(base)
+	h, _ := canonical(head)
+	switch {
+	case semver.Major(b) != "v0":
+		return ""
 	// Inside `0.x`, the minor position is the compatibility boundary, and
 	// inside `0.0.*` there is no boundary at all.
-	return semver.MajorMinor(b) == semver.MajorMinor(h) && semver.MajorMinor(b) != "v0.0"
+	case semver.MajorMinor(b) != semver.MajorMinor(h):
+		return "is a minor bump inside 0.x, where a minor may break"
+	case semver.MajorMinor(b) == "v0.0":
+		return "is a bump inside 0.0.x, where any release may break"
+	}
+	return ""
 }
 
 // canonical is a version string as x/mod/semver reads it, and false for one it
