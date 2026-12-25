@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.7.0 - 2026-12-25
+
+### Features
+
+- explain an unmet version-bump exemption and scan dependencies alone (#712) (db9dbe3)
+- **publish:** link the run's report from the standing comment (#550) (a705b57)
+
+### Fixes
+
+- **typescript:** run biome with its bundled config inside the scanned component (#556) (cd91579)
+- **typescript:** read yarn lockfile format 10 and scope a workspace member by its closure (#555) (c702eab)
+
+### Other changes
+
+- **deps:** bump @biomejs/biome from 2.6.8 to 2.6.10 in /source/cli/internal/typescript/biome-pin (#500) (5fd650a)
+- **deps:** bump cargo-deny from 0.22.2 to 0.22.3 in /source/cli/internal/rust/cargo-deny-pin (#494) (1be2544)
+
 ## v0.6.2 - 2026-12-20
 
 ### Fixes
