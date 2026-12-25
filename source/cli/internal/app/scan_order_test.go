@@ -138,6 +138,27 @@ func TestScanOrderIsDeclarationOrderThenRootScoped(t *testing.T) {
 	})
 }
 
+// A dependencies-only scan answers each component's advisory check and licence
+// gate, runs neither a check of the component's code nor a root-scoped
+// scanner, and says so in a row: the same repository fails a whole scan on
+// gosec and gitleaks.
+func TestADependenciesOnlyScanRunsNoCodeCheckAndSaysSo(t *testing.T) {
+	stdout, _, err := scanOrderRun(t, scanOrderRepo(t), "--no-color", "--dependencies-only")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	var want []string
+	for _, row := range scanOrderRows {
+		if !strings.Contains(row, " gosec(") && !strings.HasSuffix(row, " gitleaks") {
+			want = append(want, row)
+		}
+	}
+	want = append(want, "unmeasured scan")
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Equal(rows, want) {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // scanOrderRepo builds the repository the order is pinned over, fresh on every
 // call: a run writes its logs and its document under the scan root, and a
 // second run over the same tree would scan them.

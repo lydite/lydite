@@ -304,13 +304,14 @@ inside the package would make an exemption's meaning depend on what that package
 the moment it ran, and would put git, report documents and component loading behind a function
 whose whole value is that it has none of them.
 
-**The `referral` job needs `scan` and reads its artifact.** `.github/workflows/lydite-pr.yml`'s
-`referral` job depends on `scan` and downloads its `lydite-reports-scan` artifact, passing
-`--reports` to `lydite review` when `scan.json` is actually there — `scan` skipping on a
-title-only edit, or failing outright, still lets `referral` publish a verdict, just without the
-licence and SCA evidence a `versions:` condition needs. This is added latency on every pull
-request (`referral` no longer answers as soon as `setup` does) and one more artifact dependency
-to keep correct, which ADR 0047 records as a cost asked about and approved before it was built.
+**The `referral` job needs `evidence` and reads its artifact.** `lydite/actions`' `lydite.yml` runs
+`lydite scan --dependencies-only` in an `evidence` job of its own, which restores no cache, and its
+`referral` job downloads that document by artifact ID, never by name: the jobs beside it run the
+change's own code and can write both a cache and an artifact of any name. `--reports` is passed to
+`lydite review` when `scan.json` is actually there, so an `evidence` job that failed outright still
+lets `referral` publish a verdict, just without the licence and SCA evidence a `versions:`
+condition needs. This is latency on every pull request and one more artifact dependency to keep
+correct, which ADR 0047 records as a cost asked about and approved.
 
 # Clearance: `/lydite clear`, `explain` and `exempt`
 

@@ -33,10 +33,11 @@ func newScanCmd() *spec.Command {
 	dir := spec.StringFlag("dir", "root directory to scan", spec.Default("."))
 	diffBase := spec.StringFlag("diff-base", `only report findings introduced since this commit ("auto" resolves the merge-base with the base branch); empty scans everything`)
 	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	dependenciesOnly := spec.BoolFlag("dependencies-only", "run only the licence gate and the advisory checks, which read a component's dependencies and not its code")
 	return &spec.Command{
 		Name:    "scan",
 		Summary: "Run code-quality and security checks for every declared component",
-		Flags:   []spec.Flag{dir, diffBase, baseBranch},
+		Flags:   []spec.Flag{dir, diffBase, baseBranch, dependenciesOnly},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			// Both before the flow runs: the report's clock starts here, so the
 			// duration on the verdict line covers the scan and not just its
@@ -61,7 +62,8 @@ func newScanCmd() *spec.Command {
 				// `semgrep ci` scopes itself to the diff when a token is set,
 				// which decides the base Semgrep is handed. Read here because
 				// no stage reads the process environment.
-				SemgrepAppToken: os.Getenv(semgrep.AppTokenEnv) != "",
+				SemgrepAppToken:  os.Getenv(semgrep.AppTokenEnv) != "",
+				DependenciesOnly: dependenciesOnly.Get(inv),
 			}.Inputs())
 			if err != nil {
 				return scanError(err)
@@ -107,6 +109,16 @@ func newScanCmd() *spec.Command {
 					Status: contract.StatusUnmeasured,
 					Label:  "scan",
 					Value:  "nothing ran — no declared component has a language lydite checks, or every one of them is disabled",
+				})
+			}
+
+			// Absent rows for the checks this run left out would read as checks
+			// that ran and found nothing.
+			if dependenciesOnly.Get(inv) {
+				rep.Add(ui.Row{
+					Status: contract.StatusUnmeasured,
+					Label:  "scan",
+					Value:  "only the licence gate and the advisory checks ran — --dependencies-only",
 				})
 			}
 

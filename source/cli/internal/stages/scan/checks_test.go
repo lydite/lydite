@@ -296,6 +296,9 @@ func TestRunChecksRefusesALanguageItHasNoChecksFor(t *testing.T) {
 		t.Errorf("diagnostics = %q, want nothing: the refusal comes before any component's checks", diagnostics.String())
 	}
 	for _, lang := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Shell} {
+		if _, err := advisoriesFor(lang); err != nil {
+			t.Errorf("advisoriesFor(%s): %v, want every language with a scanner handled", lang, err)
+		}
 		if _, err := checksFor(lang); err != nil {
 			t.Errorf("checksFor(%s): %v, want every language with a scanner handled", lang, err)
 		}
