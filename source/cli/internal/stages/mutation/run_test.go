@@ -1334,6 +1334,45 @@ func TestAnInterruptUnderADeadlineIsStillAnInterrupt(t *testing.T) {
 	}
 }
 
+// An interrupt that cancels a component's baseline while the suite runs is the
+// baseline interrupted, not a baseline that failed: the killed suite says
+// nothing about the tests, and the run's report must not blame them.
+func TestAnInterruptWhileTheBaselineRunsIsTheBaselineInterrupted(t *testing.T) {
+	f := newWebFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := t.TempDir() + "/started"
+	go func() {
+		// Once the baseline suite is running, so the cancellation lands on it
+		// and not on the slot it waits for.
+		for {
+			if _, err := os.Stat(started); err == nil {
+				cancel()
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	in := f.in(f.shape(t, "touch "+started+"; exec sleep 30", "true", "true"), f.lifecycle(t))
+	out, err := RunMutants(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Components) != 1 {
+		t.Fatalf("%d outcome(s), want one", len(out.Components))
+	}
+	o := out.Components[0]
+	if o.Kind != KindBaselineInterrupted || o.Err != nil || o.Output != "" {
+		t.Fatalf("kind = %s (%v), output %q, want baseline-interrupted with no failing output", o.Kind, o.Err, o.Output)
+	}
+	if !out.Interrupted || out.DeadlineReached || !o.Scheduled {
+		t.Errorf("interrupted %v, deadline reached %v, scheduled %v, want an interrupt with the component scheduled", out.Interrupted, out.DeadlineReached, o.Scheduled)
+	}
+}
+
 // A deadline that lands before a component's baseline has an answer leaves
 // the mutants uncounted, since none were generated: the component is the
 // baseline interrupted, whichever step the deadline killed — the setup, or the
