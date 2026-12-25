@@ -179,7 +179,7 @@ func TestChangesManifest(t *testing.T) {
 		}
 	}
 	repo, _ := gitRepoWithOneCommit(t)
-	if _, err := ChangesManifest(context.Background(), repo, strings.Repeat("d", 40)); err == nil {
-		t.Error("a base that is no commit was read as no manifest changed")
+	if got, err := ChangesManifest(context.Background(), repo, strings.Repeat("d", 40)); err == nil || got {
+		t.Errorf("a base that is no commit = (%v, %v), want an error and no answer", got, err)
 	}
 }
