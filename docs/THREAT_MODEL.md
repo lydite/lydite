@@ -122,6 +122,7 @@ Behind the relay's check:
 | A secret in git history, or in a file git ignores, is not reported | the gate covers what the repository could publish next (ADR 0035) | untracked files that are not ignored stay in scope |
 | Editing a file that `.gitleaks.toml` extends is not a disqualifier | finding it means following a path `lydite` does not otherwise read (ADR 0035) | a repository that extends its config names the file in its own disqualifiers |
 | Logging out leaves a copied refresh token valid at GitHub until it expires | logout is local (ADR 0080) | the dashboard App holds `contents: read` only |
+| Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 
 ## Out of scope
 
