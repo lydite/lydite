@@ -1,7 +1,9 @@
 # Design tokens
 
-The values. `docs/design/reference/design-system.dc.html` is the fuller
-reference — it carries component states these tables cannot.
+The reasoning behind the design, the grammar of the CLI's output and the logo rules. The values — colours,
+type, spacing, radius, elevation and motion — are in [DESIGN.md](../../DESIGN.md), which is the authority for
+them, and a token named here is one of its. `docs/design/reference/design-system.dc.html` carries component
+states neither file can.
 
 Two conventions run through everything:
 
@@ -16,106 +18,34 @@ Two conventions run through everything:
 Every violet here is sampled from the gem in the mark, so the interface and the
 logo cannot drift apart. The greys are the stone's.
 
-| Token | Value | Use |
-|---|---|---|
-| gradient | `linear-gradient(135deg, #32108F 0%, #6930E8 55%, #A17AFF 100%)` | The gem's own gradient. Marketing accents |
-| `violet-500` | `#6930E8` | Primary action, active state, focus ring — **on light** |
-| `violet-300` | `#A17AFF` | The same roles **on dark**, and links on dark |
-| `violet-700` | `#5924BD` | Pressed |
-| `ink` | `#181A1D` | Type on light |
-| `ink-dark` | `#D3D6D8` | Type on dark |
-
 **The accent is one value per background, not one value.** No violet clears 4.5:1
-on both white and a dark canvas — `#6930E8` is 6.14 on light and 2.87 on `#0d1117`,
-`#A17AFF` is the reverse. So a surface picks by its own background, and the two are
+on both white and a dark canvas — `primary-on-light` is 6.14 on light and 2.87 on
+`#0d1117`, `primary` is the reverse. So a surface picks by its own background, and the two are
 the same pair the wordmark uses.
-
-Links on dark: `#A17AFF`, hover `#D2C0FF`. Selection: `rgba(105,48,232,0.4)`.
-
-## Dark surfaces (primary)
-
-| Token | Value |
-|---|---|
-| `--bg` | `#0D0E10` |
-| `--surface` | `#151619` |
-| `--raised` | `#1C1E21` |
-| `--border` | `#24262A` |
-| `--strong` | `#35383E` |
-| `--text` | `#D3D6D8` |
-| `--muted` | `#9A9DA3` |
-| `--faint` | `#767980` |
-| `--track` | `#1C1E21` |
 
 ## Light surfaces
 
-Defined, and used by the pull-request comment. **No product screen is designed
+The light colours are used by the pull-request comment. **No product screen is designed
 light** — see the gaps in `README.md`.
-
-| Token | Value |
-|---|---|
-| canvas | `#F6F7F8` |
-| surface | `#FFFFFF` |
-| surface-sunken | `#EEF0F1` |
-| border | `#E0E2E4` |
-| text | `#181A1D` |
-| text-muted | `#5A5E63` |
-| text-faint | `#787B82` |
-
-## Status and severity
-
-| Token | Value |
-|---|---|
-| `--pass` | `#16C79A` |
-| `--crit` | `#F2426E` |
-| `--high` | `#FF7A45` |
-| `--med` | `#F0B429` |
-| `--low` | `#35C4E8` |
-| `--info` | `#9A9DA3` |
 
 ## Typography
 
 Two families only: **Geist** for language, **JetBrains Mono** for anything the machine
 produced — paths, commands, hashes, metrics, CLI output. Self-host both.
 
-| Token | Size / line-height | Weight | Use |
-|---|---|---|---|
-| `display` | 44 / 1.05 | 600 | Marketing hero, page title |
-| `h1` | 28 / 1.2 | 600 | Screen heading |
-| `h2` | 18 / 1.3 | 600 | Card title, section |
-| `body` | 15 / 1.6 | 400 | Prose |
-| `ui` | 13.5 / 1.4 | 400 / 500 | Controls, table cells, nav |
-| `mono` | 13 / 1.55 | 400 | Paths, commands, metrics, output |
-| `EYEBROW` | 11, tracking `0.14em` | 500 | Table headers, labels |
-
-Negative tracking on headings: `-0.02em` at h1/h2, `-0.03em` at display.
-
-## Space, radius, elevation
-
-Spacing: `4` · `8` · `12` · `20` · `32` · `56` · `88`
-
-Radius: `4` chips · `8` buttons, nav, PR card · `12` banners, terminal, panels ·
-`14` cards · `999` pills
-
-| Elevation | Value | Use |
-|---|---|---|
-| flat | border only | Cards, panels — the default |
-| raised | `0 6px 20px rgba(0,0,0,0.35)` | Dropdown, popover |
-| overlay | `0 24px 60px rgba(0,0,0,0.55)` | Modal, command bar |
+## Elevation
 
 Cards do not lift on hover. This is an instrument, not a marketing page.
 
 ## Motion
-
-`120ms` micro · `180ms` standard · `260ms` entrance · `900ms` spinner (linear,
-infinite). Easing `cubic-bezier(.2,.8,.3,1)` everywhere except the spinner.
 
 **Data values never animate on load.** A coverage number that counts up reads as
 decoration and delays the answer.
 
 ## Focus
 
-2px outline at 2px offset on every interactive element — `#6930E8` on light,
-`#A17AFF` on dark. Never removed — this is a keyboard-heavy developer tool.
+Every interactive element shows its focus outline. Never removed — this is a keyboard-heavy
+developer tool.
 
 ## CLI output grammar
 
@@ -123,11 +53,11 @@ The canonical surface. This is a specification.
 
 | Glyph | Meaning | Colour | Exit |
 |---|---|---|---|
-| `✓` | pass | `#16C79A` | 0 |
-| `!` | referral, unmeasured, or dropped | `#F0B429` | 2 |
-| `✗` | fail | `#F2426E` | 1 |
-| `→` | context line | `#767980` | never a verdict |
-| `$` | a command the reader can run | `#A17AFF` | — |
+| `✓` | pass | `pass` | 0 |
+| `!` | referral, unmeasured, or dropped | `medium` | 4 for a referral |
+| `✗` | fail | `critical` | 1 |
+| `→` | context line | `faint` | never a verdict |
+| `$` | a command the reader can run | `primary` | — |
 
 `$` is specified and unbuilt: no status in `internal/ui` renders it.
 

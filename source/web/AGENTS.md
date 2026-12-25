@@ -5,7 +5,7 @@ lydite's front-end packages. `pnpm-workspace.yaml` names its members: `report` a
 
 - `report/` — `@lydite/report`, the Report app: React 19 + Vite + TypeScript. It mounts through
   `<Vipengele>` from `@vipengele/react` (wrapper `report/src/theme/LyditeRoot.tsx`), builds on
-  `@vipengele/react-ui`, and takes its dark-only tokens from `docs/design/tokens.md`
+  `@vipengele/react-ui`, and takes its dark-only tokens from the root `DESIGN.md`
   (`report/src/theme/tokens.ts`, `theme.ts`). Geist and JetBrains Mono are self-hosted through
   `@fontsource-variable/*`. It is private and never published; its build is `report/dist/`, which is not committed.
 - `packages/` — libraries the Report renders through, one directory per package, each with its own
