@@ -343,6 +343,19 @@ func TestALogResolvesAgainstTheDirectoryItWasDownloadedInto(t *testing.T) {
 	}
 }
 
+// A component may name itself with consecutive dots, and its log keeps them in
+// the filename. That is not a traversal, so the log must still be read.
+func TestALogNameWithConsecutiveDotsResolves(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "govulncheck-a..b.log"), []byte("no packages: boom\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := readLog(dir, ".lydite-reports/govulncheck-a..b.log")
+	if len(got) != 1 || got[0] != "no packages: boom" {
+		t.Fatalf("the log named with consecutive dots did not resolve: %v", got)
+	}
+}
+
 // A log path is lydite's own, but it arrives through a file a CI job
 // downloaded, so a traversal out of the directory must not be followed.
 func TestALogPathCannotEscapeTheReportDirectory(t *testing.T) {

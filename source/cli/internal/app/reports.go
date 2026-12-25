@@ -222,7 +222,7 @@ func readDocument(path string) (ui.Document, error) {
 func readLog(dir, rel string) []string {
 	rel = filepath.ToSlash(rel)
 	rel = strings.TrimPrefix(rel, runner.ReportDir+"/")
-	if strings.Contains(rel, "..") {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return nil
 	}
 	f, err := os.Open(filepath.Join(dir, filepath.FromSlash(rel))) // #nosec G304 -- rel is a path lydite itself wrote into the report directory, and a traversal out of it is refused above
