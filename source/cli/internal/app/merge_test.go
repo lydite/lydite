@@ -308,6 +308,62 @@ func TestMergeNamesMeasurementsItCannotRead(t *testing.T) {
 	}
 }
 
+// shardOfTree is one shard's component measured against tree, for a fold whose
+// shards may not agree about the tree they measured.
+func shardOfTree(t *testing.T, name, tree string, covered, total int) string {
+	t.Helper()
+	return shardDir(t,
+		[]ui.Row{
+			{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"},
+			ungatedFlaky(name),
+			{Status: contract.StatusPass, Label: "coverage(" + name + ")", Value: "measured"},
+		},
+		&contract.Measurements{Tree: tree, Components: map[string]contract.ComponentMeasurement{
+			name: {Entry: contract.Entry{LineCount: contract.LineCount{Covered: covered, Total: total}, Producer: "go"}},
+		}})
+}
+
+// When the shards wrote measurements that do not compose, the coverage(repo) and
+// floor rows must say why: the fold's refusal, or a document that would not
+// read. Saying the shards wrote no measurements.json is untrue for both, and
+// points the reader at --gate-coverage, which the shards already used.
+func TestMergeSaysWhyTheShardsComposedNothing(t *testing.T) {
+	t.Run("different trees", func(t *testing.T) {
+		root := mergeRepo(t)
+		write(t, root, ".lydite/config.yml", "coverage:\n  floor: 50\n")
+		out, _ := runMergeCmd(t, root, shardOfTree(t, "a", "tree", 1, 2), shardOfTree(t, "b", "bbbb", 3, 4))
+		for _, label := range []string{repoLabel("coverage"), "floor"} {
+			got := jsonRowByLabel(t, out, label)
+			if !strings.Contains(got.Value, "the measurements describe different trees") {
+				t.Errorf("%s = %+v, want the fold's refusal as its reason", label, got)
+			}
+			if strings.Contains(got.Value, "wrote no") {
+				t.Errorf("%s = %q, claims the shards wrote no measurements.json", label, got.Value)
+			}
+		}
+	})
+	t.Run("unreadable measurements", func(t *testing.T) {
+		root := mergeRepo(t)
+		write(t, root, ".lydite/config.yml", "coverage:\n  floor: 50\n")
+		shards := []string{shardOf(t, "a", 1, 2), shardOf(t, "b", 3, 4)}
+		for _, dir := range shards {
+			if err := os.WriteFile(filepath.Join(dir, measurementsName), []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, _ := runMergeCmd(t, root, shards[0], shards[1])
+		for _, label := range []string{repoLabel("coverage"), "floor"} {
+			got := jsonRowByLabel(t, out, label)
+			if !strings.Contains(got.Value, "could not be read") {
+				t.Errorf("%s = %+v, want the unreadable document as its reason", label, got)
+			}
+			if strings.Contains(got.Value, "wrote no") {
+				t.Errorf("%s = %q, claims the shards wrote no measurements.json", label, got.Value)
+			}
+		}
+	})
+}
+
 // A carried entry describes the base tree, and the component it belongs to ran
 // in no shard. Counted as measured it fails a floor no shard emitted a row for
 // — and floorSummaryRow suppresses the summary when anything is below, so the

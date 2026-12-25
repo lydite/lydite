@@ -207,6 +207,9 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 	}
 
 	folded := foldMeasured(rep, decl, inputs)
+	if !folded.measured && folded.why == "" && unreadableMeasurements(read.measured.Shards) {
+		folded.why = "the shards' " + measurementsName + " could not be read"
+	}
 	rep.SetRuleset(testShardsRuleset(inputs))
 	switch {
 	case folded.measured && folded.gated:
@@ -217,7 +220,7 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 		// verdict the run it folds refused to reach, against a baseline no
 		// shard was held to.
 		rep.Add(ungatedComposedRow(repoLabel("coverage"), folded.ms, folded.carried, everything))
-	case instrumented:
+	case instrumented && folded.why == "":
 		// The shards measured and wrote no measurements, which is what a run
 		// that was never asked to gate does. A figure over the repository is
 		// composed from counts rather than from rendered rows, so it cannot be
@@ -226,6 +229,10 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 		// measured.
 		rep.Add(unmeasuredRow(repoLabel("coverage"),
 			"the shards wrote no "+measurementsName+", so there are no counts to compose — each shard writes one when --gate-coverage reaches a baseline"))
+	case instrumented:
+		// The shards wrote measurements that did not compose, so the row names
+		// why: the fold's refusal, or a document that would not read.
+		rep.Add(unmeasuredRow(repoLabel("coverage"), folded.why+" — there are no counts to compose"))
 	}
 	// The figure over the repository, whether or not the shards gated: it is
 	// the two ledger scalars summed and it compares nothing, so a run that
@@ -247,8 +254,8 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 		// one where the floor is off, which is a gate that did not run reading
 		// as one that did.
 		rep.Add(unmeasuredRow("floor", fmt.Sprintf(
-			"the shards wrote no %s, so the %.1f%% floor was applied to no component",
-			measurementsName, cfg.Coverage.Floor)))
+			"%s, so the %.1f%% floor was applied to no component",
+			folded.notComposed(), cfg.Coverage.Floor)))
 	}
 	if folded.measured {
 		rep.Add(recordRow(decl, folded.doc))
@@ -359,6 +366,10 @@ type composition struct {
 	// run with --no-coverage — in which case there is no figure to compose and
 	// a row saying 0.0% would be a measurement of nothing.
 	measured bool
+	// why is what kept the shards' measurements from composing when they wrote
+	// some: the fold's refusal, or a document that would not read. Empty when no
+	// shard wrote a document, which notComposed says on its own.
+	why string
 	// gated says the shards compared what they measured against a baseline.
 	// Without that the figure is composed and shown, never gated: a run where
 	// HEAD is its own merge-base measures every component and holds none of
@@ -366,6 +377,27 @@ type composition struct {
 	// inference from an entry carrying a baseline, because a first adoption
 	// gates every component against nothing and is still a gated run.
 	gated bool
+}
+
+// notComposed says why no figure was composed from what the shards wrote: the
+// reason kept in why, or, when no shard wrote a document, that none did.
+func (c composition) notComposed() string {
+	if c.why != "" {
+		return c.why
+	}
+	return "the shards wrote no " + measurementsName
+}
+
+// unreadableMeasurements reports whether any shard's measurements file was there
+// and would not read, which is a different failure from one that was never
+// written.
+func unreadableMeasurements(shards []teststages.ShardMeasurements) bool {
+	for _, m := range shards {
+		if m.Err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // foldMeasured builds that composition, padding every declared component the
@@ -395,6 +427,7 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 	if err != nil {
 		rep.Add(ui.Row{Status: contract.StatusFail, Label: "record",
 			Value: "not folded", Detail: []string{err.Error()}})
+		out.why = "the shards' " + measurementsName + " were not folded: " + err.Error()
 		return out
 	}
 	for _, c := range decl.Components {
