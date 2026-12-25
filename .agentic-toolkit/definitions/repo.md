@@ -49,6 +49,10 @@ again, and that file arrives on its own when you read anything in that subtree.
 | [`design.md`](agentic/references/design.md) | `assets/` or `docs/design/` |
 | [`release-notes.md`](agentic/references/release-notes.md) | `docs/release-notes/`, or cutting a release |
 
+The threat model ([`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)), the architecture
+([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)) and the design values ([`DESIGN.md`](DESIGN.md)) sit above
+these references.
+
 The section names the prose still uses — Surface, Coverage, Components — are the rows of
 this table. A cross-reference reading "see Coverage" means `coverage.md`.
 
