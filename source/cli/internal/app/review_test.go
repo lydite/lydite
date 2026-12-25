@@ -2201,3 +2201,40 @@ func TestReviewWritesItsReportDocument(t *testing.T) {
 		t.Errorf("review.json rows = %+v, want the referral row stating the exemption", doc.Rows)
 	}
 }
+
+// A version condition fails on its versions or on its evidence, and the two
+// send a reader to different places: one is a package to read about, the other
+// a scan report nobody passed.
+func TestReviewSaysWhichHalfOfTheVersionConditionFailed(t *testing.T) {
+	const module, evidence = "golang.org/x/crypto", "the licence and SCA rows for every component must have run"
+	zero, zeroBase := reviewRepo(t,
+		map[string]string{
+			referral.FileName: bumpExemption("go.sum", "go.mod"),
+			"go.sum":          goSum(map[string]string{module: "v0.61.0"}),
+			"go.mod":          "module m\n\nrequire " + module + " v0.61.0\n",
+		},
+		map[string]string{
+			"go.sum": goSum(map[string]string{module: "v0.62.0"}),
+			"go.mod": "module m\n\nrequire " + module + " v0.62.0\n",
+		},
+	)
+	out, err := runReview(t, zero, zeroBase, "--reports", cleanScan(t))
+	if err == nil {
+		t.Fatalf("a minor inside 0.x must refer:\n%s", out)
+	}
+	if got := strings.Count(out, module+" v0.61.0 to v0.62.0 is a minor bump inside 0.x"); got != 1 {
+		t.Errorf("the bump both manifests carry must be named once, got %d:\n%s", got, out)
+	}
+	if strings.Contains(out, evidence) {
+		t.Errorf("the scan evidence was given and is not what failed:\n%s", out)
+	}
+
+	patch, patchBase := bumpRepo(t)
+	out, err = runReview(t, patch, patchBase)
+	if err == nil {
+		t.Fatalf("a condition with no evidence behind it must refer:\n%s", out)
+	}
+	if !strings.Contains(out, evidence) || strings.Contains(out, " to v1.10.2") {
+		t.Errorf("only the scan evidence is missing, got:\n%s", out)
+	}
+}

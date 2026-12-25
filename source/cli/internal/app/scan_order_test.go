@@ -138,6 +138,94 @@ func TestScanOrderIsDeclarationOrderThenRootScoped(t *testing.T) {
 	})
 }
 
+// A dependencies-only scan answers each component's advisory check and licence
+// gate, runs neither a check of the component's code nor a root-scoped
+// scanner, and says so in a row: the same repository fails a whole scan on
+// gosec and gitleaks.
+func TestADependenciesOnlyScanRunsNoCodeCheckAndSaysSo(t *testing.T) {
+	stdout, _, err := scanOrderRun(t, scanOrderRepo(t), "--no-color", "--dependencies-only")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	var want []string
+	for _, row := range scanOrderRows {
+		if !strings.Contains(row, " gosec(") && !strings.HasSuffix(row, " gitleaks") {
+			want = append(want, row)
+		}
+	}
+	want = append(want, "unmeasured scan")
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Equal(rows, want) {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A recording resolves every open finding of a gate it takes as having
+// answered, so a dependencies-only document names each gate it left out.
+func TestADependenciesOnlyScanNamesEveryGateItLeftOut(t *testing.T) {
+	stdout, _, err := scanOrderRun(t, scanOrderRepo(t), "--json", "--dependencies-only")
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	doc, err := ui.ReadDocument(strings.NewReader(stdout))
+	if err != nil {
+		t.Fatalf("reading the document: %v\n%s", err, stdout)
+	}
+	var got []string
+	for _, c := range doc.Crashed {
+		got = append(got, c.Gate+" "+scanOrderOrDash(c.Component))
+	}
+	want := []string{"gosec order-a", "licence order-a", "gosec order-b", "licence order-b", "semgrep -", "gitleaks -"}
+	if !slices.Equal(got, want) {
+		t.Errorf("crashed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A change to no dependency manifest has no version bump to give evidence for,
+// so a dependencies-only scan of it runs nothing and leaves no document that
+// could be read as evidence. One that touches a manifest is scanned.
+func TestADependenciesOnlyScanSkipsAChangeToNoManifest(t *testing.T) {
+	dir := scanOrderRepo(t)
+	commit := func() {
+		t.Helper()
+		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"}} {
+			if r := executil.RunQuiet(context.Background(), dir, "git", args...); !r.Ok() {
+				t.Fatalf("git %v: %v\n%s", args, r.Err, r.Stderr)
+			}
+		}
+	}
+	document := filepath.Join(dir, ".lydite-reports", "scan.json")
+	commit()
+	scanOrderWrite(t, dir, "a/extra.go", "package main\n")
+	commit()
+
+	stdout, _, err := scanOrderRun(t, dir, "--no-color", "--dependencies-only", "--diff-base", "HEAD~1")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Equal(rows, []string{"unmeasured scan"}) {
+		t.Errorf("rows = %q, want the one saying nothing ran", rows)
+	}
+	if _, err := os.Stat(document); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a scan that ran nothing left %s (%v)", document, err)
+	}
+	if _, _, err := scanOrderRun(t, dir, "--dependencies-only", "--diff-base", "no-such-commit"); err == nil {
+		t.Error("an unresolvable base was read as a change to nothing")
+	}
+
+	scanOrderWrite(t, dir, "b/go.mod", "module b\n\ngo 1.26.0\n")
+	commit()
+	stdout, _, err = scanOrderRun(t, dir, "--no-color", "--dependencies-only", "--diff-base", "HEAD~1")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Contains(rows, "pass govulncheck(order-b)") {
+		t.Errorf("rows = %q, want the change to go.mod scanned", rows)
+	}
+	if _, err := os.Stat(document); err != nil {
+		t.Errorf("the scan left no document: %v", err)
+	}
+}
+
 // scanOrderRepo builds the repository the order is pinned over, fresh on every
 // call: a run writes its logs and its document under the scan root, and a
 // second run over the same tree would scan them.

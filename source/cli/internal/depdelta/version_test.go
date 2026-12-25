@@ -90,3 +90,34 @@ func TestAChangeWithTwoPinsOnASideIsNotEligible(t *testing.T) {
 		t.Fatal("a change pinning two versions at HEAD is eligible")
 	}
 }
+
+// Each reason names what about the move a reader has to look at, and the reason
+// for a minor inside `0.x` says so: read as "not a patch or a minor" it would
+// contradict the version numbers beside it.
+func TestIneligibleNamesTheReason(t *testing.T) {
+	one := func(base, head string) Change {
+		return Change{Name: "p", Base: []string{base}, Head: []string{head}}
+	}
+	moved := one("1.2.3", "1.2.4")
+	moved.BaseProvenance, moved.HeadProvenance = "registry", "elsewhere"
+	repacked := one("1.2.3", "1.2.3")
+	repacked.BaseOrigin, repacked.HeadOrigin = "a", "b"
+	for _, c := range []struct {
+		change Change
+		want   string
+	}{
+		{one("1.2.3", "1.3.0"), ""},
+		{one("0.4.1", "0.4.2"), ""},
+		{one("v0.61.0", "v0.62.0"), "p v0.61.0 to v0.62.0 is a minor bump inside 0.x, where a minor may break"},
+		{one("0.0.1", "0.0.2"), "p 0.0.1 to 0.0.2 is a bump inside 0.0.x, where any release may break"},
+		{one("1.2.3", "2.0.0"), "p 1.2.3 to 2.0.0 is a major bump"},
+		{one("1.2.3", "main"), "p 1.2.3 to main is not a pair of comparable versions"},
+		{moved, "p 1.2.3 to 1.2.4 is fetched from a different place"},
+		{repacked, "p 1.2.3 names different content under the same version"},
+		{Change{Name: "p", Base: []string{"1.0.0"}, Head: []string{"1.0.0", "1.1.0"}}, "p is pinned at more than one version"},
+	} {
+		if got := c.change.Ineligible(); got != c.want {
+			t.Errorf("Ineligible(%v to %v) = %q, want %q", c.change.Base, c.change.Head, got, c.want)
+		}
+	}
+}

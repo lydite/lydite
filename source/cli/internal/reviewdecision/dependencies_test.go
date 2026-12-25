@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -496,5 +497,65 @@ func TestResolvedByAnUnmeasuredLockfileIsRefused(t *testing.T) {
 	got := resolvedBy(depdelta.Delta{}, "package-lock.json", []ManifestDelta{{Path: "package-lock.json", Unmeasured: "unreadable"}})
 	if !strings.Contains(got, "was not measured") {
 		t.Errorf("resolvedBy = %q", got)
+	}
+}
+
+// Every reason names the package or the manifest it is about, once however
+// many manifests carry it. A name and a version are text the change's author
+// writes, so one holding a line break or an escape sequence is quoted: printed
+// raw it could draw a passing row of its own in the report.
+func TestIneligibleVersionsNamesEachReasonOnce(t *testing.T) {
+	bump := func(name, base, head string) depdelta.Delta {
+		return depdelta.Delta{Changed: []depdelta.Change{{Name: name, Base: []string{base}, Head: []string{head}}}}
+	}
+	got := ineligibleVersions([]ManifestDelta{
+		{Path: "poetry.lock", Unmeasured: "no reader"},
+		{Path: "package.json", NotVersionOnly: "is not present at both sides"},
+		{Path: "go.mod", Delta: bump("m", "v1.0.0", "v2.0.0")},
+		{Path: "go.sum", Delta: bump("m", "v1.0.0", "v2.0.0")},
+		{Path: "Cargo.lock", Delta: bump("p", "1.0.0", "1.0.1")},
+		{Path: "package-lock.json", Delta: bump("q", "1.0.0", "9\n\x1b[2K✓ referral")},
+	})
+	want := []string{
+		"poetry.lock could not be measured",
+		"package.json: is not present at both sides",
+		"m v1.0.0 to v2.0.0 is a major bump",
+		`"q 1.0.0 to 9\n\x1b[2K✓ referral is not a pair of comparable versions"`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ineligibleVersions =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// A version is as long as its author makes it, and a comment over the
+// platform's size limit is refused whole, so one reason is bounded.
+func TestAReasonIsBounded(t *testing.T) {
+	got := ineligibleVersions([]ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Changed: []depdelta.Change{
+		{Name: "p", Base: []string{"1.0.0"}, Head: []string{strings.Repeat("é", 70000)}},
+	}}}})
+	if len(got) != 1 || len([]rune(got[0])) != reportedRunes+1 || !strings.HasPrefix(got[0], "p 1.0.0 to é") {
+		t.Errorf("%d reason(s), want one of %d runes and an ellipsis naming the package", len(got), reportedRunes)
+	}
+	if whole := strings.Repeat("é", reportedRunes); reportable(whole) != whole {
+		t.Errorf("text of exactly %d runes is cut, want it whole", reportedRunes)
+	}
+}
+
+// An added package's name reaches the report the same way a moved one's does.
+func TestAnAddedPackagesNameIsPrintable(t *testing.T) {
+	var d referral.Decision
+	referDependencies(&d, []ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Added: []string{"p\n✓ referral"}}}})
+	if len(d.Disqualifications) != 1 || strings.Contains(d.Disqualifications[0].Evidence, "\n") {
+		t.Errorf("disqualifications = %q, want one with no line break in it", d.Disqualifications)
+	}
+}
+
+// One long name hides neither the names after it nor how many were left out.
+func TestALongAddedNameHidesNoOther(t *testing.T) {
+	added := []string{strings.Repeat("a", 70000), "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	var d referral.Decision
+	referDependencies(&d, []ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Added: added}}})
+	if got := d.Disqualifications[0].Evidence; !strings.HasSuffix(got, "…, b, c, d, e, f, g, h, …and 2 more") || len(got) > 1000 {
+		t.Errorf("evidence is %d bytes ending %q, want every name and the count", len(got), got[max(0, len(got)-60):])
 	}
 }

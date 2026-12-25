@@ -47,6 +47,9 @@ const (
 	// variable: gosec's G101 matches the identifier, so a constant whose name
 	// says token is reported as a hardcoded credential whatever it holds.
 	InputSemgrepCI = "SemgrepAppToken"
+	// InputDependenciesOnly runs the advisory checks and the licence gate and
+	// nothing else.
+	InputDependenciesOnly = "DependenciesOnly"
 )
 
 // The names of the flow's stages, in the order they run.
@@ -77,18 +80,23 @@ type Params struct {
 	// SemgrepAppToken reports whether SEMGREP_APP_TOKEN is set. Read by the
 	// caller: no stage reads the process environment.
 	SemgrepAppToken bool
+	// DependenciesOnly runs the advisory checks and the licence gate and
+	// nothing else: no check of a component's own code, and neither
+	// root-scoped scanner.
+	DependenciesOnly bool
 }
 
 // Inputs are p as the flow is run with them.
 func (p Params) Inputs() flow.Inputs {
 	return flow.Inputs{
-		InputDir:         p.Dir,
-		InputDiffBase:    p.DiffBase,
-		InputBaseBranch:  p.BaseBranch,
-		InputToolchains:  p.Toolchains,
-		InputEnvironment: p.Environment,
-		InputDiagnostics: p.Diagnostics,
-		InputSemgrepCI:   p.SemgrepAppToken,
+		InputDir:              p.Dir,
+		InputDiffBase:         p.DiffBase,
+		InputBaseBranch:       p.BaseBranch,
+		InputToolchains:       p.Toolchains,
+		InputEnvironment:      p.Environment,
+		InputDiagnostics:      p.Diagnostics,
+		InputSemgrepCI:        p.SemgrepAppToken,
+		InputDependenciesOnly: p.DependenciesOnly,
 	}
 }
 
@@ -153,6 +161,7 @@ func New() (*flow.Flow, error) {
 		With("Plan", plan).
 		With("Changed", changed).
 		With("Environment", flow.FromInput(InputEnvironment)).
+		With("DependenciesOnly", flow.FromInput(InputDependenciesOnly)).
 		With("Diagnostics", flow.FromInput(InputDiagnostics)).
 		Stage(StageGateLicences, scanstages.GateLicences).
 		With("Dir", flow.FromInput(InputDir)).
@@ -162,6 +171,7 @@ func New() (*flow.Flow, error) {
 		With("Changed", changed).
 		Stage(StageSemgrep, scanstages.Semgrep).
 		When(flow.FromStage(StageLoadConfig, "SemgrepEnabled")).
+		Unless(flow.FromInput(InputDependenciesOnly)).
 		With("Dir", flow.FromInput(InputDir)).
 		With("BaseSHA", baseSHA).
 		With("SemgrepAppToken", flow.FromInput(InputSemgrepCI)).
@@ -170,6 +180,7 @@ func New() (*flow.Flow, error) {
 		With("Diagnostics", flow.FromInput(InputDiagnostics)).
 		Stage(StageSecrets, scanstages.Secrets).
 		When(flow.FromStage(StageLoadConfig, "SecretsEnabled")).
+		Unless(flow.FromInput(InputDependenciesOnly)).
 		With("Dir", flow.FromInput(InputDir)).
 		With("Changed", changed).
 		Build()

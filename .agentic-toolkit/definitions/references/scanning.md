@@ -204,6 +204,15 @@ right while Semgrep was its only reader; the anchor is a second one, and a
 token says nothing about where gosec's claims belong. A token-bearing consumer
 passing `--diff-base auto` therefore now needs `fetch-depth: 0`.
 
+**`--dependencies-only` runs the licence gate and the advisory checks alone** (`govulncheck`,
+`cargo-audit`), with neither root-scoped scanner. It exists for the evidence a `versions:`
+exemption reads: `lydite/actions` runs it in a job that restores no cache, because a cache is
+writable by the jobs running the change's own code, and gosec, which type-checks by compiling
+every dependency, is what needs one. It adds an `unmeasured` `scan` row naming the flag, and names
+every gate it left out in the document's `crashed`, so `lydite record` never reads their absent
+findings as resolved. Given `--diff-base`, it runs nothing and writes no document when the change
+touches no manifest `depdelta.Detect` recognises: there is no version bump to give evidence for.
+
 **`cargo fmt` gets no parser.** lydite is not a formatter and must never report a formatting diff
 as a finding (see [Linters](linters.md)). That its row still fails a Rust component contradicts
 that, and is a separate open question.

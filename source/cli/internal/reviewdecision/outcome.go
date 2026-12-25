@@ -60,7 +60,7 @@ const (
 	// Disqualification.
 	KindDisqualification Kind = "disqualification"
 	// KindReferral is the referral itself; its data is Decision and
-	// Exemptions.
+	// Exemptions and Ineligible.
 	KindReferral Kind = "referral"
 )
 
@@ -84,6 +84,10 @@ type Outcome struct {
 	// Exemptions is how many exemptions the base declares, which is what tells
 	// "nothing is declared" apart from "nothing declared matched".
 	Exemptions int
+	// Ineligible is every reason a version the change moves fails a
+	// `versions:` condition. Empty beside an unsatisfied exemption means the
+	// scan evidence is what the condition lacks.
+	Ineligible []string
 }
 
 // outcomes is the review as a reader meets it: each API-surface comparison,
@@ -130,7 +134,7 @@ func outcomes(base, declared string, surfaces []contract.SurfaceComparison, delt
 	if d.Referred || len(d.Disqualifications) > 0 {
 		referred = StatusRefer
 	}
-	return append(out, Outcome{Kind: KindReferral, Status: referred, Decision: d, Exemptions: exemptions})
+	return append(out, Outcome{Kind: KindReferral, Status: referred, Decision: d, Exemptions: exemptions, Ineligible: ineligibleVersions(deltas)})
 }
 
 // fold is the worst status any outcome reached. A failure outranks a referral

@@ -26,6 +26,9 @@ type RunChecksIn struct {
 	// which decides each claim's anchor. Empty for a scan with no diff base.
 	Changed     map[string][]int
 	Environment Environment
+	// DependenciesOnly runs each language's advisory check and none of the
+	// checks that read the component's own code.
+	DependenciesOnly bool
 	// Diagnostics is where the declared-environment warning is written, at
 	// the moment it arises — before that component's checks stream their own
 	// output, never returned for a caller to print later.
@@ -65,6 +68,10 @@ type RunChecksOut struct {
 // error is a plan entry naming a language no check here handles, which is
 // refused before any check runs.
 func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
+	checksFor := checksFor
+	if in.DependenciesOnly {
+		checksFor = advisoriesFor
+	}
 	for _, p := range in.Plan {
 		if p.Disposition != Scan {
 			continue
@@ -121,6 +128,25 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 		}, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no language checks", lang)
+	}
+}
+
+// advisoriesFor is the advisory check a language runs, and no check at all for
+// a language that has none. Every language with checks is named, as in
+// checksFor: a language with an advisory check this did not name would report
+// its dependencies as read with nothing having read them.
+func advisoriesFor(lang runner.Lang) (languageChecks, error) {
+	switch lang {
+	case runner.Go:
+		return golang.CheckAdvisories, nil
+	case runner.Rust:
+		return func(ctx context.Context, dir string, env executil.Env, _ string) []executil.Result {
+			return rust.CheckAdvisories(ctx, dir, env)
+		}, nil
+	case runner.TypeScript, runner.Shell:
+		return func(context.Context, string, executil.Env, string) []executil.Result { return nil }, nil
+	default:
+		return nil, fmt.Errorf("%q is planned for scanning and has no advisory check stated for it", lang)
 	}
 }
 

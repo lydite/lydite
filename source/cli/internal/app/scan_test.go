@@ -1383,7 +1383,7 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	}
 
 	rep := ui.NewReport("scan")
-	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, licences)); err != nil {
+	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, licences), false); err != nil {
 		t.Fatalf("recordComponents: %v", err)
 	}
 
@@ -1433,7 +1433,7 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 func TestADispositionTheReportHasNoRowsForIsRefused(t *testing.T) {
 	plan := []scanstages.Planned{{Component: component.Component{Name: "odd"}, Lang: runner.Go, Disposition: "sideways"}}
 	rep := ui.NewReport("scan")
-	err := recordComponents(rep, t.TempDir(), scanRan(t, plan, make([]scanstages.Checked, 1), make([]scanstages.LicenceVerdict, 1)))
+	err := recordComponents(rep, t.TempDir(), scanRan(t, plan, make([]scanstages.Checked, 1), make([]scanstages.LicenceVerdict, 1)), false)
 	if err == nil {
 		t.Fatal("a disposition with no rows was recorded as nothing")
 	}
@@ -1453,7 +1453,7 @@ func TestAComponentsReportNeedsEveryStageItReads(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			plan := []scanstages.Planned{{Component: component.Component{Name: "legacy"}, Disposition: scanstages.Unscanned}}
 			rep := ui.NewReport("scan")
-			err := recordComponents(rep, t.TempDir(), scanRan(t, plan, make([]scanstages.Checked, 1), make([]scanstages.LicenceVerdict, 1), stage))
+			err := recordComponents(rep, t.TempDir(), scanRan(t, plan, make([]scanstages.Checked, 1), make([]scanstages.LicenceVerdict, 1), stage), false)
 			if !errors.Is(err, flow.ErrUnavailable) {
 				t.Fatalf("err = %v, want the unavailable %s output named", err, stage)
 			}
