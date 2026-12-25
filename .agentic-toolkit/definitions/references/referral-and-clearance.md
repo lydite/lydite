@@ -269,8 +269,8 @@ Two halves have to hold together, and `internal/reviewdecision.Decide` computes 
 
 - **every version pair in every manifest the change touches moved by a patch or a minor**
   (`versionsPatchAndMinor` over the `ManifestDelta` values `measureDependencies` already built
-  for the added-dependency disqualifier, through `depdelta.Delta.PatchOrMinorEligible`). A
-  manifest that could not be measured fails it for the reason it also disqualifies, and a
+  for the added-dependency disqualifier, through `ineligibleVersions` over each
+  `depdelta.Change.Ineligible`). A manifest that could not be measured fails it for the reason it also disqualifies, and a
   `0.x` line is not boring the way a `1.x` one is — the classification lives in
   `internal/depdelta`;
 - **the licence gate and the advisory check ran and passed for every component**

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -288,7 +289,7 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyDeltaUnmeasured,
 				Path:     m.Path,
-				Evidence: m.Path + ": " + m.Unmeasured,
+				Evidence: printable(m.Path + ": " + m.Unmeasured),
 			})
 			continue
 		}
@@ -296,7 +297,7 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyAdded,
 				Path:     m.Path,
-				Evidence: fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", ")),
+				Evidence: printable(fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", "))),
 			})
 		}
 	}
@@ -321,6 +322,7 @@ func versionsPatchAndMinor(deltas []ManifestDelta) bool {
 func ineligibleVersions(deltas []ManifestDelta) []string {
 	var out []string
 	add := func(reason string) {
+		reason = printable(reason)
 		if reason != "" && !slices.Contains(out, reason) {
 			out = append(out, reason)
 		}
@@ -339,6 +341,17 @@ func ineligibleVersions(deltas []ManifestDelta) []string {
 		}
 	}
 	return out
+}
+
+// printable is text as a report may show it: unchanged, or quoted when a
+// character in it does not print. A package's name and version come out of a
+// manifest the change's author writes, and a line break or an escape sequence
+// in one would otherwise draw rows of its own beside the verdict.
+func printable(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return strconv.Quote(text)
+	}
+	return text
 }
 
 // usesOnly is the set of manifests whose change is a measured `uses:` bump

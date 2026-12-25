@@ -383,7 +383,7 @@ func referralDetail(d referral.Decision, declared int, ineligible []string) []st
 	// sending them after a second declaration that is not there.
 	case len(d.Unsatisfied) > 0:
 		if len(ineligible) > 0 {
-			detail = append(detail, "every dependency version must move by a patch, or by a minor outside 0.x:")
+			detail = append(detail, "every dependency version must move by a patch outside 0.0.x, or by a minor outside 0.x:")
 			detail = append(detail, capped(ineligible)...)
 		} else {
 			detail = append(detail, "the licence and SCA rows for every component must have run and passed in a scan document given to --reports")
