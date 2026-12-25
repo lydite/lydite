@@ -180,6 +180,52 @@ func TestADependenciesOnlyScanNamesEveryGateItLeftOut(t *testing.T) {
 	}
 }
 
+// A change to no dependency manifest has no version bump to give evidence for,
+// so a dependencies-only scan of it runs nothing and leaves no document that
+// could be read as evidence. One that touches a manifest is scanned.
+func TestADependenciesOnlyScanSkipsAChangeToNoManifest(t *testing.T) {
+	dir := scanOrderRepo(t)
+	commit := func() {
+		t.Helper()
+		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"}} {
+			if r := executil.RunQuiet(context.Background(), dir, "git", args...); !r.Ok() {
+				t.Fatalf("git %v: %v\n%s", args, r.Err, r.Stderr)
+			}
+		}
+	}
+	document := filepath.Join(dir, ".lydite-reports", "scan.json")
+	commit()
+	scanOrderWrite(t, dir, "a/extra.go", "package main\n")
+	commit()
+
+	stdout, _, err := scanOrderRun(t, dir, "--no-color", "--dependencies-only", "--diff-base", "HEAD~1")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Equal(rows, []string{"unmeasured scan"}) {
+		t.Errorf("rows = %q, want the one saying nothing ran", rows)
+	}
+	if _, err := os.Stat(document); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a scan that ran nothing left %s (%v)", document, err)
+	}
+	if _, _, err := scanOrderRun(t, dir, "--dependencies-only", "--diff-base", "no-such-commit"); err == nil {
+		t.Error("an unresolvable base was read as a change to nothing")
+	}
+
+	scanOrderWrite(t, dir, "b/go.mod", "module b\n\ngo 1.26.0\n")
+	commit()
+	stdout, _, err = scanOrderRun(t, dir, "--no-color", "--dependencies-only", "--diff-base", "HEAD~1")
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, stdout)
+	}
+	if rows, _ := scanOrderTextRows(t, stdout); !slices.Contains(rows, "pass govulncheck(order-b)") {
+		t.Errorf("rows = %q, want the change to go.mod scanned", rows)
+	}
+	if _, err := os.Stat(document); err != nil {
+		t.Errorf("the scan left no document: %v", err)
+	}
+}
+
 // scanOrderRepo builds the repository the order is pinned over, fresh on every
 // call: a run writes its logs and its document under the scan root, and a
 // second run over the same tree would scan them.

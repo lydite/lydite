@@ -310,7 +310,9 @@ whose whole value is that it has none of them.
 change's own code and can write both a cache and an artifact of any name. `--reports` is passed to
 `lydite review` when `scan.json` is actually there, so an `evidence` job that failed outright still
 lets `referral` publish a verdict, just without the licence and SCA evidence a `versions:`
-condition needs. This is latency on every pull request and one more artifact dependency to keep
+condition needs. A pull request that touches no dependency manifest has no such document either, so
+an entry carrying `versions:` never exempts it. This is latency on a pull request that moves a
+dependency and one more artifact dependency to keep
 correct, which ADR 0047 records as a cost asked about and approved.
 
 # Clearance: `/lydite clear`, `explain` and `exempt`

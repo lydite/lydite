@@ -157,3 +157,29 @@ func TestSemgrepBase(t *testing.T) {
 		})
 	}
 }
+
+// A workflow counts because its `uses:` pins are versions the referral
+// compares, and a base git cannot read is an error rather than no manifest.
+func TestChangesManifest(t *testing.T) {
+	for file, want := range map[string]bool{
+		"src/main.go":              false,
+		"docs/go.mod.md":           false,
+		"src/go.sum":               true,
+		".github/workflows/ci.yml": true,
+	} {
+		repo, base := gitRepoWithOneCommit(t)
+		write(t, repo, file, "x\n")
+		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "two"}} {
+			if r := executil.RunQuiet(context.Background(), repo, "git", args...); !r.Ok() {
+				t.Fatalf("git %v: %v\n%s", args, r.Err, r.Stderr)
+			}
+		}
+		if got, err := ChangesManifest(context.Background(), repo, base); err != nil || got != want {
+			t.Errorf("%s = (%v, %v), want %v", file, got, err, want)
+		}
+	}
+	repo, _ := gitRepoWithOneCommit(t)
+	if _, err := ChangesManifest(context.Background(), repo, strings.Repeat("d", 40)); err == nil {
+		t.Error("a base that is no commit was read as no manifest changed")
+	}
+}

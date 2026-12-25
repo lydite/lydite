@@ -34,7 +34,7 @@ func newScanCmd() *spec.Command {
 	dir := spec.StringFlag("dir", "root directory to scan", spec.Default("."))
 	diffBase := spec.StringFlag("diff-base", `only report findings introduced since this commit ("auto" resolves the merge-base with the base branch); empty scans everything`)
 	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
-	dependenciesOnly := spec.BoolFlag("dependencies-only", "run only the licence gate and the advisory checks, which read a component's dependencies and not its code")
+	dependenciesOnly := spec.BoolFlag("dependencies-only", "run only the licence gate and the advisory checks, which read a component's dependencies and not its code; with --diff-base, nothing runs and no report is written when the change touches no dependency manifest")
 	return &spec.Command{
 		Name:    "scan",
 		Summary: "Run code-quality and security checks for every declared component",
@@ -48,6 +48,23 @@ func newScanCmd() *spec.Command {
 			streamDiagnostics(asJSON)
 			rep := ui.NewReport("scan")
 			root, stderr := dir.Get(inv), inv.Env.Stderr
+
+			if dependenciesOnly.Get(inv) && diffBase.Get(inv) != "" {
+				unchanged, err := dependenciesUnchanged(ctx, root, diffBase.Get(inv), baseBranch.Get(inv))
+				if err != nil {
+					return err
+				}
+				if unchanged {
+					// Shown and not saved: a document would be read as the
+					// evidence of a scan, and none ran.
+					rep.Add(ui.Row{
+						Status: contract.StatusUnmeasured,
+						Label:  "scan",
+						Value:  "nothing ran — the change touches no dependency manifest, and --dependencies-only answers for nothing else",
+					})
+					return rep.Write(inv.Env.Stdout, asJSON, inv.Output.Color(spec.Stdout))
+				}
+			}
 
 			scan, err := scanflow.New()
 			if err != nil {
@@ -132,6 +149,20 @@ func newScanCmd() *spec.Command {
 			return report(inv.Env.Stdout, rep, root, scanned.results, scanned.findings, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
+}
+
+// dependenciesUnchanged reports whether the change since diffBase touches no
+// dependency manifest.
+func dependenciesUnchanged(ctx context.Context, root, diffBase, baseBranch string) (bool, error) {
+	base, err := scanstages.ResolveDiffBase(ctx, scanstages.ResolveDiffBaseIn{Dir: root, DiffBase: diffBase, BaseBranch: baseBranch})
+	if err != nil {
+		return false, err
+	}
+	changed, err := scanstages.ChangesManifest(ctx, root, base.SHA)
+	if err != nil {
+		return false, err
+	}
+	return !changed, nil
 }
 
 // gatesLeftOut is each gate of a component a dependencies-only scan does not
