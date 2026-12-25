@@ -21,8 +21,8 @@ func TestCheckAdvisoriesIsTheAdvisoryPartOfCheck(t *testing.T) {
 		var out []string
 		for _, r := range results {
 			out = append(out, r.Name)
-			if r.Ok() || (r.Name == GateGovulncheck && (!r.Crashed || r.Detail == "")) {
-				t.Errorf("%s = %+v, want a failure saying why nothing ran", r.Name, r)
+			if r.Ok() || (r.Name == GateGovulncheck && (!r.Crashed || r.Detail != r.Err.Error())) {
+				t.Errorf("%s = %+v, want the failed install as its detail", r.Name, r)
 			}
 		}
 		return out
