@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -289,7 +288,7 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyDeltaUnmeasured,
 				Path:     m.Path,
-				Evidence: printable(m.Path + ": " + m.Unmeasured),
+				Evidence: reportable(m.Path + ": " + m.Unmeasured),
 			})
 			continue
 		}
@@ -297,7 +296,7 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyAdded,
 				Path:     m.Path,
-				Evidence: printable(fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", "))),
+				Evidence: reportable(fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", "))),
 			})
 		}
 	}
@@ -321,9 +320,11 @@ func versionsPatchAndMinor(deltas []ManifestDelta) bool {
 // A move several manifests carry, go.mod and go.sum say, is one reason.
 func ineligibleVersions(deltas []ManifestDelta) []string {
 	var out []string
+	seen := map[string]bool{"": true}
 	add := func(reason string) {
-		reason = printable(reason)
-		if reason != "" && !slices.Contains(out, reason) {
+		reason = reportable(reason)
+		if !seen[reason] {
+			seen[reason] = true
 			out = append(out, reason)
 		}
 	}
@@ -343,13 +344,21 @@ func ineligibleVersions(deltas []ManifestDelta) []string {
 	return out
 }
 
-// printable is text as a report may show it: unchanged, or quoted when a
-// character in it does not print. A package's name and version come out of a
-// manifest the change's author writes, and a line break or an escape sequence
-// in one would otherwise draw rows of its own beside the verdict.
-func printable(text string) string {
+// reportedRunes bounds one piece of text a manifest supplied. A platform
+// refuses a comment over its size limit, and a refused comment tells a reader
+// nothing.
+const reportedRunes = 500
+
+// reportable is text as a report may show it: quoted when a character in it
+// does not print, and cut at reportedRunes. A package's name and version come
+// out of a manifest the change's author writes, and a line break or an escape
+// sequence in one would otherwise draw rows of its own beside the verdict.
+func reportable(text string) string {
 	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
-		return strconv.Quote(text)
+		text = strconv.Quote(text)
+	}
+	if runes := []rune(text); len(runes) > reportedRunes {
+		return string(runes[:reportedRunes]) + "…"
 	}
 	return text
 }

@@ -527,6 +527,17 @@ func TestIneligibleVersionsNamesEachReasonOnce(t *testing.T) {
 	}
 }
 
+// A version is as long as its author makes it, and a comment over the
+// platform's size limit is refused whole, so one reason is bounded.
+func TestAReasonIsBounded(t *testing.T) {
+	got := ineligibleVersions([]ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Changed: []depdelta.Change{
+		{Name: "p", Base: []string{"1.0.0"}, Head: []string{strings.Repeat("é", 70000)}},
+	}}}})
+	if len(got) != 1 || len([]rune(got[0])) != reportedRunes+1 || !strings.HasPrefix(got[0], "p 1.0.0 to é") {
+		t.Errorf("%d reason(s), want one of %d runes and an ellipsis naming the package", len(got), reportedRunes)
+	}
+}
+
 // An added package's name reaches the report the same way a moved one's does.
 func TestAnAddedPackagesNameIsPrintable(t *testing.T) {
 	var d referral.Decision
