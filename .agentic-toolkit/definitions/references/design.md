@@ -17,7 +17,8 @@ inside the tree, not across repositories:
   shipped depends on a font being installed. Editing it needs **Kohinoor Telugu Bold**, which
   ships with macOS and is absent everywhere else — a machine without it silently substitutes
   and the wordmark redraws wrong.
-- `docs/design/tokens.md` is the token set and the surface specifications.
+- `DESIGN.md`, in the repository root, is the authority for the design values. `docs/design/tokens.md`
+  holds the reasoning behind them, the CLI output grammar and the logo rules.
 - `docs/design/reference/` is **reference only** — the `.dc.html` prototypes. They use a
   custom runtime and inline styles, both artefacts of the authoring environment: do not
   port the runtime, and do not copy the styles into `source/web/`. The construction proofs that

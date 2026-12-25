@@ -13,7 +13,8 @@ decoration, and it is the one thing a redesign must not lose.
 |---|---|
 | `assets/*.svg` | **Production.** Use as-is. True vector, not traced, type outlined. |
 | `docs/design/source/lydite-brand.svg` | **Source.** Where the brand is authored. Live `<text>`; needs Kohinoor Telugu Bold. |
-| `docs/design/tokens.md` | **Production.** The token values, in one place. |
+| `DESIGN.md`, in the repository root | **Production.** The design values, in one place. |
+| `docs/design/tokens.md` | **Production.** The reasoning behind them, the CLI output grammar and the logo rules. |
 | `docs/design/reference/*.dc.html` | **Reference.** Prototypes, not code to copy. Runtime not vendored — see below. |
 
 
