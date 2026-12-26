@@ -109,6 +109,7 @@ command lydite review compare
   flag --write-surfaces shorthand="" type=string default="" hidden=false
 command lydite scan
   flag --base-branch shorthand="" type=string default="" hidden=false
+  flag --dependencies-only shorthand="" type=bool default="false" hidden=false
   flag --diff-base shorthand="" type=string default="" hidden=false
   flag --dir shorthand="" type=string default="." hidden=false
   flag --help shorthand="h" type=bool default="false" hidden=false

@@ -75,14 +75,7 @@ func Check(ctx context.Context, dir string, env executil.Env) []executil.Result 
 		runClippy(ctx, dir, env.Check),
 	}
 
-	if bin, err := ensure(ctx, env.Install, "cargo-audit", cargoAuditVersion); err != nil {
-		// Detail as well as Err: report() prints Detail under a failing row
-		// and nothing else, so a tool that would not install renders as a
-		// bare `✗ cargo-audit` with the cause nowhere in the report.
-		results = append(results, executil.Result{Name: GateAudit, Err: err, Detail: err.Error(), Crashed: true})
-	} else {
-		results = append(results, runAudit(ctx, dir, env.Check, bin))
-	}
+	results = append(results, CheckAdvisories(ctx, dir, env)...)
 
 	if bin, err := ensure(ctx, env.Install, "cargo-deny", cargoDenyVersion); err != nil {
 		results = append(results, executil.Result{Name: GateDeny, Err: err, Detail: err.Error(), Crashed: true})
@@ -91,6 +84,19 @@ func Check(ctx context.Context, dir string, env executil.Env) []executil.Result 
 	}
 
 	return results
+}
+
+// CheckAdvisories runs cargo-audit alone. It reads Cargo.lock and compiles
+// nothing of the component's.
+func CheckAdvisories(ctx context.Context, dir string, env executil.Env) []executil.Result {
+	bin, err := ensure(ctx, env.Install, "cargo-audit", cargoAuditVersion)
+	if err != nil {
+		// Detail as well as Err: report() prints Detail under a failing row
+		// and nothing else, so a tool that would not install renders as a
+		// bare `✗ cargo-audit` with the cause nowhere in the report.
+		return []executil.Result{{Name: GateAudit, Err: err, Detail: err.Error(), Crashed: true}}
+	}
+	return []executil.Result{runAudit(ctx, dir, env.Check, bin)}
 }
 
 // named returns r with Name overridden, so scan's report distinguishes each

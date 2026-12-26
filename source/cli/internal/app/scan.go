@@ -21,6 +21,7 @@ import (
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/scanlang"
+	"lydite/lydite/internal/secrets"
 	"lydite/lydite/internal/semgrep"
 	"lydite/lydite/internal/shell"
 	scanstages "lydite/lydite/internal/stages/scan"
@@ -33,10 +34,11 @@ func newScanCmd() *spec.Command {
 	dir := spec.StringFlag("dir", "root directory to scan", spec.Default("."))
 	diffBase := spec.StringFlag("diff-base", `only report findings introduced since this commit ("auto" resolves the merge-base with the base branch); empty scans everything`)
 	baseBranch := spec.StringFlag("base-branch", baseBranchUsage)
+	dependenciesOnly := spec.BoolFlag("dependencies-only", "run only the licence gate and the advisory checks, which read a component's dependencies and not its code; with --diff-base, nothing runs and no report is written when the change touches no dependency manifest")
 	return &spec.Command{
 		Name:    "scan",
 		Summary: "Run code-quality and security checks for every declared component",
-		Flags:   []spec.Flag{dir, diffBase, baseBranch},
+		Flags:   []spec.Flag{dir, diffBase, baseBranch, dependenciesOnly},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
 			// Both before the flow runs: the report's clock starts here, so the
 			// duration on the verdict line covers the scan and not just its
@@ -46,6 +48,23 @@ func newScanCmd() *spec.Command {
 			streamDiagnostics(asJSON)
 			rep := ui.NewReport("scan")
 			root, stderr := dir.Get(inv), inv.Env.Stderr
+
+			if dependenciesOnly.Get(inv) && diffBase.Get(inv) != "" {
+				changed, err := scanflow.ManifestsChanged(ctx, root, diffBase.Get(inv), baseBranch.Get(inv))
+				if err != nil {
+					return scanError(err)
+				}
+				if !changed.Changed {
+					// Shown and not saved: a document would be read as the
+					// evidence of a scan, and none ran.
+					rep.Add(ui.Row{
+						Status: contract.StatusUnmeasured,
+						Label:  "scan",
+						Value:  "nothing ran — the change touches no dependency manifest, and --dependencies-only answers for nothing else",
+					})
+					return rep.Write(inv.Env.Stdout, asJSON, inv.Output.Color(spec.Stdout))
+				}
+			}
 
 			scan, err := scanflow.New()
 			if err != nil {
@@ -61,7 +80,8 @@ func newScanCmd() *spec.Command {
 				// `semgrep ci` scopes itself to the diff when a token is set,
 				// which decides the base Semgrep is handed. Read here because
 				// no stage reads the process environment.
-				SemgrepAppToken: os.Getenv(semgrep.AppTokenEnv) != "",
+				SemgrepAppToken:  os.Getenv(semgrep.AppTokenEnv) != "",
+				DependenciesOnly: dependenciesOnly.Get(inv),
 			}.Inputs())
 			if err != nil {
 				return scanError(err)
@@ -73,7 +93,7 @@ func newScanCmd() *spec.Command {
 				return fmt.Errorf("scan interrupted: %w", ctx.Err())
 			}
 
-			if err := recordComponents(rep, root, r); err != nil {
+			if err := recordComponents(rep, root, r, dependenciesOnly.Get(inv)); err != nil {
 				return err
 			}
 			scanned, err := rootScanned(r)
@@ -110,12 +130,40 @@ func newScanCmd() *spec.Command {
 				})
 			}
 
+			// Absent rows for the checks this run left out would read as checks
+			// that ran and found nothing, and so would their absent findings to
+			// a recording, which resolves every open finding of a gate it takes
+			// as having answered.
+			if dependenciesOnly.Get(inv) {
+				rep.AddCrashed(contract.Crash{Gate: semgrep.Gate}, contract.Crash{Gate: secrets.Gate})
+				rep.Add(ui.Row{
+					Status: contract.StatusUnmeasured,
+					Label:  "scan",
+					Value:  "only the licence gate and the advisory checks ran — --dependencies-only",
+				})
+			}
+
 			// Root-scoped, so each crash names no component — the bucket
 			// their findings already sit in.
 			rep.AddCrashed(scanned.crashes...)
 			return report(inv.Env.Stdout, rep, root, scanned.results, scanned.findings, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
+}
+
+// gatesLeftOut is each gate of a component a dependencies-only scan does not
+// run, as a gate whose findings are not a complete answer: every one but the
+// advisory check and the licence gate.
+func gatesLeftOut(component string, lang runner.Lang) []contract.Crash {
+	var out []contract.Crash
+	for _, gate := range scannerGates(lang) {
+		switch gate {
+		case golang.GateGovulncheck, rust.GateAudit, licence.Gate:
+		default:
+			out = append(out, contract.Crash{Gate: gate, Component: component})
+		}
+	}
+	return out
 }
 
 // scanToolchains is the toolchain provisioning the scan flow is handed: the
@@ -159,7 +207,7 @@ func scanError(err error) error {
 // A scanned component's check results and licence verdict sit at the same
 // index as its plan entry, which is what keeps one component's verdict from
 // ever being rendered under another's name.
-func recordComponents(rep *ui.Report, root string, r *flow.Result) error {
+func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesOnly bool) error {
 	planned, err := flow.Output[scanstages.PlanComponentsOut](r, scanflow.StagePlanComponents)
 	if err != nil {
 		return err
@@ -205,6 +253,9 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result) error {
 		case scanstages.Scan:
 			ch := checked.Checks[i]
 			rep.AddCrashed(ch.Crashes...)
+			if dependenciesOnly {
+				rep.AddCrashed(gatesLeftOut(name, p.Lang)...)
+			}
 			record(rep, root, ch.Results, ch.Findings)
 			recordLicence(rep, name, p.Lang, gated.Licences[i])
 		default:

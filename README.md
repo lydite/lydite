@@ -52,7 +52,9 @@ lydite version
 lydite update                 # self-update to the latest release
 ```
 
-`lydite scan` exits non-zero if any check fails, printing one row per check.
+`lydite scan` exits non-zero if any check fails, printing one row per check. `--dependencies-only`
+runs the licence gate and the advisory checks and nothing else; with `--diff-base`, it runs nothing
+when the change touches no dependency manifest.
 
 `lydite test` runs each component's suite and measures its coverage from the instrumented variant
 that component's runner derives — no second test run, and no report to place beforehand.

@@ -3,10 +3,13 @@ package scanstages
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
 )
 
@@ -82,6 +85,31 @@ func ResolveDiffBase(ctx context.Context, in ResolveDiffBaseIn) (ResolveDiffBase
 		return ResolveDiffBaseOut{}, fmt.Errorf("--diff-base %q does not name a commit", diffBase)
 	}
 	return ResolveDiffBaseOut{SHA: resolved}, nil
+}
+
+// DetectManifestsIn names the scan root and the commit the change is measured
+// from.
+type DetectManifestsIn struct {
+	Dir     string
+	BaseSHA string
+}
+
+// DetectManifestsOut is whether the change touches a file the referral reads
+// dependency versions from, a workflow's `uses:` pins included.
+type DetectManifestsOut struct {
+	Changed bool
+}
+
+// DetectManifests looks for a dependency manifest among the paths the change
+// touches.
+func DetectManifests(ctx context.Context, in DetectManifestsIn) (DetectManifestsOut, error) {
+	paths, err := gitdiff.Changed(ctx, in.Dir, in.BaseSHA)
+	if err != nil {
+		return DetectManifestsOut{}, err
+	}
+	return DetectManifestsOut{Changed: slices.ContainsFunc(paths.All, func(p string) bool {
+		return depdelta.Detect(p) != depdelta.ManifestNone
+	})}, nil
 }
 
 // ReadChangedLinesIn names the scan root and the commit the change is

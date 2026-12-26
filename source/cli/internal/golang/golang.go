@@ -91,13 +91,17 @@ func Check(ctx context.Context, dir string, env executil.Env, toolchainKey strin
 		results = append(results, runGosec(ctx, dir, env.Check, bin))
 	}
 
-	if bin, err := ensure(ctx, env.Install, toolchainKey, "govulncheck", govulncheckVersion, govulncheckPkg); err != nil {
-		results = append(results, executil.Result{Name: GateGovulncheck, Err: err, Detail: err.Error(), Crashed: true})
-	} else {
-		results = append(results, runGovulncheck(ctx, dir, env.Check, bin))
-	}
+	return append(results, CheckAdvisories(ctx, dir, env, toolchainKey)...)
+}
 
-	return results
+// CheckAdvisories runs govulncheck alone, the one check here that answers for
+// a component's dependencies.
+func CheckAdvisories(ctx context.Context, dir string, env executil.Env, toolchainKey string) []executil.Result {
+	bin, err := ensure(ctx, env.Install, toolchainKey, "govulncheck", govulncheckVersion, govulncheckPkg)
+	if err != nil {
+		return []executil.Result{{Name: GateGovulncheck, Err: err, Detail: err.Error(), Crashed: true}}
+	}
+	return []executil.Result{runGovulncheck(ctx, dir, env.Check, bin)}
 }
 
 // ensure installs one of this package's scanners, keyed by the component's

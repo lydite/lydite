@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -287,15 +289,21 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyDeltaUnmeasured,
 				Path:     m.Path,
-				Evidence: m.Path + ": " + m.Unmeasured,
+				Evidence: reportable(m.Path + ": " + m.Unmeasured),
 			})
 			continue
 		}
 		if len(m.Delta.Added) > 0 {
+			// Each name on its own, so no name is long enough to hide the
+			// others or the count Capped ends with.
+			added := slices.Clone(Capped(m.Delta.Added))
+			for i, name := range added {
+				added[i] = reportable(name)
+			}
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyAdded,
 				Path:     m.Path,
-				Evidence: fmt.Sprintf("%s pins %s", m.Path, strings.Join(Capped(m.Delta.Added), ", ")),
+				Evidence: fmt.Sprintf("%s pins %s", reportable(m.Path), strings.Join(added, ", ")),
 			})
 		}
 	}
@@ -311,12 +319,55 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 // manifest at all has no pair to disqualify it and passes this half, leaving
 // the licence and SCA evidence to decide.
 func versionsPatchAndMinor(deltas []ManifestDelta) bool {
-	for _, m := range deltas {
-		if m.Unmeasured != "" || m.NotVersionOnly != "" || !m.Delta.PatchOrMinorEligible() {
-			return false
+	return len(ineligibleVersions(deltas)) == 0
+}
+
+// ineligibleVersions is every reason versionsPatchAndMinor is false, each
+// naming the package or the manifest it is about, and empty when it is true.
+// A move several manifests carry, go.mod and go.sum say, is one reason.
+func ineligibleVersions(deltas []ManifestDelta) []string {
+	var out []string
+	seen := map[string]bool{"": true}
+	add := func(reason string) {
+		reason = reportable(reason)
+		if !seen[reason] {
+			seen[reason] = true
+			out = append(out, reason)
 		}
 	}
-	return true
+	for _, m := range deltas {
+		if m.Unmeasured != "" {
+			add(m.Path + " could not be measured")
+			continue
+		}
+		if m.NotVersionOnly != "" {
+			add(m.Path + ": " + m.NotVersionOnly)
+			continue
+		}
+		for _, c := range m.Delta.Changed {
+			add(c.Ineligible())
+		}
+	}
+	return out
+}
+
+// reportedRunes bounds one piece of text a manifest supplied. A platform
+// refuses a comment over its size limit, and a refused comment tells a reader
+// nothing.
+const reportedRunes = 500
+
+// reportable is text as a report may show it: quoted when a character in it
+// does not print, and cut at reportedRunes. A package's name and version come
+// out of a manifest the change's author writes, and a line break or an escape
+// sequence in one would otherwise draw rows of its own beside the verdict.
+func reportable(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		text = strconv.Quote(text)
+	}
+	if runes := []rune(text); len(runes) > reportedRunes {
+		return string(runes[:reportedRunes]) + "…"
+	}
+	return text
 }
 
 // usesOnly is the set of manifests whose change is a measured `uses:` bump

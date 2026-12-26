@@ -269,8 +269,8 @@ Two halves have to hold together, and `internal/reviewdecision.Decide` computes 
 
 - **every version pair in every manifest the change touches moved by a patch or a minor**
   (`versionsPatchAndMinor` over the `ManifestDelta` values `measureDependencies` already built
-  for the added-dependency disqualifier, through `depdelta.Delta.PatchOrMinorEligible`). A
-  manifest that could not be measured fails it for the reason it also disqualifies, and a
+  for the added-dependency disqualifier, through `ineligibleVersions` over each
+  `depdelta.Change.Ineligible`). A manifest that could not be measured fails it for the reason it also disqualifies, and a
   `0.x` line is not boring the way a `1.x` one is — the classification lives in
   `internal/depdelta`;
 - **the licence gate and the advisory check ran and passed for every component**
@@ -291,6 +291,11 @@ the ones given, and a document that will not parse are all the same answer: the 
 ever supply evidence, so its absence is the absence of the exemption and the change is referred
 exactly as it was before the flag existed. Every local run is that case.
 
+**The referral row says which half failed.** When a version is not eligible it names each package
+and why (`golang.org/x/crypto v0.61.0 to v0.62.0 is a minor bump inside 0.x`), from
+`Outcome.Ineligible`; when every version is eligible it names the scan evidence. The evidence is not
+read once a version has failed, so the first message says nothing about the scan.
+
 `internal/referral` learns none of this. It takes a `referral.Evidence` — one boolean,
 `PatchAndMinor` — beside the change and the file, the same separation the API-break declaration
 has: `internal/app` measures, and the package is handed only the verdict. A caller that measured
@@ -299,13 +304,16 @@ inside the package would make an exemption's meaning depend on what that package
 the moment it ran, and would put git, report documents and component loading behind a function
 whose whole value is that it has none of them.
 
-**The `referral` job needs `scan` and reads its artifact.** `.github/workflows/lydite-pr.yml`'s
-`referral` job depends on `scan` and downloads its `lydite-reports-scan` artifact, passing
-`--reports` to `lydite review` when `scan.json` is actually there — `scan` skipping on a
-title-only edit, or failing outright, still lets `referral` publish a verdict, just without the
-licence and SCA evidence a `versions:` condition needs. This is added latency on every pull
-request (`referral` no longer answers as soon as `setup` does) and one more artifact dependency
-to keep correct, which ADR 0047 records as a cost asked about and approved before it was built.
+**The `referral` job needs `evidence` and reads its artifact.** `lydite/actions`' `lydite.yml` runs
+`lydite scan --dependencies-only` in an `evidence` job of its own, which restores no cache, and its
+`referral` job downloads that document by artifact ID, never by name: the jobs beside it run the
+change's own code and can write both a cache and an artifact of any name. `--reports` is passed to
+`lydite review` when `scan.json` is actually there, so an `evidence` job that failed outright still
+lets `referral` publish a verdict, just without the licence and SCA evidence a `versions:`
+condition needs. A pull request that touches no dependency manifest has no such document either, so
+an entry carrying `versions:` never exempts it. This is latency on a pull request that moves a
+dependency and one more artifact dependency to keep
+correct, which ADR 0047 records as a cost asked about and approved.
 
 # Clearance: `/lydite clear`, `explain` and `exempt`
 

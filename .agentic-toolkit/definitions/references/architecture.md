@@ -176,7 +176,8 @@ condition — safe here for a reason the clearance flow's `decide`/`fingerprint`
 the time either later condition is evaluated `load-config` has already either produced the output
 being read or its own `FailFlow` error has already stopped the run. The ordering subtlety applies
 to a condition reading a stage that itself runs conditionally; `load-config` never does, so there
-is no earlier condition to declare first.
+is no earlier condition to declare first. Both are also `Unless` the `DependenciesOnly` input, which
+is an input and so always available.
 
 **Three inputs are declared as interfaces in `scanstages` and adapted by the CLI**, so no stage
 below it imports `cli/spec` or reads the process environment: `Toolchains.Ensure` provisions each
