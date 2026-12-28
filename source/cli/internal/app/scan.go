@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"go.vipengele.org/cli/spec"
@@ -75,7 +76,7 @@ func newScanCmd() *spec.Command {
 				DiffBase:    diffBase.Get(inv),
 				BaseBranch:  baseBranch.Get(inv),
 				Toolchains:  scanToolchains{stderr},
-				Environment: scanEnvironment{},
+				Environment: scanEnvironment{stderr},
 				Diagnostics: stderr,
 				// `semgrep ci` scopes itself to the diff when a token is set,
 				// which decides the base Semgrep is handed. Read here because
@@ -178,8 +179,9 @@ func (t scanToolchains) Ensure(ctx context.Context, dir string, cfg config.Confi
 // `lydite test` composes it for the component's suite: a Rust component
 // declaring SQLX_OFFLINE or a Go one declaring CGO_ENABLED needs it to build at
 // all. No invocation directories, since scan runs lydite's own pinned tools by
-// absolute path.
-type scanEnvironment struct{}
+// absolute path. It names on the command's stderr what it keeps from a
+// component's setup.
+type scanEnvironment struct{ stderr io.Writer }
 
 func (scanEnvironment) Compose(tc *toolchain.Env, c component.Component) []string {
 	return childEnv(tc, c, runner.Invocation{})
@@ -189,7 +191,8 @@ func (scanEnvironment) Compose(tc *toolchain.Env, c component.Component) []strin
 // get beside the component's own: where a package manager keeps its state, and
 // how a download leaves the machine. The commands execute the change's own
 // code, so a variable is here only if it is no credential of lydite's or the
-// job's. A setup that needs another declares it in the component's env:.
+// job's. A proxy's URL can hold one, and Isolated drops it when it does. A
+// setup that needs another variable declares it in the component's env:.
 var setupAmbientVars = []string{
 	"HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "CI",
 	"CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOCACHE", "GOMODCACHE",
@@ -199,8 +202,30 @@ var setupAmbientVars = []string{
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
 }
 
-func (scanEnvironment) Isolated(check []string) []string {
-	return executil.IsolatedEnv(check, setupAmbientVars)
+// proxyURLVars are the setupAmbientVars whose value is a proxy's URL.
+var proxyURLVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"}
+
+// Isolated keeps an ambient proxy whose URL can hold a user and password from
+// the change's own code, and warns with its name alone. The commands then
+// connect directly, so a download that needs that proxy fails with its own
+// network error. A proxy the component declares is its own, and passes.
+func (e scanEnvironment) Isolated(check []string) []string {
+	env := executil.IsolatedEnv(check, setupAmbientVars)
+	var dropped []string
+	// IsolatedEnv puts check first, and what it adds from this process after.
+	ambient := slices.DeleteFunc(env[len(check):], func(kv string) bool {
+		name, value, _ := strings.Cut(kv, "=")
+		if !slices.Contains(proxyURLVars, name) || !strings.Contains(value, "@") {
+			return false
+		}
+		dropped = append(dropped, name)
+		return true
+	})
+	if len(dropped) > 0 {
+		_, _ = fmt.Fprintf(e.stderr, "warning: setup and teardown run without %s, whose URL can hold a credential; a download in them needs a proxy whose URL holds none\n",
+			strings.Join(dropped, ", "))
+	}
+	return env[:len(check)+len(ambient)]
 }
 
 func (scanEnvironment) Declared(c component.Component) (dirs, vars []string) {

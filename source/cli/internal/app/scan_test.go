@@ -1305,14 +1305,19 @@ func TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials(t
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", home)
 	t.Setenv("https_proxy", "http://proxy.invalid")
+	t.Setenv("http_proxy", "http://ambient:leaked-if-this-test-fails@proxy.invalid")
+	t.Setenv("HTTP_PROXY", "http://ambient:leaked-if-this-test-fails@proxy.invalid")
+	t.Setenv("HTTPS_PROXY", "http://ambient:leaked-if-this-test-fails@proxy.invalid")
+	t.Setenv("NO_PROXY", "user@host.invalid")
 	t.Setenv("SEMGREP_APP_TOKEN", "leaked-if-this-test-fails")
 	t.Setenv("GITHUB_TOKEN", "leaked-if-this-test-fails")
 
 	c := component.Component{
-		Name: "cli", Dir: ".", Runner: runner.GoTest, Env: map[string]string{"SQLX_OFFLINE": "true"},
-		SetupBeforeScan: true, Setup: []string{"env > setup.env"}, Teardown: []string{"env > teardown.env"},
+		Name: "cli", Dir: ".", Runner: runner.GoTest, Env: map[string]string{"SQLX_OFFLINE": "true", "HTTP_PROXY": "http://declared@proxy.invalid"},
+		SetupBeforeScan: true, Setup: []string{"true", "env > setup.env"}, Teardown: []string{"env > teardown.env"},
 	}
-	var environment scanEnvironment
+	var stderr bytes.Buffer
+	environment := scanEnvironment{&stderr}
 	if _, err := scanstages.RunChecks(context.Background(), scanstages.RunChecksIn{
 		Plan: []scanstages.Planned{{Component: c, Lang: runner.Go, Disposition: scanstages.Scan, Dir: dir,
 			Env: executil.Env{Check: environment.Compose(nil, c)}}},
@@ -1327,7 +1332,8 @@ func TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials(t
 			t.Fatalf("%s: %v, want env found on PATH and its output", name, err)
 		}
 		got := strings.Split(string(data), "\n")
-		for _, want := range []string{"SQLX_OFFLINE=true", "HOME=" + home, "PATH=" + bin, "https_proxy=http://proxy.invalid"} {
+		for _, want := range []string{"SQLX_OFFLINE=true", "HOME=" + home, "PATH=" + bin, "https_proxy=http://proxy.invalid",
+			"NO_PROXY=user@host.invalid", "HTTP_PROXY=http://declared@proxy.invalid"} {
 			if !slices.Contains(got, want) {
 				t.Errorf("%s = %q, want %s in it", name, got, want)
 			}
@@ -1335,6 +1341,27 @@ func TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials(t
 		if strings.Contains(string(data), "leaked-if-this-test-fails") {
 			t.Errorf("%s = %q, want no credential of the scan's", name, got)
 		}
+	}
+	// Once for the component, by name, and only what was dropped.
+	warning := stderr.String()
+	if strings.Count(warning, "\n") != 1 || !strings.Contains(warning, "without HTTPS_PROXY, http_proxy, whose") {
+		t.Errorf("stderr = %q, want one line naming HTTPS_PROXY and http_proxy", warning)
+	}
+	if strings.Contains(warning, "leaked-if-this-test-fails") {
+		t.Errorf("stderr = %q, want no value in it", warning)
+	}
+
+	// One dropped is named, and none is silence.
+	stderr.Reset()
+	t.Setenv("HTTPS_PROXY", "http://proxy.invalid")
+	environment.Isolated([]string{"HTTP_PROXY=declared"})
+	if !strings.Contains(stderr.String(), "without http_proxy, whose") {
+		t.Errorf("stderr = %q, want http_proxy named alone", stderr.String())
+	}
+	stderr.Reset()
+	t.Setenv("http_proxy", "http://proxy.invalid")
+	if environment.Isolated([]string{"HTTP_PROXY=declared"}); stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing where every proxy passes", stderr.String())
 	}
 }
 
