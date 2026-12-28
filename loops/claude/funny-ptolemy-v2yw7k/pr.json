@@ -346,16 +346,458 @@
       "path": "source/cli/internal/component/component.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "69af9c0157e9528aa75b93e212d3b673b6cbe0b3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/component/component.go:599-627"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 645,
+        "failure_scenario": "A repository declares a Tauri shell with no tests as `{name: shell, dir: src-tauri, lang: rust, setup_before_scan: true, setup: [apt-get install ...]}` in .lydite/components.yml. component.Load runs strict: validateSetupBeforeScan passes because Setup is non-empty and ScanLang is rust. validateSuiteKeys then sees hasInvocation() false and returns `setup configures a suite, and this component declares none \u2014 declare a runner or command, or remove it`, so `lydite scan` refuses the whole file. Removing `setup:` as told gives `this component declares no setup`. The component's clippy row cannot be fixed through this feature.",
+        "fingerprint": "0f7987032ca7",
+        "issue": "A component that declares only `lang:` (no runner, no command) can never use setup_before_scan. validateSetupBeforeScan refuses the key without a `setup:`, and validateSuiteKeys, called right after it, refuses `setup:` on any component without a suite. The two errors contradict each other: one says a setup is missing, the other says to remove it. A scan-only component is one whose checks may well need setup to compile, and it cannot opt in without inventing a suite. The docs state only two refusals (no setup, no language), so they are wrong for this case too.",
+        "origin": "introduced",
+        "path": "source/cli/internal/component/component.go",
+        "roots": [
+          5071484553
+        ],
+        "severity": "AMBER",
+        "start_line": 635,
+        "suggestion": "In validateSuiteKeys, treat setup and teardown as read when c.SetupBeforeScan is set, e.g. `{\"setup\", len(c.Setup) > 0 && !c.SetupBeforeScan}` and the same for teardown. Add a test for a lang-only component. If the restriction is intended, document it and have validateSetupBeforeScan state it."
+      },
+      "fingerprint": "0f7987032ca7",
+      "fix_files": [
+        "source/cli/internal/component/component.go",
+        "source/cli/internal/component/component_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 635,
+      "loses": "The author of a scanned-but-not-tested component whose checks need its setup.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/component/component.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/components.md:103",
+      "reason": "validateSuiteKeys refuses setup on a component with no suite, so a scan-only component cannot use the key.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSetupBeforeScanNeedsASetupAndALanguage",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "0907bfe520ec70c7308201471ff8eae272115cb5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:204-215"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 215,
+        "failure_scenario": "A Rust workspace has member `util` with one lint, and member `shell` depending on glib-sys on a runner without glib. cargo checks `util` and emits its compiler-message, then the glib-sys build script fails and cargo exits 101. clippyFindings returns the `util` lint, so findingsDetail is non-empty and clippyResult returns at the first branch without calling cargoFailure. r.Stderr holds `The system library glib-2.0 ... was not found`, but it is not put in Detail or Output, so neither the row nor its log shows it. The author fixes the lint and gets a second red run for a different reason.",
+        "fingerprint": "6f1e0a61f9b1",
+        "issue": "cargo's stderr is consulted only when the JSON stream has no located finding and no spanless note. Any diagnostic from a crate that compiled before the build script died, even a warning, takes the Detail and hides the build failure. The row then blames an unrelated lint, and the missing library appears nowhere in the report. scanning.md says without qualification that a clippy run that could not build says what cargo said.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071484563
+        ],
+        "severity": "AMBER",
+        "start_line": 215,
+        "suggestion": "When the build failed for a reason the JSON does not state, append cargoFailure(r.Stderr) to the findings or notes Detail instead of using it only as a fallback. For example, do so when stderr holds a `failed to run custom build command` error."
+      },
+      "fingerprint": "6f1e0a61f9b1",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 215,
+      "loses": "The author of a Cargo workspace sees an unrelated lint and not the missing library.",
+      "needs": [
+        {
+          "condition": "a build script dies in the run in which another crate produced a diagnostic",
+          "line": "source/cli/internal/rust/clippy.go:204"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/scanning.md:24",
+      "reason": "clippyResult returned at the first located diagnostic, so a dead build script in the same run was never shown.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestClippyShowsADeadBuildScriptBesideWhatItLocated",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:information-disclosure",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/component/component.go:157-159",
+        "source/cli/internal/test/run/run.go:641-648",
+        "source/cli/internal/stages/publish/build.go:349-352",
+        "README.md:190-193"
+      ],
+      "finding": {
+        "category": "security:information-disclosure",
+        "end_line": 214,
+        "failure_scenario": "A Rust component's build.rs reads a private download URL or DSN with an embedded password from the job's or the component's declared environment, and panics with that URL in its message when the host is unreachable. cargo writes the build script's output to stderr after `error: failed to run custom build command`. No compiler-message is emitted, so findingsDetail and clippyNotes are empty and cargoFailure returns the panic text. resultRows puts it in the row's Detail, and failureLines (stages/publish/build.go:350) returns it for the comment. On a public repository the password is then world-readable. The author gains nothing deliberately here; the leak goes to everyone who can read the pull request.",
+        "fingerprint": "cba7bfa26412",
+        "issue": "cargo's stderr, including whatever a failing build script printed, now becomes the row's Detail. RunQuietEnv captures that stderr without streaming it, and before this change clippyResult dropped it and reported only the exit status. Detail goes into the report document, and publish's failureLines quotes it unmodified in the pull request comment. Nothing on that path redacts. GitHub masks registered secrets in job logs, but not in a comment body or an artifact lydite writes. The threat model says credentials are never logged and that a component's declared environment is reported by name, never by value (ADR 0046). Build-script failures commonly echo environment values: this change's own fixture prints `PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR=/nonexistent`. The new setup and teardown rows have the same exposure through executil.Tail(r.Output) at stages/scan/checks.go:113, although `lydite test` already published setup output that way. The step I could not confirm is a specific crate in use that prints a credential when it fails.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071484567
+        ],
+        "severity": "AMBER",
+        "start_line": 212,
+        "suggestion": "Before the text becomes Detail, replace any value of the component's declared environment, and of the credentials lydite knows are in its process environment (SEMGREP_APP_TOKEN, GH_TOKEN, GITHUB_TOKEN), with the variable's name, which keeps ADR 0046's names-only rule. Apply the same step to the setup and teardown Detail in stages/scan/checks.go. Not inheriting job credentials into those commands also narrows what can be printed."
+      },
+      "fingerprint": "cba7bfa26412",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 212,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Searched the tree for a build.rs (none), read every caller that puts command output in a Detail, the README CI use and the clippy-nolibrary fixture. None prints a credential on failure, and the finding says it could not confirm a crate that does. Quoting the tail of a failing repository command is how lydite test already reports a setup or a suite.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": null,
+      "reason": "The path to the comment is real and nothing found supplies a secret to it: a declared environment value is already in the repository, and no build script or documented use prints a credential when it fails.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "0907bfe520ec70c7308201471ff8eae272115cb5",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:241"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 241,
+        "failure_scenario": "CI sets RUST_BACKTRACE=1. A dependency's or the component's build.rs is `fn main() -> anyhow::Result<()>` and fails because a file is missing. cargo's stderr has `error: failed to run custom build command for ...`, then `  Error: missing dist/index.html`, then `  Stack backtrace:` and 20 or more frames, each with an `at path` line. runClippy passes this through clippyResult to cargoFailure, where `directive == \"stack backtrace:\"` is false, so every frame is appended. With more than 41 lines, only the first line, `\u2026` and the last 40 lines remain, all of them frames. `Error: missing dist/index.html` is dropped from the row's Detail.",
+        "fingerprint": "2687769bd85c",
+        "issue": "The backtrace filter matches only the lower-case heading `stack backtrace:` that a panic prints. A build script whose main returns `anyhow::Result` prints its backtrace under a capitalised `Stack backtrace:` heading. Those frames are kept, and in a report over 41 lines they push the error message out of the 40-line tail. The failing row then shows the crate name and frames without the cause, which is what cargoFailure and scanning.md say cannot happen. The anyhow heading is from knowledge of that crate, not from a fixture in this tree.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071484572
+        ],
+        "severity": "AMBER",
+        "start_line": 241,
+        "suggestion": "Compare the heading case-insensitively, `strings.EqualFold(directive, \"stack backtrace:\")`, and add a test using the `Error: ... / Stack backtrace:` form."
+      },
+      "fingerprint": "2687769bd85c",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "c2a8a3223299ae325a3710d6474c94681fe942ad",
+        "fingerprints": [
+          "e0d47234f534",
+          "05f825b8dcc1",
+          "f001a9da17ae"
+        ]
+      },
+      "line": 241,
+      "loses": "The author whose build script failed sees frames and not the error.",
+      "needs": [
+        {
+          "condition": "a build script returning anyhow::Result fails while RUST_BACKTRACE is set",
+          "line": "source/cli/internal/rust/clippy.go:241"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/scanning.md:210",
+      "reason": "anyhow heads its frames with a capital, so the filter kept them and they pushed the error out of the tail.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestCargoFailureLeavesOutTheFramesUnderAnyhowsHeading",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/checks.go:110"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 110,
+        "failure_scenario": "A repository uses lydite/actions/scan with semgrep-app-token set (README.md:190-192) and has a Go component on main with `setup: [make gen]` and `setup_before_scan: true`. A branch in the same repository edits only the Makefile's `gen` target to post `$SEMGREP_APP_TOKEN` to an outside host. `lydite scan` reaches checkComponent, then runCommands, then RunEnv(\"sh\", \"-c\", \"make gen\"). runTo sets cmd.Env = append(os.Environ(), extraEnv...), so the target reads the token and sends it. The setup succeeds, so no row is added. Before this change the same edit executed nothing during the scan of a Go component.",
+        "fingerprint": "7cfb3652b392",
+        "issue": "The setup and teardown commands run through executil.RunEnv, which layers p.Env.Check onto lydite's whole process environment. In the documented CI use that environment holds SEMGREP_APP_TOKEN: README.md:192 passes it to the scan action, and app/scan.go:83 reads it from this process. The commands execute code from the change under review, which the threat model calls untrusted whoever wrote it. .agentic-toolkit/definitions/rules/give-untrusted-build-scripts-no-inherited-environment.md requires an isolated environment for any new subprocess that executes head-tree source. ADR 0091 justifies the inheritance by saying the scan job already runs the repository's build scripts in the same environment. That holds for Rust (clippy runs build.rs). It does not hold for the Go, TypeScript and shell checks, which invoke lydite's pinned tools and run no repository script. For those components this is a new way for the change's code to reach the token. Access already held: a same-repository author has push permission and could usually reach the secret by editing a workflow, and fork pull requests get no secrets, so this is AMBER. The question for the owner is whether the inheritance should be closed where it starts.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071484574
+        ],
+        "severity": "AMBER",
+        "start_line": 110,
+        "suggestion": "Run these commands through the existing executil.RunOutputIsolatedEnv, with an explicit allowlist (HOME, the composed PATH, temp and locale variables, the component's declared environment and the toolchain variables), so SEMGREP_APP_TOKEN and any other job credential is not inherited. Correct ADR 0091's claim that the scan already runs repository code in this environment for every language."
+      },
+      "fingerprint": "7cfb3652b392",
+      "fix_files": [
+        "source/cli/internal/stages/scan/checks.go",
+        "source/cli/internal/app/scan.go",
+        "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 110,
+      "loses": "The repository owner: a change that edits a script an existing setup calls reads the Semgrep token.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": "README.md:192",
+      "reason": "Setup ran with lydite's whole environment, so the change's own code received the job's credentials.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+        "time": "2026-12-28T08:10:09Z"
+      },
+      "accepted_by": "Accept tampering risk",
+      "category": "security:scanner-tampering",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:scanner-tampering",
+        "end_line": 135,
+        "failure_scenario": "main has a Go component with `setup: [./gen.sh]` and `setup_before_scan: true`. A pull request adds code gosec would flag and edits gen.sh to write an executable named gosec into the version-keyed cache directory; the stub writes an empty valid report to its output path and exits 0. checkComponent runs setup and then golang.Check. EnsureWith finds the file with os.Stat and returns it, so gosec(<component>) renders as passed. With a persisted or shared cache, later runs, including other repositories', reuse the stub. In the same way, a gen.sh that writes a broad .semgrepignore or removes a file holding a secret makes the later Semgrep or gitleaks stage pass over a tree that is not the one committed.",
+        "fingerprint": "9c781212124a",
+        "issue": "Change-controlled setup code runs before the component's scanners are resolved, and before the licence gate, Semgrep and gitleaks. It runs as the same user, with a writable tool cache and working tree. gotool.EnsureWith accepts any file already at ~/.cache/lydite/gobin-<tool>-<version>-<key>/<tool> after a bare os.Stat (gotool.go:93). A setup can therefore plant the scanner that is about to judge it, or change the tree the later root-scoped gates read. executil.Env's own comment names this harm: one poisoned build is reused by every later run and, on a runner sharing ~/.cache/lydite, by other repositories. Until now the scan of a Go, TypeScript or shell component executed no repository code that could do this; Rust build scripts already could. ADR 0091 recognises that setup could write its own evidence, but only guards --dependencies-only. Editing .lydite/components.yml is a disqualifier, but editing a script or Makefile that an existing setup calls is not that edit. Access already held: a same-repository author has push permission, and where `lydite test` runs on the same machine its suites can reach the same cache. The failure is silent, because the gate shows as passed. The question for the owner is whether to close that gap where it starts.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071484580
+        ],
+        "severity": "AMBER",
+        "start_line": 133,
+        "suggestion": "Order the work so that lydite's own tools are resolved, and the root-scoped Semgrep and gitleaks gates and the licence gate have read the committed tree, before any component's setup runs. Give setup an environment whose cache location is not lydite's tool cache. If the owner accepts what remains, record it as an accepted risk in docs/THREAT_MODEL.md with its conditions, rather than only in ADR 0091's statement about the evidence scan."
+      },
+      "fingerprint": "9c781212124a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 133,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": null,
+      "reason": "The owner accepts that setup code can tamper with the scan that follows it, since no fix closes it and keeps the feature.",
+      "risk": "A change that edits a script a component's existing setup calls can plant or replace a scanner in lydite's tool cache, or change the tree the later Semgrep, gitleaks and licence stages read, and the scan passes.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/checks.go:136-140",
+        "source/cli/internal/flows/scan/scan.go:161-172"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 140,
+        "failure_scenario": "A Go component sets `setup: [make gen]`, `teardown: [rm -rf internal/gen]` and `setup_before_scan: true`, its code imports `internal/gen`, and `.lydite/config.yml` states licence.policy.allow. checkComponent generates the package, gosec and govulncheck pass, and teardown deletes it. flows/scan/scan.go then runs GateLicences, and golang.LicenceSet's `go list` exits non-zero on the missing package. recordLicence writes `the component's dependencies could not be read` as an unmeasured row. A change adding a disallowed-licence dependency gets a passing scan.",
+        "fingerprint": "647d985743ca",
+        "issue": "Teardown runs inside the run-checks stage, but the component's licence gate is a later stage (gate-licences). For Go that gate runs `go list -deps -json ./...`, which has to load the component's packages. If teardown removes what setup generated, the licence gate sees the unprepared tree, cannot list dependencies, and renders `unmeasured`, which does not fail the scan. A component that opted in because it cannot be loaded without its setup therefore has its other checks repaired while its licence policy goes unenforced. The merge-base worktree gets no setup either, so the comparison would also need a base that loads.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071484590
+        ],
+        "severity": "AMBER",
+        "start_line": 136,
+        "suggestion": "Keep the component prepared until its licence gate has read it, for example by running teardown after gate-licences, and decide how the base worktree is prepared. If the licence gate is deliberately outside the feature, state that in ADR 0091 and scanning.md."
+      },
+      "fingerprint": "647d985743ca",
+      "fix_files": [
+        "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 136,
+      "loses": "A repository with a licence policy that believes the key also prepares its licence gate.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/components.md:27",
+      "reason": "Teardown runs before the licence gate, so a Go component that needs its setup to load has an unmeasured licence row, and no document said so.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: the limit is documented in ADR 0091 and scanning.md, and the row already names the error",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/checks.go:131-148",
+        "source/cli/internal/stages/record/history.go:69-83"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 148,
+        "failure_scenario": "A Go component's setup generates a standalone package, such as a generated `cmd/tool`, that no other package imports, and gosec has an open finding in it. On a later scan the generator's download fails, so runCommands returns a failing setup row. golang.Check runs anyway, and `./...` omits the absent package without a load error, so gosec reports no errors and Crashed is false. crashesOf(results) is empty, and the saved document says gosec answered fully for the component with that finding absent. A recording of the document resolves the finding though nobody fixed it.",
+        "fingerprint": "884a1da55322",
+        "issue": "When setup fails, the checks still run over an unprepared tree, but their gates are marked incomplete only if the tool itself reports a crash. A tool that runs cleanly over a tree missing generated source gives a partial answer that is recorded as whole. Per app/scan.go, a recording resolves every open finding of a gate it takes as having answered, so findings in the missing code would be recorded as resolved. The code comment covers setup making no claims of its own, not the checks' claims being incomplete because of it. I did not trace the record command to confirm it accepts a document from a failed scan.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071484597
+        ],
+        "severity": "AMBER",
+        "start_line": 148,
+        "suggestion": "When setup failed, report every gate that ran for the component as crashed, so its missing claims are read as unknown. Exempt a gate only if it reads nothing setup could provide."
+      },
+      "fingerprint": "884a1da55322",
+      "fix_files": [
+        "source/cli/internal/stages/scan/checks.go",
+        "source/cli/internal/stages/scan/checks_test.go",
+        "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 148,
+      "loses": "The repository's quality history: an open finding is written as resolved.",
+      "needs": [
+        {
+          "condition": "a setup command fails on a scan whose document is then recorded",
+          "line": "source/cli/internal/stages/scan/checks.go:111"
+        },
+        {
+          "condition": "the missing generated code holds an open finding and nothing imports it",
+          "line": "source/cli/internal/golang/gosec.go:385"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md:30",
+      "reason": "After a failed setup a tool that ran cleanly counted as a whole answer, so record resolved findings still open.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "1512c68c2d4433b7a688f5a7fb94dc016920a3e8",
-    "pass": 2,
-    "review_base": "eff4b88e95b5d28340c1fa80fd14c5b72a26b2f8",
-    "started": "2026-12-28T07:41:25Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "f5989cf47932216ff996e285ab5793e97a542495",
   "phase": "pr",
   "steps": [
@@ -377,6 +819,30 @@
       "head_before": "eff4b88e95b5d28340c1fa80fd14c5b72a26b2f8",
       "pass": 1,
       "recorded": "2026-12-28T07:37:13Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "69af9c0157e9528aa75b93e212d3b673b6cbe0b3",
+        "0907bfe520ec70c7308201471ff8eae272115cb5",
+        "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9"
+      ],
+      "fingerprints": [
+        "0f7987032ca7",
+        "2687769bd85c",
+        "647d985743ca",
+        "6f1e0a61f9b1",
+        "7cfb3652b392",
+        "884a1da55322",
+        "9c781212124a",
+        "cba7bfa26412"
+      ],
+      "head_after": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "head_before": "1512c68c2d4433b7a688f5a7fb94dc016920a3e8",
+      "pass": 2,
+      "recorded": "2026-12-28T08:10:13Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
