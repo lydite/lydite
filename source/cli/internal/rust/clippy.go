@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/contract"
@@ -156,9 +157,11 @@ func excerpt(rendered string) []string {
 // with the human stream it replaces. `-D warnings` after the `--` is what makes
 // a lint fail the run, so this argv's exit status is the row's verdict.
 // --all-targets compiles the crate as its own test harness, which is where the
-// double emission clippyFindings collapses comes from.
+// double emission clippyFindings collapses comes from. Colour is off because
+// cargoFailure reads stderr: CARGO_TERM_COLOR=always opens cargo's error line
+// with an escape sequence, and no line then starts with "error".
 func clippyArgv() []string {
-	return []string{"clippy", "--all-targets", "--message-format", "json", "--", "-D", "warnings"}
+	return []string{"clippy", "--all-targets", "--message-format", "json", "--color", "never", "--", "-D", "warnings"}
 }
 
 // runClippy runs clippy once, as data.
@@ -219,23 +222,45 @@ func clippyResult(dir string, r executil.Result) executil.Result {
 //
 // A build script that dies, for a system library that is not installed or a file
 // it expects, is reported nowhere in the JSON stream. The report starts at
-// cargo's first error, past the progress lines, and leaves out a build script's
-// directives to cargo: there can be dozens, and Tail would keep them in place of
-// the crate's name.
+// cargo's first error, past the progress lines. Of a build script's directives
+// to cargo, only the text of its warnings and errors is kept: the rest can run
+// to dozens. A backtrace is left out, so its frames cannot push the panic message
+// out. The first line names the crate, so it is kept ahead of the tail of a long
+// report.
 func cargoFailure(stderr string) string {
 	var lines []string
+	frames := false
 	for line := range strings.Lines(stderr) {
 		line = strings.TrimRight(line, "\r\n")
 		if len(lines) == 0 && !strings.HasPrefix(line, "error") {
 			continue
 		}
-		if strings.HasPrefix(strings.TrimSpace(line), "cargo:") {
+		directive := strings.TrimSpace(line)
+		// cargo indents what a build script printed, so its own next line ends
+		// the frames.
+		frames = directive == "stack backtrace:" || frames && strings.HasPrefix(line, " ")
+		if frames {
 			continue
+		}
+		if strings.HasPrefix(directive, "cargo:") {
+			key, message, _ := strings.Cut(directive, "=")
+			if !slices.Contains(buildScriptMessages, key) || message == "" {
+				continue
+			}
+			line = message
 		}
 		lines = append(lines, line)
 	}
-	return strings.Join(executil.Tail(strings.Join(lines, "\n")), "\n")
+	lines = strings.Split(strings.TrimRight(strings.Join(lines, "\n"), "\n"), "\n")
+	if len(lines) > executil.TailLines+1 {
+		lines = append([]string{lines[0], "…"}, executil.Tail(strings.Join(lines[1:], "\n"))...)
+	}
+	return strings.Join(lines, "\n")
 }
+
+// buildScriptMessages are the directives whose value a build script writes for
+// a person: the cc crate states a missing C header in one and nowhere else.
+var buildScriptMessages = []string{"cargo:warning", "cargo::warning", "cargo::error"}
 
 // clippyOnlyLinted reports whether a failing run failed on lints alone.
 //

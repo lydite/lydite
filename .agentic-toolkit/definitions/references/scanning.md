@@ -203,8 +203,10 @@ tell the two apart.
 
 **A clippy run that could not build says what cargo said.** A build script that dies, for a system
 library that is not installed, puts no diagnostic in the JSON stream; the cause is on cargo's stderr
-alone. `cargoFailure` quotes it from cargo's first error, without the build script's `cargo:`
-directives, as the failing row's `Detail`.
+alone, which the argv keeps uncoloured so that it can be read. `cargoFailure` quotes it from cargo's
+first error as the failing row's `Detail`. Of the build script's `cargo:` directives it keeps only the
+text of `cargo:warning=`, `cargo::warning=` and `cargo::error=`. It leaves out
+a backtrace's frames, and of a long report it keeps the first line, an elision line and the tail.
 
 **A scan anchors what it found, against the lines the change touched.**
 `coverage.ChangedLines` is asked once and `record` anchors each check's claims —
