@@ -303,3 +303,21 @@ func TestAComponentWithItsOwnSetupBeforeTheScanIsNotADuplicate(t *testing.T) {
 		t.Fatalf("plan = %v, want %v", dispositions(got), want)
 	}
 }
+
+// No setup runs under DependenciesOnly, so two components over one directory
+// differing only in it would have every advisory reported twice.
+func TestASetupDoesNotTellComponentsApartUnderDependenciesOnly(t *testing.T) {
+	out, err := PlanComponents(context.Background(), PlanComponentsIn{
+		Dir: "/repo", Config: config.Default(), Environment: testEnvironment{}, DependenciesOnly: true,
+		File: component.File{Components: []component.Component{
+			{Name: "plain", Dir: "cli", Runner: runner.GoTest},
+			{Name: "prepared", Dir: "cli", Runner: runner.GoTest, Setup: []string{"make gen"}, SetupBeforeScan: true},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("PlanComponents: %v", err)
+	}
+	if want := []string{"plain:scan", "prepared:duplicate"}; !slices.Equal(dispositions(out.Plan), want) {
+		t.Fatalf("plan = %v, want %v", dispositions(out.Plan), want)
+	}
+}

@@ -70,6 +70,8 @@ type PlanComponentsIn struct {
 	Config      config.Config
 	Envs        toolchain.Envs
 	Environment Environment
+	// DependenciesOnly is the scan that runs no component's setup.
+	DependenciesOnly bool
 }
 
 // PlanComponentsOut is one entry per declared component, in declaration order.
@@ -100,7 +102,9 @@ type PlanComponentsOut struct {
 // declaring the CGO_ENABLED or SQLX_OFFLINE its language needs would fail on a
 // build its declaration exists to make work — under the other component's
 // name. A setup run before the scan is part of that key for the same reason: it
-// decides what the checks find when they compile.
+// decides what the checks find when they compile. Under DependenciesOnly no
+// setup runs, so none is part of it, and keying on one would report each
+// advisory twice.
 func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, error) {
 	plan := make([]Planned, 0, len(in.File.Components))
 	scanned := map[string]string{}
@@ -128,7 +132,7 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 			Install: tc.Environ(),
 		}
 		key := string(lang) + "\x00" + filepath.Clean(dir) + "\x00" + strings.Join(env.Check, "\x00")
-		if c.SetupBeforeScan {
+		if c.SetupBeforeScan && !in.DependenciesOnly {
 			key += "\x00setup\x00" + strings.Join(c.Setup, "\x00")
 		}
 		if by, done := scanned[key]; done {

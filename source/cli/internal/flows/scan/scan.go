@@ -157,6 +157,7 @@ func New() (*flow.Flow, error) {
 		With("Config", cfg).
 		With("Envs", flow.FromStage(StageProvisionToolchains, "Envs")).
 		With("Environment", flow.FromInput(InputEnvironment)).
+		With("DependenciesOnly", flow.FromInput(InputDependenciesOnly)).
 		Stage(StageRunChecks, scanstages.RunChecks).
 		With("Plan", plan).
 		With("Changed", changed).
