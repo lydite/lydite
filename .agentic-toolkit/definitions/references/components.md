@@ -488,9 +488,10 @@ row still comes from the command, not the language.
 
 A component declaring `lang:` and neither `runner:` nor `command:` declares no invocation at all —
 `component.declaresNoSuite` — and is scanned, not tested. `validateSuiteKeys` refuses every key that
-configures a suite on it (`args`, `watch`, `occupies`, `depends_on`, `compose`, `setup`, `teardown`,
-`mutation`, `api_surface`): each is a declaration nothing would read. `env` stays allowed, because it
-reaches the scan's checks.
+configures a suite on it (`args`, `watch`, `occupies`, `depends_on`, `compose`, `mutation`,
+`api_surface`), and `setup` and `teardown` unless it sets `setup_before_scan: true`: each is a
+declaration nothing would read. With that key the scan runs both lists. `env` stays allowed, because
+it reaches the scan's checks.
 
 | Gate | For a `lang:`-only component |
 |---|---|
