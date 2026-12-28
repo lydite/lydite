@@ -14,6 +14,10 @@ answers a `/lydite clear` comment through gt's reusable clearance. Both are rend
 gated suites and the standing comment are one run of that reusable workflow, and this
 repository is a plain consumer of it (ADR 0051).
 
+`gt-lydite-fork-publish.yml` posts `lydite/referral` for a pull request from a fork, whose own run
+cannot write. gt does not render it, so it is edited by hand. A fork's pull request always waits for a
+`/lydite clear`, even when an exemption covers it.
+
 `ci-test.yml` keeps the plain `go build` and `go test -race`, which is what `ci-gate` blocks a
 merge on.
 
