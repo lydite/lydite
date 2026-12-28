@@ -111,10 +111,12 @@ type Result struct {
 	// OutputHeldOpen reports that the command exited zero while something it
 	// started still held its stdout or stderr open, so the output copy was
 	// abandoned after the wait delay rather than read to its end. Only
-	// RunOutputBounded sets it. It is not a failure: Err stays nil, since the
-	// exit status is the command's answer, and Output may be missing whatever
-	// that descendant wrote after the cut. A command that exited non-zero or
-	// was killed reports that status alone, as os/exec does.
+	// RunOutputBounded, RunOutputIsolatedEnv and RunForegroundIsolatedEnv set
+	// it, and only the last leaves that descendant running. It is not a
+	// failure: Err stays nil, since the exit status is the command's answer,
+	// and Output may be missing whatever that descendant wrote after the cut. A
+	// command that exited non-zero or was killed reports that status alone, as
+	// os/exec does.
 	OutputHeldOpen bool
 }
 
@@ -226,6 +228,11 @@ func RunOutputIsolatedEnv(ctx context.Context, dir string, env []string, out io.
 // process's own group: sudo asking for a password on a developer's terminal is
 // stopped by the kernel in any other, and the scan then waits on it forever.
 // An interrupt typed there reaches the command and everything it started.
+//
+// A process the command leaves in the background is left running, since a
+// setup may start a server for the checks to use. One still holding the
+// command's output is waited on for groupWaitDelay and answered as
+// OutputHeldOpen. Its pipe is closed by then, so its next write there fails.
 func RunForegroundIsolatedEnv(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) Result {
 	return runTo(ctx, dir, env, out, out, 0, false, true, name, args...)
 }
@@ -401,15 +408,17 @@ func run(ctx context.Context, dir string, extraEnv []string, name string, args .
 	return runTo(ctx, dir, extraEnv, streamTarget, os.Stderr, 0, false, false, name, args...)
 }
 
-// groupWaitDelay is how long Wait keeps reading a grouped command's output
-// after the command exits or its context is done, before it closes the pipes
-// and returns without whatever still holds them.
+// groupWaitDelay is how long Wait keeps reading the output of a grouped or an
+// isolated command after the command exits or its context is done, before it
+// closes the pipes and returns without whatever still holds them.
 var groupWaitDelay = 5 * time.Second
 
 // runTo runs the command, and with grouped set runs it in a process group of
 // its own that a done context kills whole — see RunOutputBounded. With
 // isolated set, extraEnv is the child's whole environment rather than entries
-// layered onto this process's own.
+// layered onto this process's own, and the wait for its output is bounded
+// whether or not it is grouped. A command that is neither is waited on until
+// everything holding its output has let go.
 func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io.Writer, maxMemory int64, grouped, isolated bool, name string, args ...string) Result {
 	cmd := exec.CommandContext(ctx, resolve(dir, name, extraEnv), args...) // #nosec G204 -- nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- name/args are static, hardcoded tool invocations, or a command from the scanned repository's own declaration; never shell-interpreted
 	cmd.Dir = dir
@@ -432,6 +441,9 @@ func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io
 	}
 	cmd.Stdout = io.MultiWriter(out, captured)
 	cmd.Stderr = io.MultiWriter(errOut, captured)
+	if isolated {
+		cmd.WaitDelay = groupWaitDelay
+	}
 	if grouped {
 		ownGroup(cmd)
 	}
@@ -450,11 +462,15 @@ func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io
 	res.Err = cmd.Wait()
 	// os/exec answers ErrWaitDelay only when the command itself exited zero
 	// and nothing else went wrong, so the exit status is the result and the
-	// held pipe is recorded beside it. Whatever held the pipe is killed with
-	// the group: the leader has exited, and nothing else would stop it.
-	if grouped && errors.Is(res.Err, exec.ErrWaitDelay) {
+	// held pipe is recorded beside it. Whatever held a grouped command's pipe
+	// is killed with the group: the leader has exited, and nothing else would
+	// stop it. An ungrouped command leads no group, and what it left running is
+	// its own to stop.
+	if errors.Is(res.Err, exec.ErrWaitDelay) {
 		res.OutputHeldOpen = true
-		_ = killGroup(cmd.Process.Pid)
+		if grouped {
+			_ = killGroup(cmd.Process.Pid)
+		}
 		if cmd.ProcessState != nil && cmd.ProcessState.Success() {
 			res.Err = nil
 		}

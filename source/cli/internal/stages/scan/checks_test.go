@@ -532,6 +532,22 @@ func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) 
 	}
 }
 
+// A process setup leaves running is there until teardown stops it, and the
+// stream says its output has to be redirected. This waits out executil's wait
+// delay.
+func TestASetupThatLeavesAProcessHoldingItsOutputIsNamedAndTheProcessLives(t *testing.T) {
+	got, _, stream := scanWithSetup(t, component.Component{
+		Name: "web", Dir: "web", SetupBeforeScan: true,
+		Setup: []string{"sleep 30 & echo $! > pid"}, Teardown: []string{`kill "$(cat pid)"`},
+	}, t.TempDir(), false)
+	if len(got.Results) != 1 || got.Results[0].Name != "check(web)" || len(got.Crashes) != 0 {
+		t.Errorf("results = %+v, crashes = %+v, want the check alone: setup succeeded and teardown found the process to stop", got.Results, got.Crashes)
+	}
+	if n := strings.Count(stream, "web: a setup command left a process holding its output"); n != 1 {
+		t.Errorf("stream = %q, names the held output %d times, want once", stream, n)
+	}
+}
+
 // Teardown runs after the checks have answered, so its failure takes nothing
 // from what they said.
 func TestAFailedTeardownFailsTheScanAndLeavesTheChecksWhole(t *testing.T) {

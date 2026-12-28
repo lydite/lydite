@@ -642,6 +642,75 @@ func TestRunOutputBoundedKeepsAZeroExitWhenAGrandchildHoldsTheOutput(t *testing.
 	requireGone(t, pid)
 }
 
+// killOnCleanup stops a process a test deliberately leaves running.
+func killOnCleanup(t *testing.T, pid int) {
+	t.Helper()
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
+	})
+}
+
+// A setup may leave a server running for the checks, and one that kept the
+// command's output is not waited on past the wait delay nor killed at it.
+func TestRunForegroundIsolatedEnvReturnsAndLeavesABackgroundProcessRunning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the background process is a unix shell's")
+	}
+	delay := shortWaitDelay(t)
+	out := newPidOnFirstLine()
+
+	start := time.Now()
+	r := RunForegroundIsolatedEnv(context.Background(), t.TempDir(), []string{"PATH=" + os.Getenv("PATH")}, out, "sh", "-c", "sleep 30 & echo $!")
+	elapsed := time.Since(start)
+
+	pid := out.awaitPid(t)
+	killOnCleanup(t, pid)
+	if !r.Ok() || !r.OutputHeldOpen {
+		t.Errorf("err = %v, OutputHeldOpen = %v, want a success whose output was held open", r.Err, r.OutputHeldOpen)
+	}
+	if limit := delay + 2*time.Second; elapsed > limit {
+		t.Errorf("the run took %s, past the wait delay (%s)", elapsed, limit)
+	}
+	if processGone(pid) {
+		t.Error("the background process was stopped with the command that started it")
+	}
+}
+
+// Cancelling reaches the command alone, so what it started still holds the
+// pipe, and the wait for that is bounded all the same.
+func TestRunForegroundIsolatedEnvReturnsOnCancelWhenAGrandchildHoldsTheOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the grandchild is a unix shell's")
+	}
+	shortWaitDelay(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := newPidOnFirstLine()
+
+	done := make(chan Result, 1)
+	go func() {
+		done <- RunForegroundIsolatedEnv(ctx, t.TempDir(), []string{"PATH=" + os.Getenv("PATH")}, out, "sh", "-c", "sleep 30 & echo $!; wait")
+	}()
+	select {
+	case pid := <-out.pid:
+		killOnCleanup(t, pid)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the child never printed its grandchild's pid")
+	}
+	cancel()
+
+	select {
+	case r := <-done:
+		if r.Ok() {
+			t.Error("a cancelled run reported success")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run did not return after its context was cancelled")
+	}
+}
+
 // A group with no members left when the kill lands — the child exited on its
 // own between the deadline and the signal — answers os.ErrProcessDone, which
 // os/exec reads as a cancellation that found nothing to kill rather than as a

@@ -110,6 +110,9 @@ func runCommands(ctx context.Context, w io.Writer, p Planned, env []string, kind
 		// Through a shell, because these are free-form and repository-authored:
 		// the same lines `lydite test` hands to one.
 		r := executil.RunForegroundIsolatedEnv(ctx, p.Dir, env, w, "sh", "-c", cmd)
+		if r.OutputHeldOpen {
+			_, _ = fmt.Fprintf(w, "warning: %s: a %s command left a process holding its output, which is now closed to it; redirect that process's output, to a file or /dev/null: %s\n", p.Component.Name, kind, cmd)
+		}
 		if !r.Ok() {
 			r.Name = kind
 			r.Detail = strings.Join(append([]string{cmd + " failed in " + p.Component.Dir}, executil.Tail(r.Output)...), "\n")
