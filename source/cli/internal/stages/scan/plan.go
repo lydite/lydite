@@ -99,7 +99,8 @@ type PlanComponentsOut struct {
 // other's tree with an environment it never asked for, and a component
 // declaring the CGO_ENABLED or SQLX_OFFLINE its language needs would fail on a
 // build its declaration exists to make work — under the other component's
-// name.
+// name. A setup run before the scan is part of that key for the same reason: it
+// decides what the checks find when they compile.
 func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, error) {
 	plan := make([]Planned, 0, len(in.File.Components))
 	scanned := map[string]string{}
@@ -127,6 +128,9 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 			Install: tc.Environ(),
 		}
 		key := string(lang) + "\x00" + filepath.Clean(dir) + "\x00" + strings.Join(env.Check, "\x00")
+		if c.SetupBeforeScan {
+			key += "\x00setup\x00" + strings.Join(c.Setup, "\x00")
+		}
 		if by, done := scanned[key]; done {
 			entry.Disposition = Duplicate
 			entry.DuplicateOf = by

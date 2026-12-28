@@ -23,6 +23,7 @@ components:
       up: [db]                     # default: every service in the file
       wait: healthy                # healthy | started | none
     setup: ["make migrate"]
+    setup_before_scan: true        # opt-in; runs setup before lydite scan's checks too
     teardown: ["rm -rf ./data"]
     mutation: false                # opt-out; the default is true
     api_surface: {}                # opt-in; the default is unmeasured
@@ -99,7 +100,13 @@ component's own `env:`) and declare that directory in `occupies:`, so two writer
 the collision `occupies:` already serialises rather than a lock the step invents for itself.
 See [ADR 0055](../../docs/adr/0055-an-install-step-is-a-setup-command-and-the-override-still-coalesces.md).
 
-Entries are **relative to the scan root**, like `watch:` and unlike `compose.file:`, which is
+**`setup_before_scan: true` runs `setup:` before `lydite scan`'s checks too**, and `teardown:` after
+them, for a component that does not compile without it: a Tauri shell needs its system libraries and
+the files its build script embeds. It is refused without a `setup:`, and on a component that states no
+language. What it does and does not change is in [Scanning](scanning.md) and
+[ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
+
+Entries of `occupies:` are **relative to the scan root**, like `watch:` and unlike `compose.file:`, which is
 relative to the component root: the scheduler compares one component's declaration against
 another's, and two component-relative paths are not comparable without resolving both first.
 (`Component.Dir`'s doc comment says every path the component declares is relative to it. That

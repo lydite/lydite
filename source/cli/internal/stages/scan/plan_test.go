@@ -289,3 +289,17 @@ func TestAScanEntryWithNoResolvedToolchainIsKeyedAmbient(t *testing.T) {
 		t.Errorf("install env = %q, want nothing added to the ambient environment", got.Env.Install)
 	}
 }
+
+// A setup run before the scan decides whether the code compiles at all, so a
+// component asking for one is not covered by another's checks without it.
+func TestAComponentWithItsOwnSetupBeforeTheScanIsNotADuplicate(t *testing.T) {
+	setup := []string{"make gen"}
+	got := plan(t, "/repo", config.Default(), nil,
+		component.Component{Name: "plain", Dir: "cli", Runner: runner.GoTest, Setup: setup},
+		component.Component{Name: "prepared", Dir: "cli", Runner: runner.GoTest, Setup: setup, SetupBeforeScan: true},
+		component.Component{Name: "again", Dir: "cli", Runner: runner.GoTest, Setup: setup, SetupBeforeScan: true},
+	)
+	if want := []string{"plain:scan", "prepared:scan", "again:duplicate"}; !slices.Equal(dispositions(got), want) {
+		t.Fatalf("plan = %v, want %v", dispositions(got), want)
+	}
+}

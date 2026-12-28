@@ -135,6 +135,17 @@ disqualifier, so a repository steering a check through its declaration cannot me
 unattended. See
 [ADR 0046](../../docs/adr/0046-a-components-declared-environment-is-named-in-the-scan.md).
 
+**A component's `setup:` runs before its checks only where it declares `setup_before_scan: true`.**
+`checkComponent` runs the list in the component's directory under `Check`, the environment
+`lydite test` gives it, and `teardown:` after the checks whatever they answered. The scan starts none
+of the component's `compose:` services and installs none of its dependencies, so a setup that needs
+either has to bring it itself. A command that fails adds a failing `setup(<name>)` or
+`teardown(<name>)` row carrying its last 40 lines; the checks still run, because the ones that compile
+nothing have a whole answer. One that succeeds adds no row, since it checked nothing. Two components
+over one directory are one scan only when their setup before it is the same too. `--dependencies-only`
+runs neither list: its answer is evidence a change is exempted on, and a setup is code the change
+controls. See [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
+
 **The same split runs through `lydite test`'s `Prepare`,** where the distinction is whose software
 is being fetched. `installNodeDeps` installs the *repository's* dependencies and gets the declared
 environment — a workspace whose install needs a registry or a token said so in its own

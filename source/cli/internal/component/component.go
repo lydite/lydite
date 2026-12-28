@@ -168,6 +168,10 @@ type Component struct {
 	// and declare that directory in Occupies, so the two writes collide the
 	// way Occupies already handles.
 	Setup []string `yaml:"setup,omitempty"`
+	// SetupBeforeScan runs Setup before the scan's checks too, for a
+	// component whose code does not compile without what Setup provides, and
+	// Teardown after them. A dependencies-only scan runs neither.
+	SetupBeforeScan bool `yaml:"setup_before_scan,omitempty"`
 	// Teardown runs after the suite, including after a failure: leaked
 	// containers and leftover data poison the next local run.
 	Teardown []string `yaml:"teardown,omitempty"`
@@ -353,6 +357,9 @@ func (f File) validate(source string, strict bool) error {
 			return fmt.Errorf("%s: %w", where, err)
 		}
 		if err := validateInvocation(where, c); err != nil {
+			return err
+		}
+		if err := validateSetupBeforeScan(where, c, strict); err != nil {
 			return err
 		}
 		if err := validateSuiteKeys(where, c, strict); err != nil {
@@ -615,6 +622,24 @@ func validateSuiteKeys(where string, c Component, strict bool) error {
 	if len(keys) > 0 {
 		return fmt.Errorf("%s: %s configures a suite, and this component declares none — declare a runner or command, or remove it",
 			where, strings.Join(keys, ", "))
+	}
+	return nil
+}
+
+// validateSetupBeforeScan refuses setup_before_scan where nothing would read
+// it: with no setup there is nothing to run, and with no language there is no
+// check to run it before.
+//
+// Only when this tree is the one being configured, for validateSuiteKeys'
+// reason.
+func validateSetupBeforeScan(where string, c Component, strict bool) error {
+	switch {
+	case !strict || !c.SetupBeforeScan:
+		return nil
+	case len(c.Setup) == 0:
+		return fmt.Errorf("%s: setup_before_scan runs the component's setup before its scan, and this component declares no setup", where)
+	case c.ScanLang() == "":
+		return fmt.Errorf("%s: setup_before_scan runs the component's setup before its scan, and this component declares no language to scan", where)
 	}
 	return nil
 }

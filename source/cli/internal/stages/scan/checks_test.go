@@ -455,3 +455,73 @@ func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
 }
+
+// scanWithSetup checks one component with a check that records whether setup's
+// output was there when it ran, and answers one passing result. It does not run
+// in parallel with anything that streams.
+func scanWithSetup(t *testing.T, c component.Component, dir string, dependenciesOnly bool) (got Checked, sawSetup bool, stream string) {
+	t.Helper()
+	var buf bytes.Buffer
+	executil.StreamTo(&buf)
+	t.Cleanup(func() { executil.StreamTo(os.Stdout) })
+	check := func(_ context.Context, dir string, _ executil.Env, _ string) []executil.Result {
+		_, err := os.Stat(filepath.Join(dir, "setup.out"))
+		sawSetup = err == nil
+		return []executil.Result{{Name: "check"}}
+	}
+	got = checkComponent(context.Background(), RunChecksIn{DependenciesOnly: dependenciesOnly, Diagnostics: &buf},
+		Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
+	return got, sawSetup, buf.String()
+}
+
+// Setup runs only for a component asking for it, and never in the scan whose
+// answer exempts a change: that one runs no command the change controls.
+func TestSetupRunsBeforeTheChecksOnlyWhereAskedForAndNeverForTheEvidenceScan(t *testing.T) {
+	for _, tc := range []struct{ asked, dependenciesOnly, want bool }{
+		{false, false, false}, {true, false, true}, {true, true, false},
+	} {
+		dir := t.TempDir()
+		got, sawSetup, stream := scanWithSetup(t, component.Component{
+			Name: "web", Dir: "web", Env: map[string]string{"LYDITE_MARK": "declared"}, SetupBeforeScan: tc.asked,
+			Setup: []string{`printf %s "$LYDITE_MARK" > setup.out`}, Teardown: []string{"mv setup.out teardown.out"},
+		}, dir, tc.dependenciesOnly)
+		if len(got.Results) != 1 || got.Results[0].Name != "check(web)" {
+			t.Errorf("%+v: results = %+v, want the check alone and no row for commands that succeeded", tc, got.Results)
+		}
+		if sawSetup != tc.want {
+			t.Errorf("%+v: the check found setup's output: %v", tc, sawSetup)
+		}
+		// Moved there by teardown, and holding what the declared environment
+		// gave setup.
+		data, err := os.ReadFile(filepath.Join(dir, "teardown.out"))
+		if ran := err == nil; ran != tc.want || (tc.want && string(data) != "declared") {
+			t.Errorf("%+v: teardown.out = %q, %v", tc, data, err)
+		}
+		if named := strings.Contains(stream, "web: running setup for its checks"); named != tc.want {
+			t.Errorf("%+v: stream = %q", tc, stream)
+		}
+	}
+}
+
+func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) {
+	dir := t.TempDir()
+	got, _, _ := scanWithSetup(t, component.Component{
+		Name: "web", Dir: "web", SetupBeforeScan: true,
+		Setup: []string{"echo no such package; exit 3", "touch second"}, Teardown: []string{"touch torndown"},
+	}, dir, false)
+	if len(got.Results) != 2 || got.Results[0].Ok() || got.Results[0].Name != "setup(web)" || got.Results[1].Name != "check(web)" {
+		t.Fatalf("results = %+v, want a failing setup(web) and then the check", got.Results)
+	}
+	if detail := got.Results[0].Detail; !strings.Contains(detail, "exit 3 failed in web") || !strings.Contains(detail, "\nno such package") {
+		t.Errorf("detail = %q, want the command, its component and what it printed", detail)
+	}
+	if len(got.Crashes) != 0 {
+		t.Errorf("crashes = %+v, want none: setup is no gate", got.Crashes)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "second")); err == nil {
+		t.Error("a command ran after the one that failed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "torndown")); err != nil {
+		t.Error("teardown did not run after a failed setup")
+	}
+}

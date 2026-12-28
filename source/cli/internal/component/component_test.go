@@ -223,6 +223,26 @@ components:
 	}
 }
 
+// setup_before_scan with nothing to run, or no check to run before, is a
+// declaration nothing reads.
+func TestSetupBeforeScanNeedsASetupAndALanguage(t *testing.T) {
+	doc := func(rest string) []byte {
+		return []byte("components:\n  - {name: a, dir: app, setup_before_scan: true, " + rest + "}\n")
+	}
+	f, err := Parse(doc("runner: go-test, setup: [make gen]"), FileName)
+	if err != nil || !f.Components[0].SetupBeforeScan {
+		t.Fatalf("Parse = %+v, %v, want the setup kept for the scan", f, err)
+	}
+	for rest, want := range map[string]string{
+		"runner: go-test":                          "declares no setup",
+		"command: [make, test], setup: [make gen]": "declares no language to scan",
+	} {
+		if _, err := Parse(doc(rest), FileName); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want it refused because the component %s", rest, err, want)
+		}
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml, want string

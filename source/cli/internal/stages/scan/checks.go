@@ -89,18 +89,62 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 		warnDeclaredEnv(in.Diagnostics, p.Component.Name, dirs, vars, p.Env.Check)
 
 		check, _ := checksFor(p.Lang)
-		results := check(ctx, p.Dir, p.Env, p.ToolchainKey)
-		labelledResults := labelled(results, p.Component.Name, p.Component.Dir)
-		out[i] = Checked{
-			Results: labelledResults,
-			// Read before labelled's suffix makes the gate prose: this is the
-			// one place the bare gate and the component are both still
-			// structured.
-			Crashes:  crashesOf(results, p.Component.Name),
-			Findings: anchoredFindings(labelledResults, in.Changed),
-		}
+		out[i] = checkComponent(ctx, in, p, check)
 	}
 	return RunChecksOut{Checks: out}, nil
+}
+
+// runCommands runs a component's setup or teardown list in order, stopping at
+// the first failure, under the environment its checks run in. It answers that
+// failure and nothing when every command succeeded: a passing row would read as
+// a check that looked at the code.
+//
+// A failed setup does not stop the component's checks. The ones that compile
+// nothing still have a whole answer, the ones that cannot compile say so
+// themselves, and the setup's own failing row keeps the scan from passing.
+func runCommands(ctx context.Context, w io.Writer, p Planned, kind string, cmds []string) []executil.Result {
+	for _, cmd := range cmds {
+		_, _ = fmt.Fprintf(w, "%s: running %s for its checks: %s\n", p.Component.Name, kind, cmd)
+		// Through a shell, because these are free-form and repository-authored:
+		// the same lines `lydite test` hands to one.
+		r := executil.RunEnv(ctx, p.Dir, p.Env.Check, "sh", "-c", cmd)
+		if !r.Ok() {
+			r.Name = kind
+			r.Detail = strings.Join(append([]string{cmd + " failed in " + p.Component.Dir}, executil.Tail(r.Output)...), "\n")
+			return []executil.Result{r}
+		}
+	}
+	return nil
+}
+
+// checkComponent runs check over one component, between its setup and its
+// teardown where it declares setup_before_scan.
+//
+// Neither runs under DependenciesOnly. That scan is the evidence a change is
+// exempted on, so it runs no command the change controls: a dependency's
+// install script reached through setup could write the evidence itself.
+func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check languageChecks) Checked {
+	prepares := p.Component.SetupBeforeScan && !in.DependenciesOnly
+	var lifecycle []executil.Result
+	if prepares {
+		lifecycle = runCommands(ctx, in.Diagnostics, p, "setup", p.Component.Setup)
+	}
+	results := check(ctx, p.Dir, p.Env, p.ToolchainKey)
+	if prepares {
+		// The run's own context may already be cancelled, and a cancelled
+		// teardown leaves behind what setup made.
+		lifecycle = append(lifecycle, runCommands(context.WithoutCancel(ctx), in.Diagnostics, p, "teardown", p.Component.Teardown)...)
+	}
+	labelledResults := labelled(append(lifecycle, results...), p.Component.Name, p.Component.Dir)
+	return Checked{
+		Results: labelledResults,
+		// Read before labelled's suffix makes the gate prose: this is the one
+		// place the bare gate and the component are both still structured. The
+		// checks alone, since setup and teardown make no claims for a bucket to
+		// hold.
+		Crashes:  crashesOf(results, p.Component.Name),
+		Findings: anchoredFindings(labelledResults, in.Changed),
+	}
 }
 
 // languageChecks runs one language's checks in a component's directory.
