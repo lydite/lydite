@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,6 +124,40 @@ func TestRunQuietIsolatedEnvWithNilCarriesNothing(t *testing.T) {
 	r := RunQuietIsolatedEnv(context.Background(), t.TempDir(), nil, "sh", "-c", "env")
 	if strings.Contains(r.Output, "A_SECRET_THIS_PROCESS_HOLDS") {
 		t.Errorf("a nil environment inherited this process's own:\n%s", r.Output)
+	}
+}
+
+// An isolated environment is check and the ambient variables it is given that
+// are set and that check does not declare, with PATH always among them. A key
+// carried twice leaves which value a child reads to its libc.
+func TestIsolatedEnvIsCheckAndTheNamedAmbientVariablesItDoesNotDeclare(t *testing.T) {
+	t.Setenv("PATH", "/ambient/bin")
+	t.Setenv("HOME", "/ambient/home")
+	t.Setenv("TMPDIR", "/ambient/tmp")
+	t.Setenv("A_SECRET_THIS_PROCESS_HOLDS", "leaked-if-this-test-fails")
+	ambient := []string{"HOME", "TMPDIR", "LYDITE_UNSET_VARIABLE"}
+
+	for _, tc := range []struct{ check, want []string }{
+		{nil, []string{"PATH=/ambient/bin", "HOME=/ambient/home", "TMPDIR=/ambient/tmp"}},
+		{[]string{"SQLX_OFFLINE=true", "HOME=/declared/home"},
+			[]string{"SQLX_OFFLINE=true", "HOME=/declared/home", "PATH=/ambient/bin", "TMPDIR=/ambient/tmp"}},
+		{[]string{"PATH=/declared/bin"}, []string{"PATH=/declared/bin", "HOME=/ambient/home", "TMPDIR=/ambient/tmp"}},
+	} {
+		if got := IsolatedEnv(tc.check, ambient); !slices.Equal(got, tc.want) {
+			t.Errorf("IsolatedEnv(%q) = %q, want %q", tc.check, got, tc.want)
+		}
+	}
+}
+
+// A command that prompts on the terminal is stopped by the kernel outside the
+// foreground group, so this one stays in the caller's, with only what it is given.
+func TestRunForegroundIsolatedEnvStaysInTheCallersProcessGroup(t *testing.T) {
+	t.Setenv("LYDITE_SECRET_TOKEN", "leaked-if-this-test-fails")
+	var out bytes.Buffer
+	r := RunForegroundIsolatedEnv(context.Background(), t.TempDir(), []string{"PATH=" + os.Getenv("PATH")}, &out,
+		"sh", "-c", "ps -o pgid= -p $$; echo token=$LYDITE_SECRET_TOKEN")
+	if want := []string{strconv.Itoa(syscall.Getpgrp()), "token="}; !r.Ok() || !slices.Equal(strings.Fields(out.String()), want) {
+		t.Errorf("output = %q, err = %v, want %q", out.String(), r.Err, want)
 	}
 }
 

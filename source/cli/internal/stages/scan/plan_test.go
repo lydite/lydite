@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -30,6 +31,10 @@ func (testEnvironment) Compose(tc *toolchain.Env, c component.Component) []strin
 		return toolchain.Compose(dirs, declared, vars)
 	}
 	return toolchain.Compose(dirs, declared, vars, tc.Vars)
+}
+
+func (testEnvironment) Isolated(check []string) []string {
+	return executil.IsolatedEnv(check, nil)
 }
 
 func (testEnvironment) Declared(c component.Component) (dirs, vars []string) {

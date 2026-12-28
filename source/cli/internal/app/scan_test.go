@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1286,6 +1288,57 @@ func TestDeclaredEnvReadsTheEnvironmentChildEnvComposed(t *testing.T) {
 	}
 	if want := []string{"GOTOOLCHAIN=auto", "SQLX_OFFLINE=true"}; !slices.Equal(vars, want) {
 		t.Errorf("declared variables = %q, want %q", vars, want)
+	}
+}
+
+// Setup and teardown execute the change's own code, so neither may read a
+// credential the scan holds. PATH holds no go, so the component's checks fail
+// at once and nothing is downloaded.
+func TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials(t *testing.T) {
+	bin, dir, home := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, name := range []string{"sh", "env"} {
+		tool, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(tool, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("https_proxy", "http://proxy.invalid")
+	t.Setenv("SEMGREP_APP_TOKEN", "leaked-if-this-test-fails")
+	t.Setenv("GITHUB_TOKEN", "leaked-if-this-test-fails")
+
+	c := component.Component{
+		Name: "cli", Dir: ".", Runner: runner.GoTest, Env: map[string]string{"SQLX_OFFLINE": "true"},
+		SetupBeforeScan: true, Setup: []string{"env > setup.env"}, Teardown: []string{"env > teardown.env"},
+	}
+	var environment scanEnvironment
+	if _, err := scanstages.RunChecks(context.Background(), scanstages.RunChecksIn{
+		Plan: []scanstages.Planned{{Component: c, Lang: runner.Go, Disposition: scanstages.Scan, Dir: dir,
+			Env: executil.Env{Check: environment.Compose(nil, c)}}},
+		Environment: environment, Diagnostics: io.Discard,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"setup.env", "teardown.env"} {
+		data, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- a file this test's own setup wrote
+		if err != nil {
+			t.Fatalf("%s: %v, want env found on PATH and its output", name, err)
+		}
+		got := strings.Split(string(data), "\n")
+		for _, want := range []string{"SQLX_OFFLINE=true", "HOME=" + home, "PATH=" + bin, "https_proxy=http://proxy.invalid"} {
+			if !slices.Contains(got, want) {
+				t.Errorf("%s = %q, want %s in it", name, got, want)
+			}
+		}
+		if strings.Contains(string(data), "leaked-if-this-test-fails") {
+			t.Errorf("%s = %q, want no credential of the scan's", name, got)
+		}
 	}
 }
 

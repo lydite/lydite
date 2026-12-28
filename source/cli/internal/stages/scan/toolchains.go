@@ -24,14 +24,20 @@ type Toolchains interface {
 }
 
 // Environment composes a component's declared environment onto its
-// provisioned toolchain, and reports what a declaration alone contributed —
-// the two questions plan-components and run-checks each need answered, to
-// compose a check's environment and to warn about it without ever printing a
-// value.
+// provisioned toolchain, narrows it for a command the scanned repository
+// wrote, and reports what a declaration alone contributed — what
+// plan-components and run-checks need answered, to compose a check's
+// environment, to run setup and teardown, and to warn about a declaration
+// without ever printing a value.
 type Environment interface {
 	// Compose is a component's checks environment: the toolchain's own
 	// PATH and variables, with the component's declared ones layered on.
 	Compose(tc *toolchain.Env, c component.Component) []string
+	// Isolated is the whole environment a component's setup and teardown run
+	// in: check, and the few ambient variables such a command needs to work
+	// at all. Both execute the change's own code, so nothing else this process
+	// holds may be in it.
+	Isolated(check []string) []string
 	// Declared is a component's own declaration alone, split into the PATH
 	// entries it names and every other variable.
 	Declared(c component.Component) (dirs, vars []string)

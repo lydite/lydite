@@ -77,7 +77,8 @@ type Result struct {
 	// non-zero when it finds something, and Biome's wrapper sets Err to say it
 	// did, so a failing result means "crashed or found something" and cannot
 	// tell the two apart on its own. Each wrapper decides it from what only
-	// that tool's own report can say.
+	// that tool's own report can say, and the scan sets it on every check that
+	// ran after its component's setup failed, which no report can know.
 	//
 	// False is the zero value, and it is the wrong answer for a result built
 	// by hand on a failure path before any wrapper ran — an install that
@@ -218,6 +219,17 @@ func RunOutputIsolatedEnv(ctx context.Context, dir string, env []string, out io.
 	return runTo(ctx, dir, env, out, out, 0, true, true, name, args...)
 }
 
+// RunForegroundIsolatedEnv is RunOutput with the child's environment being env
+// entirely, for the reason RunQuietIsolatedEnv gives.
+//
+// It runs the setup and teardown a scanned repository declares, in this
+// process's own group: sudo asking for a password on a developer's terminal is
+// stopped by the kernel in any other, and the scan then waits on it forever.
+// An interrupt typed there reaches the command and everything it started.
+func RunForegroundIsolatedEnv(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) Result {
+	return runTo(ctx, dir, env, out, out, 0, false, true, name, args...)
+}
+
 // RunQuiet captures output without streaming it.
 //
 // Run's streaming is right for a scanner, whose findings are the point and
@@ -291,6 +303,38 @@ func RunQuietIsolatedEnv(ctx context.Context, dir string, env []string, name str
 		res.MaxRSS = peakRSS(cmd.ProcessState.SysUsage())
 	}
 	return res
+}
+
+// IsolatedEnv is the environment for a RunQuietIsolatedEnv or
+// RunForegroundIsolatedEnv child that runs the scanned tree's own code: check, plus
+// PATH and whichever of the ambient variables check does not already declare,
+// and nothing else this process's own environment carries.
+//
+// check wins on a shared key rather than the two being concatenated and left to
+// whichever libc's getenv() the child runs happens to prefer: a declared HOME
+// is a deliberate choice the caller made, not a value this isolation should
+// second-guess.
+//
+// PATH is carried whatever ambient names: toolchain.Compose adds no PATH entry
+// at all when there are no directories to add — an already-satisfied
+// toolchain, or provisioning off — and a child started with none finds no tool.
+func IsolatedEnv(check, ambient []string) []string {
+	declared := map[string]bool{}
+	for _, kv := range check {
+		if key, _, ok := strings.Cut(kv, "="); ok {
+			declared[key] = true
+		}
+	}
+	env := append([]string{}, check...)
+	for _, key := range append([]string{"PATH"}, ambient...) {
+		if declared[key] {
+			continue
+		}
+		if v, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+v)
+		}
+	}
+	return env
 }
 
 // resolve finds name on the PATH the child is being given, rather than on the

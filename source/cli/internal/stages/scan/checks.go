@@ -95,19 +95,21 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 }
 
 // runCommands runs a component's setup or teardown list in order, stopping at
-// the first failure, under the environment its checks run in. It answers that
-// failure and nothing when every command succeeded: a passing row would read as
-// a check that looked at the code.
+// the first failure. It answers that failure and nothing when every command
+// succeeded: a passing row would read as a check that looked at the code.
 //
-// A failed setup does not stop the component's checks. The ones that compile
-// nothing still have a whole answer, the ones that cannot compile say so
-// themselves, and the setup's own failing row keeps the scan from passing.
-func runCommands(ctx context.Context, w io.Writer, p Planned, kind string, cmds []string) []executil.Result {
+// The commands run the change's own code, so env is the child's whole
+// environment: an inherited one hands that code every credential the scan holds.
+//
+// A failed setup does not stop the component's checks. What they find is still
+// worth reading, the ones that cannot compile say so themselves, and the
+// setup's own failing row keeps the scan from passing.
+func runCommands(ctx context.Context, w io.Writer, p Planned, env []string, kind string, cmds []string) []executil.Result {
 	for _, cmd := range cmds {
 		_, _ = fmt.Fprintf(w, "%s: running %s for its checks: %s\n", p.Component.Name, kind, cmd)
 		// Through a shell, because these are free-form and repository-authored:
 		// the same lines `lydite test` hands to one.
-		r := executil.RunEnv(ctx, p.Dir, p.Env.Check, "sh", "-c", cmd)
+		r := executil.RunForegroundIsolatedEnv(ctx, p.Dir, env, w, "sh", "-c", cmd)
 		if !r.Ok() {
 			r.Name = kind
 			r.Detail = strings.Join(append([]string{cmd + " failed in " + p.Component.Dir}, executil.Tail(r.Output)...), "\n")
@@ -129,14 +131,24 @@ func runCommands(ctx context.Context, w io.Writer, p Planned, kind string, cmds 
 func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check languageChecks) Checked {
 	prepares := p.Component.SetupBeforeScan && !in.DependenciesOnly && ctx.Err() == nil
 	var lifecycle []executil.Result
+	var env []string
 	if prepares {
-		lifecycle = runCommands(ctx, in.Diagnostics, p, "setup", p.Component.Setup)
+		env = in.Environment.Isolated(p.Env.Check)
+		lifecycle = runCommands(ctx, in.Diagnostics, p, env, "setup", p.Component.Setup)
 	}
 	results := check(ctx, p.Dir, p.Env, p.ToolchainKey)
+	// A tool can run cleanly over a tree its setup did not finish, having never
+	// seen the code setup generates. Taken as a whole answer, its missing claims
+	// would resolve findings that are still open.
+	if len(lifecycle) > 0 {
+		for i := range results {
+			results[i].Crashed = true
+		}
+	}
 	if prepares {
 		// The run's own context may already be cancelled, and a cancelled
 		// teardown leaves behind what setup made.
-		lifecycle = append(lifecycle, runCommands(context.WithoutCancel(ctx), in.Diagnostics, p, "teardown", p.Component.Teardown)...)
+		lifecycle = append(lifecycle, runCommands(context.WithoutCancel(ctx), in.Diagnostics, p, env, "teardown", p.Component.Teardown)...)
 	}
 	labelledResults := labelled(append(lifecycle, results...), p.Component.Name, p.Component.Dir)
 	return Checked{

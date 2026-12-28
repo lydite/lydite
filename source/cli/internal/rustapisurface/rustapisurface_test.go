@@ -461,7 +461,7 @@ func TestIsolatedEnvCarriesOnlyCheckAndTheAllowedAmbientVars(t *testing.T) {
 		allowed[k] = true
 	}
 
-	got := isolatedEnv([]string{"PATH=/composed/bin"})
+	got := executil.IsolatedEnv([]string{"PATH=/composed/bin"}, isolatedAmbientVars)
 
 	foundComposed, foundHome := false, false
 	for _, kv := range got {
@@ -471,7 +471,7 @@ func TestIsolatedEnvCarriesOnlyCheckAndTheAllowedAmbientVars(t *testing.T) {
 		}
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || !allowed[k] || v != os.Getenv(k) {
-			t.Errorf("isolatedEnv carried %q, which is neither the composed environment nor an allowed ambient variable at its real value", kv)
+			t.Errorf("IsolatedEnv carried %q, which is neither the composed environment nor an allowed ambient variable at its real value", kv)
 			continue
 		}
 		if k == "HOME" {
@@ -479,72 +479,10 @@ func TestIsolatedEnvCarriesOnlyCheckAndTheAllowedAmbientVars(t *testing.T) {
 		}
 	}
 	if !foundComposed {
-		t.Error("isolatedEnv dropped the composed environment")
+		t.Error("IsolatedEnv dropped the composed environment")
 	}
 	if !foundHome {
-		t.Error("isolatedEnv dropped HOME")
-	}
-}
-
-// A key the composed environment already declares is not also carried at its
-// ambient value: the two must not both reach the child, where which one a
-// given libc's getenv() prefers is not lydite's to decide.
-func TestIsolatedEnvDoesNotOverrideADeclaredAmbientKey(t *testing.T) {
-	t.Setenv("HOME", "/ambient/home")
-
-	got := isolatedEnv([]string{"PATH=/composed/bin", "HOME=/declared/home"})
-
-	seen := 0
-	for _, kv := range got {
-		if strings.HasPrefix(kv, "HOME=") {
-			seen++
-			if kv != "HOME=/declared/home" {
-				t.Errorf("HOME entry = %q, want the declared value to win", kv)
-			}
-		}
-	}
-	if seen != 1 {
-		t.Errorf("isolatedEnv carried HOME %d times, want exactly the one the composed environment declared", seen)
-	}
-}
-
-// A component whose composed environment declares no PATH — an already-
-// satisfied toolchain, or provisioning off — still gets one: falling back to
-// this process's own is what lets the child find cargo and rustc at all.
-func TestIsolatedEnvFallsBackToTheAmbientPathWhenCheckDeclaresNone(t *testing.T) {
-	t.Setenv("PATH", "/ambient/bin")
-
-	got := isolatedEnv(nil)
-
-	seen := 0
-	for _, kv := range got {
-		if kv == "PATH=/ambient/bin" {
-			seen++
-		}
-	}
-	if seen != 1 {
-		t.Errorf("isolatedEnv with no declared PATH carried %d ambient PATH entries, want exactly 1", seen)
-	}
-}
-
-// A subprocess run through isolatedEnv can actually find a binary on the
-// ambient PATH when the composed environment names none — proving the
-// fallback works end to end, not just that isolatedEnv's slice contains the
-// right string.
-func TestIsolatedEnvLetsASubprocessFindABinaryOnTheAmbientPath(t *testing.T) {
-	dir := t.TempDir()
-	tool := filepath.Join(dir, "probe-tool")
-	if err := os.WriteFile(tool, []byte("#!/bin/sh\necho found\n"), 0o700); err != nil { // #nosec G306 -- a script the test is about to execute
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	res := executil.RunQuietIsolatedEnv(context.Background(), t.TempDir(), isolatedEnv(nil), "probe-tool")
-	if !res.Ok() {
-		t.Fatalf("probe-tool: %v (stderr: %s)", res.Err, res.Stderr)
-	}
-	if strings.TrimSpace(res.Output) != "found" {
-		t.Errorf("output = %q, want the script's own output", res.Output)
+		t.Error("IsolatedEnv dropped HOME")
 	}
 }
 

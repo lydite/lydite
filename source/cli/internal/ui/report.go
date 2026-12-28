@@ -88,8 +88,8 @@ func (r *Report) Findings() []contract.Finding { return r.findings.Findings() }
 // crashed gate's missing claims are unmeasured rather than cleared — so it
 // travels in the same document they do.
 //
-// Crashes never vote either. The gate's row already failed, or says why it did
-// not.
+// Crashes never vote either. The gate's row already failed or says why it did
+// not, or its component's failed setup has a failing row of its own.
 func (r *Report) AddCrashed(c ...contract.Crash) { r.crashed = append(r.crashed, c...) }
 
 // Crashed returns every crash added so far.

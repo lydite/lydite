@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 )
 
 // A Result nobody filled in says the surface was not compared, and never that
@@ -175,7 +176,7 @@ func TestIsolatedEnvCarriesOnlyCheckAndTheAllowedAmbientVars(t *testing.T) {
 	t.Setenv("HOME", "/home/probe")
 	t.Setenv("LYDITE_SECRET_TOKEN", "must not reach the child")
 
-	env := isolatedEnv([]string{"SQLX_OFFLINE=true"})
+	env := executil.IsolatedEnv([]string{"SQLX_OFFLINE=true"}, isolatedAmbientVars)
 	if !slices.Contains(env, "SQLX_OFFLINE=true") {
 		t.Errorf("the declared environment is missing from %v", env)
 	}
@@ -186,31 +187,6 @@ func TestIsolatedEnvCarriesOnlyCheckAndTheAllowedAmbientVars(t *testing.T) {
 		if strings.HasPrefix(kv, "LYDITE_SECRET_TOKEN=") {
 			t.Errorf("this process's own %q reached the child", kv)
 		}
-	}
-}
-
-// A declared ambient key is the caller's deliberate choice, not a value this
-// isolation should second-guess.
-func TestIsolatedEnvDoesNotOverrideADeclaredAmbientKey(t *testing.T) {
-	t.Setenv("HOME", "/home/ambient")
-	env := isolatedEnv([]string{"HOME=/home/declared"})
-	if slices.Contains(env, "HOME=/home/ambient") {
-		t.Errorf("the ambient HOME was appended beside the declared one: %v", env)
-	}
-	if !slices.Contains(env, "HOME=/home/declared") {
-		t.Errorf("the declared HOME is missing from %v", env)
-	}
-}
-
-// A child started with no PATH finds neither npm nor node, which reports every
-// opted-in component uncomputable rather than comparing any of them.
-func TestIsolatedEnvFallsBackToTheAmbientPathWhenCheckDeclaresNone(t *testing.T) {
-	t.Setenv("PATH", "/probe/bin")
-	if env := isolatedEnv(nil); !slices.Contains(env, "PATH=/probe/bin") {
-		t.Errorf("PATH is missing from %v", env)
-	}
-	if env := isolatedEnv([]string{"PATH=/declared/bin"}); slices.Contains(env, "PATH=/probe/bin") {
-		t.Errorf("the ambient PATH was appended beside the declared one: %v", env)
 	}
 }
 

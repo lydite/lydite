@@ -27,9 +27,12 @@ every scan. The component that cannot compile without its setup is the one that 
 ## What a failure says
 
 A setup command that fails is a failing `setup(<name>)` row with the end of its output, so the scan
-cannot pass. The component's checks still run: an advisory check reads a lockfile and has a whole
-answer, and one that cannot compile states its own failure. A setup that succeeds adds no row, because
-a passing row reads as a check that looked at the code.
+cannot pass. The component's checks still run, because what they find is worth reading, and one that
+cannot compile states its own failure. None of them counts as a whole answer: gosec runs cleanly over a
+package that was never generated, and recording that would resolve findings that are still open. The
+document's `crashed` list names each of them, and their rows keep the status they answered. A failed
+teardown marks nothing, since the checks have answered by then. A setup that succeeds adds no row,
+because a passing row reads as a check that looked at the code.
 
 A clippy row that failed before rustc said anything quotes cargo's stderr, which is the only place a
 missing library or a dead build script is named.
@@ -46,8 +49,17 @@ setup therefore gives no evidence, and its change goes to a person.
 
 - A setup before the scan runs wherever `lydite scan` runs, on a developer's machine as in CI, as
   `lydite test` already does. One that installs packages installs them there.
-- The scan job runs more of the repository's own commands. It already compiles and runs the
-  repository's build scripts in the same environment, and it holds no write credential.
+- The scan job runs more of the repository's own commands. Setup and teardown get the component's
+  environment and a fixed list of ambient variables (a home, caches, proxies and certificates), not the
+  job's, so `SEMGREP_APP_TOKEN` is not in it. A setup that needs another variable declares it in `env:`,
+  even where `lydite test` passes it through.
+- That list is not a boundary. The build scripts clippy compiles still inherit the job's environment, and
+  a process of the same user can read lydite's own from `/proc`. The job holds no write credential, and
+  should hold no other it can do without.
+- Setup prepares the language checks only. `teardown:` runs before the licence gate, and that gate
+  compares against a merge-base worktree where no setup runs. Under a stated licence policy, a Go
+  component whose packages do not load without its setup gets an unmeasured licence row naming
+  `go list`'s error, as it does without the key.
 - The setup starts none of the component's `compose:` services.
 - A repository whose scan job reads this key needs a lydite that knows it: an older one refuses an
   unknown key.

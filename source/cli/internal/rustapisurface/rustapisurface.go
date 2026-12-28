@@ -17,7 +17,7 @@
 // Building rustdoc for the head tree runs that crate's own build.rs and
 // proc-macros, which is code the change under review controls. The
 // comparison runs with an isolated environment rather than this process's
-// own — see isolatedEnv — so that a component's own declared variables and
+// own — see isolatedAmbientVars — so that a component's own declared variables and
 // this process's ambient ones don't collide inside the child. That keeps
 // this process's own environment out of the child's cmd.Env; it is not, by
 // itself, a boundary against a credential this process holds: unsetenv
@@ -169,59 +169,22 @@ func Compare(ctx context.Context, req Request) Result {
 	// --root-installed subcommand is named plainly cargo-semver-checks and is
 	// not on the PATH cargo searches, and it takes the subcommand as its own
 	// first argument.
-	res := executil.RunQuietIsolatedEnv(ctx, req.HeadDir, isolatedEnv(req.Env.Check), bin, argv(req.BaseDir, req.HeadDir)...)
+	res := executil.RunQuietIsolatedEnv(ctx, req.HeadDir, executil.IsolatedEnv(req.Env.Check, isolatedAmbientVars), bin, argv(req.BaseDir, req.HeadDir)...)
 	return readRun(exitCode(res), res.Output, res.Stderr, req)
 }
 
 // isolatedAmbientVars are the ambient variables cargo and rustup need to
 // resolve their own state — a toolchain, a registry cache — from this
-// process's own environment. Nothing else in it reaches the comparison.
-var isolatedAmbientVars = []string{"HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR", "TMP", "TEMP", "USER", "LANG", "LC_ALL"}
-
-// isolatedEnv is check plus whichever of the ambient variables above check does
-// not already declare, and nothing else this process's own environment
-// carries. check wins on a shared key rather than the two being concatenated
-// and left to whichever libc's getenv() the child runs happens to prefer:
-// a declared HOME or CARGO_HOME is a deliberate choice the caller made, not a
-// value this isolation should second-guess.
+// process's own environment. Nothing else in it but PATH reaches the
+// comparison.
 //
 // The comparison builds rustdoc for the head tree, which runs that crate's own
 // build.rs and proc-macros — code the change under review controls, not
 // lydite. review's own publish step runs with a credential that can write a
-// commit status, and every other Run* in internal/executil layers its extra
-// environment onto this process's own — which would hand that credential to a
-// crate's build.rs the moment it opts into api_surface, letting it forge the
-// verdict it is itself being judged by. RunQuietIsolatedEnv is the one call
-// that replaces the environment instead of extending it, for this reason.
-func isolatedEnv(check []string) []string {
-	declared := map[string]bool{}
-	for _, kv := range check {
-		if key, _, ok := strings.Cut(kv, "="); ok {
-			declared[key] = true
-		}
-	}
-	env := append([]string{}, check...)
-	// PATH gets its own fallback rather than a place in isolatedAmbientVars:
-	// toolchain.Compose adds no PATH entry at all when there are no
-	// directories to add — an already-satisfied toolchain, or provisioning
-	// off — and a child started with none cannot find cargo or rustc, which
-	// reports every opted-in Rust component uncomputable rather than
-	// comparing any of them.
-	if !declared["PATH"] {
-		if v, ok := os.LookupEnv("PATH"); ok {
-			env = append(env, "PATH="+v)
-		}
-	}
-	for _, k := range isolatedAmbientVars {
-		if declared[k] {
-			continue
-		}
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
-}
+// commit status, and inheriting this process's environment would hand that
+// credential to a crate's build.rs the moment it opts into api_surface, letting
+// it forge the verdict it is itself being judged by.
+var isolatedAmbientVars = []string{"HOME", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR", "TMP", "TEMP", "USER", "LANG", "LC_ALL"}
 
 // argv is the invocation, as argv.
 //

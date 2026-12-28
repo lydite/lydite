@@ -136,17 +136,27 @@ unattended. See
 [ADR 0046](../../docs/adr/0046-a-components-declared-environment-is-named-in-the-scan.md).
 
 **A component's `setup:` runs before its checks only where it declares `setup_before_scan: true`.**
-`checkComponent` runs the list in the component's directory under `Check`, the environment
-`lydite test` gives it, and `teardown:` after the checks whatever they answered. The scan starts none
-of the component's `compose:` services and installs none of its dependencies, so a setup that needs
-either has to bring it itself. A command that fails adds a failing `setup(<name>)` or
-`teardown(<name>)` row carrying its last 40 lines; the checks still run, because the ones that compile
-nothing have a whole answer. One that succeeds adds no row, since it checked nothing. Two components
-over one directory are one scan only when their setup before it is the same too. `--dependencies-only`
-runs neither list: its answer is evidence a change is exempted on, and a setup is code the change
-controls. No setup tells two components apart there. An interrupted scan runs neither list for a
-component it reaches after the interruption, and still runs the teardown of one whose setup had
-started. See [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
+`checkComponent` runs the list in the component's directory, and `teardown:` after the checks
+whatever they answered. Both run the change's own code, so they get `Check` and the ambient
+variables `setupAmbientVars` in `internal/app/scan.go` names, never lydite's whole environment as
+`lydite test`'s setup does: one that needs another variable declares it in `env:`. That keeps
+`SEMGREP_APP_TOKEN` out of their environment and no further. clippy's build scripts still inherit
+the job's, and a same-user process can read lydite's `/proc/<pid>/environ`, so the job holds no
+credential it can do without. The scan starts none of the component's `compose:` services and
+installs none of its dependencies, so a setup that needs either has to bring it itself. A command
+that fails adds a failing `setup(<name>)` or `teardown(<name>)` row carrying its last 40 lines.
+After a failed setup the checks still run and keep their rows, and every one is named in `crashed`,
+because a tool that runs cleanly over an unprepared tree would otherwise have `lydite record`
+resolve findings that are still open. A failed teardown marks nothing. A command that succeeds adds
+no row, since it checked nothing. Setup prepares the language checks only: teardown runs before the
+licence gate, whose merge-base worktree no setup runs in, so under a stated licence policy a Go
+component whose packages do not load without its setup gets an unmeasured licence row naming
+`go list`'s error, as it does without the key. Two components over one directory are one scan only when
+their setup before it is the same too. `--dependencies-only` runs neither list: its answer is
+evidence a change is exempted on, and a setup is code the change controls. No setup tells two
+components apart there. An interrupted scan runs neither list for a component it reaches after the
+interruption, and still runs the teardown of one whose setup had started. See
+[ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
 
 **The same split runs through `lydite test`'s `Prepare`,** where the distinction is whose software
 is being fetched. `installNodeDeps` installs the *repository's* dependencies and gets the declared

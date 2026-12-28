@@ -55,6 +55,7 @@ func (fakeToolchains) Ensure(context.Context, string, config.Config, []toolchain
 type fakeEnvironment struct{}
 
 func (fakeEnvironment) Compose(*toolchain.Env, component.Component) []string { return nil }
+func (fakeEnvironment) Isolated([]string) []string                           { return nil }
 func (fakeEnvironment) Declared(component.Component) (dirs, vars []string)   { return nil, nil }
 
 // Semgrep and secrets each condition on load-config's own SemgrepEnabled and

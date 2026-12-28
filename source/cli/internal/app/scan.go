@@ -185,6 +185,24 @@ func (scanEnvironment) Compose(tc *toolchain.Env, c component.Component) []strin
 	return childEnv(tc, c, runner.Invocation{})
 }
 
+// setupAmbientVars are the ambient variables a component's setup and teardown
+// get beside the component's own: where a package manager keeps its state, and
+// how a download leaves the machine. The commands execute the change's own
+// code, so a variable is here only if it is no credential of lydite's or the
+// job's. A setup that needs another declares it in the component's env:.
+var setupAmbientVars = []string{
+	"HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "CI",
+	"CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOCACHE", "GOMODCACHE",
+	"npm_config_cache", "PNPM_HOME",
+	"XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+}
+
+func (scanEnvironment) Isolated(check []string) []string {
+	return executil.IsolatedEnv(check, setupAmbientVars)
+}
+
 func (scanEnvironment) Declared(c component.Component) (dirs, vars []string) {
 	return splitPath(env(c))
 }

@@ -457,19 +457,17 @@ func firstLine(s string) string {
 }
 
 // scanWithSetup checks one component with a check that records whether setup's
-// output was there when it ran, and answers one passing result. It does not run
-// in parallel with anything that streams.
+// output was there when it ran, and answers one passing result. stream is what
+// reached the diagnostics writer.
 func scanWithSetup(t *testing.T, c component.Component, dir string, dependenciesOnly bool) (got Checked, sawSetup bool, stream string) {
 	t.Helper()
 	var buf bytes.Buffer
-	executil.StreamTo(&buf)
-	t.Cleanup(func() { executil.StreamTo(os.Stdout) })
 	check := func(_ context.Context, dir string, _ executil.Env, _ string) []executil.Result {
 		_, err := os.Stat(filepath.Join(dir, "setup.out"))
 		sawSetup = err == nil
 		return []executil.Result{{Name: "check"}}
 	}
-	got = checkComponent(context.Background(), RunChecksIn{DependenciesOnly: dependenciesOnly, Diagnostics: &buf},
+	got = checkComponent(context.Background(), RunChecksIn{DependenciesOnly: dependenciesOnly, Environment: testEnvironment{}, Diagnostics: &buf},
 		Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
 	return got, sawSetup, buf.String()
 }
@@ -505,7 +503,7 @@ func TestSetupRunsBeforeTheChecksOnlyWhereAskedForAndNeverForTheEvidenceScan(t *
 
 func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) {
 	dir := t.TempDir()
-	got, _, _ := scanWithSetup(t, component.Component{
+	got, _, stream := scanWithSetup(t, component.Component{
 		Name: "web", Dir: "web", SetupBeforeScan: true,
 		Setup: []string{"echo no such package; exit 3", "touch second"}, Teardown: []string{"touch torndown"},
 	}, dir, false)
@@ -515,14 +513,36 @@ func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) 
 	if detail := got.Results[0].Detail; !strings.Contains(detail, "exit 3 failed in web") || !strings.Contains(detail, "\nno such package") {
 		t.Errorf("detail = %q, want the command, its component and what it printed", detail)
 	}
-	if len(got.Crashes) != 0 {
-		t.Errorf("crashes = %+v, want none: setup is no gate", got.Crashes)
+	if !strings.Contains(stream, "\nno such package\n") {
+		t.Errorf("diagnostics = %q, want what the command printed", stream)
+	}
+	// The check keeps the row it answered, and its answer is not whole, having
+	// read a tree that was not prepared. Setup is no gate, so it names no bucket.
+	if !got.Results[1].Ok() || got.Results[1].Detail != "" {
+		t.Errorf("check = %+v, want the passing result it answered", got.Results[1])
+	}
+	if want := []contract.Crash{{Gate: "check", Component: "web"}}; !slices.Equal(got.Crashes, want) {
+		t.Errorf("crashes = %+v, want %+v", got.Crashes, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "second")); err == nil {
 		t.Error("a command ran after the one that failed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "torndown")); err != nil {
 		t.Error("teardown did not run after a failed setup")
+	}
+}
+
+// Teardown runs after the checks have answered, so its failure takes nothing
+// from what they said.
+func TestAFailedTeardownFailsTheScanAndLeavesTheChecksWhole(t *testing.T) {
+	got, _, _ := scanWithSetup(t, component.Component{
+		Name: "web", Dir: "web", SetupBeforeScan: true, Setup: []string{"true"}, Teardown: []string{"exit 3"},
+	}, t.TempDir(), false)
+	if len(got.Results) != 2 || got.Results[0].Ok() || got.Results[0].Name != "teardown(web)" {
+		t.Fatalf("results = %+v, want a failing teardown(web) and then the check", got.Results)
+	}
+	if len(got.Crashes) != 0 {
+		t.Errorf("crashes = %+v, want none", got.Crashes)
 	}
 }
 
@@ -544,7 +564,7 @@ func TestTeardownRunsOnlyForAComponentSetUpBeforeTheScanWasCancelled(t *testing.
 			cancel()
 			return nil
 		}
-		checkComponent(ctx, RunChecksIn{Diagnostics: io.Discard},
+		checkComponent(ctx, RunChecksIn{Environment: testEnvironment{}, Diagnostics: io.Discard},
 			Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
 		if _, err := os.Stat(filepath.Join(dir, "torndown")); (err == nil) == before {
 			t.Errorf("cancelled before the component: %v, teardown's marker: %v", before, err)
