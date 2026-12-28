@@ -233,6 +233,14 @@ func TestSetupBeforeScanNeedsASetupAndALanguage(t *testing.T) {
 	if err != nil || !f.Components[0].SetupBeforeScan {
 		t.Fatalf("Parse = %+v, %v, want the setup kept for the scan", f, err)
 	}
+	f, err = Parse(doc("lang: rust, setup: [make gen], teardown: [make clean]"), FileName)
+	if err != nil || len(f.Components[0].Setup) != 1 || len(f.Components[0].Teardown) != 1 {
+		t.Fatalf("Parse = %+v, %v, want a component with no suite to prepare its scan", f, err)
+	}
+	_, err = Parse([]byte("components:\n  - {name: a, dir: app, lang: rust, setup: [make gen], teardown: [make clean]}\n"), FileName)
+	if err == nil || !strings.Contains(err.Error(), "setup, teardown configures a suite") {
+		t.Errorf("err = %v, want setup and teardown refused where neither a suite nor the scan runs them", err)
+	}
 	for rest, want := range map[string]string{
 		"runner: go-test":                          "declares no setup",
 		"command: [make, test], setup: [make gen]": "declares no language to scan",

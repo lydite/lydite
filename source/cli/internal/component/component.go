@@ -591,7 +591,8 @@ func langNames() []string {
 // among them, because a component's declared environment reaches its scan's
 // checks too. Another component naming this one in its own depends_on is
 // unaffected: a change to what a suite invokes is an invalidation edge whether
-// or not the target has a suite of its own.
+// or not the target has a suite of its own. Setup and teardown are not among
+// them under setup_before_scan either, because the scan runs both.
 //
 // Only when this tree is the one being configured, the same leniency unknown
 // keys receive: a historical tree carrying one of these still describes a
@@ -610,8 +611,8 @@ func validateSuiteKeys(where string, c Component, strict bool) error {
 		{"occupies", len(c.Occupies) > 0},
 		{"depends_on", len(c.DependsOn) > 0},
 		{"compose", c.Compose.Declared()},
-		{"setup", len(c.Setup) > 0},
-		{"teardown", len(c.Teardown) > 0},
+		{"setup", len(c.Setup) > 0 && !c.SetupBeforeScan},
+		{"teardown", len(c.Teardown) > 0 && !c.SetupBeforeScan},
 		{"mutation", c.Mutation != nil},
 		{"api_surface", c.APISurface != nil},
 	} {
