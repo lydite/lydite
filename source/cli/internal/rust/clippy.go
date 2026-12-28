@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -158,8 +159,8 @@ func excerpt(rendered string) []string {
 // a lint fail the run, so this argv's exit status is the row's verdict.
 // --all-targets compiles the crate as its own test harness, which is where the
 // double emission clippyFindings collapses comes from. Colour is off because
-// cargoFailure reads stderr: CARGO_TERM_COLOR=always opens cargo's error line
-// with an escape sequence, and no line then starts with "error".
+// cargoReport finds cargo's error on stderr: CARGO_TERM_COLOR=always opens that
+// line with an escape sequence, and no line then starts with "error".
 func clippyArgv() []string {
 	return []string{"clippy", "--all-targets", "--message-format", "json", "--color", "never", "--", "-D", "warnings"}
 }
@@ -172,16 +173,18 @@ func clippyArgv() []string {
 // JSON run is the only run — its exit status decides the row and its messages
 // are the findings — and what a developer reads is the Detail report() prints
 // from them, built out of the very diagnostics cargo would have rendered.
-// [lydite:exclude_from_coverage][the proving ground runs clippy over a real
-// crate on every run; a unit test here would run the machine's own cargo
-// rather than lydite's invocation, which clippyArgv states and
-// TestClippyArgvIsOneJSONRunOverTheLints asserts — everything done with the
-// output is clippyResult, which the captured reports test directly]
+//
+// cargo's stderr is no part of that data, and holds the only account of a build
+// that could not start, so a failing run's goes to the terminal whole.
 func runClippy(ctx context.Context, dir string, env []string) executil.Result {
 	// RunQuiet, because the stream is JSON: streaming it would put a wall of
 	// machine-readable text where a developer expects clippy's own annotated
 	// source, which arrives instead as the row's Detail.
-	return clippyResult(dir, named(GateClippy, executil.RunQuietEnv(ctx, dir, env, "cargo", clippyArgv()...)))
+	r := named(GateClippy, executil.RunQuietEnv(ctx, dir, env, "cargo", clippyArgv()...))
+	if !r.Ok() {
+		fmt.Fprint(os.Stderr, r.Stderr)
+	}
+	return clippyResult(dir, r)
 }
 
 // clippyResult is one run read as claims, with the Detail a failing row needs
@@ -197,13 +200,14 @@ func runClippy(ctx context.Context, dir string, env []string) executil.Result {
 // build script died. A dead build script is stated on stderr alone and leaves
 // crates unlinted, while another crate of the workspace can still report lints,
 // so what cargo said about it follows those claims.
+//
+// Output, which becomes the row's log, ends with the whole of stderr, so what
+// Detail leaves out of cargo's report is always there.
 func clippyResult(dir string, r executil.Result) executil.Result {
 	messages := decodeClippy(strings.NewReader(r.Output))
 	r.Findings = clippyFindings(dir, messages)
-	var died string
-	if _, report, found := strings.Cut("\n"+r.Stderr, "\n"+buildScriptDied); found {
-		died = cargoFailure(buildScriptDied + report)
-	}
+	r.Output += r.Stderr
+	died := cargoReport(r.Stderr, buildScriptDied)
 	r.Crashed = !r.Ok() && (died != "" || !clippyOnlyLinted(messages))
 	if r.Ok() {
 		return r
@@ -216,8 +220,8 @@ func clippyResult(dir string, r executil.Result) executil.Result {
 		r.Detail = notes + died
 		return r
 	}
-	if cause := cargoFailure(r.Stderr); cause != "" {
-		r.Detail = cause
+	if report := cargoReport(r.Stderr, "error"); report != "" {
+		r.Detail = report
 		return r
 	}
 	r.Detail = unreadable(GateClippy, r.Err)
@@ -229,50 +233,28 @@ func clippyResult(dir string, r executil.Result) executil.Result {
 // prints over a plain lint.
 const buildScriptDied = "error: failed to run custom build command"
 
-// cargoFailure is what cargo said on stderr about a build it could not finish,
-// and empty when it stated no error there.
+// cargoReport is cargo's stderr from the first line starting with opening, and
+// empty when no line does.
 //
-// A build script that dies, for a system library that is not installed or a file
-// it expects, is reported nowhere in the JSON stream. The report starts at
-// cargo's first error, past the progress lines. Of a build script's directives
-// to cargo, only the text of its warnings and errors is kept: the rest can run
-// to dozens. A backtrace is left out, so its frames cannot push the panic message
-// out. The first line names the crate, so it is kept ahead of the tail of a long
-// report.
-func cargoFailure(stderr string) string {
-	var lines []string
-	frames := false
-	for line := range strings.Lines(stderr) {
-		line = strings.TrimRight(line, "\r\n")
-		if len(lines) == 0 && !strings.HasPrefix(line, "error") {
-			continue
-		}
-		directive := strings.TrimSpace(line)
-		// cargo indents what a build script printed, so its own next line ends
-		// the frames.
-		frames = strings.EqualFold(directive, "stack backtrace:") || frames && strings.HasPrefix(line, " ")
-		if frames {
-			continue
-		}
-		if strings.HasPrefix(directive, "cargo:") {
-			key, message, _ := strings.Cut(directive, "=")
-			if !slices.Contains(buildScriptMessages, key) || message == "" {
-				continue
-			}
-			line = message
-		}
-		lines = append(lines, line)
+// The text is a build script's own as much as cargo's, so nothing here judges
+// which of its lines matter. A report too long for a row keeps both ends, since
+// the crate is named at the start and the cause can stand at either, and says how
+// much it leaves out and where that is.
+func cargoReport(stderr, opening string) string {
+	_, report, found := strings.Cut("\n"+stderr, "\n"+opening)
+	if !found {
+		return ""
 	}
-	lines = strings.Split(strings.TrimRight(strings.Join(lines, "\n"), "\n"), "\n")
-	if len(lines) > executil.TailLines+1 {
-		lines = append([]string{lines[0], "…"}, executil.Tail(strings.Join(lines[1:], "\n"))...)
+	lines := strings.Split(strings.TrimRight(opening+report, "\n"), "\n")
+	if over := len(lines) - 2*executil.TailLines; over > 0 {
+		lines = slices.Concat(
+			lines[:executil.TailLines],
+			[]string{fmt.Sprintf("… %d line(s) left out; the check's log holds all of them.", over)},
+			lines[executil.TailLines+over:],
+		)
 	}
 	return strings.Join(lines, "\n")
 }
-
-// buildScriptMessages are the directives whose value a build script writes for
-// a person: the cc crate states a missing C header in one and nowhere else.
-var buildScriptMessages = []string{"cargo:warning", "cargo::warning", "cargo::error"}
 
 // clippyOnlyLinted reports whether a failing run failed on lints alone.
 //

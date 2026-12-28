@@ -1,8 +1,10 @@
 package rust
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -302,82 +304,130 @@ func TestClippyNamesTheSystemLibraryABuildScriptCouldNotFind(t *testing.T) {
 	if !strings.Contains(r.Detail, "The system library `glib-2.0` required by crate `glib-sys` was not found.") {
 		t.Errorf("detail =\n%s\nwant the missing library named", r.Detail)
 	}
-	if strings.Contains(r.Detail, "cargo:") {
-		t.Errorf("detail =\n%s\nwant the build script's directives left out", r.Detail)
-	}
 	if !r.Crashed {
 		t.Error("a build that did not finish is reported as a whole answer")
 	}
 }
 
-// The cc crate states the compiler's message in a warning directive alone, in
-// either spelling cargo reads, and a build script can state an error the same
-// way.
-func TestCargoFailureKeepsWhatABuildScriptSaysThroughADirective(t *testing.T) {
-	got := cargoFailure("error: failed to run custom build command for `probe v0.1.0`\n" +
-		"  --- stdout\n" +
-		"  cargo:rerun-if-changed=src/probe.c\n" +
-		"  cargo:warning=src/probe.c:1:10: fatal error: zlib.h: No such file or directory\n" +
-		"  cargo:warning=\n" +
-		"  cargo::warning=compilation terminated.\n" +
-		"  cargo::error=cannot build probe\n" +
-		"  cargo::rustc-link-lib=z\n")
-	want := "error: failed to run custom build command for `probe v0.1.0`\n" +
-		"  --- stdout\n" +
-		"src/probe.c:1:10: fatal error: zlib.h: No such file or directory\n" +
-		"compilation terminated.\n" +
-		"cannot build probe"
-	if got != want {
-		t.Errorf("cargoFailure =\n%s\nwant\n%s", got, want)
+// What stopped a build script stands wherever the script printed it: in a
+// directive to cargo, above a backtrace or below one. The row names the crate and
+// that line when the line stands within executil.TailLines of either end.
+func TestClippyDetailNamesTheCrateAndWhatStoppedItsBuildScript(t *testing.T) {
+	const died = "error: failed to run custom build command for `probe v0.1.0`"
+	frames := strings.Repeat("     0: std::panicking::begin_panic\n", 3*executil.TailLines)
+	for name, tc := range map[string]struct{ report, cause string }{
+		"a compiler's message in a warning directive": {
+			"  --- stdout\n" + strings.Repeat("  cargo:rerun-if-env-changed=CC\n", 3*executil.TailLines) +
+				"  cargo:warning=src/probe.c:1:10: fatal error: zlib.h: No such file or directory\n" +
+				"  --- stderr\n  error occurred in cc-rs: command did not execute successfully\n",
+			"src/probe.c:1:10: fatal error: zlib.h: No such file or directory",
+		},
+		"a panic above its backtrace": {
+			"  --- stdout\n  TARGET = Some(x86_64)\n  --- stderr\n" +
+				"  thread 'main' panicked at build.rs:3:5:\n  probe needs PROBE_DIR set\n  stack backtrace:\n" + frames,
+			"probe needs PROBE_DIR set",
+		},
+		"an error above anyhow's backtrace": {
+			"  --- stderr\n  Error: missing dist/index.html\n\n  Stack backtrace:\n" + frames,
+			"Error: missing dist/index.html",
+		},
+		"an error below a backtrace": {
+			"  --- stderr\n  thread '<unnamed>' panicked at build.rs:9:9:\n  stack backtrace:\n" + frames +
+				"  error: missing dist/index.html, run make web\n",
+			"error: missing dist/index.html, run make web",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := clippyResult(t.TempDir(), executil.Result{
+				Stderr: "   Compiling probe v0.1.0\n" + died + "\n" + tc.report,
+				Err:    fmt.Errorf("exit status 101"),
+			})
+			if !strings.HasPrefix(r.Detail, died+"\n") || !strings.Contains(r.Detail, tc.cause) {
+				t.Errorf("detail =\n%s\nwant the crate first, and %q", r.Detail, tc.cause)
+			}
+		})
 	}
 }
 
-func TestCargoFailureKeepsTheCrateAndThePanicOfALongReport(t *testing.T) {
-	head := "error: failed to run custom build command for `probe v0.1.0`"
-	panicked := "  probe needs PROBE_DIR set"
-	got := cargoFailure(head + "\n" +
-		strings.Repeat("  looking for probe\n", executil.TailLines+1) +
-		"  thread 'main' panicked at build.rs:3:5:\n" +
-		panicked + "\n" +
-		"  stack backtrace:\n" +
-		strings.Repeat("     0: std::panicking::begin_panic\n", executil.TailLines+1))
-	if !strings.HasPrefix(got, head+"\n…\n") {
-		t.Errorf("cargoFailure =\n%s\nwant the crate's line, then the elision", got)
+// The row's log is written from Output, so whatever the Detail leaves out, a cause
+// in the middle of a long report included, has to be there after the JSON.
+func TestClippyKeepsTheWholeOfStderrForTheRowsLog(t *testing.T) {
+	stderr := "   Compiling probe v0.1.0\n" +
+		"warning: probe@0.1.0: a warning above the error\n" +
+		"error: failed to run custom build command for `probe v0.1.0`\n" +
+		strings.Repeat("  looking for probe\n", executil.TailLines) +
+		"  probe needs PROBE_DIR set\n" +
+		strings.Repeat("     0: std::panicking::begin_panic\n", executil.TailLines)
+	run := stdoutRun(t, "clippy.ndjson")
+	want := run.Output + stderr
+	run.Stderr = stderr
+	r := clippyResult(crateUnderClippy(t), run)
+	if r.Output != want {
+		t.Errorf("output =\n%s\nwant the JSON, then the whole of stderr", r.Output)
 	}
-	if !strings.HasSuffix(got, "\n"+panicked) {
-		t.Errorf("cargoFailure =\n%s\nwant it to end at the panic message", got)
-	}
-}
-
-func TestCargoFailureKeepsTheErrorAfterABacktrace(t *testing.T) {
-	got := cargoFailure("error: failed to run custom build command for `one v0.1.0`\n" +
-		"  one needs ONE_DIR set\n" +
-		"  stack backtrace:\n" +
-		"     0: std::panicking::begin_panic\n" +
-		"error: failed to run custom build command for `two v0.1.0`\n" +
-		"  two needs TWO_DIR set\n")
-	want := "error: failed to run custom build command for `one v0.1.0`\n" +
-		"  one needs ONE_DIR set\n" +
-		"error: failed to run custom build command for `two v0.1.0`\n" +
-		"  two needs TWO_DIR set"
-	if got != want {
-		t.Errorf("cargoFailure =\n%s\nwant\n%s", got, want)
+	if strings.Contains(r.Detail, "PROBE_DIR") || !strings.Contains(r.Detail, "… 2 line(s) left out; the check's log") {
+		t.Errorf("detail =\n%s\nwant the middle left out, and the log named for it", r.Detail)
 	}
 }
 
-// anyhow heads its frames `Stack backtrace:`, capitalised.
-func TestCargoFailureLeavesOutTheFramesUnderAnyhowsHeading(t *testing.T) {
-	got := cargoFailure("error: failed to run custom build command for `probe v0.1.0`\n" +
-		"  --- stderr\n" +
-		"  Error: missing dist/index.html\n" +
-		"\n" +
-		"  Stack backtrace:\n" +
-		strings.Repeat("     0: anyhow::error::msg\n", executil.TailLines+1))
-	want := "error: failed to run custom build command for `probe v0.1.0`\n" +
-		"  --- stderr\n" +
-		"  Error: missing dist/index.html"
-	if got != want {
-		t.Errorf("cargoFailure =\n%s\nwant\n%s", got, want)
+func TestCargoReportElidesTheMiddleOfWhatDoesNotFit(t *testing.T) {
+	const head, tail = executil.TailLines, executil.TailLines
+	first := "error: head\n" + strings.Repeat("early\n", head-1)
+	last := strings.Repeat("late\n", tail-1) + "end"
+	if got := cargoReport(first+last+"\n", "error"); got != first+last {
+		t.Errorf("cargoReport =\n%s\nwant the whole report", got)
+	}
+	want := first + "… 1 line(s) left out; the check's log holds all of them.\n" + last
+	if got := cargoReport(first+"dropped\n"+last+"\n", "error"); got != want {
+		t.Errorf("cargoReport =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A failing run's stderr reaches the terminal whole, and the JSON reaches it
+// nowhere: under --json, stdout is lydite's own document.
+func TestRunClippyPrintsTheStderrOfAFailingRunAlone(t *testing.T) {
+	for name, tc := range map[string]struct{ exit, want string }{
+		"a failing run": {"101", "   Compiling probe\nerror: no such command\n"},
+		"a passing run": {"0", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := "#!/bin/sh\necho '{}'\nprintf '   Compiling probe\\nerror: no such command\\n' >&2\nexit " + tc.exit + "\n"
+			if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o755); err != nil { // #nosec G306 -- a program the test runs
+				t.Fatal(err)
+			}
+			stdout, stderr := captureFile(t, &os.Stdout), captureFile(t, &os.Stderr)
+			r := runClippy(context.Background(), t.TempDir(), []string{"PATH=" + bin})
+			if got := stderr(); got != tc.want {
+				t.Errorf("stderr = %q, want %q", got, tc.want)
+			}
+			if got := stdout(); got != "" {
+				t.Errorf("stdout = %q, want nothing", got)
+			}
+			if r.Name != GateClippy || r.Ok() != (tc.exit == "0") {
+				t.Errorf("result = %+v, want %s with cargo's own status", r, GateClippy)
+			}
+		})
+	}
+}
+
+// captureFile points one of the process's streams at a file for the test, and
+// returns a reader of what was written to it.
+func captureFile(t *testing.T, stream **os.File) func() string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "stream"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := *stream
+	*stream = f
+	t.Cleanup(func() { *stream = original; _ = f.Close() })
+	return func() string {
+		data, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
 	}
 }
 
@@ -423,17 +473,6 @@ func TestClippyAddsNothingFromStderrToAPlainLintFailure(t *testing.T) {
 	r := clippyResult(crateUnderClippy(t), run)
 	if r.Detail != want || r.Crashed {
 		t.Errorf("crashed %v, detail =\n%s\nwant the lints alone:\n%s", r.Crashed, r.Detail, want)
-	}
-}
-
-func TestCargoFailureElidesOnlyWhatDoesNotFitUnderTheFirstLine(t *testing.T) {
-	fits := "error: head\n" + strings.Repeat("line\n", executil.TailLines)
-	if got := cargoFailure(fits); got != strings.TrimRight(fits, "\n") {
-		t.Errorf("cargoFailure =\n%s\nwant the whole report", got)
-	}
-	want := "error: head\n…\n" + strings.TrimRight(strings.Repeat("line\n", executil.TailLines), "\n")
-	if got := cargoFailure("error: head\ndropped\n" + strings.Repeat("line\n", executil.TailLines)); got != want {
-		t.Errorf("cargoFailure =\n%s\nwant\n%s", got, want)
 	}
 }
 

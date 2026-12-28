@@ -215,13 +215,14 @@ tell the two apart.
 
 **A clippy run that could not build says what cargo said.** A build script that dies, for a system
 library that is not installed, puts no diagnostic in the JSON stream; the cause is on cargo's stderr
-alone, which the argv keeps uncoloured so that it can be read. `cargoFailure` quotes it as the failing
-row's `Detail`, from cargo's first error where the stream states nothing. Another crate of the
-workspace can report a diagnostic in the same run: the report then starts at
-`error: failed to run custom build command` and follows the diagnostics, and the row is incomplete
-(`Crashed`), because not every crate was linted. Of the build script's `cargo:` directives it keeps
-only the text of `cargo:warning=`, `cargo::warning=` and `cargo::error=`. It leaves out a
-backtrace's frames, and of a long report it keeps the first line, an elision line and the tail.
+alone. That text is free-form, so lydite keeps all of it and judges none of its lines: a failing run's
+stderr is printed whole to lydite's own stderr, and the row's log holds it after the JSON. The failing
+row's `Detail` quotes it as it stands, uncoloured, from cargo's first error where the stream states
+nothing (`cargoReport`). A report too long for a row keeps `executil.TailLines` lines at each end
+around a line saying how many are left out. Another crate of the workspace can report a diagnostic in
+the same run: the report then starts at `error: failed to run custom build command` and follows the
+diagnostics, and the row is incomplete (`Crashed`), because not every crate was linted. A comment on
+the pull request lists that row's claims in place of its `Detail`, and names the log.
 
 **A scan anchors what it found, against the lines the change touched.**
 `coverage.ChangedLines` is asked once and `record` anchors each check's claims —
