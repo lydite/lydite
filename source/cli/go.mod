@@ -9,7 +9,7 @@ require (
 	github.com/odvcencio/gotreesitter v0.59.0
 	go.vipengele.org/cli/core v0.7.0
 	go.vipengele.org/cli/spec v0.4.2
-	go.vipengele.org/filelock v0.1.0
+	go.vipengele.org/filelock v0.1.2
 	go.vipengele.org/jsonschema v0.2.1
 	go.vipengele.org/update v0.2.1
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba
