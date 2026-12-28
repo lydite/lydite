@@ -144,7 +144,9 @@ either has to bring it itself. A command that fails adds a failing `setup(<name>
 nothing have a whole answer. One that succeeds adds no row, since it checked nothing. Two components
 over one directory are one scan only when their setup before it is the same too. `--dependencies-only`
 runs neither list: its answer is evidence a change is exempted on, and a setup is code the change
-controls. See [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
+controls. No setup tells two components apart there. An interrupted scan runs neither list for a
+component it reaches after the interruption, and still runs the teardown of one whose setup had
+started. See [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
 
 **The same split runs through `lydite test`'s `Prepare`,** where the distinction is whose software
 is being fetched. `installNodeDeps` installs the *repository's* dependencies and gets the declared

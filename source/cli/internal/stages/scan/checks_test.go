@@ -525,3 +525,29 @@ func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) 
 		t.Error("teardown did not run after a failed setup")
 	}
 }
+
+// A cancelled context starts no setup, so a component reached after it has
+// nothing to tear down, while one whose setup ran is torn down all the same.
+func TestTeardownRunsOnlyForAComponentSetUpBeforeTheScanWasCancelled(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		dir := t.TempDir()
+		c := component.Component{
+			Name: "web", Dir: "web", SetupBeforeScan: true,
+			Setup: []string{"touch setup.out"}, Teardown: []string{"touch torndown"},
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if before {
+			cancel()
+		}
+		check := func(context.Context, string, executil.Env, string) []executil.Result {
+			cancel()
+			return nil
+		}
+		checkComponent(ctx, RunChecksIn{Diagnostics: io.Discard},
+			Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
+		if _, err := os.Stat(filepath.Join(dir, "torndown")); (err == nil) == before {
+			t.Errorf("cancelled before the component: %v, teardown's marker: %v", before, err)
+		}
+	}
+}

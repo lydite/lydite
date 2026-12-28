@@ -123,8 +123,11 @@ func runCommands(ctx context.Context, w io.Writer, p Planned, kind string, cmds 
 // Neither runs under DependenciesOnly. That scan is the evidence a change is
 // exempted on, so it runs no command the change controls: a dependency's
 // install script reached through setup could write the evidence itself.
+//
+// Neither runs either for a component reached after ctx is cancelled: its setup
+// never starts, so its teardown has nothing of the scan's to undo.
 func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check languageChecks) Checked {
-	prepares := p.Component.SetupBeforeScan && !in.DependenciesOnly
+	prepares := p.Component.SetupBeforeScan && !in.DependenciesOnly && ctx.Err() == nil
 	var lifecycle []executil.Result
 	if prepares {
 		lifecycle = runCommands(ctx, in.Diagnostics, p, "setup", p.Component.Setup)
