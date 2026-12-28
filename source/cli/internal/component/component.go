@@ -626,9 +626,9 @@ func validateSuiteKeys(where string, c Component, strict bool) error {
 	return nil
 }
 
-// validateSetupBeforeScan refuses setup_before_scan where nothing would read
-// it: with no setup there is nothing to run, and with no language there is no
-// check to run it before.
+// validateSetupBeforeScan refuses setup_before_scan on a component with no setup
+// to run, or with no language for a check to be in. A language lydite has no
+// scanner for is accepted: the scan reports that component as unscanned.
 //
 // Only when this tree is the one being configured, for validateSuiteKeys'
 // reason.
