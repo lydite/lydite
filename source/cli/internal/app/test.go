@@ -21,6 +21,7 @@ import (
 	"lydite/lydite/internal/compose"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/flow"
 	testflow "lydite/lydite/internal/flows/test"
 	"lydite/lydite/internal/runner"
@@ -684,11 +685,11 @@ func (l *componentLog) Close() {
 	}
 }
 
-// tailLines is testrun.TailLines.
-const tailLines = testrun.TailLines
+// tailLines is executil.TailLines.
+const tailLines = executil.TailLines
 
-// tail is testrun.Tail.
-func tail(output string) []string { return testrun.Tail(output) }
+// tail is executil.Tail.
+func tail(output string) []string { return executil.Tail(output) }
 
 // startServices is testrun.StartServices.
 func startServices(ctx context.Context, p componentPlan, label string) (func(), ui.Row, bool) {

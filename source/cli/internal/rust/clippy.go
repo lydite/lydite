@@ -206,8 +206,35 @@ func clippyResult(dir string, r executil.Result) executil.Result {
 		r.Detail = notes
 		return r
 	}
+	if cause := cargoFailure(r.Stderr); cause != "" {
+		r.Detail = cause
+		return r
+	}
 	r.Detail = unreadable(GateClippy, r.Err)
 	return r
+}
+
+// cargoFailure is what cargo said on stderr about a build it could not finish,
+// and empty when it stated no error there.
+//
+// A build script that dies, for a system library that is not installed or a file
+// it expects, is reported nowhere in the JSON stream. The report starts at
+// cargo's first error, past the progress lines, and leaves out a build script's
+// directives to cargo: there can be dozens, and Tail would keep them in place of
+// the crate's name.
+func cargoFailure(stderr string) string {
+	var lines []string
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimRight(line, "\r\n")
+		if len(lines) == 0 && !strings.HasPrefix(line, "error") {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "cargo:") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(executil.Tail(strings.Join(lines, "\n")), "\n")
 }
 
 // clippyOnlyLinted reports whether a failing run failed on lints alone.

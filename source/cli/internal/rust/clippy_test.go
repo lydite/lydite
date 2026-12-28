@@ -286,6 +286,30 @@ func TestClippyFailingWithAnUnreadableReportNamesTheExitStatus(t *testing.T) {
 	}
 }
 
+// A build script that dies leaves the JSON stream without a diagnostic: the
+// library it could not find is named on cargo's stderr alone.
+func TestClippyNamesTheSystemLibraryABuildScriptCouldNotFind(t *testing.T) {
+	stderr, err := os.ReadFile("testdata/clippy-nolibrary.stderr")
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	run := stdoutRun(t, "clippy-nolibrary.ndjson")
+	run.Stderr = string(stderr)
+	r := clippyResult(t.TempDir(), run)
+	if !strings.HasPrefix(r.Detail, "error: failed to run custom build command for `glib-sys") {
+		t.Errorf("detail =\n%s\nwant it to begin at cargo's error", r.Detail)
+	}
+	if !strings.Contains(r.Detail, "The system library `glib-2.0` required by crate `glib-sys` was not found.") {
+		t.Errorf("detail =\n%s\nwant the missing library named", r.Detail)
+	}
+	if strings.Contains(r.Detail, "cargo:") {
+		t.Errorf("detail =\n%s\nwant the build script's directives left out", r.Detail)
+	}
+	if !r.Crashed {
+		t.Error("a build that did not finish is reported as a whole answer")
+	}
+}
+
 func TestClippyEndIsZeroForASingleLineSpan(t *testing.T) {
 	// EndLine is zero for a claim about one line, so a consumer does not have
 	// to tell a one-line span from a zero-length one.

@@ -640,35 +640,11 @@ func ignoreReports(dir string) {
 // and empty when the output was written nowhere a reader can open.
 func Failure(label, rel, what, value, output string) ui.Row {
 	detail := []string{what}
-	detail = append(detail, Tail(output)...)
+	detail = append(detail, executil.Tail(output)...)
 	if rel != "" {
 		detail = append(detail, "full output: "+rel)
 	}
 	return ui.Row{Status: contract.StatusFail, Label: label, Value: value, Detail: detail, Log: rel}
-}
-
-// TailLines is how much of a failing command's output goes under its row.
-//
-// Enough for a panic and its first frames, or a test runner's summary and the
-// failure above it; small enough that a component failing does not reprint its
-// whole suite. The rest is in the log, which the row names.
-const TailLines = 40
-
-// Tail returns the last lines of output, for the detail under a failing row.
-//
-// The cause is put next to the verdict deliberately. It is already in the log
-// and, when streaming, already on the terminal — but a reader looking at a red
-// row should not have to scroll past another component's container lifecycle
-// to find out what happened, which is exactly what a real CI log does to them.
-func Tail(output string) []string {
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-	if len(lines) == 1 && strings.TrimSpace(lines[0]) == "" {
-		return nil
-	}
-	if len(lines) > TailLines {
-		lines = lines[len(lines)-TailLines:]
-	}
-	return lines
 }
 
 // StartServices brings the component's stack up and returns the teardown to

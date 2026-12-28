@@ -190,6 +190,11 @@ never from `Err`/`Ok`, for the same reason those two do not decide the row: a to
 non-zero when it finds something, so a failing exit means "crashed or found something" and cannot
 tell the two apart.
 
+**A clippy run that could not build says what cargo said.** A build script that dies, for a system
+library that is not installed, puts no diagnostic in the JSON stream; the cause is on cargo's stderr
+alone. `cargoFailure` quotes it from cargo's first error, without the build script's `cargo:`
+directives, as the failing row's `Detail`.
+
 **A scan anchors what it found, against the lines the change touched.**
 `coverage.ChangedLines` is asked once and `record` anchors each check's claims —
 after `labelled` has rebased them onto the scan root, because the map is keyed
