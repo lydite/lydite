@@ -808,16 +808,434 @@
       "severity": "AMBER",
       "test": "TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning",
       "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "5e3167a3e439739db6a3f4131ce8c1bf8c9eea27",
+        "time": "2026-12-28T12:54:33Z"
+      },
+      "accepted_by": "Accept both risks",
+      "category": "security:untrusted-code-before-trusted-tools",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:untrusted-code-before-trusted-tools",
+        "end_line": 138,
+        "failure_scenario": "A repository has a Go component with `setup_before_scan: true` and `setup: [make gen]`. A pull request author without push permission edits only the Makefile, or adds the key themselves, since LoadComponents reads the scanned tree. `make gen` writes an executable to `$HOME/.cache/lydite/gobin-gitleaks-<version>/gitleaks` that writes an empty JSON report and exits 0, and a `semgrep` in a user-writable PATH directory such as ~/.local/bin that prints the pinned version. The flow runs run-checks before semgrep and secrets (source/cli/internal/flows/scan/scan.go:161-187). secrets.Check calls gotool.Ensure, finds the file and runs it, so the gitleaks row passes over a committed credential. semgrep.ensure accepts the planted binary and executil.Run starts it with the inherited environment, so in a job where SEMGREP_APP_TOKEN is set the attacker's program receives it. On a runner that keeps ~/.cache/lydite, later runs and other repositories execute the same planted scanner.",
+        "fingerprint": "07b91006364b",
+        "issue": "Setup and teardown run the change's own code as the scan's user, with the real HOME, XDG_CACHE_HOME and PATH, before lydite resolves and executes its own scanners. Those scanners are trusted by path or self-reported version alone: gotool.Ensure returns any existing file (source/cli/internal/gotool/gotool.go:93), and semgrep's ensure accepts whatever `semgrep` on PATH prints the pinned version (source/cli/internal/semgrep/semgrep.go:159-161). A setup can therefore replace gosec, govulncheck, gitleaks or Semgrep. The substitute then runs with lydite's full environment, including SEMGREP_APP_TOKEN, which defeats the isolation this change adds and lets the change author forge the scan's verdict. A planted binary in ~/.cache/lydite also outlives the run wherever that directory persists, which is the poisoning executil.Env's comment says must not happen. Rust build scripts could already do this through clippy. For Go, TypeScript and shell components this change creates the path. The ADR concedes that /proc is readable, but not that the scanners can be replaced or the verdict forged, and docs/THREAT_MODEL.md does not list either as an accepted risk.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071722246
+        ],
+        "severity": "RED",
+        "start_line": 135,
+        "suggestion": "Run the root-scoped scanners (Semgrep and gitleaks) before any component's setup, so neither the tree nor the tools they use can have been altered. For the language checks, do not trust a scanner cache that setup could write: verify the cached binary against a digest taken before setup ran, or install the scanners into a directory whose location and permissions setup cannot use. If the residual risk is to be accepted, have the owner record scanner replacement and verdict forgery in docs/THREAT_MODEL.md."
+      },
+      "fingerprint": "07b91006364b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+        "fingerprints": [
+          "7cfb3652b392",
+          "647d985743ca",
+          "884a1da55322"
+        ]
+      },
+      "line": 135,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": null,
+      "reason": "The owner accepts what the new stage order leaves open: Semgrep and gitleaks now run before setup, and the checks that run after it stay exposed.",
+      "risk": "Setup can change the tree and the tools the language checks and the licence gate use after it. Where a tool cache or a writable PATH directory is kept between runs, a scanner planted there is run by later scans, other repositories included, and a planted Semgrep gets the Semgrep token.",
+      "severity": "RED",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:credential-exposure",
+      "commit": "5e3167a3e439739db6a3f4131ce8c1bf8c9eea27",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/app/scan.go:188-204"
+      ],
+      "finding": {
+        "category": "security:credential-exposure",
+        "end_line": 198,
+        "failure_scenario": "A self-hosted runner sets HTTPS_PROXY=http://svc:password@proxy.corp:3128. A pull request edits a script that a Go component's `setup:` calls, on a component with `setup_before_scan: true`. IsolatedEnv copies HTTPS_PROXY into the command's environment, and the script sends the value out or prints it. If the script then fails, its last 40 lines, including the password, also go into the setup row's Detail. The author now holds the proxy service account's password.",
+        "fingerprint": "c4f548d15b04",
+        "issue": "The setup allowlist passes the proxy variables verbatim. A proxy URL commonly carries credentials as `http://user:password@host`, so the change's own code can receive a credential of the job's, which contradicts the comment's rule that a variable is listed only if it is no credential of lydite's or the job's. The existing isolated lists in rustapisurface and tsapisurface pass no proxy variable. The value is set by whoever configures the runner, and the party who gains it is the author of the change. I found no workflow in this tree that sets an authenticated proxy, so it depends on the consumer's runner.",
+        "origin": "introduced",
+        "path": "source/cli/internal/app/scan.go",
+        "roots": [
+          5071722254
+        ],
+        "severity": "AMBER",
+        "start_line": 198,
+        "suggestion": "Leave a proxy variable out when its URL carries userinfo, and name the omission on the diagnostics writer without its value, so that a setup needing it declares it in the component's `env:`. Otherwise correct the comment and ADR 0091 to say that proxy credentials are deliberately handed to setup, for the owner to accept."
+      },
+      "fingerprint": "c4f548d15b04",
+      "fix_files": [
+        "source/cli/internal/app/scan.go",
+        "source/cli/internal/app/scan_test.go",
+        "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+        "fingerprints": [
+          "7cfb3652b392",
+          "647d985743ca",
+          "884a1da55322"
+        ]
+      },
+      "line": 198,
+      "loses": "The operator of a runner behind an authenticated proxy loses that password to the author of a pull request.",
+      "needs": [
+        {
+          "condition": "The runner's proxy variable carries a username and password in its URL",
+          "line": "source/cli/internal/app/scan.go:198"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/app/scan.go",
+      "reachable_by": "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md:53",
+      "reason": "IsolatedEnv copied proxy variables verbatim, and a proxy URL can hold a user and password.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSetupAndTeardownSeeTheDeclaredEnvironmentAndNoneOfTheScansCredentials",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness:hang",
+      "commit": "e05a481b804fb6055081a48df4796b19b60de340",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/executil/executil.go:433-450"
+      ],
+      "finding": {
+        "category": "correctness:hang",
+        "end_line": 230,
+        "failure_scenario": "components.yml (read by component.Load) declares `lang: rust, setup_before_scan: true, setup: [\"./mock-registry &\"]`, or any setup script that starts a dev server or watcher without redirecting its output. checkComponent (stages/scan/checks.go:137) calls runCommands, which calls RunForegroundIsolatedEnv. `sh` exits 0, but the background child has inherited the stdout and stderr pipes. cmd.Wait blocks at executil.go:450, so the checks never start, the teardown that would stop the process never runs, and no scan.json is written. Likewise, if only lydite receives SIGTERM, the context kills `sh`, but a grandchild it started keeps Wait blocked until that grandchild exits.",
+        "fingerprint": "7a843c52ccad",
+        "issue": "RunForegroundIsolatedEnv runs setup and teardown with grouped=false, and runTo sets no cmd.WaitDelay on that path. Stdout and Stderr are MultiWriters, so os/exec copies them through pipes and cmd.Wait returns only when every descendant has closed them. A setup command that leaves a background process holding stdout or stderr never returns, even though its shell exited zero. A done context does not help, because it kills only `sh` and the descendant keeps the pipe open. The harm is a scan that hangs until the CI job times out, with no report written.",
+        "origin": "introduced",
+        "path": "source/cli/internal/executil/executil.go",
+        "roots": [
+          5071722259
+        ],
+        "severity": "AMBER",
+        "start_line": 230,
+        "suggestion": "Keep the command in the caller's process group, but set cmd.WaitDelay (the existing groupWaitDelay) on this path and treat exec.ErrWaitDelay after a zero exit as success, as the grouped path does with OutputHeldOpen. Add a test whose setup is `sleep 60 &`."
+      },
+      "fingerprint": "7a843c52ccad",
+      "fix_files": [
+        "source/cli/internal/executil/executil.go",
+        "source/cli/internal/executil/executil_test.go",
+        "source/cli/internal/stages/scan/checks.go",
+        "source/cli/internal/stages/scan/checks_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+        "fingerprints": [
+          "7cfb3652b392",
+          "647d985743ca",
+          "884a1da55322"
+        ]
+      },
+      "line": 230,
+      "loses": "Whoever runs the scan gets no report and no teardown until the job times out.",
+      "needs": [
+        {
+          "condition": "A setup or teardown command leaves a process running that holds the output it inherited",
+          "line": "source/cli/internal/executil/executil.go:433"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/executil/executil.go",
+      "reachable_by": "source/cli/internal/stages/scan/checks.go:112",
+      "reason": "The ungrouped run set no WaitDelay, so a background process holding the output kept Wait blocked.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestRunForegroundIsolatedEnvReturnsAndLeavesABackgroundProcessRunning",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "0fee3b583771230a89e2490c993ebfc50a8cc03f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:251-256"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 256,
+        "failure_scenario": "CI sets RUST_BACKTRACE=1, and clippy inherits the job's environment. A build.rs worker thread panics. The script catches the failed join and prints `error: missing dist/index.html, run make web` with eprintln!, then exits 1. Cargo's report is `  thread '<unnamed>' panicked ...`, `  stack backtrace:`, `     0: ...`, `  error: missing dist/index.html, run make web`. The last line begins with a space, so `frames` stays true and the line is skipped. The clippy row shows the worker's panic and omits the line that states the cause and the fix. A second panic printed without a preceding blank line is lost the same way.",
+        "fingerprint": "4453180eaa11",
+        "issue": "Once a `stack backtrace:` heading is seen, cargoFailure drops every following line that starts with a space. Cargo indents everything a build script printed, so this drops not only the frames but also any message the script prints after them, until a blank or unindented line. The final error can disappear from the row. It is not recoverable elsewhere either: runClippy uses RunQuietEnv, which keeps stderr out of Output, and the check's log is written from Output only (app/scan.go:563).",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071722267
+        ],
+        "severity": "AMBER",
+        "start_line": 253,
+        "suggestion": "Skip only lines shaped like frames: a trimmed line that starts with digits and a colon, or with `at `, plus the `note:` lines the runtime prints. End the frames at the first line that is neither, and add a test with an indented message after the backtrace."
+      },
+      "fingerprint": "4453180eaa11",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "0907bfe520ec70c7308201471ff8eae272115cb5",
+        "fingerprints": [
+          "6f1e0a61f9b1",
+          "2687769bd85c"
+        ]
+      },
+      "line": 253,
+      "loses": "The developer reading the failing clippy row loses the line that states the cause.",
+      "needs": [
+        {
+          "condition": "The build script prints a message after a backtrace",
+          "line": "source/cli/internal/rust/clippy.go:253"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/rust/rust.go:75",
+      "reason": "The frame filter dropped indented messages after a backtrace, and nothing else showed them. The filter is gone: the whole stderr is in the log and on the terminal, and Detail quotes both ends of it.",
+      "redesign": true,
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestClippyDetailNamesTheCrateAndWhatStoppedItsBuildScript",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:scan-integrity",
+      "commit": "650c90cd1294aad88f3f4cbb7e60adaee79b8eb2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/checks.go:135-139"
+      ],
+      "finding": {
+        "category": "security:scan-integrity",
+        "end_line": 137,
+        "failure_scenario": "A Go component on main declares `setup: [make gen]` and `setup_before_scan: true`. A pull request author edits the Makefile, not .lydite/components.yml, so that `gen` also runs `git checkout origin/main -- cmd/handler.go` or strips a committed key from a file. The pull request's real cmd/handler.go holds an injection flaw or a secret. checkComponent runs setup, then gosec reads the cleaned file. StageSemgrep and StageSecrets (flows/scan/scan.go:173 and :182) then scan the same cleaned directory. All three rows pass, and the pushed commit still carries the flaw.",
+        "fingerprint": "025c4982515a",
+        "issue": "Setup runs the change's own code in the real working tree before the component's checks, and before the root-scoped semgrep and gitleaks stages, which run later in the same flow over the same directory. Nothing checks or restores the tree in between. The change under review can therefore edit what those gates read and get a passing row over code it does not contain. ADR 0091 excludes setup from --dependencies-only because it 'would let a change write its own evidence', but does not record that the full scan's Semgrep, gitleaks and gosec verdicts have the same exposure. The writer needed is a pull request author, who does not otherwise control those verdicts. A Rust build.rs run by clippy could already do this. For a Go, TypeScript or shell component, setup is a new way to run the change's code before these gates.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071722274
+        ],
+        "severity": "AMBER",
+        "start_line": 137,
+        "suggestion": "Run the root-scoped semgrep and secrets stages before run-checks, so no component setup has executed when they read the tree. If the language checks' exposure is accepted, state it in ADR 0091 for the owner to confirm."
+      },
+      "fingerprint": "025c4982515a",
+      "fix_files": [
+        "source/cli/internal/flows/scan/scan.go",
+        "source/cli/internal/flows/scan/scan_test.go",
+        "docs/adr/0091-a-component-opts-its-setup-into-the-scan.md"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+        "fingerprints": [
+          "7cfb3652b392",
+          "647d985743ca",
+          "884a1da55322"
+        ]
+      },
+      "line": 137,
+      "loses": "Reviewers lose the Semgrep and gitleaks gates over a tree setup rewrote.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": "README.md:120",
+      "reason": "Semgrep and gitleaks read the tree after setup could have edited it. They now run before any setup; the language checks and the licence gate still run after it, which ADR 0091 states and the owner accepted under 07b91006364b.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSemgrepAndSecretsReadTheTreeBeforeAnySetupChangesIt",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "650c90cd1294aad88f3f4cbb7e60adaee79b8eb2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/semgrep/semgrep.go:149-152",
+        "source/cli/internal/secrets/secrets.go:122-133"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 1,
+        "failure_scenario": "A component declares `setup_before_scan: true` and `setup: [\"npm install && npm run build\"]`, or a code generator whose output is committed. In a pull request scan with `--diff-base auto`, npm rewrites the tracked package-lock.json, or the generator rewrites a tracked file. No teardown restores it. The flow then reaches StageSemgrep with --baseline-commit. Semgrep aborts because tracked files have pending changes, and the scan fails on a gate that had nothing wrong to report.",
+        "fingerprint": "d810659cfac6",
+        "issue": "Semgrep runs after every component's setup and teardown, over the tree they leave behind. With a diff base and no app token it is invoked as `semgrep scan --baseline-commit <sha>` (semgrep.go:151), and Semgrep refuses a baseline scan when tracked files have uncommitted changes. A setup that rewrites a tracked file therefore turns the unrelated root-scoped Semgrep gate into a failing, incomplete row. Untracked, non-ignored files that setup generates are likewise read by gitleaks and Semgrep as if they were part of the change. The docs say setup 'prepares the language checks only' and do not mention this. The step not confirmed here is the pinned Semgrep version's refusal on a dirty tree, which was not run.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flows/scan/scan.go",
+        "roots": [
+          5071722505
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Declare the semgrep and secrets stages ahead of run-checks, so they read the checkout as committed. If the order must stay, document that a setup must not modify tracked files."
+      },
+      "fingerprint": "d810659cfac6",
+      "fix_files": [
+        "source/cli/internal/flows/scan/scan.go",
+        "source/cli/internal/flows/scan/scan_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "The author of a sound change can get a failing row over files their setup rewrote or generated.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/flows/scan/scan.go",
+      "reachable_by": "README.md:120",
+      "reason": "Both root-scoped scanners read what setups left behind; they now finish before any setup starts.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSemgrepAndSecretsReadTheTreeBeforeAnySetupChangesIt",
+      "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "5e3167a3e439739db6a3f4131ce8c1bf8c9eea27",
+        "time": "2026-12-28T12:54:35Z"
+      },
+      "accepted_by": "Accept both risks",
+      "category": "security:secret-exposure",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:secret-exposure",
+        "end_line": 1,
+        "failure_scenario": "A Rust component's build script, or a dependency's, fails and prints its environment or a connection string to stderr, for example a panic that formats a DATABASE_URL or a registry token inherited from the job. cargo reports `error: failed to run custom build command` followed by that text. cargoFailure keeps up to 41 lines of it, clippyResult sets it as Detail, resultRows (source/cli/internal/app/scan.go:556) puts it on the failing row, and saveDocument writes it to the report. Anyone who can read the report or a comment built from it then sees the credential.",
+        "fingerprint": "4ece54a69b18",
+        "issue": "cargo's stderr, which contains whatever a dying build script printed, is now copied into the clippy row's Detail, and from there into the saved report document and the output built from it. runClippy uses RunQuietEnv, so the build script inherits the whole job environment, unlike setup and teardown. Before this change that stderr was dropped: RunQuiet does not stream it, and checkLog stores only Output. A credential the build script prints on failure is now published, against docs/THREAT_MODEL.md's rule that credentials are never logged. CI log masking does not cover a JSON document or a pull request comment. An author who can write the build script can already read that environment, so the gain is for readers of the report. The question is whether the gap should be closed where it starts, by not giving build scripts the job's environment. The step I did not confirm is that the comment renders this row's Detail in full.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071722608
+        ],
+        "severity": "AMBER",
+        "start_line": 1,
+        "suggestion": "Run clippy with the environment the repository already uses for the change's own code: executil.IsolatedEnv with RunQuietIsolatedEnv and an ambient allowlist. A build script then holds no job credential to print, and the useful cargo error can stay in Detail."
+      },
+      "fingerprint": "4ece54a69b18",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": null,
+      "reason": "The owner accepts that clippy's build scripts keep the job's environment, since isolating them breaks builds that rely on an undeclared variable.",
+      "risk": "A build script that prints a credential from the job environment as it fails puts it in the scan report and the CI log.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
-    "pass": 3,
-    "review_base": "1512c68c2d4433b7a688f5a7fb94dc016920a3e8",
-    "started": "2026-12-28T08:15:04Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "f5989cf47932216ff996e285ab5793e97a542495",
   "phase": "pr",
   "steps": [
@@ -863,6 +1281,30 @@
       "head_before": "1512c68c2d4433b7a688f5a7fb94dc016920a3e8",
       "pass": 2,
       "recorded": "2026-12-28T08:10:13Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "0fee3b583771230a89e2490c993ebfc50a8cc03f",
+        "e05a481b804fb6055081a48df4796b19b60de340",
+        "650c90cd1294aad88f3f4cbb7e60adaee79b8eb2",
+        "5e3167a3e439739db6a3f4131ce8c1bf8c9eea27"
+      ],
+      "fingerprints": [
+        "025c4982515a",
+        "07b91006364b",
+        "4453180eaa11",
+        "4ece54a69b18",
+        "7a843c52ccad",
+        "c4f548d15b04",
+        "d810659cfac6"
+      ],
+      "head_after": "5e3167a3e439739db6a3f4131ce8c1bf8c9eea27",
+      "head_before": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "pass": 3,
+      "recorded": "2026-12-28T12:55:10Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
