@@ -199,8 +199,8 @@ before it can read its own config.
 
 `@v1` is a floating major alias, moved onto each new `v1.x.y` release rather than pinned — so
 consumers pick up scanner fixes without a bump PR every time. Pin an exact `@v1.x.y` instead if you
-need a release to stay put. See the `bump-version` skill for how a release is cut and the alias
-moved.
+need a release to stay put. Both are tags of `lydite/actions`, which releases separately from the CLI
+in this repository.
 
 ## Contributing
 
