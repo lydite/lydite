@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "9c781212124a",
+      "head": "e297e01ff1a85b1abbd53e3da97d263fc1bd85d9",
+      "pass": 2,
+      "step": "pass",
+      "time": "2026-12-28T08:10:09Z"
+    }
+  ],
   "branch": "claude/funny-ptolemy-v2yw7k",
   "created": "2026-12-28T07:29:49Z",
   "entries": [
