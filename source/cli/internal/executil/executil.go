@@ -460,10 +460,7 @@ func Tail(output string) []string {
 	if len(lines) == 1 && strings.TrimSpace(lines[0]) == "" {
 		return nil
 	}
-	if len(lines) > TailLines {
-		lines = lines[len(lines)-TailLines:]
-	}
-	return lines
+	return lines[max(0, len(lines)-TailLines):]
 }
 
 // StreamTo redirects live command output. Call it once, from the command
