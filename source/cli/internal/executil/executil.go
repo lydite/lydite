@@ -187,7 +187,7 @@ func RunEnv(ctx context.Context, dir string, extraEnv []string, name string, arg
 // the one component that failed among the ones that did not. The caller
 // decides what out is — a log file, or a log file and the terminal both.
 func RunOutput(ctx context.Context, dir string, extraEnv []string, out io.Writer, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, out, out, 0, false, false, name, args...)
+	return runTo(ctx, dir, extraEnv, out, out, 0, waitedOut, false, name, args...)
 }
 
 // RunOutputBounded is RunOutput with a ceiling, in bytes, on the memory the
@@ -204,10 +204,10 @@ func RunOutput(ctx context.Context, dir string, extraEnv []string, out io.Writer
 // The command runs as the leader of a process group of its own, and a done
 // context kills the whole group: a mutant's suite is a tree — npx, node, its
 // workers — and a deadline that reaches only the root leaves the rest holding
-// the output pipes, so the wait for them never returns. Off unix the command
-// runs as RunOutput's does.
+// the output pipes, so the wait for them never returns. Off unix there is no
+// group, so a done context reaches the root alone and only the wait is bounded.
 func RunOutputBounded(ctx context.Context, dir string, extraEnv []string, out io.Writer, maxMemory int64, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, out, out, maxMemory, true, false, name, args...)
+	return runTo(ctx, dir, extraEnv, out, out, maxMemory, killedWhole, false, name, args...)
 }
 
 // RunOutputIsolatedEnv is RunOutputBounded with no memory ceiling and the
@@ -218,23 +218,28 @@ func RunOutputBounded(ctx context.Context, dir string, extraEnv []string, out io
 // configuration a parent git set, and one inheriting HOME reads that home's
 // .netrc. A nil env is an empty environment, never this process's own.
 func RunOutputIsolatedEnv(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) Result {
-	return runTo(ctx, dir, env, out, out, 0, true, true, name, args...)
+	return runTo(ctx, dir, env, out, out, 0, killedWhole, true, name, args...)
 }
 
 // RunForegroundIsolatedEnv is RunOutput with the child's environment being env
 // entirely, for the reason RunQuietIsolatedEnv gives.
 //
-// It runs the setup and teardown a scanned repository declares, in this
-// process's own group: sudo asking for a password on a developer's terminal is
-// stopped by the kernel in any other, and the scan then waits on it forever.
-// An interrupt typed there reaches the command and everything it started.
+// It runs the setup and teardown a scanned repository declares, and whether
+// there is a controlling terminal decides who stops what they start. With one,
+// the command shares this process's group: the kernel stops a sudo that
+// prompts from any other, and an interrupt typed there reaches the command and
+// everything it started. A done context then kills the command alone, so a
+// signal sent to this process only leaves what the command started running.
+// With none, the command leads its own group, and a done context kills all of
+// it before this returns, so the next command never runs beside what is left
+// of this one. A process that leaves the group itself is not reached.
 //
 // A process the command leaves in the background is left running, since a
 // setup may start a server for the checks to use. One still holding the
 // command's output is waited on for groupWaitDelay and answered as
 // OutputHeldOpen. Its pipe is closed by then, so its next write there fails.
 func RunForegroundIsolatedEnv(ctx context.Context, dir string, env []string, out io.Writer, name string, args ...string) Result {
-	return runTo(ctx, dir, env, out, out, 0, false, true, name, args...)
+	return runTo(ctx, dir, env, out, out, 0, outlivesExit, true, name, args...)
 }
 
 // RunQuiet captures output without streaming it.
@@ -405,21 +410,33 @@ func resolve(dir, name string, extraEnv []string) string {
 }
 
 func run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) Result {
-	return runTo(ctx, dir, extraEnv, streamTarget, os.Stderr, 0, false, false, name, args...)
+	return runTo(ctx, dir, extraEnv, streamTarget, os.Stderr, 0, waitedOut, false, name, args...)
 }
 
-// groupWaitDelay is how long Wait keeps reading the output of a grouped or an
-// isolated command after the command exits or its context is done, before it
+// descendants is what becomes of the processes a command starts.
+type descendants int
+
+const (
+	// waitedOut shares this process's group, and the command is waited on
+	// until everything holding its output has let go.
+	waitedOut descendants = iota
+	// killedWhole is a process group of the command's own, killed when its
+	// context is done and when something in it outlives the command.
+	killedWhole
+	// outlivesExit leaves running what the command started once the command
+	// itself has exited — see RunForegroundIsolatedEnv for a done context.
+	outlivesExit
+)
+
+// groupWaitDelay is how long Wait keeps reading the output of a command that
+// is not waitedOut after the command exits or its context is done, before it
 // closes the pipes and returns without whatever still holds them.
 var groupWaitDelay = 5 * time.Second
 
-// runTo runs the command, and with grouped set runs it in a process group of
-// its own that a done context kills whole — see RunOutputBounded. With
-// isolated set, extraEnv is the child's whole environment rather than entries
-// layered onto this process's own, and the wait for its output is bounded
-// whether or not it is grouped. A command that is neither is waited on until
-// everything holding its output has let go.
-func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io.Writer, maxMemory int64, grouped, isolated bool, name string, args ...string) Result {
+// runTo runs the command, with started deciding what becomes of the processes
+// it starts. With isolated set, extraEnv is the child's whole environment
+// rather than entries layered onto this process's own.
+func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io.Writer, maxMemory int64, started descendants, isolated bool, name string, args ...string) Result {
 	cmd := exec.CommandContext(ctx, resolve(dir, name, extraEnv), args...) // #nosec G204 -- nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- name/args are static, hardcoded tool invocations, or a command from the scanned repository's own declaration; never shell-interpreted
 	cmd.Dir = dir
 	switch {
@@ -441,10 +458,10 @@ func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io
 	}
 	cmd.Stdout = io.MultiWriter(out, captured)
 	cmd.Stderr = io.MultiWriter(errOut, captured)
-	if isolated {
+	if started != waitedOut {
 		cmd.WaitDelay = groupWaitDelay
 	}
-	if grouped {
+	if started == killedWhole || started == outlivesExit && !hasTerminal() {
 		ownGroup(cmd)
 	}
 	res := Result{Name: name, Args: args, MemoryLimit: maxMemory}
@@ -462,13 +479,12 @@ func runTo(ctx context.Context, dir string, extraEnv []string, stdout, stderr io
 	res.Err = cmd.Wait()
 	// os/exec answers ErrWaitDelay only when the command itself exited zero
 	// and nothing else went wrong, so the exit status is the result and the
-	// held pipe is recorded beside it. Whatever held a grouped command's pipe
-	// is killed with the group: the leader has exited, and nothing else would
-	// stop it. An ungrouped command leads no group, and what it left running is
-	// its own to stop.
+	// held pipe is recorded beside it. Whatever held a killedWhole command's
+	// pipe is killed with the group: the leader has exited, and nothing else
+	// would stop it.
 	if errors.Is(res.Err, exec.ErrWaitDelay) {
 		res.OutputHeldOpen = true
-		if grouped {
+		if started == killedWhole {
 			_ = killGroup(cmd.Process.Pid)
 		}
 		if cmd.ProcessState != nil && cmd.ProcessState.Success() {

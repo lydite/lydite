@@ -155,15 +155,17 @@ list of stages, each called once — it has no notion of running a stage N times
 component an earlier stage produced — so `scanflow.New` declares eleven stages, and a stage that
 must act on every component (`plan-components`, `run-checks`, `gate-licences`, and
 `provision-toolchains`, `warn-unscanned`) walks `[]component.Component` or the `[]Planned` an
-earlier stage produced in its own body, in declaration order:
+earlier stage produced in its own body, in declaration order (`run-checks` in two parts, below):
 
 `load-config` → `load-components` → `resolve-diff-base` → `read-changed-lines` →
 `provision-toolchains` → `warn-unscanned` → `plan-components` → `semgrep` → `secrets` →
 `run-checks` → `gate-licences`.
 
-`semgrep` and `secrets` come before `run-checks` because that stage runs the `setup:` a component
-opts into the scan. It is the change's own code, and ahead of the two root-scoped scanners it could
-change the tree they read or the binary they start.
+Every scanner that needs no `setup:`, the licence gate aside, is finished before the first one a
+component opts into the scan starts. A setup is the change's own code, and ahead of a check it could change the tree that check reads
+or the binary it starts. So `semgrep` and `secrets` come before `run-checks`, and `run-checks` answers
+every component whose setup does not run before those whose setup does, each part in declaration order. A
+component that relies on what an earlier component's setup makes has to declare its own.
 
 `run-checks` and `gate-licences` each return a slice the same length, and at the same index, as
 the `[]Planned` `plan-components` produced — a plan entry that is not `Scan` reads back as the

@@ -136,37 +136,54 @@ unattended. See
 [ADR 0046](../../docs/adr/0046-a-components-declared-environment-is-named-in-the-scan.md).
 
 **A component's `setup:` runs before its checks only where it declares `setup_before_scan: true`.**
-`checkComponent` runs the list in the component's directory, and `teardown:` after the checks
-whatever they answered. Both run the change's own code, so they get `Check` and the ambient
-variables `setupAmbientVars` in `internal/app/scan.go` names, never lydite's whole environment as
-`lydite test`'s setup does: one that needs another variable declares it in `env:`. That keeps
-`SEMGREP_APP_TOKEN` out of their environment and no further. A proxy variable whose value contains `@`
-can hold a user and password, so it is dropped too, and one warning per component names it: a setup
-that downloads behind such a proxy fails with its own network error, and needs a proxy whose URL holds
-no credential. clippy's build scripts still inherit
-the job's, and a same-user process can read lydite's `/proc/<pid>/environ`, so the job holds no
-credential it can do without. Semgrep and gitleaks run before every component's setup, so none can
-change the tree or the binary either uses in that scan. The language checks and the licence gate run
-after it and have no such protection, and a scanner planted in a tool cache or `PATH` directory kept
-between runs is run by later scans. The scan starts none of the component's `compose:` services and
-installs none of its dependencies, so a setup that needs either has to bring it itself. A setup can
-leave a server running in the background, and `teardown:` stops it. It has to redirect that process's
-output (`./mock-registry > registry.log 2>&1 &`): `executil.RunForegroundIsolatedEnv` waits five
-seconds for a process still holding the command's output, then closes it, and the scan warns and goes
-on. The process is left running, but its next write to that output fails. A command
-that fails adds a failing `setup(<name>)` or `teardown(<name>)` row carrying its last 40 lines.
-After a failed setup the checks still run and keep their rows, and every one is named in `crashed`,
-because a tool that runs cleanly over an unprepared tree would otherwise have `lydite record`
-resolve findings that are still open. A failed teardown marks nothing. A command that succeeds adds
-no row, since it checked nothing. Setup prepares the language checks only: teardown runs before the
-licence gate, whose merge-base worktree no setup runs in, so under a stated licence policy a Go
-component whose packages do not load without its setup gets an unmeasured licence row naming
-`go list`'s error, as it does without the key. Two components over one directory are one scan only when
-their setup before it is the same too. `--dependencies-only` runs neither list: its answer is
-evidence a change is exempted on, and a setup is code the change controls. No setup tells two
-components apart there. An interrupted scan runs neither list for a component it reaches after the
-interruption, and still runs the teardown of one whose setup had started. See
+`checkComponent` runs the list in the component's directory, and `teardown:` after the checks whatever
+they answered. The scan starts none of the component's `compose:` services and installs none of its
+dependencies, so a setup that needs either brings it itself. Two components over one directory are one
+scan only when their setup before it is the same too. `--dependencies-only` runs neither list, and no
+setup tells two components apart there: its answer is evidence a change is exempted on, and a setup is
+code the change controls. The reasons are in
 [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
+
+**Every scanner that needs no setup, the licence gate aside, is finished before the first setup
+starts:** Semgrep, gitleaks, and then the checks of every component whose setup does not run, wherever each is declared. `RunChecks`
+walks the plan twice for that, and each answer keeps its plan index. A component that relies on what an
+earlier component's setup makes has to declare its own. What runs after a setup has no protection from
+it: the opted-in component's own checks, those of later opted-in components, and every licence gate. A
+scanner planted in a tool cache or `PATH` directory kept between runs is run by later scans.
+
+**Setup and teardown run the change's own code, so neither inherits lydite's environment** as
+`lydite test`'s setup does.
+
+- They get `Check` and the ambient variables `setupAmbientVars` in `internal/app/scan.go` names. One
+  that needs another variable declares it in `env:`.
+- A proxy variable whose value contains `@` can hold a user and password, so it is dropped, and a
+  warning names it. A setup that downloads behind such a proxy fails with its own network error, and
+  needs a proxy whose URL holds no credential.
+- This is no boundary. A same-user process can read lydite's `/proc/<pid>/environ`,
+  `SEMGREP_APP_TOKEN` included, and clippy's build scripts inherit the job's environment. The job
+  holds no credential it can do without.
+
+**`executil.RunForegroundIsolatedEnv` decides who stops what a command starts by whether lydite has a
+controlling terminal.** With none, the command leads its own process group and an interrupted scan kills
+that group whole, so teardown never runs beside what is left of a setup. With one, the command shares
+the terminal's group, so `sudo` can prompt and Ctrl-C reaches everything; a signal sent to lydite alone
+then stops only the command. An interrupted scan starts no further setup, and still runs the teardown of a
+component whose setup had started.
+
+**A setup can leave a server running for the checks, and `teardown:` stops it.** It has to redirect that
+process's output (`./mock-registry > registry.log 2>&1 &`). A process still holding the command's output
+is waited on for five seconds, then the output is closed and the scan warns and goes on. The process is
+left running, but its next write to that output fails.
+
+**A command that fails adds a failing `setup(<name>)` or `teardown(<name>)` row** carrying its last 40
+lines. One that succeeds adds no row, since it checked nothing. After a failed setup the checks still
+run and keep their rows, and every one is named in `crashed`, because a tool that runs cleanly over an
+unprepared tree would otherwise have `lydite record` resolve findings that are still open. A failed
+teardown marks nothing.
+
+**Setup prepares the language checks only.** Teardown runs before the licence gate, whose merge-base
+worktree no setup runs in, so under a stated licence policy a Go component whose packages do not load
+without its setup gets an unmeasured licence row naming `go list`'s error, as it does without the key.
 
 **The same split runs through `lydite test`'s `Prepare`,** where the distinction is whose software
 is being fetched. `installNodeDeps` installs the *repository's* dependencies and gets the declared

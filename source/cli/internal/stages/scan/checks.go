@@ -56,13 +56,17 @@ type RunChecksOut struct {
 	Checks []Checked
 }
 
-// RunChecks runs each Scan entry's language checks, in plan order, under the
-// environment and toolchain key the plan resolved for it.
+// RunChecks runs each Scan entry's language checks under the environment and
+// toolchain key the plan resolved for it.
 //
-// One component at a time, every language in the one loop: scanners stream
-// their output live, and running one language's components ahead of
-// another's would reorder that stream whenever a declaration interleaves
-// languages.
+// Every component whose setup does not run is answered before the first setup
+// starts. A setup is the change's own code, so ahead of those checks it could
+// change the tree they read or the cached tools they run. One that needs what
+// another component's setup makes therefore declares its own.
+//
+// Within each of the two, plan order, one component at a time and every
+// language together: scanners stream their output live, and a reader follows
+// that stream by the declaration.
 //
 // A check's outcome is data in the Out, never this stage's error. The one
 // error is a plan entry naming a language no check here handles, which is
@@ -81,17 +85,29 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 		}
 	}
 	out := make([]Checked, len(in.Plan))
-	for i, p := range in.Plan {
-		if p.Disposition != Scan {
-			continue
-		}
-		dirs, vars := in.Environment.Declared(p.Component)
-		warnDeclaredEnv(in.Diagnostics, p.Component.Name, dirs, vars, p.Env.Check)
+	for _, afterSetup := range []bool{false, true} {
+		for i, p := range in.Plan {
+			if p.Disposition != Scan || in.runsSetup(p) != afterSetup {
+				continue
+			}
+			dirs, vars := in.Environment.Declared(p.Component)
+			warnDeclaredEnv(in.Diagnostics, p.Component.Name, dirs, vars, p.Env.Check)
 
-		check, _ := checksFor(p.Lang)
-		out[i] = checkComponent(ctx, in, p, check)
+			check, _ := checksFor(p.Lang)
+			out[i] = checkComponent(ctx, in, p, check)
+		}
 	}
 	return RunChecksOut{Checks: out}, nil
+}
+
+// runsSetup reports whether this scan runs p's setup before its checks and its
+// teardown after them.
+//
+// Never under DependenciesOnly. That scan is the evidence a change is exempted
+// on, so it runs no command the change controls: a dependency's install script
+// reached through setup could write the evidence itself.
+func (in RunChecksIn) runsSetup(p Planned) bool {
+	return p.Component.SetupBeforeScan && !in.DependenciesOnly
 }
 
 // runCommands runs a component's setup or teardown list in order, stopping at
@@ -123,16 +139,12 @@ func runCommands(ctx context.Context, w io.Writer, p Planned, env []string, kind
 }
 
 // checkComponent runs check over one component, between its setup and its
-// teardown where it declares setup_before_scan.
+// teardown where runsSetup says they run.
 //
-// Neither runs under DependenciesOnly. That scan is the evidence a change is
-// exempted on, so it runs no command the change controls: a dependency's
-// install script reached through setup could write the evidence itself.
-//
-// Neither runs either for a component reached after ctx is cancelled: its setup
+// Neither runs for a component reached after ctx is cancelled: its setup
 // never starts, so its teardown has nothing of the scan's to undo.
 func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check languageChecks) Checked {
-	prepares := p.Component.SetupBeforeScan && !in.DependenciesOnly && ctx.Err() == nil
+	prepares := in.runsSetup(p) && ctx.Err() == nil
 	var lifecycle []executil.Result
 	var env []string
 	if prepares {

@@ -16,14 +16,24 @@ import (
 // workers, and every one of them inherits the stdout and stderr pipes. Killing
 // only the process lydite started reparents the rest to init still holding
 // those pipes open, and Wait then blocks on the output copy forever. SIGKILL
-// to the negative pgid reaches every member at once, and WaitDelay bounds the
-// wait for anything that left the group before the kill.
+// to the negative pgid reaches every member at once, and the WaitDelay runTo
+// sets bounds the wait for anything that left the group before the kill.
 func ownGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		return killGroup(cmd.Process.Pid)
 	}
-	cmd.WaitDelay = groupWaitDelay
+}
+
+// hasTerminal reports whether this process has a controlling terminal, which
+// is when /dev/tty opens. A variable so a test decides it.
+var hasTerminal = func() bool {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	_ = tty.Close()
+	return true
 }
 
 // killGroup sends SIGKILL to every process in the group pgid leads. A group

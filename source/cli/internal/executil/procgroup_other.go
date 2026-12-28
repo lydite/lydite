@@ -12,5 +12,9 @@ import (
 // here does.
 func ownGroup(*exec.Cmd) {}
 
+// hasTerminal is always true off unix, where sharing the caller's group is all
+// there is.
+var hasTerminal = func() bool { return true }
+
 // killGroup has no group to kill off unix.
 func killGroup(int) error { return os.ErrProcessDone }

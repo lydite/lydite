@@ -37,20 +37,46 @@ because a passing row reads as a check that looked at the code.
 A clippy row that failed before rustc said anything quotes cargo's stderr, which is the only place a
 missing library or a dead build script is named.
 
-## After the scanners that read the whole tree
+## After every check that needs no setup
 
-Semgrep and gitleaks run before any component's setup. They need nothing a setup makes, and a setup is
-the change's own code: run first, it could rewrite the files they read, or replace the `semgrep` on
-`PATH` and the gitleaks in lydite's tool cache.
+Semgrep, gitleaks and the language checks of every component whose setup does not run are finished
+before the first setup starts. They need nothing a setup makes, and a setup is the change's own code:
+run first, it could rewrite the files they read, or replace the `semgrep` on `PATH` and the scanners in
+lydite's tool cache. A component is checked in that first part wherever it is declared, so one that
+relies on what an earlier component's setup makes has to declare its own.
 
-That protects those two within one scan, and leaves this open:
+That leaves this open, and the owner accepts it:
 
-- The language checks and the licence gate run after setup. It can change the tree they read and the
-  tools they use, their cached binaries included. Setup exists to change what those checks read, so no
-  order closes this.
+- An opted-in component's own language checks, those of the opted-in components after it, and every
+  component's licence gate run after a setup. It can change the tree they read and the tools they use,
+  their cached binaries included, and so forge what they answer. Setup exists to change what its own
+  component's checks read, so no order closes this.
 - Where `~/.cache/lydite`, or a directory on `PATH` the scan's user can write, is kept between runs, a
   scanner planted there is run by later scans. That holds for every kind of scanner, Semgrep and
   gitleaks included, and for the scans of other repositories that share the directory.
+
+## Who stops what a setup starts
+
+`make gen` is a tree of processes. When a scan is cancelled, teardown must not run beside what is left
+of that tree, or it removes files that are then written again. Whether lydite has a controlling
+terminal decides who stops the tree:
+
+- **With none,** as in CI, each command leads its own process group. Cancelling the scan kills that
+  whole group before the next command starts, teardown included.
+- **With one,** the command shares the terminal's foreground group. A `sudo` in it can ask for a
+  password, which the kernel stops in any other group, and Ctrl-C reaches everything it started.
+
+Either way, what a command leaves running once it has exited is not killed, since a setup may start a
+server for the checks.
+
+Two cases stay open. With a terminal, a signal sent to lydite's process alone (`kill <pid>`) stops the
+command and not what it started. Teardown then waits at most five seconds for a process that holds the
+command's output, and not at all for one that does not. And a process that moves itself to another group
+or session is not killed with the first.
+
+Giving the command its own group and making that the terminal's foreground one, as a shell does, was
+rejected. Ctrl-C would then stop the setup without reaching lydite, and Ctrl-Z would stop the setup
+and leave lydite waiting for it.
 
 ## Not in the scan that is evidence
 
@@ -75,8 +101,9 @@ setup therefore gives no evidence, and its change goes to a person.
 - A setup may leave a process running for the checks, and `teardown:` stops it. One that still holds the
   command's output is waited on for five seconds, then its output is closed and a warning says to
   redirect it. Until it is redirected, that process's next write fails, which ends most programs.
-- That list is not a boundary. The build scripts clippy compiles still inherit the job's environment, and
-  a process of the same user can read lydite's own from `/proc`. The job holds no write credential, and
+- That list is not a boundary, and the owner accepts what passes it. The build scripts clippy compiles
+  still inherit the job's environment, and a process of the same user, a setup's included, can read
+  lydite's own from `/proc`, `SEMGREP_APP_TOKEN` with it. The job holds no write credential, and
   should hold no other it can do without.
 - Setup prepares the language checks only. `teardown:` runs before the licence gate, and that gate
   compares against a merge-base worktree where no setup runs. Under a stated licence policy, a Go

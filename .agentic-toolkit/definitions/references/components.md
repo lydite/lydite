@@ -103,7 +103,8 @@ See [ADR 0055](../../docs/adr/0055-an-install-step-is-a-setup-command-and-the-ov
 **`setup_before_scan: true` runs `setup:` before `lydite scan`'s checks too**, and `teardown:` after
 them, for a component that does not compile without it: a Tauri shell needs its system libraries and
 the files its build script embeds. It is refused without a `setup:`, and on a component that states no
-language. What it does and does not change is in [Scanning](scanning.md) and
+language. Such a component is checked after those without the key, wherever it is declared, so one that
+needs what another component's setup makes declares its own. What it does and does not change is in [Scanning](scanning.md) and
 [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
 
 Entries of `occupies:` are **relative to the scan root**, like `watch:` and unlike `compose.file:`, which is

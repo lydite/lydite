@@ -17,10 +17,12 @@ its `WaitDelay` — `errors.Is(err, exec.ErrWaitDelay)` with the command's own e
 — is not evidence the run was clean: it is evidence something it started outlived it, and that
 has to reach the caller as its own signal (`Result.OutputHeldOpen`), not fold into `Err` or `Ok`.
 
-`executil.RunForegroundIsolatedEnv` is the one exception, for a component's setup and teardown in
-the scan. It stays in lydite's own group, because the kernel stops a `sudo` that prompts from any
-other, and it leaves a background process running, because a setup may start a server for the
-checks. It still sets `cmd.WaitDelay` and answers `OutputHeldOpen`.
+`executil.RunForegroundIsolatedEnv`, for a component's setup and teardown in the scan, departs from
+this in two ways. With a controlling terminal it stays in lydite's own group, because the kernel stops
+a `sudo` that prompts from any other, and Ctrl-C reaches everything in that group. With none it leads
+its own group, killed whole on cancel like any other. And in both it leaves running what outlives a
+command that exited, because a setup may start a server for the checks: at the `WaitDelay` it answers
+`OutputHeldOpen` and kills nothing.
 
 ## Applies to
 
