@@ -140,10 +140,20 @@ unattended. See
 whatever they answered. Both run the change's own code, so they get `Check` and the ambient
 variables `setupAmbientVars` in `internal/app/scan.go` names, never lydite's whole environment as
 `lydite test`'s setup does: one that needs another variable declares it in `env:`. That keeps
-`SEMGREP_APP_TOKEN` out of their environment and no further. clippy's build scripts still inherit
+`SEMGREP_APP_TOKEN` out of their environment and no further. A proxy variable whose value contains `@`
+can hold a user and password, so it is dropped too, and one warning per component names it: a setup
+that downloads behind such a proxy fails with its own network error, and needs a proxy whose URL holds
+no credential. clippy's build scripts still inherit
 the job's, and a same-user process can read lydite's `/proc/<pid>/environ`, so the job holds no
-credential it can do without. The scan starts none of the component's `compose:` services and
-installs none of its dependencies, so a setup that needs either has to bring it itself. A command
+credential it can do without. Semgrep and gitleaks run before every component's setup, so none can
+change the tree or the binary either uses in that scan. The language checks and the licence gate run
+after it and have no such protection, and a scanner planted in a tool cache or `PATH` directory kept
+between runs is run by later scans. The scan starts none of the component's `compose:` services and
+installs none of its dependencies, so a setup that needs either has to bring it itself. A setup can
+leave a server running in the background, and `teardown:` stops it. It has to redirect that process's
+output (`./mock-registry > registry.log 2>&1 &`): `executil.RunForegroundIsolatedEnv` waits five
+seconds for a process still holding the command's output, then closes it, and the scan warns and goes
+on. The process is left running, but its next write to that output fails. A command
 that fails adds a failing `setup(<name>)` or `teardown(<name>)` row carrying its last 40 lines.
 After a failed setup the checks still run and keep their rows, and every one is named in `crashed`,
 because a tool that runs cleanly over an unprepared tree would otherwise have `lydite record`

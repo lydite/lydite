@@ -37,6 +37,21 @@ because a passing row reads as a check that looked at the code.
 A clippy row that failed before rustc said anything quotes cargo's stderr, which is the only place a
 missing library or a dead build script is named.
 
+## After the scanners that read the whole tree
+
+Semgrep and gitleaks run before any component's setup. They need nothing a setup makes, and a setup is
+the change's own code: run first, it could rewrite the files they read, or replace the `semgrep` on
+`PATH` and the gitleaks in lydite's tool cache.
+
+That protects those two within one scan, and leaves this open:
+
+- The language checks and the licence gate run after setup. It can change the tree they read and the
+  tools they use, their cached binaries included. Setup exists to change what those checks read, so no
+  order closes this.
+- Where `~/.cache/lydite`, or a directory on `PATH` the scan's user can write, is kept between runs, a
+  scanner planted there is run by later scans. That holds for every kind of scanner, Semgrep and
+  gitleaks included, and for the scans of other repositories that share the directory.
+
 ## Not in the scan that is evidence
 
 `lydite scan --dependencies-only` is what a `versions:` exemption rests on, and it runs in a job kept
@@ -53,6 +68,13 @@ setup therefore gives no evidence, and its change goes to a person.
   environment and a fixed list of ambient variables (a home, caches, proxies and certificates), not the
   job's, so `SEMGREP_APP_TOKEN` is not in it. A setup that needs another variable declares it in `env:`,
   even where `lydite test` passes it through.
+- A proxy's URL can carry a user and password, so `HTTP_PROXY`, `HTTPS_PROXY` and their lower-case
+  spellings are dropped when the value contains `@`, and a warning names each one dropped. A setup that
+  downloads through such a proxy then fails with its own network error. It needs a proxy whose URL holds
+  no credential.
+- A setup may leave a process running for the checks, and `teardown:` stops it. One that still holds the
+  command's output is waited on for five seconds, then its output is closed and a warning says to
+  redirect it. Until it is redirected, that process's next write fails, which ends most programs.
 - That list is not a boundary. The build scripts clippy compiles still inherit the job's environment, and
   a process of the same user can read lydite's own from `/proc`. The job holds no write credential, and
   should hold no other it can do without.

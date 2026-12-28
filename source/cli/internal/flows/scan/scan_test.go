@@ -2,15 +2,21 @@ package scanflow
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/gotool"
+	"lydite/lydite/internal/secrets"
+	"lydite/lydite/internal/semgrep"
 	"lydite/lydite/internal/toolchain"
 )
 
@@ -95,5 +101,79 @@ func TestSemgrepAndSecretsAreSkippedWhenDisabled(t *testing.T) {
 	}
 	if !r.Skipped(StageSecrets) {
 		t.Errorf("secrets status = %v, want skipped", r.Status(StageSecrets))
+	}
+}
+
+// A component's setup is the change's own code, so the two root-scoped scanners
+// answer before it runs. PATH holds no go, so the component's own checks fail
+// at once and nothing is downloaded.
+func TestSemgrepAndSecretsReadTheTreeBeforeAnySetupChangesIt(t *testing.T) {
+	dir, bin, saw := t.TempDir(), t.TempDir(), t.TempDir()
+	write := func(path, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sh, filepath.Join(bin, "sh")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("SEMGREP_APP_TOKEN", "")
+
+	// Each fake scanner records what the tree it was started in holds. Semgrep
+	// is asked its version first, and one that is not the pin is installed over.
+	_, semgrepVersion, _ := strings.Cut(slices.Collect(maps.Values(semgrep.PinnedInputs()))[0], "\nsemgrep==")
+	gitleaksDir, err := gotool.BinDir("gitleaks", slices.Collect(maps.Values(secrets.PinnedInputs()))[0], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"semgrep": filepath.Join(bin, "semgrep"), "gitleaks": filepath.Join(gitleaksDir, "gitleaks")} {
+		write(path, fmt.Sprintf(`#!%s
+if [ "$1" = --version ]; then echo %s; exit; fi
+read -r source < source.txt
+[ -e marker ] && source="$source, after setup"
+echo "$source" > %s
+`, sh, strings.TrimSpace(semgrepVersion), filepath.Join(saw, name)), 0o700)
+	}
+
+	write(filepath.Join(dir, "source.txt"), "original\n", 0o600)
+	write(filepath.Join(dir, ".lydite", "config.yml"), "toolchain:\n  enabled: false\n", 0o600)
+	write(filepath.Join(dir, ".lydite", "components.yml"), `components:
+  - name: cli
+    dir: .
+    runner: go-test
+    setup_before_scan: true
+    setup: ["echo made > marker", "echo rewritten > source.txt"]
+`, 0o600)
+
+	f, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, err := f.Run(context.Background(), Params{
+		Dir: dir, Toolchains: fakeToolchains{}, Environment: fakeEnvironment{}, Diagnostics: io.Discard,
+	}.Inputs()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	for path, want := range map[string]string{
+		filepath.Join(saw, "semgrep"):    "original\n",
+		filepath.Join(saw, "gitleaks"):   "original\n",
+		filepath.Join(dir, "source.txt"): "rewritten\n",
+		filepath.Join(dir, "marker"):     "made\n",
+	} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want { // #nosec G304 -- a file this test's own scripts wrote
+			t.Errorf("%s = %q, %v, want %q", path, got, err, want)
+		}
 	}
 }

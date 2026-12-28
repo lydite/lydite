@@ -6,7 +6,7 @@ every declared component — so the question this record answers is where that w
 that `internal/flow` runs a fixed, declared list of stages and cannot fan a stage out once per
 component.
 
-## Eleven stages, one responsibility each, in today's execution order
+## Eleven stages, one responsibility each, in execution order
 
 | # | Stage | Responsibility |
 |---|---|---|
@@ -17,10 +17,15 @@ component.
 | 5 | `provision-toolchains` | each scan unit's language toolchain |
 | 6 | `warn-unscanned` | names source no component scans, on the injected diagnostics writer |
 | 7 | `plan-components` | pure classification, in declaration order, into `[]Planned` |
-| 8 | `run-checks` | each planned component's language checks, streamed as they run |
-| 9 | `gate-licences` | each planned component's licence verdict |
-| 10 | `semgrep` | Semgrep over the scan root, under `When(SemgrepEnabled)` |
-| 11 | `secrets` | gitleaks over the scan root, under `When(SecretsEnabled)` |
+| 8 | `semgrep` | Semgrep over the scan root, under `When(SemgrepEnabled)` |
+| 9 | `secrets` | gitleaks over the scan root, under `When(SecretsEnabled)` |
+| 10 | `run-checks` | each planned component's language checks, streamed as they run |
+| 11 | `gate-licences` | each planned component's licence verdict |
+
+The two root-scoped scanners run before `run-checks`, because that stage runs the `setup:` a component
+opts into the scan ([ADR 0091](0091-a-component-opts-its-setup-into-the-scan.md)), which could change
+what they read. Their output streams ahead of every component's, and the report still lists their rows
+last, since the CLI reads each stage's output by name.
 
 `internal/flow.Run` executes a declared list of stages, one call each — it has no notion of
 running one stage N times, once per item some earlier stage produced. A stage that has to act on
@@ -39,7 +44,7 @@ under `--json` — in the order its component is reached. A declaration that int
 (Go, then a raw command, then Rust, then Go again) reached in one pass reproduces that interleaving
 exactly; four stages each running their own language start to finish would group the stream by
 language instead, however the declaration itself is ordered. One stage, one pass over the plan, is
-what keeps the byte stream identical to what the command produced before this move.
+what keeps their part of the byte stream identical to what the command produced before this move.
 
 ### The licence gate is its own stage because its path is quiet
 

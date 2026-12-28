@@ -158,8 +158,12 @@ must act on every component (`plan-components`, `run-checks`, `gate-licences`, a
 earlier stage produced in its own body, in declaration order:
 
 `load-config` → `load-components` → `resolve-diff-base` → `read-changed-lines` →
-`provision-toolchains` → `warn-unscanned` → `plan-components` → `run-checks` → `gate-licences` →
-`semgrep` → `secrets`.
+`provision-toolchains` → `warn-unscanned` → `plan-components` → `semgrep` → `secrets` →
+`run-checks` → `gate-licences`.
+
+`semgrep` and `secrets` come before `run-checks` because that stage runs the `setup:` a component
+opts into the scan. It is the change's own code, and ahead of the two root-scoped scanners it could
+change the tree they read or the binary they start.
 
 `run-checks` and `gate-licences` each return a slice the same length, and at the same index, as
 the `[]Planned` `plan-components` produced — a plan entry that is not `Scan` reads back as the
@@ -193,7 +197,7 @@ and the CLI supplies `cmd.ErrOrStderr()`.
 (`internal/app/scan.go`) reads `plan-components`'s `[]Planned` once and, per entry in declaration
 order, reads `run-checks`'s and `gate-licences`'s output at that same index — a non-`Scan` entry's
 unscanned, off-by-default or duplicate row; a `Scan` entry's check rows, findings and licence
-verdict, in that order. `semgrep` and `secrets` are read afterwards, each only when
+verdict, in that order. `semgrep` and `secrets` are read afterwards, though they ran first, each only when
 `!r.Skipped(stage)`: a gate a run's own configuration switched off contributes nothing, because a
 zero result in its place would render as a check that ran and found nothing — the same rule
 [the gate-that-could-not-run rule](../../agentic/rules/a-gate-that-could-not-run-never-renders-as-one-that-passed.md)
