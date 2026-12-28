@@ -193,20 +193,27 @@ func runClippy(ctx context.Context, dir string, env []string) executil.Result {
 //
 // Crashed is read off the diagnostics, never off the exit status, which is 101
 // for a run that found a lint as much as for one that would not build: a
-// failing run is a whole answer only when every error it states is a lint.
+// failing run is a whole answer only when every error it states is a lint and no
+// build script died. A dead build script is stated on stderr alone and leaves
+// crates unlinted, while another crate of the workspace can still report lints,
+// so what cargo said about it follows those claims.
 func clippyResult(dir string, r executil.Result) executil.Result {
 	messages := decodeClippy(strings.NewReader(r.Output))
 	r.Findings = clippyFindings(dir, messages)
-	r.Crashed = !r.Ok() && !clippyOnlyLinted(messages)
+	var died string
+	if _, report, found := strings.Cut("\n"+r.Stderr, "\n"+buildScriptDied); found {
+		died = cargoFailure(buildScriptDied + report)
+	}
+	r.Crashed = !r.Ok() && (died != "" || !clippyOnlyLinted(messages))
 	if r.Ok() {
 		return r
 	}
 	if detail := findingsDetail(r.Findings); detail != "" {
-		r.Detail = detail
+		r.Detail = detail + died
 		return r
 	}
 	if notes := clippyNotes(messages); notes != "" {
-		r.Detail = notes
+		r.Detail = notes + died
 		return r
 	}
 	if cause := cargoFailure(r.Stderr); cause != "" {
@@ -216,6 +223,11 @@ func clippyResult(dir string, r executil.Result) executil.Result {
 	r.Detail = unreadable(GateClippy, r.Err)
 	return r
 }
+
+// buildScriptDied opens cargo's report of a build script that failed. It is
+// narrower than "error", which also opens the "could not compile" line cargo
+// prints over a plain lint.
+const buildScriptDied = "error: failed to run custom build command"
 
 // cargoFailure is what cargo said on stderr about a build it could not finish,
 // and empty when it stated no error there.
@@ -238,7 +250,7 @@ func cargoFailure(stderr string) string {
 		directive := strings.TrimSpace(line)
 		// cargo indents what a build script printed, so its own next line ends
 		// the frames.
-		frames = directive == "stack backtrace:" || frames && strings.HasPrefix(line, " ")
+		frames = strings.EqualFold(directive, "stack backtrace:") || frames && strings.HasPrefix(line, " ")
 		if frames {
 			continue
 		}

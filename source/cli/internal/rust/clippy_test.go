@@ -365,6 +365,67 @@ func TestCargoFailureKeepsTheErrorAfterABacktrace(t *testing.T) {
 	}
 }
 
+// anyhow heads its frames `Stack backtrace:`, capitalised.
+func TestCargoFailureLeavesOutTheFramesUnderAnyhowsHeading(t *testing.T) {
+	got := cargoFailure("error: failed to run custom build command for `probe v0.1.0`\n" +
+		"  --- stderr\n" +
+		"  Error: missing dist/index.html\n" +
+		"\n" +
+		"  Stack backtrace:\n" +
+		strings.Repeat("     0: anyhow::error::msg\n", executil.TailLines+1))
+	want := "error: failed to run custom build command for `probe v0.1.0`\n" +
+		"  --- stderr\n" +
+		"  Error: missing dist/index.html"
+	if got != want {
+		t.Errorf("cargoFailure =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// One crate of a workspace can report a lint in the run in which another's build
+// script dies, and the crates behind that script are not linted.
+func TestClippyShowsADeadBuildScriptBesideWhatItLocated(t *testing.T) {
+	stderr, err := os.ReadFile("testdata/clippy-nolibrary.stderr")
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	note := `{"reason":"compiler-message","message":{"level":"failure-note","message":"a note","spans":[],"rendered":"a note"}}`
+	for name, tc := range map[string]struct {
+		run    executil.Result
+		claims int
+		first  string
+	}{
+		"a lint": {stdoutRun(t, "clippy.ndjson"), 2, "src/lib.rs:1  clippy::ptr_arg  "},
+		"a note": {executil.Result{Output: note + "\n", Err: fmt.Errorf("exit status 101")}, 0, "a note\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.run.Stderr = string(stderr)
+			r := clippyResult(crateUnderClippy(t), tc.run)
+			if len(r.Findings) != tc.claims || !strings.HasPrefix(r.Detail, tc.first) {
+				t.Errorf("%d claims, detail =\n%s\nwant what was located first", len(r.Findings), r.Detail)
+			}
+			if !strings.Contains(r.Detail, "\nerror: failed to run custom build command for `glib-sys") ||
+				!strings.Contains(r.Detail, "The system library `glib-2.0` required by crate `glib-sys` was not found.") {
+				t.Errorf("detail =\n%s\nwant cargo's report of the build script", r.Detail)
+			}
+			if !r.Crashed {
+				t.Error("a run that did not lint every crate is reported as a whole answer")
+			}
+		})
+	}
+}
+
+// cargo states "could not compile" on stderr over a plain lint, which the claims
+// already account for.
+func TestClippyAddsNothingFromStderrToAPlainLintFailure(t *testing.T) {
+	run := stdoutRun(t, "clippy.ndjson")
+	want := clippyResult(crateUnderClippy(t), run).Detail
+	run.Stderr = "error: could not compile `clippyprobe` (lib) due to 2 previous errors\n"
+	r := clippyResult(crateUnderClippy(t), run)
+	if r.Detail != want || r.Crashed {
+		t.Errorf("crashed %v, detail =\n%s\nwant the lints alone:\n%s", r.Crashed, r.Detail, want)
+	}
+}
+
 func TestCargoFailureElidesOnlyWhatDoesNotFitUnderTheFirstLine(t *testing.T) {
 	fits := "error: head\n" + strings.Repeat("line\n", executil.TailLines)
 	if got := cargoFailure(fits); got != strings.TrimRight(fits, "\n") {
