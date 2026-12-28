@@ -1,17 +1,372 @@
 {
   "branch": "claude/funny-ptolemy-v2yw7k",
   "created": "2026-12-28T07:29:49Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c2a8a3223299ae325a3710d6474c94681fe942ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:161"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 231,
+        "failure_scenario": "A CI job sets `CARGO_TERM_COLOR: always`, as GitHub's starter Rust workflow does. A component can also declare it in `env:`. RunQuietEnv passes os.Environ() plus the component env to cargo (executil.go:249-251), and clippyArgv sets no `--color`. A glib-sys build script fails. Stderr holds `\\x1b[1m\\x1b[91merror\\x1b[0m: failed to run custom build command...`. HasPrefix(line, \"error\") is false for every line, so `lines` stays empty and cargoFailure returns \"\". clippyResult then reports unreadable(GateClippy, r.Err). The run was RunQuiet, so stderr was not streamed either and the cause is lost. The fixture was captured without colour, so the test does not see this.",
+        "fingerprint": "e0d47234f534",
+        "issue": "cargoFailure finds cargo's first error with a plain-text prefix match. When cargo colours its stderr, the line starts with an ANSI escape rather than `error`, so nothing matches. The row falls back to the generic exit-status message, and the missing library or dead build script is named nowhere in the row. That is the failure this function exists to prevent.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071390844
+        ],
+        "severity": "AMBER",
+        "start_line": 229,
+        "suggestion": "Pass `--color never` in clippyArgv, or set CARGO_TERM_COLOR=never last in the environment for this run. Add a test with coloured stderr or one asserting the argv."
+      },
+      "fingerprint": "e0d47234f534",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 229,
+      "loses": "A developer whose CI colours cargo gets a failing clippy row without its cause.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/executil/executil.go:250",
+      "reason": "CARGO_TERM_COLOR=always colours the error line, so the prefix never matches and the row names only an exit status.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestClippyArgvIsOneJSONRunOverTheLints",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c2a8a3223299ae325a3710d6474c94681fe942ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:232-234"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 234,
+        "failure_scenario": "A Rust component depends on a crate whose build.rs compiles C with `cc`, and a system header is missing. The build script prints `cargo:warning=src/x.c:1:10: fatal error: openssl/ssl.h: No such file or directory` on stdout, and on stderr only a generic cc-rs message that the compiler exited non-zero. cargo prints `warning: x-sys@1.0: src/x.c:1:10: fatal error: ...`, then `error: failed to run custom build command`. The warning line is skipped because len(lines)==0, and the `cargo:warning=` copy is dropped by this filter. The Detail omits `openssl/ssl.h`. Because the run is RunQuiet, stderr reaches neither the terminal nor the row's log, which is written from r.Output.",
+        "fingerprint": "05f825b8dcc1",
+        "issue": "The filter drops every `cargo:` line, including `cargo:warning=`, which is the channel build scripts use for human-readable diagnostics. cargo also prints those as `warning: pkg@ver: ...` lines before its `error:` line, and those are skipped too because collection starts at the first error. For a C dependency built with the `cc` crate, the compiler's message can exist only in those two places. The row then says a command failed without saying why.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071390850
+        ],
+        "severity": "AMBER",
+        "start_line": 232,
+        "suggestion": "Keep the text of `cargo:warning=`, `cargo::warning=` and `cargo::error=` lines, and drop only the other directives. Adjust the test, which currently rejects any `cargo:` substring."
+      },
+      "fingerprint": "05f825b8dcc1",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 232,
+      "loses": "A developer whose crate builds C code gets a row without the missing header.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/rust/testdata/clippy-nolibrary.stderr:43",
+      "reason": "The filter drops cargo:warning= lines, where a build script puts the compiler message.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestCargoFailureKeepsWhatABuildScriptSaysThroughADirective",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c2a8a3223299ae325a3710d6474c94681fe942ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:237"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 237,
+        "failure_scenario": "RUST_BACKTRACE=1 is set in CI, and a build script panics after printing ordinary stdout. Examples are the plain `TARGET = ...` and `OPT_LEVEL = ...` lines some build scripts emit, which do not start with `cargo:`. The stdout block plus a two-lines-per-frame backtrace exceeds 40 lines. executil.Tail keeps only the last 40, so the Detail begins mid-backtrace and names neither the crate nor, for a long trace, the panic message. Stderr is not streamed and not written to the row's log.",
+        "fingerprint": "f001a9da17ae",
+        "issue": "The report is assembled from cargo's first error and then cut to its last 40 lines. Any failure longer than that loses its head: the `error: failed to run custom build command for <crate>` line, and possibly the panic message. The comment above the function gives keeping the crate's name as the reason for the filter, but only `cargo:` directives are filtered. scanning.md also says the row quotes stderr from cargo's first error.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5071390855
+        ],
+        "severity": "AMBER",
+        "start_line": 237,
+        "suggestion": "Always keep the first error line and put the tail of the remainder after it, with an elision marker when lines are dropped."
+      },
+      "fingerprint": "f001a9da17ae",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go",
+        ".agentic-toolkit/definitions/references/scanning.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 237,
+      "loses": "A developer whose build script prints a long report gets a row that does not name the crate.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/rust/clippy.go:181",
+      "reason": "A report over 40 lines loses its first line, which names the crate.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestCargoFailureKeepsTheCrateAndThePanicOfALongReport",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c2bf9eccabbfd2ab63131b975fcb8e877715a642",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/checks.go:127-137"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 137,
+        "failure_scenario": "components.yml declares three components with `setup_before_scan: true` and `teardown: [\"rm -rf ./data\"]`, as in the components.md example. The developer presses Ctrl-C while the first is being checked. The loop at checks.go:84 continues. For components two and three, RunEnv with the cancelled ctx fails at Start, so setup never runs. The check then fails the same way, and teardown runs under context.WithoutCancel. `rm -rf ./data` deletes data left by the developer's own earlier work in components this scan never prepared.",
+        "fingerprint": "647d985743ca",
+        "issue": "Teardown runs uncancelled for every prepared component, including those whose setup never started because the scan was already interrupted. RunChecks has no ctx check in its loop. `lydite test` avoids this because its scheduler starts nothing once the context is cancelled (scheduler.go:297). Interrupting a scan therefore runs repository teardown commands for components the scan never touched. That delays the exit and can delete state the scan did not create.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/checks.go",
+        "roots": [
+          5071390861
+        ],
+        "severity": "AMBER",
+        "start_line": 133,
+        "suggestion": "Stop the RunChecks loop from starting a component once ctx.Err() is non-nil, as the scheduler does. The command already discards an interrupted run's report. Keep the uncancelled teardown for a component whose setup had started, and add a test with a cancelled context."
+      },
+      "fingerprint": "647d985743ca",
+      "fix_files": [
+        "source/cli/internal/stages/scan/checks.go",
+        "source/cli/internal/stages/scan/checks_test.go"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 133,
+      "loses": "A developer who interrupts a scan has teardown commands run for components the scan never prepared.",
+      "needs": [
+        {
+          "condition": "the scan is interrupted while a prepared component waits its turn",
+          "line": "source/cli/internal/app/scan.go:92"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/scan/checks.go",
+      "reachable_by": "source/cli/internal/app/scan.go:92",
+      "reason": "A component reached after an interrupt runs no setup and still runs its teardown.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTeardownRunsOnlyForAComponentSetUpBeforeTheScanWasCancelled",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "67b7a44144633c8fd38ec54fa7a5919a81b1017a",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/plan.go:130-133"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 133,
+        "failure_scenario": "Components `plain` and `prepared` share dir `cli`, runner and environment, and only `prepared` sets `setup_before_scan: true` (the shape in plan_test.go:292). `lydite scan --dependencies-only` plans both as Scan. checkComponent skips setup for both because in.DependenciesOnly is true, so govulncheck or cargo-audit runs twice over the same tree. One advisory yields two failing rows and two findings, and the licence gate also runs twice.",
+        "fingerprint": "fb6ecedc8927",
+        "issue": "The duplicate key includes the setup list even under --dependencies-only, where setup never runs. PlanComponentsIn does not carry DependenciesOnly, so the planner cannot tell. Two components over one directory that differ only in setup are then checked twice with identical inputs. Every advisory is reported twice under two names, which is what the duplicate rule exists to prevent.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/plan.go",
+        "roots": [
+          5071390868
+        ],
+        "severity": "AMBER",
+        "start_line": 131,
+        "suggestion": "Pass DependenciesOnly into PlanComponentsIn and add the setup to the key only when it will run."
+      },
+      "fingerprint": "fb6ecedc8927",
+      "fix_files": [
+        "source/cli/internal/stages/scan/plan.go",
+        "source/cli/internal/stages/scan/plan_test.go",
+        "source/cli/internal/flows/scan/scan.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 131,
+      "loses": "A repository with two suites over one directory gets every advisory twice.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/scan/plan.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/scanning.md:144",
+      "reason": "The duplicate key includes a setup that never runs under --dependencies-only.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASetupDoesNotTellComponentsApartUnderDependenciesOnly",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/plan.go:135-143",
+        "source/cli/internal/stages/scan/checks.go:84-87",
+        "source/cli/internal/stages/scan/checks.go:129-140"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 132,
+        "failure_scenario": "Component `a` declares `setup: [make gen]` with `setup_before_scan: true` and no teardown. Component `b` has the same dir, language, env and setup, plus `teardown: [make clean-gen]`. The scan runs a's setup and checks, then marks b as a duplicate of a. `make clean-gen` never runs, so generated files stay in the tree. If they are untracked and not ignored, the later root-scoped gitleaks stage reports on them, because untracked, unignored files are in its scope.",
+        "fingerprint": "1bd51521eb40",
+        "issue": "The key covers setup but not teardown, although this change makes the scan run both. When two prepared components share a directory and setup but declare different teardowns, the second becomes a Duplicate and its teardown is silently dropped. The setup's side effects may then be left behind with no row saying so.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/scan/plan.go",
+        "roots": [
+          5071390870
+        ],
+        "severity": "AMBER",
+        "start_line": 132,
+        "suggestion": "Add the teardown list to the key, separated from the setup list by its own marker."
+      },
+      "fingerprint": "1bd51521eb40",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 132,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody loses anything: files left behind come from the scanned component declaring a setup and no teardown, and would be there without the other component. Keying on teardown would scan the identical tree twice.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/scan/plan.go",
+      "reachable_by": null,
+      "reason": "A duplicate runs neither of its lists, so its teardown is dropped only together with its own setup. The component that did run gets its own setup and exactly the teardown it declares.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "018ce466f509",
+      "fix_files": [],
+      "line": 641,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/component/component.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "eff4b88e95b5d28340c1fa80fd14c5b72a26b2f8",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-28T07:29:49Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "f5989cf47932216ff996e285ab5793e97a542495",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "c2a8a3223299ae325a3710d6474c94681fe942ad",
+        "c2bf9eccabbfd2ab63131b975fcb8e877715a642",
+        "67b7a44144633c8fd38ec54fa7a5919a81b1017a"
+      ],
+      "fingerprints": [
+        "05f825b8dcc1",
+        "1bd51521eb40",
+        "647d985743ca",
+        "e0d47234f534",
+        "f001a9da17ae",
+        "fb6ecedc8927"
+      ],
+      "head_after": "67b7a44144633c8fd38ec54fa7a5919a81b1017a",
+      "head_before": "eff4b88e95b5d28340c1fa80fd14c5b72a26b2f8",
+      "pass": 1,
+      "recorded": "2026-12-28T07:37:13Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
