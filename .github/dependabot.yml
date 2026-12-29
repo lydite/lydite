@@ -221,6 +221,35 @@ updates:
       - dependency-name: "golang.org/x/vuln"
         dependency-type: all
 
+  # golangci-lint (internal/golang), the Go linter. A bump here must be
+  # mirrored into golang.go's golangciLintVersion constant, by the same rule
+  # in internal/pins as go-pin's.
+  #
+  # The allow rule is load-bearing for the same reason go-pin's is: this
+  # module has no .go files, so `go mod tidy` marks golangci-lint itself
+  # `// indirect`, and Dependabot's default allow rule is direct
+  # dependencies only.
+  - package-ecosystem: "gomod"
+    directory: "/source/cli/internal/golang/golangci-lint-pin"
+    schedule:
+      interval: "weekly"
+    # Dependabot's commit message is also its PR title, and PRs are
+    # squash-merged, so the prefix is what keeps dependency updates inside
+    # Conventional Commits. `include: scope` appends the dependency scope,
+    # producing e.g. `build(deps): bump …`.
+    commit-message:
+      prefix: "build"
+      include: scope
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 25
+    # Dependabot's default is direct dependencies only, so anything held
+    # indirectly is never bumped. An allow rule is what stops a pin freezing
+    # silently — nothing reports a dependency that simply stops being updated.
+    allow:
+      - dependency-name: "github.com/golangci/golangci-lint/v2"
+        dependency-type: all
+
   # gotestsum (internal/runner). A Go component's instrumented suite runs
   # through it so that suite writes a JUnit report, which is where the
   # quality-history ledger's test counts come from — `go test` writes no
