@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -653,6 +655,9 @@ func TestTeardownAfterACancelledSetupStartsOnceWhatSetupStartedIsGone(t *testing
 		_ = tty.Close()
 		t.Skip("with a terminal, the interrupt typed there is what stops them")
 	}
+	if _, err := exec.LookPath("ps"); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	c := component.Component{
 		Name: "web", Dir: "web", SetupBeforeScan: true,
@@ -674,6 +679,12 @@ func TestTeardownAfterACancelledSetupStartsOnceWhatSetupStartedIsGone(t *testing
 	checkComponent(ctx, RunChecksIn{Environment: testEnvironment{}, Diagnostics: io.Discard},
 		Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
 
+	// ps says nothing about a process that is gone, and nothing where it was
+	// given none to look for.
+	pid, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if _, bad := strconv.Atoi(strings.TrimSpace(string(pid))); err != nil || bad != nil {
+		t.Fatalf("pid = %q, %v, want the process setup started", pid, err)
+	}
 	// A killed process nothing has reaped yet is listed as a zombie.
 	stat, err := os.ReadFile(filepath.Join(dir, "stat"))
 	if state := strings.TrimSpace(string(stat)); err != nil || (state != "" && !strings.HasPrefix(state, "Z")) {
