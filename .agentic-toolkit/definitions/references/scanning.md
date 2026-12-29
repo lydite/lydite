@@ -167,8 +167,9 @@ setup leaves running can rewrite the saved report, though not the scan's exit st
 **`executil.RunForegroundIsolatedEnv` decides who stops what a command starts by whether lydite has a
 controlling terminal.** With none, the command leads its own process group and an interrupted scan kills
 that group whole, so teardown never runs beside what is left of a setup. With one, the command shares
-the terminal's group, so `sudo` can prompt and Ctrl-C reaches everything; a signal sent to lydite alone
-then stops only the command. An interrupted scan starts no further setup, and still runs the teardown of a
+the terminal's group, so `sudo` can prompt and Ctrl-C is sent to everything. A command the setup started
+with `&` ignores it, and a signal sent to lydite alone stops only the command, so teardown has to stop
+what is left. An interrupted scan starts no further setup, and still runs the teardown of a
 component whose setup had started.
 
 **A setup can leave a server running for the checks, and `teardown:` stops it.** It has to redirect that

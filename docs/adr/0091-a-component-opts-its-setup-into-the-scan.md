@@ -67,15 +67,17 @@ terminal decides who stops the tree:
 - **With none,** as in CI, each command leads its own process group. Cancelling the scan kills that
   whole group before the next command starts, teardown included.
 - **With one,** the command shares the terminal's foreground group. A `sudo` in it can ask for a
-  password, which the kernel stops in any other group, and Ctrl-C reaches everything it started.
+  password, which the kernel stops in any other group, and Ctrl-C is sent to everything it started.
 
 Either way, what a command leaves running once it has exited is not killed, since a setup may start a
 server for the checks.
 
-Two cases stay open. With a terminal, a signal sent to lydite's process alone (`kill <pid>`) stops the
-command and not what it started. Teardown then waits at most five seconds for a process that holds the
-command's output, and not at all for one that does not. And a process that moves itself to another group
-or session is not killed with the first.
+Three cases stay open. With a terminal, a signal sent to lydite's process alone (`kill <pid>`) stops the
+command and not what it started. With a terminal too, a command the setup starts with `&` ignores
+Ctrl-C, because `sh` starts it that way, unless the program handles the signal itself. In both, teardown
+waits at most five seconds for a process that holds the command's output, and not at all for one that
+does not, so it can run beside that process and has to stop it. And a process that moves itself to
+another group or session is not killed with the first.
 
 Giving the command its own group and making that the terminal's foreground one, as a shell does, was
 rejected. Ctrl-C would then stop the setup without reaching lydite, and Ctrl-Z would stop the setup

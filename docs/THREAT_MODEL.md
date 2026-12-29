@@ -45,7 +45,7 @@ wrote it. Forks, issue text and anything fetched from the network are untrusted 
 
 | Input | Enters at | Before it is used |
 |---|---|---|
-| The code under review: build scripts, lifecycle scripts, suites, and the setup and teardown a component opts into the scan | `rustapisurface`, `tsapisurface`, `reviewdecision`, `stages/scan` | a setup or teardown in the scan gets no inherited environment, which is no boundary (ADR 0091; see [Accepted risks](#accepted-risks)). An API comparison that executes it gets no inherited environment, and is refused in a process that holds a credential (ADR 0057). In CI, a job that holds a write credential never runs it |
+| The code under review: build scripts, lifecycle scripts, suites, and the setup and teardown a component opts into the scan | `rustapisurface`, `tsapisurface`, `reviewdecision`, `stages/scan` | a setup or teardown in the scan gets no inherited environment, which is no boundary (ADR 0091; see [Accepted risks](#accepted-risks)). An API comparison that executes it gets no inherited environment, and is refused in a process that holds a credential (ADR 0057). In CI, a job that holds a write credential should not run it; the README's single job does (see [Accepted risks](#accepted-risks)) |
 | The change's own `.lydite/exemptions.yml` | `referral`, `reviewdecision` | not used: exemptions are read at the merge-base, and an edit to the file is a **Disqualifier** (ADR 0014) |
 | What an author says about a change: title, commit marker, annotation | `reviewdecision`, `declaration` | may add a referral, never remove one (ADR 0014) |
 | A webhook payload | `stages/clearance`, `stages/scm` | used only to point at a comment, which is read live; a payload naming another repository is refused (ADR 0061) |
@@ -91,6 +91,8 @@ Behind the relay's check:
 - IP addresses are allowed in server logs and audit records.
 - A request or user object may be logged only when redacted.
 - Credentials, session and reset tokens, and contact details, email addresses included, are never logged.
+  What a build script, setup or teardown of the scanned repository printed is an exception: `lydite`
+  passes it on as it is (see [Accepted risks](#accepted-risks)).
 
 - A component's declared environment is reported by variable name, never by value (ADR 0046).
 - `gitleaks` runs with `--redact`, and a secret it finds is never quoted in a **Finding** (ADR 0035).
@@ -124,7 +126,7 @@ Behind the relay's check:
 | Logging out leaves a copied refresh token valid at GitHub until it expires | logout is local (ADR 0080) | the dashboard App holds `contents: read` only |
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 | A component's setup or teardown can read the scan job's credentials, from `lydite`'s own process or from what the checkout left in the tree | refusing it would rule out using the token and setup together (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
-| A setup can forge the checks that run after it and the saved report, and, where a tool cache or a writable `PATH` directory is kept between runs, plant a scanner that later scans run, those of other repositories sharing it included | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup finish first in the same scan, and the scan's exit status never comes from the saved report |
+| A setup can forge the checks that run after it and the saved report, and, where a tool cache or a writable `PATH` directory is kept between runs, plant a scanner that later scans run, those of other repositories sharing it included | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup, the licence gate aside, finish first in the same scan, and the scan's exit status never comes from the saved report |
 | What a failing Rust build script, setup or teardown printed reaches the log, the report and the pull request comment, a credential included if it printed one | it is often the only account of what stopped it (ADR 0091) | the report and the comment quote that output only when the check or the command fails |
 
 ## Out of scope
