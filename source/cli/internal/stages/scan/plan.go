@@ -155,7 +155,8 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 			key += "\x00setup\x00" + strings.Join(c.Setup, "\x00")
 		}
 		lintKey := key
-		if !in.DependenciesOnly {
+		// An empty -tags keys apart from none: GOFLAGS' tags reach only the latter.
+		if !in.DependenciesOnly && tags != nil {
 			lintKey += "\x00tags\x00" + strings.Join(slices.Sorted(slices.Values(tags)), ",")
 		}
 		if by, done := linted[lintKey]; done {

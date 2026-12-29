@@ -327,6 +327,17 @@ func TestASetupDoesNotTellComponentsApartUnderDependenciesOnly(t *testing.T) {
 	}
 }
 
+// GOFLAGS' tags reach a suite with no -tags and not one stating an empty one.
+func TestAnEmptyTagsFlagIsALintOfItsOwn(t *testing.T) {
+	got := plan(t, "/repo", config.Default(), nil,
+		component.Component{Name: "unit", Dir: "cli", Runner: runner.GoTest},
+		component.Component{Name: "untagged", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags="}},
+	)
+	if want := []string{"unit:scan", "untagged:scan"}; !slices.Equal(dispositions(got), want) {
+		t.Errorf("plan = %v, want %v", dispositions(got), want)
+	}
+}
+
 // Build tags decide which files the lint compiles, so components differing in
 // them are two lints. No other check reads them, so the later one is covered for
 // those by the first. No tag reaches a check under DependenciesOnly.

@@ -901,6 +901,9 @@ func TestEveryGoLintCommentDirectiveIsASuppressionNamedInItsEvidence(t *testing.
 		"//gocyclo:ignore":                          "gocyclo:ignore",
 		"//gocognit:ignore":                         "gocognit:ignore",
 		"//exhaustive:ignore":                       "exhaustive:ignore",
+		"//exhaustruct:ignore":                      "exhaustruct:ignore",
+		"//iface:ignore=unused":                     "iface:ignore",
+		"//godoclint:disable":                       "godoclint:disable",
 		"//revive:enable":                           "",
 		"// revive reports revive:disable comments": "",
 	} {

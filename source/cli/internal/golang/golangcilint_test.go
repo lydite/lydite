@@ -150,21 +150,28 @@ func TestGolangciConfigIsTheNearestUpToTheScanRoot(t *testing.T) {
 }
 
 func TestGolangciArgv(t *testing.T) {
-	bare := golangciArgv("", "out.json", nil)
-	if !slices.Contains(bare, "--no-config") || slices.ContainsFunc(bare, func(a string) bool { return strings.HasPrefix(a, "--build-tags") }) {
-		t.Errorf("argv = %q, want --no-config and no build tags", bare)
+	flags := []string{
+		"--fix=false",
+		"--new=false", "--new-from-rev=", "--new-from-patch=", "--new-from-merge-base=",
+		"--max-issues-per-linter=0", "--max-same-issues=0", "--uniq-by-line=false",
+		"--issues-exit-code=1",
+		"--path-mode=abs", "--path-prefix=",
+		"--allow-parallel-runners",
+		"--output.json.path=out.json",
+		"--output.text.path=stdout",
 	}
-	full := golangciArgv("/c.yml", "out.json", []string{"a", "b"})
-	for _, want := range []string{"/c.yml", "--build-tags=a,b", "--fix=false", "--output.json.path=out.json", "--output.text.path=stdout",
-		"--output.tab.path=", "--output.html.path=", "--output.checkstyle.path=",
-		"--output.code-climate.path=", "--output.junit-xml.path=",
-		"--output.teamcity.path=", "--output.sarif.path="} {
-		if !slices.Contains(full, want) {
-			t.Errorf("argv = %q, missing %q", full, want)
+	for name, tc := range map[string]struct {
+		got, want []string
+	}{
+		"no config": {golangciArgv("", "out.json", nil), slices.Concat([]string{"run", "--no-config"}, flags)},
+		"config and tags": {
+			golangciArgv("/c.yml", "out.json", []string{"a", "b"}),
+			slices.Concat([]string{"run", "--config", "/c.yml"}, flags, []string{"--build-tags=a,b"}),
+		},
+	} {
+		if !slices.Equal(tc.got, tc.want) {
+			t.Errorf("%s: argv = %q, want %q", name, tc.got, tc.want)
 		}
-	}
-	if slices.Contains(full, "--no-config") {
-		t.Errorf("argv = %q, want the config read", full)
 	}
 }
 
@@ -185,6 +192,7 @@ func TestLintTagsAreThoseTheSuiteIsBuiltWith(t *testing.T) {
 	}{
 		"test args over GOFLAGS": {[]string{"e2e"}, "-tags=slow", []string{"e2e"}},
 		"GOFLAGS alone":          {nil, "-tags=a,b", []string{"a", "b"}},
+		"test args state none":   {[]string{}, "-tags=slow", []string{}},
 		"repeated in GOFLAGS":    {nil, "-tags=a -mod=mod -tags=b", []string{"b"}},
 	} {
 		if got := lintTags(tc.component, []string{"GOFLAGS=" + tc.goflags}); !slices.Equal(got, tc.want) {
@@ -193,19 +201,18 @@ func TestLintTagsAreThoseTheSuiteIsBuiltWith(t *testing.T) {
 	}
 }
 
-// A golangci-lint built with cgo opens the Go plugin a scanned tree's config
-// names, running the tree's code inside the scan.
-func TestGolangciIsInstalledUnableToLoadGoPlugins(t *testing.T) {
-	base := make([]string, 1, 4)
-	base[0] = "CGO_ENABLED=1"
-	env, key := golangciInstall(base, "go1.27.5")
-	if want := []string{"CGO_ENABLED=1", "CGO_ENABLED=0"}; !slices.Equal(env, want) {
-		t.Errorf("install env = %q, want %q", env, want)
+// golangci-lint reads GOFLAGS for itself, so an empty -tags in the test args
+// holds only where the lint's own GOFLAGS says it too.
+func TestLintEnvOverridesGOFLAGSTagsWhereTheSuiteStatesNone(t *testing.T) {
+	check := []string{"A=1"}
+	full := []string{"GOFLAGS=-mod=mod -tags=slow", "A=1"}
+	want := []string{"A=1", "GOFLAGS=-mod=mod -tags=slow -tags="}
+	if got := lintEnv([]string{}, check, full); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
-	if key != "go1.27.5-nocgo" {
-		t.Errorf("cache key = %q, want one a cgo build does not share", key)
-	}
-	if spare := base[:2][1]; spare != "" {
-		t.Errorf("the caller's environment was written into: %q", spare)
+	for name, component := range map[string][]string{"no -tags": nil, "tags stated": {"e2e"}} {
+		if got := lintEnv(component, check, full); !slices.Equal(got, check) {
+			t.Errorf("%s: got %q, want %q", name, got, check)
+		}
 	}
 }

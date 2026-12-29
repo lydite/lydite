@@ -611,8 +611,8 @@ func GoListFlags(inv Invocation) []string {
 }
 
 // GoBuildTags is the build tags a `go test` invocation selects files with, as
-// bare names, and none where it states no -tags. The last -tags is the one go
-// reads.
+// bare names, and nil where it states no -tags. A -tags naming none is empty and
+// not nil. The last -tags is the one go reads.
 func GoBuildTags(inv Invocation) []string {
 	flags := GoListFlags(inv)
 	var tags []string

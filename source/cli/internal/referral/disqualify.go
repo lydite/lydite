@@ -340,8 +340,9 @@ func containsSubstring(text string, tokens []string) (string, bool) {
 // commentDirectives are the suppressions a Go linter reads from the start of
 // a `//` comment: golangci-lint's `nolint`, revive's `disable` (with its
 // `-line` and `-next-line` forms), staticcheck's `lint:ignore` and
-// `lint:file-ignore`, which golangci-lint's unused honours, and the `ignore`
-// directives of gocyclo, gocognit and exhaustive.
+// `lint:file-ignore`, which golangci-lint's unused honours, godoclint's
+// `disable`, and the `ignore` directives of gocyclo, gocognit, exhaustive,
+// exhaustruct and iface.
 var commentDirectives = []string{
 	"nolint",
 	"revive:disable",
@@ -350,6 +351,9 @@ var commentDirectives = []string{
 	"gocyclo:ignore",
 	"gocognit:ignore",
 	"exhaustive:ignore",
+	"exhaustruct:ignore",
+	"iface:ignore",
+	"godoclint:disable",
 }
 
 // containsCommentDirective returns the first of commentDirectives that opens a

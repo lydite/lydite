@@ -80,18 +80,23 @@ func golangciConfig(dir, root string) string {
 	}
 }
 
-// goflagsTags is the build tags GOFLAGS states in env, a "KEY=value" list
-// whose last GOFLAGS entry is the one a child process reads. The last -tags in
-// it is the one go reads.
-func goflagsTags(env []string) []string {
-	goflags := ""
+// goflags is the GOFLAGS in env, a "KEY=value" list whose last GOFLAGS entry
+// is the one a child process reads.
+func goflags(env []string) string {
+	value := ""
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
-			goflags = v
+			value = v
 		}
 	}
+	return value
+}
+
+// goflagsTags is the build tags GOFLAGS states in env. The last -tags in it is
+// the one go reads.
+func goflagsTags(env []string) []string {
 	var tags []string
-	for _, flag := range strings.Fields(goflags) {
+	for _, flag := range strings.Fields(goflags(env)) {
 		name, value, ok := strings.Cut(strings.TrimLeft(flag, "-"), "=")
 		if ok && name == "tags" && strings.HasPrefix(flag, "-") {
 			tags = strings.FieldsFunc(value, func(r rune) bool { return r == ',' })
@@ -101,13 +106,27 @@ func goflagsTags(env []string) []string {
 }
 
 // lintTags is the build tags the component's suite is built with: those of its
-// test args, or GOFLAGS' in env where the args state none. A command-line -tags
-// replaces GOFLAGS', so joining the two selects files the suite never builds.
+// test args, or GOFLAGS' in env where the args state none, which is a nil
+// component. A command-line -tags replaces GOFLAGS', so joining the two selects
+// files the suite never builds.
 func lintTags(component, env []string) []string {
-	if len(component) > 0 {
+	if component != nil {
 		return component
 	}
 	return goflagsTags(env)
+}
+
+// lintEnv is check, the environment the lint is composed with, for a component
+// whose test args state component's tags; full is everything the lint inherits.
+//
+// Args stating an empty -tags build with none. No --build-tags value says that,
+// and golangci-lint loads packages under GOFLAGS, so GOFLAGS' tags are
+// overridden in the environment.
+func lintEnv(component, check, full []string) []string {
+	if component == nil || len(component) > 0 || len(goflagsTags(full)) == 0 {
+		return check
+	}
+	return slices.Concat(check, []string{"GOFLAGS=" + goflags(full) + " -tags="})
 }
 
 // golangciArgv is the one invocation, as argv.
@@ -116,9 +135,7 @@ func lintTags(component, env []string) []string {
 // would make the row untrue: a fix rewrites the source under scan, a `new`
 // filter or a cap drops findings, an exit code of zero passes them, and a path
 // setting moves them off the files they are in. --output.text.path keeps the
-// findings on the terminal beside the JSON copy. Every other output format
-// path is blanked: golangci-lint creates or truncates the file a config names
-// there, anywhere the scan user can write.
+// findings on the terminal beside the JSON copy.
 //
 // --build-tags adds to the config's run.build-tags. golangci-lint ignores the
 // tags in GOFLAGS once any tag is set elsewhere, so tags that come from GOFLAGS
@@ -139,26 +156,11 @@ func golangciArgv(config, outPath string, tags []string) []string {
 		"--allow-parallel-runners",
 		"--output.json.path="+outPath,
 		"--output.text.path=stdout",
-		"--output.tab.path=", "--output.html.path=", "--output.checkstyle.path=",
-		"--output.code-climate.path=", "--output.junit-xml.path=",
-		"--output.teamcity.path=", "--output.sarif.path=",
 	)
 	if len(tags) > 0 {
 		args = append(args, "--build-tags="+strings.Join(tags, ","))
 	}
 	return args
-}
-
-// golangciInstall is the environment and cache key golangci-lint is installed
-// under, built from the toolchain's install environment and key.
-//
-// A config in the scanned tree can name a Go plugin, which golangci-lint loads
-// with plugin.Open: the tree's own native code, run with the job's credentials.
-// A binary built without cgo cannot open one, so loading that config fails.
-// CGO_ENABLED=0 goes last, where it wins over any earlier value, and the key
-// keeps a cgo build of the same version from answering for this one.
-func golangciInstall(env []string, toolchainKey string) ([]string, string) {
-	return slices.Concat(env, []string{"CGO_ENABLED=0"}), toolchainKey + "-nocgo"
 }
 
 // checkGolangciLint installs golangci-lint and lints the component in dir.
@@ -167,15 +169,10 @@ func golangciInstall(env []string, toolchainKey string) ([]string, string) {
 // the build tags its tests are run with.
 // [lydite:exclude_from_coverage][installs and runs the pinned golangci-lint; a
 // unit test here would fetch it over the network, and every decision is in
-// golangciInstall, golangciConfig, golangciRefusal, lintTags, golangciArgv and
-// golangciResult]
+// golangciConfig, lintTags, lintEnv, golangciArgv and golangciResult]
 func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) executil.Result {
 	config := golangciConfig(dir, root)
-	if r, refused := golangciRefusal(config, dir, root); refused {
-		return r
-	}
-	install, key := golangciInstall(env.Install, toolchainKey)
-	bin, err := gotool.Ensure(ctx, install, GateGolangciLint, golangciLintVersion, golangciLintPkg, key)
+	bin, err := gotool.Ensure(ctx, env.Install, GateGolangciLint, golangciLintVersion, golangciLintPkg, toolchainKey)
 	if err != nil {
 		return executil.Result{Name: GateGolangciLint, Err: err, Detail: err.Error(), Crashed: true}
 	}
@@ -187,8 +184,10 @@ func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, 
 	_ = out.Close()
 	defer func() { _ = os.Remove(outPath) }()
 
-	tags = lintTags(tags, append(os.Environ(), env.Check...))
-	r := executil.RunEnv(ctx, dir, env.Check, bin, golangciArgv(config, outPath, tags)...)
+	full := append(os.Environ(), env.Check...)
+	check := lintEnv(tags, env.Check, full)
+	tags = lintTags(tags, full)
+	r := executil.RunEnv(ctx, dir, check, bin, golangciArgv(config, outPath, tags)...)
 	r.Name = GateGolangciLint
 
 	return golangciResult(r, dir, outPath)

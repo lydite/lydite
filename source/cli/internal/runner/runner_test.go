@@ -926,12 +926,14 @@ func TestGoListCarriesTheSuitesBuildSelectionFlags(t *testing.T) {
 func TestGoBuildTagsAreTheNamesTheSuiteBuildsWith(t *testing.T) {
 	for _, tc := range []struct{ args, want []string }{
 		{[]string{"./..."}, nil},
+		{[]string{"-tags=", "./..."}, []string{}},
+		{[]string{"-tags", "", "./..."}, []string{}},
 		{[]string{"-tags=e2e,integration", "./..."}, []string{"e2e", "integration"}},
 		{[]string{"--tags", "e2e integration", "-mod=vendor"}, []string{"e2e", "integration"}},
 		{[]string{"-tags=old", "-tags", "e2e"}, []string{"e2e"}},
 		{[]string{"./...", "-args", "-tags", "x"}, nil},
 	} {
-		if got := GoBuildTags(argv(t, GoTest, Plain, tc.args...)); !slices.Equal(got, tc.want) {
+		if got := GoBuildTags(argv(t, GoTest, Plain, tc.args...)); !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
 			t.Errorf("GoBuildTags(%q) = %q, want %q", tc.args, got, tc.want)
 		}
 	}
