@@ -1,5 +1,26 @@
 # Changelog
 
+# v0.9.0 — `lydite scan` lints Go with golangci-lint
+
+Every Go component gains a `golangci-lint` row in `lydite scan`, and any finding fails it. The
+decision is in
+[ADR 0092](https://github.com/lydite/lydite/blob/main/docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
+
+## A Go repository can turn red on this release
+
+- The config is the nearest golangci config from the component's directory up to the scan root,
+  used as written. With none, golangci's `standard` set applies.
+- A repository with lint findings fails `scan` until they are fixed or its config excludes them.
+- A config written for golangci-lint v1 has to be migrated to the v2 format.
+
+## Before upgrading
+
+- **The config runs as code.** It can load Go plugins and read and write files as the user running
+  the scan. A job that scans a change from someone without write access must hold no secret or
+  write credential.
+- **A golangci config edit refers the change**, as do the `nolint` family of directives and
+  `//gosec:disable`.
+
 ## v0.8.0 - 2026-12-29
 
 ### Features
