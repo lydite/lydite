@@ -1,5 +1,5 @@
 # Go build output
-/lydite
+/source/cli/lydite
 *.exe
 *.test
 *.out

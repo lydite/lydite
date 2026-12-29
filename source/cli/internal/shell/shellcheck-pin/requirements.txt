@@ -8,4 +8,4 @@
 # fourth is the packaging revision. Every platform lydite ships for installs the
 # upstream binary, checksum-verified — linux/arm64 from the sdist, which fetches
 # it by sha256, the rest from a wheel carrying it.
-shellcheck-py==0.11.0.1
+shellcheck-py==0.12.0.1
