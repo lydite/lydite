@@ -61,8 +61,9 @@ A Go component's `golangci-lint` row runs beside `gosec` and `govulncheck`, and 
 finding. The config is the nearest golangci config from the component's directory up to the scan
 root, used as written; with none, `--no-config` gives golangci's `standard` set. The flags
 lydite adds keep the row true to that config: every finding is reported and fails the run, no
-source is rewritten and no `new` filter applies. The build tags the component's tests run with,
-and any in `GOFLAGS`, are passed as `--build-tags`. A report that is missing or unreadable, that
+source is rewritten and no `new` filter applies. The build tags the component's tests run with
+are passed as `--build-tags`: those of its test args, or else those of the last `-tags` in
+`GOFLAGS`. A report that is missing or unreadable, that
 states an error, or that holds a package that did not compile is `Crashed`, and fails the row
 even on a clean exit.
 

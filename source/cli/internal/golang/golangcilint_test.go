@@ -148,6 +148,24 @@ func TestGoflagsTagsReadsTheLastGOFLAGS(t *testing.T) {
 	}
 }
 
+// A command-line -tags replaces GOFLAGS', and the last -tags wins, so any other
+// set lints files the suite never builds.
+func TestLintTagsAreThoseTheSuiteIsBuiltWith(t *testing.T) {
+	for name, tc := range map[string]struct {
+		component []string
+		goflags   string
+		want      []string
+	}{
+		"test args over GOFLAGS": {[]string{"e2e"}, "-tags=slow", []string{"e2e"}},
+		"GOFLAGS alone":          {nil, "-tags=a,b", []string{"a", "b"}},
+		"repeated in GOFLAGS":    {nil, "-tags=a -mod=mod -tags=b", []string{"b"}},
+	} {
+		if got := lintTags(tc.component, []string{"GOFLAGS=" + tc.goflags}); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // A golangci-lint built with cgo opens the Go plugin a scanned tree's config
 // names, running the tree's code inside the scan.
 func TestGolangciIsInstalledUnableToLoadGoPlugins(t *testing.T) {
