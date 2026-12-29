@@ -23,7 +23,8 @@ and editing the title runs the check again. Use the same format for your commits
 
 ## Test your change with lydite
 
-This repository tests itself with lydite. Install it:
+This repository tests itself with lydite. You need [pipx](https://pipx.pypa.io), which lydite uses to
+install Semgrep and ShellCheck. Then install lydite:
 
 ```sh
 curl -fsSL https://github.com/lydite/lydite/releases/latest/download/install.sh | sh
