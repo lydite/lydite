@@ -871,3 +871,37 @@ func TestGitleaksAllowDisqualifiesEvenWithAPrecedingIdentifierByte(t *testing.T)
 		t.Errorf("evidence = %q, want it to name what was found", d[0].Evidence)
 	}
 }
+
+func TestAGolangciConfigEditDisqualifiesAtAnyDepth(t *testing.T) {
+	for _, p := range []string{".golangci.yml", "source/cli/.golangci.yaml", "a/.golangci.toml", "a/b/.golangci.json"} {
+		for name, ch := range map[string]Change{
+			"edited":  {Paths: []string{p}},
+			"deleted": {Paths: []string{p}, Deleted: []string{p}},
+		} {
+			d := Disqualifications(ch, Disqualifiers{})
+			if len(d) != 1 || d[0].Kind != "lint config edited" || d[0].Path != p {
+				t.Errorf("%s %s: got %+v, want one lint config veto", name, p, d)
+			}
+		}
+	}
+	if d := Disqualifications(Change{Paths: []string{"docs/golangci.yml"}}, Disqualifiers{}); len(d) != 0 {
+		t.Errorf("a file golangci-lint does not discover tripped %+v", d)
+	}
+}
+
+func TestEveryNolintSpellingGolangciHonoursIsASuppression(t *testing.T) {
+	for text, want := range map[string]int{
+		"x() //nolint":                1,
+		"x() // nolint:errcheck":      1,
+		"x() //   nolint":             1,
+		"x() // // nolint":            1,
+		`u := "http://a" // nolint`:   1,
+		"// this has no lint marker":  0,
+		"x() // see the nolint rules": 0,
+	} {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: "a.go", Text: text}}}, Disqualifiers{})
+		if len(d) != want {
+			t.Errorf("%q: got %+v, want %d vetoes", text, d, want)
+		}
+	}
+}

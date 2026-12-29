@@ -3,6 +3,7 @@ package referral
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/annotation"
@@ -85,7 +86,6 @@ var suppressionTokens = []string{
 	// suppression means a change merges unread.
 	annotation.Prefix,
 	"#nosec",
-	"//nolint",
 	"#[allow(",
 	"#![allow(",
 	"#[expect(",
@@ -182,6 +182,17 @@ const gitAttributes = ".gitattributes"
 const gitleaksConfig = ".gitleaks.toml"
 const gitleaksIgnore = ".gitleaksignore"
 
+// golangciConfigs are the base names golangci-lint discovers its config
+// under, at whatever directory it is run from or above it. A config can switch
+// linters off or exclude findings wholesale, and no single line can be checked
+// for that, so the file itself is the veto.
+var golangciConfigs = []string{
+	".golangci.yml",
+	".golangci.yaml",
+	".golangci.toml",
+	".golangci.json",
+}
+
 // testDeclarations open a test. Removing one is how a check stops failing
 // without anything being fixed, which is the same "made a verdict go away"
 // evidence a suppression is — so it is read from removed lines, and only in
@@ -228,6 +239,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+		} else if containsNolintDirective(line.Text) {
+			add("suppression added", line.Path, fmt.Sprintf("%s introduces //nolint", line.Path))
 		} else if containsShellcheckDirective(line.Text) {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
 		}
@@ -265,6 +278,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("diff rendering edited", p, p)
 		case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
 			add("secret-scan config edited", p, p)
+		case slices.Contains(golangciConfigs, path.Base(p)):
+			add("lint config edited", p, p)
 		case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
 			add(disqualificationWorkflowEdited, p, p)
 		}
@@ -319,6 +334,23 @@ func containsSubstring(text string, tokens []string) (string, bool) {
 	// second value is read by nobody: every caller checks the bool and never
 	// looks at the string when it is false, so no caller can be shown a
 	// different one]
+}
+
+// containsNolintDirective reports whether text carries a `//nolint` directive
+// in any spelling golangci-lint honours: it strips every leading slash and
+// space from a comment before looking for `nolint`, so `// nolint` suppresses
+// exactly as `//nolint` does.
+func containsNolintDirective(text string) bool {
+	for from := 0; ; {
+		i := strings.Index(text[from:], "//")
+		if i < 0 {
+			return false
+		}
+		if strings.HasPrefix(strings.TrimLeft(text[from+i:], "/ "), "nolint") {
+			return true
+		}
+		from += i + 2
+	}
 }
 
 // containsShellcheckDirective reports whether text carries a ShellCheck
