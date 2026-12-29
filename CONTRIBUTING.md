@@ -21,42 +21,33 @@ type(scope): subject
 Pull requests are squash-merged, so the title becomes the commit subject on `main`. CI checks it,
 and editing the title runs the check again. Use the same format for your commits.
 
-## Build and test
+## Test your change with lydite
 
-### CLI (`source/cli`)
-
-You need the Go version that `source/cli/go.mod` names. Run these from `source/cli`:
+This repository tests itself with lydite. Install it:
 
 ```sh
-tags='grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python'
-go build -tags "$tags" ./...
-go test -race -tags "$tags" ./...
-golangci-lint run
+curl -fsSL https://github.com/lydite/lydite/releases/latest/download/install.sh | sh
 ```
 
-Keep the build tags on `go test`. A bare `go test` embeds every grammar, so it cannot catch a
-missing tag.
-
-The binary is built with `CGO_ENABLED=0`, so a change must not need cgo.
-
-### Web packages (`source/web`)
-
-You need the Node and pnpm versions that `source/web/package.json` names.
+Then run these from the repository root before you open a pull request:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm -r test
-pnpm -r typecheck
+lydite test --dir . --affected   # the suites your change could have broken, with coverage
+lydite scan --dir .              # code-quality and security checks
 ```
 
-### Workers (`source/cloud-services`)
+`.lydite/components.yml` declares what runs and with which arguments. Drop `--affected` to run every
+suite, or name one with `--component`, such as `--component cli`.
 
-You need the Node version that `source/cloud-services/package.json` names.
+CI also lints the CLI, which lydite does not. Run this from `source/cli`:
 
 ```sh
-npm ci
-npx vitest run
+golangci-lint run ./...
 ```
+
+A bare `go test` or `vitest` is fine while you work, but it does not replace these two commands.
+
+The CLI is built with `CGO_ENABLED=0`, so a change must not need cgo.
 
 ## Pull requests
 
