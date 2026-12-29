@@ -2566,6 +2566,39 @@
       "pass": 5,
       "relay_run": 52418630854,
       "thread": 5080456359
+    },
+    {
+      "closed": false,
+      "finding": "973db309f44e",
+      "id": "wpvow3dffwsw",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 7
+    },
+    {
+      "closed": false,
+      "finding": "36c7c84e5de9",
+      "id": "dgiezvep7diw",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 7
+    },
+    {
+      "closed": false,
+      "finding": "d2945dae3042",
+      "id": "josyqvt2rfxx",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 7
     }
   ],
   "raised": [
