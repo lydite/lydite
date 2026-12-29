@@ -209,7 +209,7 @@ in this repository.
 
 ## Contributing
 
-See [AGENTS.md](AGENTS.md) for the development commands, package layout, and conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request titles, build and test commands, and the design documents.
 
 ## License
 
