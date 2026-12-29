@@ -54,6 +54,9 @@ That leaves this open, and the owner accepts it:
 - Where `~/.cache/lydite`, or a directory on `PATH` the scan's user can write, is kept between runs, a
   scanner planted there is run by later scans. That holds for every kind of scanner, Semgrep and
   gitleaks included, and for the scans of other repositories that share the directory.
+- The report document is saved after every setup, in the tree. A process a setup leaves running can
+  rewrite it, Semgrep's and gitleaks's rows included, before it is published or recorded. The scan's
+  exit status and the report it prints come from memory, so the scan still fails.
 
 ## Who stops what a setup starts
 
@@ -103,8 +106,11 @@ setup therefore gives no evidence, and its change goes to a person.
   redirect it. Until it is redirected, that process's next write fails, which ends most programs.
 - That list is not a boundary, and the owner accepts what passes it. The build scripts clippy compiles
   still inherit the job's environment, and a process of the same user, a setup's included, can read
-  lydite's own from `/proc`, `SEMGREP_APP_TOKEN` with it. The job holds no write credential, and
-  should hold no other it can do without.
+  lydite's own from `/proc`, `SEMGREP_APP_TOKEN` with it, and whatever
+  token a checkout left in the tree. A job that scans a component with a setup should hold no credential
+  it can do without, a write token above all.
+- What a failing build script printed is in the log, the report and the pull request comment, a
+  credential of the job's included if it printed one. The owner accepts that too.
 - Setup prepares the language checks only. `teardown:` runs before the licence gate, and that gate
   compares against a merge-base worktree where no setup runs. Under a stated licence policy, a Go
   component whose packages do not load without its setup gets an unmeasured licence row naming

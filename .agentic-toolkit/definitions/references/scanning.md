@@ -149,7 +149,8 @@ starts:** Semgrep, gitleaks, and then the checks of every component whose setup 
 walks the plan twice for that, and each answer keeps its plan index. A component that relies on what an
 earlier component's setup makes has to declare its own. What runs after a setup has no protection from
 it: the opted-in component's own checks, those of later opted-in components, and every licence gate. A
-scanner planted in a tool cache or `PATH` directory kept between runs is run by later scans.
+scanner planted in a tool cache or `PATH` directory kept between runs is run by later scans. A process a
+setup leaves running can rewrite the saved report, though not the scan's exit status.
 
 **Setup and teardown run the change's own code, so neither inherits lydite's environment** as
 `lydite test`'s setup does.
@@ -160,8 +161,8 @@ scanner planted in a tool cache or `PATH` directory kept between runs is run by 
   warning names it. A setup that downloads behind such a proxy fails with its own network error, and
   needs a proxy whose URL holds no credential.
 - This is no boundary. A same-user process can read lydite's `/proc/<pid>/environ`,
-  `SEMGREP_APP_TOKEN` included, and clippy's build scripts inherit the job's environment. The job
-  holds no credential it can do without.
+  `SEMGREP_APP_TOKEN` included, and clippy's build scripts inherit the job's environment. Give
+  the job no credential it can do without, a write token above all.
 
 **`executil.RunForegroundIsolatedEnv` decides who stops what a command starts by whether lydite has a
 controlling terminal.** With none, the command leads its own process group and an interrupted scan kills
