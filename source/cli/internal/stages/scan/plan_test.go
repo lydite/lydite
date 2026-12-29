@@ -338,6 +338,16 @@ func TestAnEmptyTagsFlagIsALintOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestComponentsStatingDifferentTagsAreEachLinted(t *testing.T) {
+	got := plan(t, "/repo", config.Default(), nil,
+		component.Component{Name: "e2e", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags=e2e"}},
+		component.Component{Name: "slow", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags=slow"}},
+	)
+	if want := []string{"e2e:scan", "slow:scan"}; !slices.Equal(dispositions(got), want) {
+		t.Errorf("plan = %v, want %v", dispositions(got), want)
+	}
+}
+
 // Build tags decide which files the lint compiles, so components differing in
 // them are two lints. No other check reads them, so the later one is covered for
 // those by the first. No tag reaches a check under DependenciesOnly.

@@ -928,6 +928,7 @@ func TestGoBuildTagsAreTheNamesTheSuiteBuildsWith(t *testing.T) {
 		{[]string{"./..."}, nil},
 		{[]string{"-tags=", "./..."}, []string{}},
 		{[]string{"-tags", "", "./..."}, []string{}},
+		{[]string{"./...", "-tags"}, []string{}},
 		{[]string{"-tags=e2e,integration", "./..."}, []string{"e2e", "integration"}},
 		{[]string{"--tags", "e2e integration", "-mod=vendor"}, []string{"e2e", "integration"}},
 		{[]string{"-tags=old", "-tags", "e2e"}, []string{"e2e"}},

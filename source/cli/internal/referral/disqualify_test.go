@@ -34,3 +34,12 @@ func TestEveryWorkflowEditIsVetoed(t *testing.T) {
 		t.Fatalf("got %+v, want the workflow alone vetoed", d)
 	}
 }
+
+// Text whose comments open with no directive names none.
+func TestTextWithNoCommentDirectiveNamesNone(t *testing.T) {
+	for _, text := range []string{"x := 1", "x := 1 // counts the rows"} {
+		if name, ok := containsCommentDirective(text); name != "" || ok {
+			t.Errorf("containsCommentDirective(%q) = %q, %v, want none", text, name, ok)
+		}
+	}
+}
