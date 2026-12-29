@@ -1876,6 +1876,30 @@
   "open": null,
   "origin_base": "f5989cf47932216ff996e285ab5793e97a542495",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "68ca315a60f8",
+      "id": "s6hosikz7b5u",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    },
+    {
+      "closed": false,
+      "finding": "0add345b64a2",
+      "id": "cecktymkg5y5",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    }
+  ],
   "steps": [
     {
       "commits": [
