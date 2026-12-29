@@ -127,7 +127,7 @@ Behind the relay's check:
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
 | A component's setup or teardown can read the scan job's credentials, from `lydite`'s own process or from what the checkout left in the tree | refusing it would rule out using the token and setup together (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
 | A setup can forge the checks that run after it and the saved report, and, where a tool cache or a writable `PATH` directory is kept between runs, plant a scanner that later scans run, those of other repositories sharing it included | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup, the licence gate aside, finish first in the same scan, and the scan's exit status never comes from the saved report |
-| What a failing Rust build script, setup or teardown printed reaches the log, the report and the pull request comment, a credential included if it printed one | it is often the only account of what stopped it (ADR 0091) | the report and the comment quote that output only when the check or the command fails |
+| What a setup or teardown printed, and what a Rust build script printed as the build failed, reaches the log, a credential included if it printed one. A failing one's output reaches the report and the pull request comment too | it is often the only account of what the command did, or of what stopped it (ADR 0091) | the report and the comment quote that output only when the check or the command fails |
 
 ## Out of scope
 
