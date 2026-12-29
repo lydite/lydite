@@ -2565,16 +2565,207 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:sensitive-data-in-logs",
+      "commit": "956cb04f08430ebe937fc0f2f186031691ae2652",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:206-214",
+        "source/cli/internal/app/scan.go:573-589"
+      ],
+      "finding": {
+        "category": "security:sensitive-data-in-logs",
+        "end_line": 128,
+        "failure_scenario": "Passing run: a workspace crate's build.rs prints `cargo:warning=using registry https://user:token@host`, built from a variable the job sets. cargo writes the warning to stderr and exits 0. clippyResult appends it to Output, and checkLog writes it to the clippy log under the report directory, which CI uploads as an artifact. Failing setup: a setup that traces its commands with `set -x` reads a token from a file under HOME and then fails. Its last 40 lines go into the `setup(<name>)` row and are posted in the pull request comment, where the CI log's secret masking does not apply.",
+        "fingerprint": "973db309f44e",
+        "issue": "This row loosens the rule that credentials are never logged, and its stated condition does not match the code. `clippyResult` runs `r.Output += r.Stderr` before it checks `r.Ok()`, and `resultRows` writes Output to the check's log for every row, passing ones included. So cargo's stderr is also stored when the run passes. The row also names only a failing Rust build script, while `runCommands` puts the last 40 lines of a failing setup or teardown into the row's Detail, which the report and the pull request comment quote. The author of that output already runs code in the job, so it is AMBER. The question is whether the owner accepts the wider exposure that the code actually has.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5080503449
+        ],
+        "severity": "AMBER",
+        "start_line": 128,
+        "suggestion": "In clippyResult, append Stderr to Output only when the run failed, so that the stated condition holds. Extend the accepted-risk row to name setup and teardown output, and have the owner confirm the loosened logging rule."
+      },
+      "fingerprint": "973db309f44e",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "b2258184266fd81f6c8a657271a1b60318bfbbe2",
+        "fingerprints": [
+          "68ca315a60f8"
+        ]
+      },
+      "line": 128,
+      "loses": "A repository whose build script prints a credential in a cargo warning keeps it in the uploaded log of a passing scan.",
+      "needs": [
+        {
+          "condition": "a build script prints a credential while the build succeeds",
+          "line": "source/cli/internal/rust/clippy.go:209"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 8,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/cli/internal/rust/clippy.go:187",
+      "reason": "Fixed as the owner directed in https://github.com/lydite/lydite/pull/871#discussion_r5080633052.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAPassingClippyRunKeepsStderrOutOfItsLog",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "9df6c6c15fcee9d711ac916ae6162b75fde4ecda",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:210-211",
+        "source/cli/internal/rust/clippy.go:243-247"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 247,
+        "failure_scenario": "A Rust workspace component declares `env: {CARGO_TERM_PROGRESS_WHEN: always, CARGO_TERM_PROGRESS_WIDTH: \"80\"}`, or the job sets those variables; RunQuietEnv passes both through. One crate reports a clippy lint and another crate's build script dies. Stderr holds `    Building [==>  ] 3/10\\r\\x1b[Kerror: failed to run custom build command...`. `strings.Cut` on \"\\nerror: failed to run custom build command\" finds nothing and clippyOnlyLinted returns true, so Crashed is false. The unlinted crates' missing claims are recorded as resolved.",
+        "fingerprint": "36c7c84e5de9",
+        "issue": "cargoReport recognises a dead build script only when cargo's error starts exactly at the beginning of a line. `--color never` removes colour sequences but not cargo's progress bar, which clears itself with a carriage return and an erase sequence and no newline. With progress forced on, the error does not follow a newline, so `died` is empty. If another workspace crate reported a lint in the same run, the row is then treated as a complete answer, and `lydite record` can resolve findings in crates that were never linted. The confidence is low because cargo's exact bytes were not observed by running it.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5080503455
+        ],
+        "severity": "AMBER",
+        "start_line": 244,
+        "suggestion": "Turn progress off for this invocation, for example by adding `--config term.progress.when=\"never\"` to clippyArgv beside `--color never`."
+      },
+      "fingerprint": "36c7c84e5de9",
+      "fix_files": [
+        "source/cli/internal/rust/clippy.go",
+        "source/cli/internal/rust/clippy_test.go"
+      ],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "0fee3b583771230a89e2490c993ebfc50a8cc03f",
+        "fingerprints": [
+          "4453180eaa11"
+        ]
+      },
+      "line": 244,
+      "loses": "The repository's quality history: open findings in crates that were never linted are recorded as resolved.",
+      "needs": [
+        {
+          "condition": "the job or the component forces cargo's progress bar on",
+          "line": "source/cli/internal/rust/clippy.go:183"
+        },
+        {
+          "condition": "a build script dies in the run in which another crate reports a lint",
+          "line": "source/cli/internal/rust/clippy.go:200-202"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 8,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/rust/clippy.go:183",
+      "reason": "Fixed as the owner directed in https://github.com/lydite/lydite/pull/871#discussion_r5080633154.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestRunClippyTurnsCargosProgressBarOff",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d98936621db646c79809ef96eb0335a7a5ce8aa1",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/rust/clippy.go:248-256",
+        "source/cli/internal/stages/publish/build.go:329-357",
+        "source/cli/internal/ui/comment.go:252-262"
+      ],
+      "finding": {
+        "category": "correctness",
+        "end_line": 255,
+        "failure_scenario": "A repository declares several Rust components whose *-sys or cc-rs build scripts fail on the same missing library. Each `cargo clippy` run fails with no JSON diagnostic, so clippyResult sets Detail to cargoReport's 81 lines. resultRows (app/scan.go:581) stores them on the row. failureLines (stages/publish/build.go:350-351) returns row.Detail unchanged for up to detailCap=5 rows, and ui/comment.go:258-259 writes each line in full. Five rows of 81 lines averaging 160 bytes already come to about 65 KB. One row is enough when cc-rs prints its multi-kilobyte compiler command lines. GitHub refuses the body and the pull request shows no lydite comment for this run, or keeps the previous one. At the base this row's Detail was the single `unreadable` sentence.",
+        "fingerprint": "d2945dae3042",
+        "issue": "cargoReport bounds a failing clippy row's Detail by line count only (up to 81 lines, any length). The publish stage copies Detail into the pull request comment without any size limit. The comment budget described at stages/publish/build.go:329-338 assumes about forty lines per row and five rows, because GitHub refuses a comment over 65536 bytes. A dead build script now doubles that per-row size with free-form text whose lines are often kilobytes long. When the body goes over the limit, the whole standing comment is refused, so every section is lost, not only clippy's.",
+        "origin": "introduced",
+        "path": "source/cli/internal/rust/clippy.go",
+        "roots": [
+          5080503457
+        ],
+        "severity": "AMBER",
+        "start_line": 249,
+        "suggestion": "Bound the quoted report by size as well as by lines: clip each line to a fixed number of runes and keep the two ends within the forty-line total that detailCap assumes. Alternatively, apply a byte budget to row.Detail in the publish stage's failureLines. The row's log already holds the full text."
+      },
+      "fingerprint": "d2945dae3042",
+      "fix_files": [
+        "source/cli/internal/stages/publish/build.go",
+        "source/cli/internal/stages/publish/build_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "0fee3b583771230a89e2490c993ebfc50a8cc03f",
+        "fingerprints": [
+          "4453180eaa11"
+        ]
+      },
+      "line": 249,
+      "loses": "The author and reviewers get no comment for the run, for every concern and not clippy alone.",
+      "needs": [
+        {
+          "condition": "the quoted build output is long enough to fill the comment",
+          "line": "source/cli/internal/rust/clippy.go:249"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 8,
+      "path": "source/cli/internal/rust/clippy.go",
+      "reachable_by": "source/cli/internal/stages/publish/build.go:351",
+      "reason": "Fixed as the owner directed in https://github.com/lydite/lydite/pull/871#discussion_r5080633236.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestLongQuotedOutputFitsTheCommentAndKeepsBothEnds",
+      "tracked": null
     }
   ],
   "max": 9,
-  "open": {
-    "head": "b2258184266fd81f6c8a657271a1b60318bfbbe2",
-    "pass": 8,
-    "review_base": "b2258184266fd81f6c8a657271a1b60318bfbbe2",
-    "started": "2026-12-29T01:06:33Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "f5989cf47932216ff996e285ab5793e97a542495",
   "phase": "pr",
   "questions": [
@@ -2825,6 +3016,32 @@
       "head_before": "b2258184266fd81f6c8a657271a1b60318bfbbe2",
       "pass": 7,
       "recorded": "2026-12-29T01:02:53Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "9df6c6c15fcee9d711ac916ae6162b75fde4ecda",
+        "956cb04f08430ebe937fc0f2f186031691ae2652",
+        "d98936621db646c79809ef96eb0335a7a5ce8aa1",
+        "afaf669cb4e8d2e5ea76c6ff2a598b0ed02c213c"
+      ],
+      "fingerprints": [
+        "36c7c84e5de9",
+        "973db309f44e",
+        "d2945dae3042"
+      ],
+      "head_after": "afaf669cb4e8d2e5ea76c6ff2a598b0ed02c213c",
+      "head_before": "b2258184266fd81f6c8a657271a1b60318bfbbe2",
+      "other_commits": [
+        {
+          "commit": "afaf669cb4e8d2e5ea76c6ff2a598b0ed02c213c",
+          "reason": "The threat model rows as the owner approved them for pass 7, and the same reach in ADR 0091: b179aba4333a and 36df21e66b4c."
+        }
+      ],
+      "pass": 8,
+      "recorded": "2026-12-29T01:06:59Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
