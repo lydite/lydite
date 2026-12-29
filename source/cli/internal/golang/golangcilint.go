@@ -105,7 +105,9 @@ func goflagsTags(env []string) []string {
 // would make the row untrue: a fix rewrites the source under scan, a `new`
 // filter or a cap drops findings, an exit code of zero passes them, and a path
 // setting moves them off the files they are in. --output.text.path keeps the
-// findings on the terminal beside the JSON copy.
+// findings on the terminal beside the JSON copy. Every other output format
+// path is blanked: golangci-lint creates or truncates the file a config names
+// there, anywhere the scan user can write.
 //
 // --build-tags adds to the config's run.build-tags. golangci-lint ignores the
 // tags in GOFLAGS once any tag is set elsewhere, so those are passed here too.
@@ -125,6 +127,9 @@ func golangciArgv(config, outPath string, tags []string) []string {
 		"--allow-parallel-runners",
 		"--output.json.path="+outPath,
 		"--output.text.path=stdout",
+		"--output.tab.path=", "--output.html.path=", "--output.checkstyle.path=",
+		"--output.code-climate.path=", "--output.junit-xml.path=",
+		"--output.teamcity.path=", "--output.sarif.path=",
 	)
 	if len(tags) > 0 {
 		args = append(args, "--build-tags="+strings.Join(tags, ","))

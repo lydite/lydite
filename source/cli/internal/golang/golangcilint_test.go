@@ -128,7 +128,10 @@ func TestGolangciArgv(t *testing.T) {
 		t.Errorf("argv = %q, want --no-config and no build tags", bare)
 	}
 	full := golangciArgv("/c.yml", "out.json", []string{"a", "b"})
-	for _, want := range []string{"/c.yml", "--build-tags=a,b", "--fix=false", "--output.json.path=out.json", "--output.text.path=stdout"} {
+	for _, want := range []string{"/c.yml", "--build-tags=a,b", "--fix=false", "--output.json.path=out.json", "--output.text.path=stdout",
+		"--output.tab.path=", "--output.html.path=", "--output.checkstyle.path=",
+		"--output.code-climate.path=", "--output.junit-xml.path=",
+		"--output.teamcity.path=", "--output.sarif.path="} {
 		if !slices.Contains(full, want) {
 			t.Errorf("argv = %q, missing %q", full, want)
 		}
