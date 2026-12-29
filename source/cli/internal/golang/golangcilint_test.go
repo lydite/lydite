@@ -50,6 +50,33 @@ func TestGolangciReadsTheRealReport(t *testing.T) {
 	}
 }
 
+func TestGolangciSiteIsNeverEmptiedByTheColumn(t *testing.T) {
+	dir := t.TempDir()
+	issue := func(line, col int, text string) golangciIssue {
+		i := golangciIssue{FromLinter: "dupl", SourceLines: []string{text}}
+		i.Pos.Filename, i.Pos.Line, i.Pos.Column = filepath.Join(dir, "main.go"), line, col
+		return i
+	}
+	got := golangciFindings(dir, golangciReport{Issues: []golangciIssue{
+		issue(1, 0, "func a() {"),
+		issue(2, 0, "func b() {"),
+		issue(3, 0, "func c() {"),
+		issue(4, 1, "var d = 1"),
+		issue(5, 2, "\tos.Remove(e)"),
+		issue(6, 6, "_ = f(g)"),
+		issue(6, 0, "_ = f(g)"),
+	}})
+	want := []string{"func a() {", "func b() {", "func c() {", "var d = 1", "os.Remove(e)", "_ = f", "_ = f"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d claims, want %d", len(got), len(want))
+	}
+	for i, f := range got {
+		if f.Site != "dupl\x1f"+want[i] {
+			t.Errorf("line %d: site = %q, want %q", f.Line, f.Site, "dupl\x1f"+want[i])
+		}
+	}
+}
+
 func TestGolangciPackageThatDidNotCompileIsACrash(t *testing.T) {
 	dir, report := golangciFixture(t, "golangci-typecheck.json")
 	for name, code := range map[string]int{"failing": 1, "clean": 0} {

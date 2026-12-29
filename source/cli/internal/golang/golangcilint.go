@@ -230,7 +230,8 @@ func golangciResult(r executil.Result, dir, outPath string) executil.Result {
 // The site is the linter with the flagged line's text up to the earliest
 // column any issue on that line reports. A line can carry more than one issue,
 // and a cut at each one's own column puts the text of an earlier match into a
-// later one's site.
+// later one's site. A cut that keeps nothing gives way to the whole line, see
+// siteText.
 func golangciFindings(dir string, report golangciReport) []contract.Finding {
 	type line struct {
 		path string
@@ -245,11 +246,12 @@ func golangciFindings(dir string, report golangciReport) []contract.Finding {
 			cmp.Compare(a.Pos.Column, b.Pos.Column),
 		)
 	})
-	// Sorted by column, so the first issue seen on a line holds its earliest.
+	// Sorted by column, so the first column seen on a line is its earliest. Zero
+	// is no column, and records nothing.
 	cols := map[line]int{}
 	for _, issue := range issues {
 		k := line{issue.Pos.Filename, issue.Pos.Line}
-		if _, seen := cols[k]; !seen {
+		if _, seen := cols[k]; !seen && issue.Pos.Column > 0 {
 			cols[k] = issue.Pos.Column
 		}
 	}
@@ -267,7 +269,7 @@ func golangciFindings(dir string, report golangciReport) []contract.Finding {
 			Severity: strings.ToLower(issue.Severity),
 			Message:  issue.Text,
 			Detail:   issue.SourceLines,
-			Site:     issue.FromLinter + "\x1f" + sitePrefix(issue.SourceLines, cols[line{issue.Pos.Filename, issue.Pos.Line}]),
+			Site:     issue.FromLinter + "\x1f" + siteText(issue.SourceLines, cols[line{issue.Pos.Filename, issue.Pos.Line}]),
 		})
 	}
 	finding.Number(out)
@@ -278,12 +280,19 @@ func golangciFindings(dir string, report golangciReport) []contract.Finding {
 // finding.Source bounds its own.
 const siteRunes = 256
 
-// sitePrefix is the first of lines up to the one-based byte column col,
-// normalised. A column of zero keeps nothing.
-func sitePrefix(lines []string, col int) string {
+// siteText is the first of lines up to the one-based byte column col,
+// normalised. Where that keeps nothing — col is zero, or only whitespace
+// precedes it — it is the whole line: an empty text leaves claims told apart by
+// linter and ordinal alone. The whole line holds any text a column on it marks,
+// which the claim's Detail carries too.
+func siteText(lines []string, col int) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	runes := []rune(finding.Normalise(lines[0][:min(max(col-1, 0), len(lines[0]))]))
+	text := finding.Normalise(lines[0][:min(max(col-1, 0), len(lines[0]))])
+	if text == "" {
+		text = finding.Normalise(lines[0])
+	}
+	runes := []rune(text)
 	return string(runes[:min(len(runes), siteRunes)])
 }
