@@ -131,7 +131,7 @@ func runCommands(ctx context.Context, w io.Writer, p Planned, env []string, kind
 		}
 		if !r.Ok() {
 			r.Name = kind
-			r.Detail = strings.Join(append([]string{cmd + " failed in " + p.Component.Dir}, executil.Tail(r.Output)...), "\n")
+			r.Detail = strings.Join(append([]string{fmt.Sprintf("%s failed in %s: %v", cmd, p.Component.Dir, r.Err)}, executil.Tail(r.Output)...), "\n")
 			return []executil.Result{r}
 		}
 	}

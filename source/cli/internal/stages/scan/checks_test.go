@@ -568,7 +568,7 @@ func TestAFailedSetupFailsTheScanSaysWhyAndLeavesTheChecksRunning(t *testing.T) 
 	if len(got.Results) != 2 || got.Results[0].Ok() || got.Results[0].Name != "setup(web)" || got.Results[1].Name != "check(web)" {
 		t.Fatalf("results = %+v, want a failing setup(web) and then the check", got.Results)
 	}
-	if detail := got.Results[0].Detail; !strings.Contains(detail, "exit 3 failed in web") || !strings.Contains(detail, "\nno such package") {
+	if detail := got.Results[0].Detail; !strings.Contains(detail, "exit 3 failed in web: exit status 3\n") || !strings.Contains(detail, "\nno such package") {
 		t.Errorf("detail = %q, want the command, its component and what it printed", detail)
 	}
 	if !strings.Contains(stream, "\nno such package\n") {
