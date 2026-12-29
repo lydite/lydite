@@ -155,8 +155,12 @@ func golangciInstall(env []string, toolchainKey string) ([]string, string) {
 // the build tags its tests are run with.
 // [lydite:exclude_from_coverage][installs and runs the pinned golangci-lint; a
 // unit test here would fetch it over the network, and every decision is in
-// golangciInstall, golangciConfig, golangciArgv and golangciResult]
+// golangciInstall, golangciConfig, golangciRefusal, golangciArgv and golangciResult]
 func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) executil.Result {
+	config := golangciConfig(dir, root)
+	if r, refused := golangciRefusal(config, dir, root); refused {
+		return r
+	}
 	install, key := golangciInstall(env.Install, toolchainKey)
 	bin, err := gotool.Ensure(ctx, install, GateGolangciLint, golangciLintVersion, golangciLintPkg, key)
 	if err != nil {
@@ -171,7 +175,7 @@ func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, 
 	defer func() { _ = os.Remove(outPath) }()
 
 	tags = slices.Concat(tags, goflagsTags(append(os.Environ(), env.Check...)))
-	r := executil.RunEnv(ctx, dir, env.Check, bin, golangciArgv(golangciConfig(dir, root), outPath, tags)...)
+	r := executil.RunEnv(ctx, dir, env.Check, bin, golangciArgv(config, outPath, tags)...)
 	r.Name = GateGolangciLint
 
 	return golangciResult(r, dir, outPath)

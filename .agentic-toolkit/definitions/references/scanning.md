@@ -71,6 +71,16 @@ object golangci-lint opens in its own process, which in a scan is the tree's nat
 job's credentials. lydite builds golangci-lint with `CGO_ENABLED=0`, in a cache directory keyed
 apart from a cgo build, so `plugin.Open` fails and a config enabling such a linter fails the row.
 
+A config names no file outside the tree for goheader to quote. goheader reads
+`linters.settings.goheader.template-path` and repeats its text in a finding, which is published, and
+no flag overrides the setting. So `golangciRefusal` (`internal/golang/golangciconfig.go`) decodes the
+config before the run and checks every `template-path` key, in any case and dotted or nested. Each must
+name, with symlinks followed, a regular file inside the scan root and outside any `.git`. A relative
+path starts at the component's directory. `${config-path}` is resolved, and `${base-path}` too unless
+`run.relative-path-mode` is set to something other than `cfg`; a path using any other mode is refused.
+A refused config, or one that does not decode, fails the row as `Crashed` without running
+golangci-lint, and the detail names the key and never quotes the config or the file.
+
 See
 [ADR 0092](../../docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
 
