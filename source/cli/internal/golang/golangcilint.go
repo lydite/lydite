@@ -132,15 +132,28 @@ func golangciArgv(config, outPath string, tags []string) []string {
 	return args
 }
 
+// golangciInstall is the environment and cache key golangci-lint is installed
+// under, built from the toolchain's install environment and key.
+//
+// A config in the scanned tree can name a Go plugin, which golangci-lint loads
+// with plugin.Open: the tree's own native code, run with the job's credentials.
+// A binary built without cgo cannot open one, so loading that config fails.
+// CGO_ENABLED=0 goes last, where it wins over any earlier value, and the key
+// keeps a cgo build of the same version from answering for this one.
+func golangciInstall(env []string, toolchainKey string) ([]string, string) {
+	return slices.Concat(env, []string{"CGO_ENABLED=0"}), toolchainKey + "-nocgo"
+}
+
 // checkGolangciLint installs golangci-lint and lints the component in dir.
 // env is the component's two environments, toolchainKey its resolved Go
 // toolchain, root the scan root that bounds the search for a config, and tags
 // the build tags its tests are run with.
 // [lydite:exclude_from_coverage][installs and runs the pinned golangci-lint; a
 // unit test here would fetch it over the network, and every decision is in
-// golangciConfig, golangciArgv and golangciResult]
+// golangciInstall, golangciConfig, golangciArgv and golangciResult]
 func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) executil.Result {
-	bin, err := gotool.Ensure(ctx, env.Install, GateGolangciLint, golangciLintVersion, golangciLintPkg, toolchainKey)
+	install, key := golangciInstall(env.Install, toolchainKey)
+	bin, err := gotool.Ensure(ctx, install, GateGolangciLint, golangciLintVersion, golangciLintPkg, key)
 	if err != nil {
 		return executil.Result{Name: GateGolangciLint, Err: err, Detail: err.Error(), Crashed: true}
 	}

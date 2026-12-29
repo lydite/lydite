@@ -144,3 +144,20 @@ func TestGoflagsTagsReadsTheLastGOFLAGS(t *testing.T) {
 		t.Errorf("got %q, want [a b]", got)
 	}
 }
+
+// A golangci-lint built with cgo opens the Go plugin a scanned tree's config
+// names, running the tree's code inside the scan.
+func TestGolangciIsInstalledUnableToLoadGoPlugins(t *testing.T) {
+	base := make([]string, 1, 4)
+	base[0] = "CGO_ENABLED=1"
+	env, key := golangciInstall(base, "go1.27.5")
+	if want := []string{"CGO_ENABLED=1", "CGO_ENABLED=0"}; !slices.Equal(env, want) {
+		t.Errorf("install env = %q, want %q", env, want)
+	}
+	if key != "go1.27.5-nocgo" {
+		t.Errorf("cache key = %q, want one a cgo build does not share", key)
+	}
+	if spare := base[:2][1]; spare != "" {
+		t.Errorf("the caller's environment was written into: %q", spare)
+	}
+}

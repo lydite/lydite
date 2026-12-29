@@ -64,7 +64,14 @@ lydite adds keep the row true to that config: every finding is reported and fail
 source is rewritten and no `new` filter applies. The build tags the component's tests run with,
 and any in `GOFLAGS`, are passed as `--build-tags`. A report that is missing or unreadable, that
 states an error, or that holds a package that did not compile is `Crashed`, and fails the row
-even on a clean exit. See
+even on a clean exit.
+
+Go-plugin linters are not loaded. A config's `linters.settings.custom.<name>.path` names a shared
+object golangci-lint opens in its own process, which in a scan is the tree's native code holding the
+job's credentials. lydite builds golangci-lint with `CGO_ENABLED=0`, in a cache directory keyed
+apart from a cgo build, so `plugin.Open` fails and a config enabling such a linter fails the row.
+
+See
 [ADR 0092](../../docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
 
 **Shell is scanned, and is the one language off by default rather than on.** A `lang: shell`
