@@ -161,7 +161,7 @@ jobs:
       # The grammar_subset tags embed only the four tree-sitter grammars lydite parses
       # (Rust, TypeScript, TSX, Python). Each grammar_subset_<lang> tag switches one blob
       # back on, and a language named nowhere here fails at its first parse rather than at
-      # build time; ci-test.yml runs the suite under these same tags.
+      # build time; .lydite/components.yml runs the suite under these same tags.
       - id: stage
         name: Build and stage the release assets
         env:
