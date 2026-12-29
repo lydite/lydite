@@ -71,6 +71,7 @@ line-keyed identity reports the same finding as new on every push. `site` is con
 | Gate | `site` |
 |---|---|
 | a scanner over source (`biome`, `gosec`, `semgrep`, `cargo clippy`) | the rule with the source text it fired on, read from the tree rather than from the report |
+| `golangci-lint` | the linter with the flagged line's text as the report quotes it, cut at the earliest column any issue on that line names (the whole line where that keeps nothing) |
 | a scanner over dependencies (`cargo-audit`, `cargo-deny`, `govulncheck`) | the advisory's own identifier with the package and version — **not** the line's text. See below |
 | the licence gate (`internal/golang`, `internal/rust`) | the package and the licence, never the version — see below |
 | `crap` | the function's name with its receiver, which `crap.Function.Name` already carries |
@@ -199,7 +200,7 @@ words about the claim.
 | `patch` | `Add a test that executes these lines.` |
 | `mutation` | `Add a test that fails under the <operator> mutation.` |
 
-Every other gate — `cargo-deny`, the licence gates, `gosec`, `biome`, `semgrep`, `cargo clippy`,
+Every other gate — `cargo-deny`, the licence gates, `golangci-lint`, `gosec`, `biome`, `semgrep`, `cargo clippy`,
 `gitleaks`, `shellcheck`, the API-surface gates and `flaky` — carries none: a gate writes a fix
 only where the edit that clears the claim is the same for every instance of it.
 

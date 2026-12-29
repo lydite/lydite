@@ -1,12 +1,13 @@
 ---
-about: "a new scanner still needs its own suppression tokens and config-file veto; //lint:ignore, //revive:disable and .golangci.yml have none"
+about: "a new scanner still needs its own suppression directives and config-file veto in referral; nothing derives them from the scanner"
 saw:
   - source/cli/internal/referral/disqualify.go
 targets: a-new-scanner-needs-its-own-referral-disqualifier
 verdict: still-true
 ---
 
-suppressionTokens (disqualify.go:76) holds //nolint, #nosec and annotation.Prefix. The
-path switch (disqualify.go:~260) vetoes lydite config, .gitattributes, gitleaks config and
-workflows only. Also re-checks no-lydite-annotation-excludes-a-scanner-finding's referral
-half: the list still carries those tokens.
+disqualify.go holds the suppression spellings and the config-file vetoes by hand:
+suppressionTokens, containsCommentDirective (the Go lint comment directives), and the path
+switch in Disqualifications (lydite config, .gitattributes, gitleaks config, golangci
+config, workflows). Also re-checks no-lydite-annotation-excludes-a-scanner-finding's
+referral half: suppressionTokens still carries annotation.Prefix.
