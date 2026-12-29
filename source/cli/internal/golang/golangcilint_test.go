@@ -1,0 +1,146 @@
+package golang
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"lydite/lydite/internal/fixture"
+)
+
+// golangciFixture is one of the pinned golangci-lint's real JSON reports, its
+// absolute paths templated, written beside the tree it names.
+func golangciFixture(t *testing.T, name string) (dir, report string) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = fixture.Tree(t, "testdata/golangciprobe")
+	report = filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(report, []byte(strings.ReplaceAll(string(data), "{{DIR}}", dir)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, report
+}
+
+func TestGolangciReadsTheRealReport(t *testing.T) {
+	dir, report := golangciFixture(t, "golangci-report.json")
+	got := golangciResult(exited(t, 1), dir, report)
+	if got.Crashed {
+		t.Error("a failing run with a parsed report read as a crash")
+	}
+	if len(got.Findings) != 4 {
+		t.Fatalf("got %d claims, want 4", len(got.Findings))
+	}
+	first, second := got.Findings[0], got.Findings[1]
+	if first.Gate != "golangci-lint" || first.Rule != "errcheck" || first.Path != "main.go" || first.Line != 10 {
+		t.Errorf("got %s %s at %s:%d, want golangci-lint errcheck at main.go:10", first.Gate, first.Rule, first.Path, first.Line)
+	}
+	// Both claims on the line are cut at the first one's column, so the second
+	// carries none of the first one's text.
+	want := "errcheck\x1fos.Remove"
+	if first.Site != want || second.Site != want {
+		t.Errorf("sites = %q and %q, want both %q", first.Site, second.Site, want)
+	}
+	if first.Ordinal != 0 || second.Ordinal != 1 {
+		t.Errorf("ordinals = %d and %d, want 0 and 1", first.Ordinal, second.Ordinal)
+	}
+}
+
+func TestGolangciPackageThatDidNotCompileIsACrash(t *testing.T) {
+	dir, report := golangciFixture(t, "golangci-typecheck.json")
+	for name, code := range map[string]int{"failing": 1, "clean": 0} {
+		got := golangciResult(exited(t, code), dir, report)
+		if !got.Crashed || got.Ok() {
+			t.Errorf("%s exit: crashed %v, ok %v; want a crashed failure", name, got.Crashed, got.Ok())
+		}
+	}
+}
+
+func TestGolangciResultCrashesWhereItsClaimsAreIncomplete(t *testing.T) {
+	for name, tc := range map[string]struct {
+		report string
+		code   int
+	}{
+		"no report":              {"", 3},
+		"unparsable":             {"{", 0},
+		"report states an error": {`{"Report":{"Error":"timeout"}}`, 0},
+		"failed, named nothing":  {`{"Issues":[],"Report":{}}`, 5},
+	} {
+		path := filepath.Join(t.TempDir(), "report.json")
+		if tc.report != "" {
+			if err := os.WriteFile(path, []byte(tc.report), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := golangciResult(exited(t, tc.code), t.TempDir(), path)
+		if !got.Crashed || got.Ok() {
+			t.Errorf("%s: crashed %v, ok %v; want a crashed failure", name, got.Crashed, got.Ok())
+		}
+	}
+}
+
+func TestGolangciCleanRunPasses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(path, []byte(`{"Issues":[],"Report":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := golangciResult(exited(t, 0), t.TempDir(), path)
+	if got.Crashed || !got.Ok() {
+		t.Errorf("crashed %v, ok %v; want a pass", got.Crashed, got.Ok())
+	}
+}
+
+func TestGolangciConfigIsTheNearestUpToTheScanRoot(t *testing.T) {
+	outer := t.TempDir()
+	root := filepath.Join(outer, "root")
+	dir := filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string) string {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write(filepath.Join(outer, ".golangci.yml"))
+	if got := golangciConfig(dir, root); got != "" {
+		t.Errorf("got %q, want none: a config above the scan root is not the repository's", got)
+	}
+	atRoot := write(filepath.Join(root, ".golangci.yml"))
+	if got := golangciConfig(dir, root); got != atRoot {
+		t.Errorf("got %q, want %q", got, atRoot)
+	}
+	write(filepath.Join(dir, ".golangci.yml"))
+	nearest := write(filepath.Join(dir, ".golangci.toml"))
+	if got := golangciConfig(dir, root); got != nearest {
+		t.Errorf("got %q, want %q", got, nearest)
+	}
+}
+
+func TestGolangciArgv(t *testing.T) {
+	bare := golangciArgv("", "out.json", nil)
+	if !slices.Contains(bare, "--no-config") || slices.ContainsFunc(bare, func(a string) bool { return strings.HasPrefix(a, "--build-tags") }) {
+		t.Errorf("argv = %q, want --no-config and no build tags", bare)
+	}
+	full := golangciArgv("/c.yml", "out.json", []string{"a", "b"})
+	for _, want := range []string{"/c.yml", "--build-tags=a,b", "--fix=false", "--output.json.path=out.json", "--output.text.path=stdout"} {
+		if !slices.Contains(full, want) {
+			t.Errorf("argv = %q, missing %q", full, want)
+		}
+	}
+	if slices.Contains(full, "--no-config") {
+		t.Errorf("argv = %q, want the config read", full)
+	}
+}
+
+func TestGoflagsTagsReadsTheLastGOFLAGS(t *testing.T) {
+	got := goflagsTags([]string{"GOFLAGS=-tags=old", "GOFLAGS=-mod=mod --tags=a,b"})
+	if !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("got %q, want [a b]", got)
+	}
+}

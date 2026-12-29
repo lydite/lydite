@@ -1,0 +1,254 @@
+package golang
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/gotool"
+)
+
+// GateGolangciLint names golangci-lint's row and finding count.
+const GateGolangciLint = "golangci-lint"
+
+const golangciLintPkg = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + golangciLintVersion
+
+// golangciConfigNames is the config files golangci-lint recognises, in the
+// order it picks one where a directory holds several.
+var golangciConfigNames = []string{".golangci.json", ".golangci.toml", ".golangci.yaml", ".golangci.yml"}
+
+// golangciReport mirrors the subset of golangci-lint's JSON output lydite
+// reads.
+type golangciReport struct {
+	Issues []golangciIssue `json:"Issues"`
+	Report struct {
+		// Error is golangci-lint's own statement that the run did not finish.
+		Error string `json:"Error"`
+	} `json:"Report"`
+}
+
+type golangciIssue struct {
+	FromLinter string `json:"FromLinter"`
+	Text       string `json:"Text"`
+	Severity   string `json:"Severity"`
+	// SourceLines is the raw text of the flagged lines, the first being Pos's.
+	SourceLines []string `json:"SourceLines"`
+	Pos         struct {
+		// Filename is absolute, under --path-mode=abs.
+		Filename string `json:"Filename"`
+		Line     int    `json:"Line"`
+		// Column is a one-based byte offset, and zero where the linter names
+		// no column.
+		Column int `json:"Column"`
+	} `json:"Pos"`
+}
+
+// typecheckLinter is the name golangci-lint reports a package that did not
+// compile under. Every other linter is silent about such a package.
+const typecheckLinter = "typecheck"
+
+// golangciConfig is the nearest golangci config from dir up to root, as an
+// absolute path, and empty where there is none.
+func golangciConfig(dir, root string) string {
+	absRoot, rootErr := filepath.Abs(root)
+	absDir, dirErr := filepath.Abs(dir)
+	if rootErr != nil || dirErr != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(absRoot, absDir)
+	if err != nil || escapes(rel) {
+		return ""
+	}
+	for ; ; rel = filepath.Dir(rel) {
+		for _, name := range golangciConfigNames {
+			path := filepath.Join(absRoot, rel, name)
+			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+				return path
+			}
+		}
+		if rel == "." {
+			return ""
+		}
+	}
+}
+
+// goflagsTags is the build tags GOFLAGS states in env, a "KEY=value" list
+// whose last GOFLAGS entry is the one a child process reads.
+func goflagsTags(env []string) []string {
+	goflags := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+			goflags = v
+		}
+	}
+	var tags []string
+	for _, flag := range strings.Fields(goflags) {
+		name, value, ok := strings.Cut(strings.TrimLeft(flag, "-"), "=")
+		if ok && name == "tags" && strings.HasPrefix(flag, "-") {
+			tags = append(tags, strings.FieldsFunc(value, func(r rune) bool { return r == ',' })...)
+		}
+	}
+	return tags
+}
+
+// golangciArgv is the one invocation, as argv.
+//
+// The config is used as written, and each flag overrides something in it that
+// would make the row untrue: a fix rewrites the source under scan, a `new`
+// filter or a cap drops findings, an exit code of zero passes them, and a path
+// setting moves them off the files they are in. --output.text.path keeps the
+// findings on the terminal beside the JSON copy.
+//
+// --build-tags adds to the config's run.build-tags. golangci-lint ignores the
+// tags in GOFLAGS once any tag is set elsewhere, so those are passed here too.
+func golangciArgv(config, outPath string, tags []string) []string {
+	args := []string{"run"}
+	if config == "" {
+		args = append(args, "--no-config")
+	} else {
+		args = append(args, "--config", config)
+	}
+	args = append(args,
+		"--fix=false",
+		"--new=false", "--new-from-rev=", "--new-from-patch=", "--new-from-merge-base=",
+		"--max-issues-per-linter=0", "--max-same-issues=0", "--uniq-by-line=false",
+		"--issues-exit-code=1",
+		"--path-mode=abs", "--path-prefix=",
+		"--allow-parallel-runners",
+		"--output.json.path="+outPath,
+		"--output.text.path=stdout",
+	)
+	if len(tags) > 0 {
+		args = append(args, "--build-tags="+strings.Join(tags, ","))
+	}
+	return args
+}
+
+// checkGolangciLint installs golangci-lint and lints the component in dir.
+// env is the component's two environments, toolchainKey its resolved Go
+// toolchain, root the scan root that bounds the search for a config, and tags
+// the build tags its tests are run with.
+// [lydite:exclude_from_coverage][installs and runs the pinned golangci-lint; a
+// unit test here would fetch it over the network, and every decision is in
+// golangciConfig, golangciArgv and golangciResult]
+func checkGolangciLint(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) executil.Result {
+	bin, err := gotool.Ensure(ctx, env.Install, GateGolangciLint, golangciLintVersion, golangciLintPkg, toolchainKey)
+	if err != nil {
+		return executil.Result{Name: GateGolangciLint, Err: err, Detail: err.Error(), Crashed: true}
+	}
+	out, err := os.CreateTemp("", "lydite-golangci-lint-*.json")
+	if err != nil {
+		return executil.Result{Name: GateGolangciLint, Err: err, Detail: err.Error(), Crashed: true}
+	}
+	outPath := out.Name()
+	_ = out.Close()
+	defer func() { _ = os.Remove(outPath) }()
+
+	tags = slices.Concat(tags, goflagsTags(append(os.Environ(), env.Check...)))
+	r := executil.RunEnv(ctx, dir, env.Check, bin, golangciArgv(golangciConfig(dir, root), outPath, tags)...)
+	r.Name = GateGolangciLint
+
+	return golangciResult(r, dir, outPath)
+}
+
+// golangciResult is everything decided after golangci-lint has exited.
+//
+// Crashed is read off the report: none or an unparsable one, a report stating
+// an error, a package that did not compile, or a failing run naming nothing.
+// golangci-lint writes no report for a config it cannot load or a module with
+// no Go files. A clean exit beside an incomplete answer fails the row.
+func golangciResult(r executil.Result, dir, outPath string) executil.Result {
+	var report golangciReport
+	data, err := os.ReadFile(outPath) // #nosec G304 -- outPath is our own CreateTemp result, not user input
+	if err == nil {
+		err = json.Unmarshal(data, &report)
+	}
+	incomplete := ""
+	switch {
+	case err != nil:
+		incomplete = "golangci-lint wrote no readable report: " + err.Error()
+	case report.Report.Error != "":
+		incomplete = "golangci-lint did not finish: " + report.Report.Error
+	case slices.ContainsFunc(report.Issues, func(i golangciIssue) bool { return i.FromLinter == typecheckLinter }):
+		incomplete = "golangci-lint linted nothing in at least one package: it did not compile"
+	}
+	r.Findings = golangciFindings(dir, report)
+	r.Crashed = incomplete != "" || (!r.Ok() && len(r.Findings) == 0)
+	if incomplete != "" && r.Ok() {
+		r.Err = errors.New(incomplete)
+		r.Detail = incomplete
+	}
+	return r
+}
+
+// golangciFindings is every issue in the report as a located claim, in source
+// order.
+//
+// The site is the linter with the flagged line's text up to the earliest
+// column any issue on that line reports. A line can carry more than one issue,
+// and a cut at each one's own column puts the text of an earlier match into a
+// later one's site.
+func golangciFindings(dir string, report golangciReport) []contract.Finding {
+	type line struct {
+		path string
+		n    int
+	}
+	root := resolvedRoot(dir)
+	issues := slices.Clone(report.Issues)
+	slices.SortStableFunc(issues, func(a, b golangciIssue) int {
+		return cmp.Or(
+			strings.Compare(a.Pos.Filename, b.Pos.Filename),
+			cmp.Compare(a.Pos.Line, b.Pos.Line),
+			cmp.Compare(a.Pos.Column, b.Pos.Column),
+		)
+	})
+	// Sorted by column, so the first issue seen on a line holds its earliest.
+	cols := map[line]int{}
+	for _, issue := range issues {
+		k := line{issue.Pos.Filename, issue.Pos.Line}
+		if _, seen := cols[k]; !seen {
+			cols[k] = issue.Pos.Column
+		}
+	}
+	var out []contract.Finding
+	for _, issue := range issues {
+		path := root.rel(issue.Pos.Filename)
+		if path == "" || issue.Pos.Line < 1 {
+			continue
+		}
+		out = append(out, contract.Finding{
+			Gate:     GateGolangciLint,
+			Path:     path,
+			Line:     issue.Pos.Line,
+			Rule:     issue.FromLinter,
+			Severity: strings.ToLower(issue.Severity),
+			Message:  issue.Text,
+			Detail:   issue.SourceLines,
+			Site:     issue.FromLinter + "\x1f" + sitePrefix(issue.SourceLines, cols[line{issue.Pos.Filename, issue.Pos.Line}]),
+		})
+	}
+	finding.Number(out)
+	return out
+}
+
+// siteRunes bounds a line's contribution to a claim's identity, as
+// finding.Source bounds its own.
+const siteRunes = 256
+
+// sitePrefix is the first of lines up to the one-based byte column col,
+// normalised. A column of zero keeps nothing.
+func sitePrefix(lines []string, col int) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	runes := []rune(finding.Normalise(lines[0][:min(max(col-1, 0), len(lines[0]))]))
+	return string(runes[:min(len(runes), siteRunes)])
+}
