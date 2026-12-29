@@ -3,6 +3,7 @@ package referral
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/annotation"
@@ -85,7 +86,7 @@ var suppressionTokens = []string{
 	// suppression means a change merges unread.
 	annotation.Prefix,
 	"#nosec",
-	"//nolint",
+	"//gosec:disable",
 	"#[allow(",
 	"#![allow(",
 	"#[expect(",
@@ -182,6 +183,17 @@ const gitAttributes = ".gitattributes"
 const gitleaksConfig = ".gitleaks.toml"
 const gitleaksIgnore = ".gitleaksignore"
 
+// golangciConfigs are the base names golangci-lint discovers its config
+// under, at whatever directory it is run from or above it. A config can switch
+// linters off or exclude findings wholesale, and no single line can be checked
+// for that, so the file itself is the veto.
+var golangciConfigs = []string{
+	".golangci.yml",
+	".golangci.yaml",
+	".golangci.toml",
+	".golangci.json",
+}
+
 // testDeclarations open a test. Removing one is how a check stops failing
 // without anything being fixed, which is the same "made a verdict go away"
 // evidence a suppression is — so it is read from removed lines, and only in
@@ -228,6 +240,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+		} else if name, ok := containsCommentDirective(line.Text); ok {
+			add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
 		} else if containsShellcheckDirective(line.Text) {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
 		}
@@ -265,6 +279,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("diff rendering edited", p, p)
 		case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
 			add("secret-scan config edited", p, p)
+		case slices.Contains(golangciConfigs, path.Base(p)):
+			add("lint config edited", p, p)
 		case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
 			add(disqualificationWorkflowEdited, p, p)
 		}
@@ -319,6 +335,46 @@ func containsSubstring(text string, tokens []string) (string, bool) {
 	// second value is read by nobody: every caller checks the bool and never
 	// looks at the string when it is false, so no caller can be shown a
 	// different one]
+}
+
+// commentDirectives are the suppressions a Go linter reads from the start of
+// a `//` comment: golangci-lint's `nolint`, revive's `disable` (with its
+// `-line` and `-next-line` forms), staticcheck's `lint:ignore` and
+// `lint:file-ignore`, which golangci-lint's unused honours, godoclint's
+// `disable`, and the `ignore` directives of gocyclo, gocognit, exhaustive,
+// exhaustruct and iface.
+var commentDirectives = []string{
+	"nolint",
+	"revive:disable",
+	"lint:ignore",
+	"lint:file-ignore",
+	"gocyclo:ignore",
+	"gocognit:ignore",
+	"exhaustive:ignore",
+	"exhaustruct:ignore",
+	"iface:ignore",
+	"godoclint:disable",
+}
+
+// containsCommentDirective returns the first of commentDirectives that opens a
+// `//` comment in text. It strips every leading slash, space and tab, which is
+// at least as lenient as any of the tools: matching a spacing one of them
+// rejects costs a referral, and missing one it honours merges a suppression
+// unread.
+func containsCommentDirective(text string) (string, bool) {
+	for from := 0; ; {
+		i := strings.Index(text[from:], "//")
+		if i < 0 {
+			return "", false
+		}
+		comment := strings.TrimLeft(text[from+i:], "/ \t")
+		for _, name := range commentDirectives {
+			if strings.HasPrefix(comment, name) {
+				return name, true
+			}
+		}
+		from += i + 2
+	}
 }
 
 // containsShellcheckDirective reports whether text carries a ShellCheck

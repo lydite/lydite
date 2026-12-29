@@ -84,7 +84,8 @@ source/cli/internal/config/       # .lydite/config.yml loading (opt-outs + pipel
 source/cli/internal/toolchain/    # ensures the Go/Rust/Node runtime each component needs (see toolchains.md)
 source/cli/internal/rust/         # clippy, cargo-audit, cargo-deny
 source/cli/internal/typescript/   # pinned Biome, the only TS linter (see linters.md)
-source/cli/internal/golang/       # gosec, govulncheck (installed into a version-keyed GOBIN dir)
+source/cli/internal/golang/       # golangci-lint, gosec, govulncheck (installed into a
+                                  #   version-keyed GOBIN dir)
 source/cli/internal/semgrep/      # pinned Semgrep, installed via pipx
 source/cli/internal/shell/        # pinned ShellCheck (via shellcheck-py), installed via pipx —
                                   #   off by default, see configuration.md and scanning.md

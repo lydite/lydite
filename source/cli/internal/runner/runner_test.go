@@ -921,6 +921,25 @@ func TestGoListCarriesTheSuitesBuildSelectionFlags(t *testing.T) {
 	}
 }
 
+// The tags a suite builds with are read as bare names from either spelling of
+// -tags, the last one stated winning as it does for go.
+func TestGoBuildTagsAreTheNamesTheSuiteBuildsWith(t *testing.T) {
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"./..."}, nil},
+		{[]string{"-tags=", "./..."}, []string{}},
+		{[]string{"-tags", "", "./..."}, []string{}},
+		{[]string{"./...", "-tags"}, []string{}},
+		{[]string{"-tags=e2e,integration", "./..."}, []string{"e2e", "integration"}},
+		{[]string{"--tags", "e2e integration", "-mod=vendor"}, []string{"e2e", "integration"}},
+		{[]string{"-tags=old", "-tags", "e2e"}, []string{"e2e"}},
+		{[]string{"./...", "-args", "-tags", "x"}, nil},
+	} {
+		if got := GoBuildTags(argv(t, GoTest, Plain, tc.args...)); !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
+			t.Errorf("GoBuildTags(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
 // Only the flags behind the wrapper's `--` are go test's: one in front of it,
 // whatever it is spelled as, is the wrapper's and never reaches go list.
 func TestGoListReadsOnlyTheFlagsBehindTheWrappersSeparator(t *testing.T) {

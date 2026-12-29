@@ -55,6 +55,20 @@ deliberately not the treatment a **disabled** language gets: `rust.enabled: fals
 at all, because that is an opt-out the repository stated rather than a check that could not run,
 and a row per opted-out component trains readers to ignore the tag that exists to be noticed.
 
+## Go is linted with golangci-lint
+
+A Go component's `golangci-lint` row runs beside `gosec` and `govulncheck`, and fails on any
+finding. The config is the nearest golangci config from the component's directory up to the scan
+root, used as written; with none, `--no-config` gives golangci's `standard` set. The flags
+lydite adds keep the row true to that config: every finding is reported and fails the run, no
+source is rewritten and no `new` filter applies. The build tags the component's tests run with
+are passed as `--build-tags`: those of its test args, or else those of the last `-tags` in
+`GOFLAGS`. Test args stating an empty `-tags` build with none, and the lint's `GOFLAGS` says so
+too. A report that is missing or unreadable, that
+states an error, or that holds a package that did not compile is `Crashed`, and fails the row
+even on a clean exit. See
+[ADR 0092](../../docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
+
 **Shell is scanned, and is the one language off by default rather than on.** A `lang: shell`
 component runs `internal/shell`'s ShellCheck over the scripts git tracks under it, failing on
 every diagnostic it reports — style included — so `shell.enabled` (see
@@ -84,7 +98,7 @@ runs — and the gate belongs to `lydite test`, which a consumer can run scan wi
 
 **For Go it asks one thing more**, and the exception is exact rather than heuristic: a nested
 `go.mod` starts a separate module the enclosing module's package graph excludes, so `./...` at an
-ancestor never compiles it and neither gosec nor govulncheck sees it. Verified against the tools —
+ancestor never compiles it and none of golangci-lint, gosec or govulncheck sees it. Verified against the tools —
 the same G306 in a root module and in a nested one is reported once. A `go.mod` under
 `testdata/` or a `.`/`_`-prefixed directory is not a boundary, for the same reason: the go
 command ignores those directories, so a fixture module is not scanned by its parent either. **Rust gets no equivalent
@@ -139,7 +153,10 @@ unattended. See
 `checkComponent` runs the list in the component's directory, and `teardown:` after the checks whatever
 they answered. The scan starts none of the component's `compose:` services and installs none of its
 dependencies, so a setup that needs either brings it itself. Two components over one directory are one
-scan only when their setup before it is the same too. `--dependencies-only` runs neither list, and no
+scan only when their setup before it is the same too. Two Go components that differ only in their test
+build tags are two lints and one of everything else: the later one runs `golangci-lint` alone, has no
+licence gate, names the covering component on an `unmeasured` `scan(<name>)` row, and lists its other
+gates as crashed so a recording resolves nothing in them. `--dependencies-only` runs neither list, and no
 setup tells two components apart there: its answer is evidence a change is exempted on, and a setup is
 code the change controls. The reasons are in
 [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).
@@ -167,8 +184,9 @@ setup leaves running can rewrite the saved report, though not the scan's exit st
 **`executil.RunForegroundIsolatedEnv` decides who stops what a command starts by whether lydite has a
 controlling terminal.** With none, the command leads its own process group and an interrupted scan kills
 that group whole, so teardown never runs beside what is left of a setup. With one, the command shares
-the terminal's group, so `sudo` can prompt and Ctrl-C reaches everything; a signal sent to lydite alone
-then stops only the command. An interrupted scan starts no further setup, and still runs the teardown of a
+the terminal's group, so `sudo` can prompt and Ctrl-C is sent to everything. A command the setup started
+with `&` ignores it, and a signal sent to lydite alone stops only the command, so teardown has to stop
+what is left. An interrupted scan starts no further setup, and still runs the teardown of a
 component whose setup had started.
 
 **A setup can leave a server running for the checks, and `teardown:` stops it.** It has to redirect that
@@ -195,8 +213,8 @@ because `cargo install` reads `CARGO_HOME`, `CARGO_REGISTRIES_*`, `CARGO_NET_*` 
 
 **Every check reports its findings as data, through a side channel.** The tool keeps printing
 exactly what it printed before and lydite reads a structured copy purely to populate
-`Result.Findings` — so `Result.Detail` stays empty for gosec's, Semgrep's, gitleaks's and
-govulncheck's own findings, and what a reader needs beyond the one-line claim travels per finding
+`Result.Findings` — so `Result.Detail` stays empty for golangci-lint's, gosec's, Semgrep's,
+gitleaks's and govulncheck's own findings, and what a reader needs beyond the one-line claim travels per finding
 in `Finding.Detail`. Biome, clippy, cargo-audit and cargo-deny are exceptions, for two different
 reasons: Biome's report goes to a file so its own chatter cannot corrupt the JSON, so nothing
 streams and `Detail` is the only place its findings exist; clippy, cargo-audit and cargo-deny run
@@ -215,14 +233,15 @@ one-line claim, so there was nothing left to lose. `gosec` and Semgrep need one 
 `-fmt json -out <file> -stdout -verbose text` and `--json-output=<file>` both write a copy rather
 than a replacement.
 
-**The tool's own exit status decides the row**, with three exceptions. Two are tools that
+**The tool's own exit status decides the row**, with four exceptions. Three are tools that
 under-report: gosec states a package that did not compile in the report rather than in its
-status, and Semgrep exits zero for a run whose rules would not load. The third is gitleaks, whose
+status, golangci-lint's report can state an unfinished run beside a clean exit, and Semgrep
+exits zero for a run whose rules would not load. The fourth is gitleaks, whose
 status is accurate about what it walked and answers the wrong question once lydite scopes the
 claims to the files git would carry — its row follows the claims that survive that scoping, and
 the status is read only for whether gitleaks walked at all. A scan that read nothing must not
 render as a clean pass, which is the failure `reportableBiome`'s `parse` and `internalError/io`
-categories exist to catch. All three carry their reason in `Result.Detail`, which is the only
+categories exist to catch. All four carry their reason in `Result.Detail`, which is the only
 place a verdict lydite invented can explain itself. Every parser keeps that same stance: an
 unrecognised category, level or code is reported rather than dropped, and a report that will not
 parse falls back to the exit status — except gitleaks', where the claims are the authority, so an
@@ -234,7 +253,7 @@ exit code.** A row's status already tolerates "failed because it found something
 because it broke" being the same signal; `Crashed` is `lydite test record`'s way of asking the
 second question alone, for a consumer that diffs one run's findings against another's rather than
 just rendering a row — see [quality-history.md](quality-history.md) for `findingScope`, the
-reader. Every wrapper (gosec, govulncheck, Biome, cargo-audit, cargo-deny, clippy, Semgrep,
+reader. Every wrapper (golangci-lint, gosec, govulncheck, Biome, cargo-audit, cargo-deny, clippy, Semgrep,
 gitleaks, shellcheck, and the licence gate) sets it from what its own report says it could not
 finish — a package that would not compile, a file it could not read, an install that never ran —
 never from `Err`/`Ok`, for the same reason those two do not decide the row: a tool here exits

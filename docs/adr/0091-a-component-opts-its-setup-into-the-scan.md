@@ -67,15 +67,17 @@ terminal decides who stops the tree:
 - **With none,** as in CI, each command leads its own process group. Cancelling the scan kills that
   whole group before the next command starts, teardown included.
 - **With one,** the command shares the terminal's foreground group. A `sudo` in it can ask for a
-  password, which the kernel stops in any other group, and Ctrl-C reaches everything it started.
+  password, which the kernel stops in any other group, and Ctrl-C is sent to everything it started.
 
 Either way, what a command leaves running once it has exited is not killed, since a setup may start a
 server for the checks.
 
-Two cases stay open. With a terminal, a signal sent to lydite's process alone (`kill <pid>`) stops the
-command and not what it started. Teardown then waits at most five seconds for a process that holds the
-command's output, and not at all for one that does not. And a process that moves itself to another group
-or session is not killed with the first.
+Three cases stay open. With a terminal, a signal sent to lydite's process alone (`kill <pid>`) stops the
+command and not what it started. With a terminal too, a command the setup starts with `&` ignores
+Ctrl-C, because `sh` starts it that way, unless the program handles the signal itself. In both, teardown
+waits at most five seconds for a process that holds the command's output, and not at all for one that
+does not, so it can run beside that process and has to stop it. And a process that moves itself to
+another group or session is not killed with the first.
 
 Giving the command its own group and making that the terminal's foreground one, as a shell does, was
 rejected. Ctrl-C would then stop the setup without reaching lydite, and Ctrl-Z would stop the setup
@@ -109,8 +111,9 @@ setup therefore gives no evidence, and its change goes to a person.
   lydite's own from `/proc`, `SEMGREP_APP_TOKEN` with it, and whatever
   token a checkout left in the tree. A job that scans a component with a setup should hold no credential
   it can do without, a write token above all.
-- What a failing build script, setup or teardown printed is in the log, the report and the pull request comment, a
-  credential of the job's included if it printed one. The owner accepts that too.
+- What the scanned repository's own scripts print, or set for their build, can be in the log and the
+  saved report files, and in the pull request comment too when they fail. It can hold a credential of
+  the job's. The owner accepts that too.
 - Setup prepares the language checks only. `teardown:` runs before the licence gate, and that gate
   compares against a merge-base worktree where no setup runs. Under a stated licence policy, a Go
   component whose packages do not load without its setup gets an unmeasured licence row naming

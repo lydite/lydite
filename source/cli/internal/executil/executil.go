@@ -227,9 +227,11 @@ func RunOutputIsolatedEnv(ctx context.Context, dir string, env []string, out io.
 // It runs the setup and teardown a scanned repository declares, and whether
 // there is a controlling terminal decides who stops what they start. With one,
 // the command shares this process's group: the kernel stops a sudo that
-// prompts from any other, and an interrupt typed there reaches the command and
-// everything it started. A done context then kills the command alone, so a
-// signal sent to this process only leaves what the command started running.
+// prompts from any other, and an interrupt typed there is sent to the command
+// and everything it started. A process that ignores it, as sh makes each
+// command it starts with & do, keeps running. A done context kills the command
+// alone, so that process is left running, and so is everything the command
+// started when a signal reaches this process only.
 // With none, the command leads its own group, and a done context kills all of
 // it before this returns, so the next command never runs beside what is left
 // of this one. A process that leaves the group itself is not reached.

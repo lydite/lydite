@@ -3,8 +3,8 @@
 > **The reference for `.github/workflows/`** — which stages exist, what blocks a merge, and the failures CI has actually had.
 
 gt renders `ci-orchestration.yml`, which calls one workflow per stage: `ci-preflight`,
-`ci-build` (golangci-lint), `ci-test` (`go build`, `go test -race`) and `ci-end2end` (the
-proving ground). `ci-gate` is the single check branch protection requires, and it waits on all
+`ci-build` (`go build`), `ci-test` (`go test -race`) and `ci-end2end` (the
+proving ground). Go linting is `lydite scan`'s golangci-lint row, in the lydite stage. `ci-gate` is the single check branch protection requires, and it waits on all
 of them — so **what runs in a gt stage is what blocks a merge.**
 
 **`gt CI` carries the lydite stage.** `ci-orchestration.yml`'s `lydite` job calls
@@ -17,8 +17,8 @@ repository is a plain consumer of it (ADR 0051).
 A pull request from a fork gets `lydite/referral` from that clearance: its own run cannot write, so the
 status stays absent until a maintainer comments `/lydite clear <sha>`.
 
-`ci-test.yml` keeps the plain `go build` and `go test -race`, which is what `ci-gate` blocks a
-merge on.
+`ci-build.yml` keeps the plain `go build` and `ci-test.yml` the plain `go test -race`, which
+`ci-gate` blocks a merge on.
 
 **The Report bundle is built in the release, not guarded.** `toleo-build.yml` builds the web
 workspace (`pnpm install --frozen-lockfile && pnpm -r build`) and copies
@@ -237,7 +237,7 @@ mechanism covers them, and the self-scan benefits from the pin holding independe
 it is dogfooding.
 
 **The release pipeline is toleo's, and shares no machinery with `lydite-pr.yml`/`lydite-baseline.yml`
-above.** `.toleo.yaml` declares one module, `source/cli`, tagged `vX.Y.Z` with no prefix; the four
+above.** `.toleo.yaml` declares one module, `source/cli`, tagged `vX.Y.Z` with no prefix; the
 `*-pin` modules are `exclude`d because they are Dependabot pins, not releases. `toleo repo sync`
 renders `toleo.yml` and `.github/actions/toleo/` (managed: never edit them) and scaffolds
 `toleo-build.yml`, `toleo-ship.yml` and `toleo-validate.yml` once, which this repository owns. The

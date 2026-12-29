@@ -326,3 +326,59 @@ func TestASetupDoesNotTellComponentsApartUnderDependenciesOnly(t *testing.T) {
 		t.Fatalf("plan = %v, want %v", dispositions(out.Plan), want)
 	}
 }
+
+// GOFLAGS' tags reach a suite with no -tags and not one stating an empty one.
+func TestAnEmptyTagsFlagIsALintOfItsOwn(t *testing.T) {
+	got := plan(t, "/repo", config.Default(), nil,
+		component.Component{Name: "unit", Dir: "cli", Runner: runner.GoTest},
+		component.Component{Name: "untagged", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags="}},
+	)
+	if want := []string{"unit:scan", "untagged:scan"}; !slices.Equal(dispositions(got), want) {
+		t.Errorf("plan = %v, want %v", dispositions(got), want)
+	}
+}
+
+func TestComponentsStatingDifferentTagsAreEachLinted(t *testing.T) {
+	got := plan(t, "/repo", config.Default(), nil,
+		component.Component{Name: "e2e", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags=e2e"}},
+		component.Component{Name: "slow", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags=slow"}},
+	)
+	if want := []string{"e2e:scan", "slow:scan"}; !slices.Equal(dispositions(got), want) {
+		t.Errorf("plan = %v, want %v", dispositions(got), want)
+	}
+}
+
+// Build tags decide which files the lint compiles, so components differing in
+// them are two lints. No other check reads them, so the later one is covered for
+// those by the first. No tag reaches a check under DependenciesOnly.
+func TestComponentsDifferingOnlyInTagsAreScannedSeparately(t *testing.T) {
+	components := []component.Component{
+		{Name: "unit", Dir: "cli", Runner: runner.GoTest},
+		{Name: "e2e", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags=e2e,slow"}},
+		{Name: "e2e-again", Dir: "cli", Runner: runner.GoTest, Args: []string{"-tags", "slow,e2e", "-race"}},
+	}
+	got := plan(t, "/repo", config.Default(), nil, components...)
+	if want := []string{"unit:scan", "e2e:scan", "e2e-again:duplicate"}; !slices.Equal(dispositions(got), want) {
+		t.Fatalf("plan = %v, want %v", dispositions(got), want)
+	}
+	if got[1].Root != "/repo" || !slices.Equal(got[1].Tags, []string{"e2e", "slow"}) {
+		t.Errorf("root = %q, tags = %q, want the scan root and the declared tags", got[1].Root, got[1].Tags)
+	}
+	if got[0].CoveredBy != "" || got[1].CoveredBy != "unit" {
+		t.Errorf("covered by %q and %q, want unit scanned whole and covering e2e", got[0].CoveredBy, got[1].CoveredBy)
+	}
+	if got[2].DuplicateOf != "e2e" {
+		t.Errorf("duplicate of %q, want the component that lints under the same tags", got[2].DuplicateOf)
+	}
+
+	out, err := PlanComponents(context.Background(), PlanComponentsIn{
+		Dir: "/repo", Config: config.Default(), Environment: testEnvironment{}, DependenciesOnly: true,
+		File: component.File{Components: components},
+	})
+	if err != nil {
+		t.Fatalf("PlanComponents: %v", err)
+	}
+	if want := []string{"unit:scan", "e2e:duplicate", "e2e-again:duplicate"}; !slices.Equal(dispositions(out.Plan), want) {
+		t.Errorf("plan = %v, want %v", dispositions(out.Plan), want)
+	}
+}

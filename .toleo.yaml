@@ -11,6 +11,7 @@ modules:
     distribution: assets
 exclude:
   - source/cli/internal/golang/go-pin
+  - source/cli/internal/golang/golangci-lint-pin
   - source/cli/internal/runner/gotestsum-pin
   - source/cli/internal/secrets/gitleaks-pin
   - source/cli/internal/selfupdate/minisign-pin

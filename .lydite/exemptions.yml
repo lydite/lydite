@@ -22,6 +22,8 @@ exemptions:
       - source/cli/go.sum
       - source/cli/internal/golang/go-pin/go.mod
       - source/cli/internal/golang/go-pin/go.sum
+      - source/cli/internal/golang/golangci-lint-pin/go.mod
+      - source/cli/internal/golang/golangci-lint-pin/go.sum
       - source/cli/internal/runner/cargo-llvm-cov-pin/Cargo.lock
       - source/cli/internal/runner/cargo-nextest-pin/Cargo.lock
       - source/cli/internal/runner/gotestsum-pin/go.mod

@@ -545,13 +545,14 @@ func TestFileHeaderPathDropsGitsPadding(t *testing.T) {
 // veto the small suppression and wave the large one through.
 func TestBroadSuppressionFormsDisqualify(t *testing.T) {
 	cases := map[string]string{
-		"#![allow(clippy::all)]":       "suppression added",
-		"#[expect(dead_code)]":         "suppression added",
-		"#![expect(dead_code)]":        "suppression added",
-		"// @ts-nocheck":               "suppression added",
-		"func f() { //nolint:errcheck": "suppression added",
-		"//go:build ignore":            "test disabled",
-		"// +build ignore":             "test disabled",
+		"#![allow(clippy::all)]":           "suppression added",
+		"#[expect(dead_code)]":             "suppression added",
+		"#![expect(dead_code)]":            "suppression added",
+		"// @ts-nocheck":                   "suppression added",
+		"func f() { //nolint:errcheck":     "suppression added",
+		"x := run(c) //gosec:disable G204": "suppression added",
+		"//go:build ignore":                "test disabled",
+		"// +build ignore":                 "test disabled",
 		"\treturn a < b // [lydite:exclude_from_mutation][b is always a+1]": "suppression added",
 		// Every gate's declaration, by the prefix they share. The list is a
 		// prefix rather than a token precisely so a gate added later needs no
@@ -869,5 +870,70 @@ func TestGitleaksAllowDisqualifiesEvenWithAPrecedingIdentifierByte(t *testing.T)
 	}
 	if !strings.Contains(d[0].Evidence, "gitleaks:allow") {
 		t.Errorf("evidence = %q, want it to name what was found", d[0].Evidence)
+	}
+}
+
+func TestAGolangciConfigEditDisqualifiesAtAnyDepth(t *testing.T) {
+	for _, p := range []string{".golangci.yml", "source/cli/.golangci.yaml", "a/.golangci.toml", "a/b/.golangci.json"} {
+		for name, ch := range map[string]Change{
+			"edited":  {Paths: []string{p}},
+			"deleted": {Paths: []string{p}, Deleted: []string{p}},
+		} {
+			d := Disqualifications(ch, Disqualifiers{})
+			if len(d) != 1 || d[0].Kind != "lint config edited" || d[0].Path != p {
+				t.Errorf("%s %s: got %+v, want one lint config veto", name, p, d)
+			}
+		}
+	}
+	if d := Disqualifications(Change{Paths: []string{"docs/golangci.yml"}}, Disqualifiers{}); len(d) != 0 {
+		t.Errorf("a file golangci-lint does not discover tripped %+v", d)
+	}
+}
+
+func TestEveryGoLintCommentDirectiveIsASuppressionNamedInItsEvidence(t *testing.T) {
+	for text, name := range map[string]string{
+		"x() //revive:disable":                      "revive:disable",
+		"x() //revive:disable-line":                 "revive:disable",
+		"// revive:disable-next-line:exported":      "revive:disable",
+		"//\trevive:disable":                        "revive:disable",
+		"//lint:ignore U1000 kept for reflection":   "lint:ignore",
+		"//lint:file-ignore U1000 generated":        "lint:file-ignore",
+		"//gocyclo:ignore":                          "gocyclo:ignore",
+		"//gocognit:ignore":                         "gocognit:ignore",
+		"//exhaustive:ignore":                       "exhaustive:ignore",
+		"//exhaustruct:ignore":                      "exhaustruct:ignore",
+		"//iface:ignore=unused":                     "iface:ignore",
+		"//godoclint:disable":                       "godoclint:disable",
+		"//revive:enable":                           "",
+		"// revive reports revive:disable comments": "",
+	} {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: "a.go", Text: text}}}, Disqualifiers{})
+		if name == "" {
+			if len(d) != 0 {
+				t.Errorf("%q: got %+v, want no veto", text, d)
+			}
+			continue
+		}
+		want := "a.go introduces //" + name
+		if len(d) != 1 || d[0].Kind != "suppression added" || d[0].Evidence != want {
+			t.Errorf("%q: got %+v, want one suppression veto reading %q", text, d, want)
+		}
+	}
+}
+
+func TestEveryNolintSpellingGolangciHonoursIsASuppression(t *testing.T) {
+	for text, want := range map[string]int{
+		"x() //nolint":                1,
+		"x() // nolint:errcheck":      1,
+		"x() //   nolint":             1,
+		"x() // // nolint":            1,
+		`u := "http://a" // nolint`:   1,
+		"// this has no lint marker":  0,
+		"x() // see the nolint rules": 0,
+	} {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: "a.go", Text: text}}}, Disqualifiers{})
+		if len(d) != want {
+			t.Errorf("%q: got %+v, want %d vetoes", text, d, want)
+		}
 	}
 }

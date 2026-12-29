@@ -3,6 +3,7 @@ package scanstages
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/component"
@@ -31,8 +32,8 @@ const (
 	// off until a repository turns it on, so nobody opted out.
 	Disabled Disposition = "disabled"
 	// Duplicate is a component whose checks would look at exactly what an
-	// earlier component's already do — the same language, directory and
-	// environment. Its checks are not run a second time.
+	// earlier component's already do — the same language, directory,
+	// environment and build tags. Its checks are not run a second time.
 	Duplicate Disposition = "duplicate"
 	// Scan is a component whose language checks run.
 	Scan Disposition = "scan"
@@ -59,6 +60,17 @@ type Planned struct {
 	// ToolchainKey identifies the component's resolved toolchain, keying the
 	// scanners a check installs under it. Set only for Scan.
 	ToolchainKey string
+	// Root is the scan root, above which a check reads no configuration of the
+	// component's. Set only for Scan.
+	Root string
+	// Tags is the build tags a Go component's tests are run with, which its
+	// lint builds with too. Set only for Scan.
+	Tags []string
+	// CoveredBy names the earlier component whose checks already cover every
+	// one of this entry's but the lint, the only one build tags reach: this
+	// entry runs the lint alone, and no licence gate. Set only for Scan, and
+	// empty where every check of the language runs.
+	CoveredBy string
 }
 
 // PlanComponentsIn is the declaration, the configuration switching each
@@ -90,7 +102,8 @@ type PlanComponentsOut struct {
 // switched this off".
 //
 // A component's checks are keyed by what they actually look at: the language
-// they run for, the directory they run in and the environment they run under.
+// they run for, the directory they run in, the environment they run under and,
+// for the lint alone, the build tags it compiles with.
 // component.validate enforces unique names and not unique directories, so two
 // components over one root are legitimate — `lydite test` runs both suites and
 // its scheduler serialises them. Their scanners would read the identical tree
@@ -102,12 +115,17 @@ type PlanComponentsOut struct {
 // declaring the CGO_ENABLED or SQLX_OFFLINE its language needs would fail on a
 // build its declaration exists to make work — under the other component's
 // name. A setup run before the scan is part of that key for the same reason: it
-// decides what the checks find when they compile. Under DependenciesOnly no
-// setup runs, so none is part of it, and keying on one would report each
+// decides what the checks find when they compile. Two differing only in build
+// tags are two lints and one of every other check, so the second carries
+// CoveredBy: running the others again would report each of their claims under
+// both names. Under DependenciesOnly no setup runs and no check reads build
+// tags, so neither is part of the key, and keying on one would report each
 // advisory twice.
 func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, error) {
 	plan := make([]Planned, 0, len(in.File.Components))
-	scanned := map[string]string{}
+	// linted is every scan by what its lint reads, and scanned is the first of
+	// them by what every other check reads, which is the same without tags.
+	linted, scanned := map[string]string{}, map[string]string{}
 	for _, c := range in.File.Components {
 		lang := c.ScanLang()
 		entry := Planned{Component: c, Lang: lang}
@@ -132,21 +150,46 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 			Install: tc.Environ(),
 		}
 		key := string(lang) + "\x00" + filepath.Clean(dir) + "\x00" + strings.Join(env.Check, "\x00")
+		tags := buildTags(c)
 		if c.SetupBeforeScan && !in.DependenciesOnly {
 			key += "\x00setup\x00" + strings.Join(c.Setup, "\x00")
 		}
-		if by, done := scanned[key]; done {
+		lintKey := key
+		// An empty -tags keys apart from none: GOFLAGS' tags reach only the latter.
+		if !in.DependenciesOnly && tags != nil {
+			lintKey += "\x00tags\x00" + strings.Join(slices.Sorted(slices.Values(tags)), ",")
+		}
+		if by, done := linted[lintKey]; done {
 			entry.Disposition = Duplicate
 			entry.DuplicateOf = by
 			plan = append(plan, entry)
 			continue
 		}
-		scanned[key] = c.Name
+		linted[lintKey] = c.Name
+		if by, done := scanned[key]; done {
+			entry.CoveredBy = by
+		} else {
+			scanned[key] = c.Name
+		}
 		entry.Disposition = Scan
 		entry.Dir = dir
 		entry.Env = env
 		entry.ToolchainKey = tc.Key()
+		entry.Root = in.Dir
+		entry.Tags = tags
 		plan = append(plan, entry)
 	}
 	return PlanComponentsOut{Plan: plan}, nil
+}
+
+// buildTags is the build tags c's go-test args state, and none for a component
+// whose suite is not go-test's.
+func buildTags(c component.Component) []string {
+	if c.Runner != runner.GoTest {
+		return nil
+	}
+	// go-test supplies a Plain variant for any args.
+	r, _ := runner.Lookup(c.Runner)
+	inv, _ := r.Build(runner.Plain, c.Args)
+	return runner.GoBuildTags(inv)
 }

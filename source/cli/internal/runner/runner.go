@@ -610,6 +610,25 @@ func GoListFlags(inv Invocation) []string {
 	return dropFlags(flags, false, notListFlags(flags))
 }
 
+// GoBuildTags is the build tags a `go test` invocation selects files with, as
+// bare names, and nil where it states no -tags. A -tags naming none is empty and
+// not nil. The last -tags is the one go reads.
+func GoBuildTags(inv Invocation) []string {
+	flags := GoListFlags(inv)
+	var tags []string
+	for i, flag := range flags {
+		name, value, inline := strings.Cut(strings.TrimLeft(flag, "-"), "=")
+		if name != "tags" || !strings.HasPrefix(flag, "-") {
+			continue
+		}
+		if !inline && i+1 < len(flags) {
+			value = flags[i+1]
+		}
+		tags = strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	return tags
+}
+
 // notListFlags names every flag in args that go list does not share with go
 // test, which is all of them but the build-selection ones.
 func notListFlags(args []string) map[string]bool {

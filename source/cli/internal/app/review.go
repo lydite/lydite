@@ -42,7 +42,7 @@ func newReviewCmd() *spec.Command {
 	// `versions: patch-and-minor` needs a scan that ran, and a run given no
 	// directory refers exactly as it does without the flag.
 	reports := spec.StringSliceFlag("reports",
-		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs; repeatable")
+		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs, from 'lydite scan --dependencies-only' in a job that runs none of the change's code; repeatable")
 	return &spec.Command{
 		Name:    "review",
 		Summary: "Decide whether this change needs a human before it merges",
@@ -80,6 +80,8 @@ and keeps every property of the status; the two are alternatives, not a ladder.`
 		Flags:    []spec.Flag{dir, base, baseBranch, doPublish, statusOutPath, eventPath, surfacesPath, reports},
 		Commands: []*spec.Command{newReviewCompareCmd()},
 		Run: func(ctx context.Context, inv *spec.Invocation) error {
+			asJSON := inv.Output.JSON()
+			streamDiagnostics(asJSON)
 			statusOut, publish := statusOutPath.Get(inv), doPublish.Get(inv)
 			// Refused before anything is measured. A flag that renders what
 			// another flag decides, given on its own, would otherwise leave a
@@ -106,7 +108,7 @@ and keeps every property of the status; the two are alternatives, not a ladder.`
 				Publish:       publish,
 				PostsDirectly: publish && statusOut == "",
 				RendersOnly:   publish && statusOut != "",
-			}, inv.Output.JSON(), inv.Output.Color(spec.Stdout))
+			}, asJSON, inv.Output.Color(spec.Stdout))
 		},
 	}
 }

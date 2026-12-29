@@ -19,10 +19,11 @@ has to reach the caller as its own signal (`Result.OutputHeldOpen`), not fold in
 
 `executil.RunForegroundIsolatedEnv`, for a component's setup and teardown in the scan, departs from
 this in two ways. With a controlling terminal it stays in lydite's own group, because the kernel stops
-a `sudo` that prompts from any other, and Ctrl-C reaches everything in that group. With none it leads
-its own group, killed whole on cancel like any other. And in both it leaves running what outlives a
-command that exited, because a setup may start a server for the checks: at the `WaitDelay` it answers
-`OutputHeldOpen` and kills nothing.
+a `sudo` that prompts from any other, and Ctrl-C is sent to everything in that group, though what
+`sh` started with `&` ignores it and is left to teardown. With none it leads its own group, killed
+whole on cancel like any other. And in both it leaves running what outlives a command that exited,
+because a setup may start a server for the checks: at the `WaitDelay` it answers `OutputHeldOpen` and
+kills nothing.
 
 ## Applies to
 

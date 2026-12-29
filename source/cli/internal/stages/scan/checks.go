@@ -151,7 +151,7 @@ func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check langua
 		env = in.Environment.Isolated(p.Env.Check)
 		lifecycle = runCommands(ctx, in.Diagnostics, p, env, "setup", p.Component.Setup)
 	}
-	results := check(ctx, p.Dir, p.Env, p.ToolchainKey)
+	results := check(ctx, p)
 	// A tool can run cleanly over a tree its setup did not finish, having never
 	// seen the code setup generates. Taken as a whole answer, its missing claims
 	// would resolve findings that are still open.
@@ -177,8 +177,8 @@ func checkComponent(ctx context.Context, in RunChecksIn, p Planned, check langua
 	}
 }
 
-// languageChecks runs one language's checks in a component's directory.
-type languageChecks func(ctx context.Context, dir string, env executil.Env, toolchainKey string) []executil.Result
+// languageChecks runs one language's checks over one planned component.
+type languageChecks func(ctx context.Context, p Planned) []executil.Result
 
 // checksFor is the checks a language runs. Every language with checks is
 // named, and any other is refused rather than handed another language's
@@ -187,18 +187,23 @@ type languageChecks func(ctx context.Context, dir string, env executil.Env, tool
 func checksFor(lang runner.Lang) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
-		return golang.Check, nil
+		return func(ctx context.Context, p Planned) []executil.Result {
+			if p.CoveredBy != "" {
+				return []executil.Result{golang.Lint(ctx, p.Dir, p.Root, p.Env, p.ToolchainKey, p.Tags)}
+			}
+			return golang.Check(ctx, p.Dir, p.Root, p.Env, p.ToolchainKey, p.Tags)
+		}, nil
 	case runner.Rust:
-		return func(ctx context.Context, dir string, env executil.Env, _ string) []executil.Result {
-			return rust.Check(ctx, dir, env)
+		return func(ctx context.Context, p Planned) []executil.Result {
+			return rust.Check(ctx, p.Dir, p.Env)
 		}, nil
 	case runner.TypeScript:
-		return func(ctx context.Context, dir string, env executil.Env, _ string) []executil.Result {
-			return typescript.Check(ctx, dir, env)
+		return func(ctx context.Context, p Planned) []executil.Result {
+			return typescript.Check(ctx, p.Dir, p.Env)
 		}, nil
 	case runner.Shell:
-		return func(ctx context.Context, dir string, env executil.Env, _ string) []executil.Result {
-			return shell.Check(ctx, dir, env)
+		return func(ctx context.Context, p Planned) []executil.Result {
+			return shell.Check(ctx, p.Dir, p.Env)
 		}, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no language checks", lang)
@@ -212,13 +217,15 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 func advisoriesFor(lang runner.Lang) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
-		return golang.CheckAdvisories, nil
+		return func(ctx context.Context, p Planned) []executil.Result {
+			return golang.CheckAdvisories(ctx, p.Dir, p.Env, p.ToolchainKey)
+		}, nil
 	case runner.Rust:
-		return func(ctx context.Context, dir string, env executil.Env, _ string) []executil.Result {
-			return rust.CheckAdvisories(ctx, dir, env)
+		return func(ctx context.Context, p Planned) []executil.Result {
+			return rust.CheckAdvisories(ctx, p.Dir, p.Env)
 		}, nil
 	case runner.TypeScript, runner.Shell:
-		return func(context.Context, string, executil.Env, string) []executil.Result { return nil }, nil
+		return func(context.Context, Planned) []executil.Result { return nil }, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no advisory check stated for it", lang)
 	}

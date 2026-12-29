@@ -22,7 +22,7 @@ against a lazily-computed baseline — no manual setup, no "works on my machine.
 |---|---|
 | Rust | `cargo fmt --check`, `cargo clippy` (pedantic/restriction groups come from the target repo's own `Cargo.toml`), `cargo-audit` (CVEs), `cargo-deny` (licenses + bans) |
 | TypeScript | [Biome](https://biomejs.dev)'s `security` and `correctness` rules, using a toolchain `lydite` bundles and pins itself — independent of whatever (if anything) the target package declares in its own `devDependencies`. Biome parses TypeScript with its own parser, so no compiler version can constrain it |
-| Go | `gosec`, `govulncheck` |
+| Go | [golangci-lint](https://golangci-lint.run) (under the nearest golangci config from the component up to the scan root, else its `standard` set), `gosec`, `govulncheck` |
 | All of the above | [Semgrep](https://semgrep.dev) |
 
 Every tool is pinned to an exact version and installed into a `lydite`-managed cache directory the
@@ -120,6 +120,10 @@ is refused rather than quietly downgraded when it does not.
 without it, such as a Tauri app that needs system libraries, sets `setup_before_scan: true`, and the
 scan runs the same commands first. That holds on your own machine too, so a setup that installs
 packages installs them there.
+
+Suites, build scripts and setups are the change's own code and can read every credential the job that
+runs them holds, the `contents: write` token and the Semgrep token of the [job below](#github-actions)
+included. Give that job no credential it can do without.
 
 Components run concurrently. `--concurrency` bounds how many at once (4 by default, or `max` for
 one slot per selected component), and two components that publish the same host port — or that are

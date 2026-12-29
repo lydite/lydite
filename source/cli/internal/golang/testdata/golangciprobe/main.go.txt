@@ -1,0 +1,17 @@
+// Package main is a probe.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	os.Remove("a"); os.Remove("b")
+	var x int
+	x = 1
+	x = 2
+	fmt.Println(x)
+}
+
+func unused() {}

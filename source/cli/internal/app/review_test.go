@@ -191,6 +191,37 @@ func TestReviewDisqualifierVetoesAMatchAndNamesTheEvidence(t *testing.T) {
 	}
 }
 
+func TestReviewJSONKeepsToolchainOutputOffStdout(t *testing.T) {
+	semverChecksStub(t, semverChecksUnbroken)
+	files := crateBase(crateOptIn)
+	delete(files, config.FileName) // allow provisioning
+	files["probe/rust-toolchain.toml"] = "[toolchain]\nchannel = \"stable\"\n"
+	dir, base := reviewRepo(t, files, map[string]string{"README.md": "hello again"})
+
+	bin := t.TempDir()
+	const rustup = `#!/bin/sh
+if [ "$1 $2" = "toolchain install" ]; then echo installed-toolchain; fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "rustup"), []byte(rustup), 0o700); err != nil { // #nosec G306 -- a stub the test is about to execute
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var stdout bytes.Buffer
+	executil.StreamTo(&stdout)
+	t.Cleanup(func() { executil.StreamTo(os.Stdout) })
+	stderr := capturedStderr(t, func() {
+		result := executeCmd(t.Context(), newReviewCmd(), "review", "--dir", dir, "--base", base, "--json")
+		stdout.WriteString(result.Stdout)
+	})
+	if !json.Valid(stdout.Bytes()) {
+		t.Errorf("expected just the review document on stdout, got:\n%s", stdout.String())
+	}
+	if !strings.Contains(stderr, "installed-toolchain") {
+		t.Errorf("missing toolchain output on stderr:\n%s", stderr)
+	}
+}
+
 func TestReviewJSONCarriesTheVerdict(t *testing.T) {
 	dir, base := reviewRepo(t,
 		map[string]string{"README.md": "hello"},

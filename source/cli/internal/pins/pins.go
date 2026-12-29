@@ -3,12 +3,12 @@
 //
 // Every pinned tool's version lives in a package-manager manifest, so that
 // Dependabot can see it and open a bump rather than leaving the pin frozen in
-// a constant nothing ever ages out (ADR 0006). Two of those versions are also
+// a constant nothing ever ages out (ADR 0006). Some of those versions are also
 // stated where Dependabot cannot reach:
 //
-//   - internal/golang's constants. gosecPkg and govulncheckPkg concatenate the
-//     version at compile time, and go:embed cannot read a file inside a nested
-//     module, so go-pin/go.mod is unreadable at run time.
+//   - Go constants in internal/golang, internal/runner and internal/secrets.
+//     A file inside a nested module is out of go:embed's reach, so a Go pin
+//     module's go.mod is unreadable at run time.
 //   - internal/typescript's biome.json $schema URL. Biome never fetches it —
 //     it is what an editor validates that file against, so a stale one makes
 //     every local edit check against the wrong schema.
@@ -75,6 +75,9 @@ func Mirrors() []Mirror {
 			filepath.Join("internal", "golang", "golang.go")),
 		goPin("x/tools", "golang.org/x/tools", "xToolsVersion",
 			filepath.Join("internal", "golang", "go-pin", "go.mod"),
+			filepath.Join("internal", "golang", "golang.go")),
+		goPin("golangci-lint", "github.com/golangci/golangci-lint/v2", "golangciLintVersion",
+			filepath.Join("internal", "golang", "golangci-lint-pin", "go.mod"),
 			filepath.Join("internal", "golang", "golang.go")),
 		goPin("gotestsum", "gotest.tools/gotestsum", "gotestsumVersion",
 			filepath.Join("internal", "runner", "gotestsum-pin", "go.mod"),

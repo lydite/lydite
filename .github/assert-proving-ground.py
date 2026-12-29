@@ -106,8 +106,8 @@ REPO_UNIT = "repo"
 # demanded green would have somebody tidy away the evidence a scanner works.
 EXPECTED_SCAN_CHECKS = {
     "tally": ["cargo fmt", "cargo clippy", "cargo-audit", "cargo-deny"],
-    "api": ["gosec", "govulncheck"],
-    "sdk": ["gosec", "govulncheck"],
+    "api": ["golangci-lint", "gosec", "govulncheck"],
+    "sdk": ["golangci-lint", "gosec", "govulncheck"],
     "web": ["biome"],
 }
 

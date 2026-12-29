@@ -2,7 +2,7 @@
 #
 # gt created it once and will never modify or delete it again.
 #
-# Static checks, moved from ci.yml verbatim.
+# The Go build. Go linting is `lydite scan`'s golangci-lint row, not a job here.
 name: ci-build
 
 on:
@@ -11,9 +11,19 @@ on:
 permissions:
   contents: read
 
+# The grammar tables mutation parses Rust and TypeScript with. gotreesitter
+# embeds all 206 of its grammars unless `grammar_subset` turns the wildcard
+# embed off, and each `grammar_subset_<lang>` tag turns one blob back on.
+# `ci-test.yml` and `toleo-build.yml` carry the same list.
+env:
+  LYDITE_BUILD_TAGS: grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python
+
 jobs:
-  lint:
-    name: lint
+  build:
+    defaults:
+      run:
+        working-directory: source/cli
+    name: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,8 +40,8 @@ jobs:
           # never a red one, which is how it goes unnoticed.
           cache-dependency-path: source/cli/go.sum
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.15.0
-          working-directory: source/cli
+      # Under the tags the release builds with, so this stage compiles what
+      # ships. A bare `go build` also works and produces a binary carrying all
+      # 206 of gotreesitter's grammars — correct, and 20MB larger.
+      - name: go build
+        run: go build -tags "$LYDITE_BUILD_TAGS" ./...

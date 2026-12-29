@@ -3,8 +3,8 @@
 > **The reference for `internal/toolchain`** — the Go, Rust and Node runtimes lydite
 > provisions, and the pnpm or yarn a TypeScript workspace pins alongside Node.
 
-lydite provisions every tool it *runs* — gosec/govulncheck via `go install` into a version-keyed
-cache, cargo-audit/cargo-deny via `cargo install`, Biome via npm, Semgrep via pipx — under the
+lydite provisions every tool it *runs* — golangci-lint/gosec/govulncheck via `go install` into a
+version-keyed cache, cargo-audit/cargo-deny via `cargo install`, Biome via npm, Semgrep via pipx — under the
 "pin the exact toolchain, don't reuse ambient installs" principle in `internal/golang`. The one
 thing it long did *not* provision was the language toolchain it does that provisioning **with**:
 `go`, `cargo` and `node` were simply assumed to be on PATH. `internal/toolchain` closes that.
@@ -100,7 +100,7 @@ Each language provisions differently, and only one of the three downloads anythi
   **Go is pinned even when the ambient toolchain already satisfies the declaration** — the one
   ecosystem where "satisfied" is not the same as "nothing to do". `GOTOOLCHAIN`'s default (`auto`)
   does not only *upgrade*: `go install <tool>@<version>` run outside a module, which
-  `internal/golang` does to fetch gosec and govulncheck, makes the go command consult that
+  `internal/golang` does to fetch golangci-lint, gosec and govulncheck, makes the go command consult that
   **tool's** own `go.mod` and switch to whatever minimum it declares. `golang.org/x/vuln@v1.6.0`
   declares `go >= 1.25.0`, so an `auto` runner with Go 1.26 installed builds govulncheck with
   go1.25 — and a govulncheck built by an older Go rejects newer source outright. That is the exact

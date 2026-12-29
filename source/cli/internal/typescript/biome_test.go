@@ -390,7 +390,7 @@ func TestAMissingComponentIsACrashNotAPass(t *testing.T) {
 // file's name or presence: nothing written inside it reaches lydite's run.
 func TestANestedRootConfigIsACrashThatNamesTheFix(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "biome")
-	// The line is captured from the pinned Biome (2.6.10) and is refreshed with
+	// The line is captured from the pinned Biome (2.6.11) and is refreshed with
 	// the pin. Printing biomeNestedRootConfig instead would match any spelling
 	// of the constant.
 	script := `#!/bin/sh

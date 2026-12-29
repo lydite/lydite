@@ -603,8 +603,8 @@ func TestTwoComponentsOverOneDirectoryAreScannedOnce(t *testing.T) {
 			checks = append(checks, r.Label)
 		}
 	}
-	if !slices.Equal(checks, []string{"gosec(api)", "govulncheck(api)", "licence(api)"}) {
-		t.Fatalf("checks = %v, want gosec, govulncheck and licence once each for the shared directory", checks)
+	if !slices.Equal(checks, []string{"golangci-lint(api)", "gosec(api)", "govulncheck(api)", "licence(api)"}) {
+		t.Fatalf("checks = %v, want each Go check and licence once for the shared directory", checks)
 	}
 	// And the second component says why it has none of its own, rather than
 	// disappearing from a report that is otherwise one row per component.
@@ -652,7 +652,7 @@ func TestAScannedComponentCarriesNoneOfTheRowsForAComponentNothingScans(t *testi
 			unscanned = append(unscanned, r.Label)
 		}
 	}
-	if !slices.Equal(scanned, []string{"gosec(api)", "govulncheck(api)", "licence(api)"}) {
+	if !slices.Equal(scanned, []string{"golangci-lint(api)", "gosec(api)", "govulncheck(api)", "licence(api)"}) {
 		t.Errorf("rows for the Go component = %v, want its checks and nothing else", scanned)
 	}
 	if !slices.Equal(unscanned, []string{"scan(legacy)", "licence(legacy)", "findings(legacy)"}) {
@@ -831,7 +831,7 @@ func TestEachLanguageNamesTheGatesThatReportItsFindings(t *testing.T) {
 		lang runner.Lang
 		want []string
 	}{
-		{runner.Go, []string{golang.GateGosec, golang.GateGovulncheck}},
+		{runner.Go, []string{golang.GateGolangciLint, golang.GateGosec, golang.GateGovulncheck}},
 		{runner.Rust, []string{rust.GateClippy, rust.GateAudit, rust.GateDeny}},
 		{runner.TypeScript, []string{typescript.GateBiome, typescript.GateLicence}},
 		{runner.Shell, []string{shell.Gate}},
@@ -1500,6 +1500,32 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	wantFound := []string{"gosec a a/main.go", "licence a a/go.mod"}
 	if !slices.Equal(found, wantFound) {
 		t.Errorf("findings = %q, want %q", found, wantFound)
+	}
+}
+
+// A component covered for every check but the lint says which component covers
+// the rest, carries no licence verdict of its own, and names the gates it did
+// not answer so a recording resolves nothing in their buckets.
+func TestACoveredComponentNamesWhatCoversItsOtherChecks(t *testing.T) {
+	plan := []scanstages.Planned{{Component: component.Component{Name: "e2e"}, Lang: runner.Go,
+		Disposition: scanstages.Scan, CoveredBy: "unit"}}
+	checks := []scanstages.Checked{{Results: []executil.Result{{Name: "golangci-lint(e2e)"}}}}
+	rep := ui.NewReport("scan")
+	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, make([]scanstages.LicenceVerdict, 1)), false); err != nil {
+		t.Fatalf("recordComponents: %v", err)
+	}
+
+	rows := rep.Rows()
+	if len(rows) != 2 || rows[0].Label != "golangci-lint(e2e)" || rows[1].Label != "scan(e2e)" ||
+		rows[1].Status != contract.StatusUnmeasured || !strings.Contains(rows[1].Value, "covered by unit") {
+		t.Errorf("rows = %+v, want the lint and then what covers the rest", rows)
+	}
+	var crashes []string
+	for _, c := range rep.Crashed() {
+		crashes = append(crashes, c.Gate+" "+c.Component)
+	}
+	if want := []string{"gosec e2e", "govulncheck e2e", "licence e2e"}; !slices.Equal(crashes, want) {
+		t.Errorf("crashes = %q, want %q", crashes, want)
 	}
 }
 
