@@ -653,7 +653,7 @@ func TestTeardownRunsOnlyForAComponentSetUpBeforeTheScanWasCancelled(t *testing.
 func TestTeardownAfterACancelledSetupStartsOnceWhatSetupStartedIsGone(t *testing.T) {
 	if tty, err := os.Open("/dev/tty"); err == nil {
 		_ = tty.Close()
-		t.Skip("with a terminal, the interrupt typed there is what stops them")
+		t.Skip("with a terminal, setup shares its group and is not killed whole")
 	}
 	if _, err := exec.LookPath("ps"); err != nil {
 		t.Fatal(err)

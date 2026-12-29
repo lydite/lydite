@@ -42,7 +42,7 @@ func newReviewCmd() *spec.Command {
 	// `versions: patch-and-minor` needs a scan that ran, and a run given no
 	// directory refers exactly as it does without the flag.
 	reports := spec.StringSliceFlag("reports",
-		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs; repeatable")
+		"a "+runner.ReportDir+" directory whose scan document supplies the licence and SCA evidence a conditional exemption needs, from 'lydite scan --dependencies-only' in a job that runs none of the change's code; repeatable")
 	return &spec.Command{
 		Name:    "review",
 		Summary: "Decide whether this change needs a human before it merges",
