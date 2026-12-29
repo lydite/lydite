@@ -388,7 +388,7 @@ func goModule(t *testing.T, root, rel string) string {
 //
 // The scanners stream through executil's process-wide target, pointed here at
 // the same buffer as the diagnostics, so the one buffer holds both in the
-// order they happened. This test runs the real gosec and govulncheck, and
+// order they happened. This test runs the real Go scanners, and
 // does not run in parallel with anything that streams.
 func TestRunChecksWarnsBeforeEachComponentsChecksAndAnswersAtItsIndex(t *testing.T) {
 	root := t.TempDir()
@@ -440,9 +440,9 @@ func TestRunChecksWarnsBeforeEachComponentsChecksAndAnswersAtItsIndex(t *testing
 		t.Fatalf("checks = %d entries for a plan of %d, want one per entry", len(out.Checks), len(plan))
 	}
 	for i, want := range [][]string{
-		{"gosec(a)", "govulncheck(a)"},
+		{"golangci-lint(a)", "gosec(a)", "govulncheck(a)"},
 		nil,
-		{"gosec(b)", "govulncheck(b)"},
+		{"golangci-lint(b)", "gosec(b)", "govulncheck(b)"},
 		nil,
 	} {
 		var names []string
@@ -463,7 +463,7 @@ func firstLine(s string) string {
 // A setup is the change's own code, so a component that runs none is answered
 // before the first one starts, wherever the plan declares it: here the setup
 // breaks the other component's source. Each answer stays at its own index.
-// This runs the real gosec and govulncheck, as the test above does.
+// This runs the real Go scanners, as the test above does.
 func TestAComponentWithoutASetupIsAnsweredBeforeAnySetupRuns(t *testing.T) {
 	root := t.TempDir()
 	prepared := component.Component{
@@ -487,7 +487,7 @@ func TestAComponentWithoutASetupIsAnsweredBeforeAnySetupRuns(t *testing.T) {
 			got = append(got, fmt.Sprint(r.Name, " ", r.Ok()))
 		}
 		name := p.Component.Name
-		if want := []string{"gosec(" + name + ") true", "govulncheck(" + name + ") true"}; !slices.Equal(got, want) {
+		if want := []string{"golangci-lint(" + name + ") true", "gosec(" + name + ") true", "govulncheck(" + name + ") true"}; !slices.Equal(got, want) {
 			t.Errorf("entry %d (%s) = %q, want %q", i, name, got, want)
 		}
 	}
@@ -522,8 +522,8 @@ func TestDependenciesOnlyReachesComponentsInPlanOrderWhateverTheirSetup(t *testi
 func scanWithSetup(t *testing.T, c component.Component, dir string, dependenciesOnly bool) (got Checked, sawSetup bool, stream string) {
 	t.Helper()
 	var buf bytes.Buffer
-	check := func(_ context.Context, dir string, _ executil.Env, _ string) []executil.Result {
-		_, err := os.Stat(filepath.Join(dir, "setup.out"))
+	check := func(_ context.Context, p Planned) []executil.Result {
+		_, err := os.Stat(filepath.Join(p.Dir, "setup.out"))
 		sawSetup = err == nil
 		return []executil.Result{{Name: "check"}}
 	}
@@ -636,7 +636,7 @@ func TestTeardownRunsOnlyForAComponentSetUpBeforeTheScanWasCancelled(t *testing.
 		if before {
 			cancel()
 		}
-		check := func(context.Context, string, executil.Env, string) []executil.Result {
+		check := func(context.Context, Planned) []executil.Result {
 			cancel()
 			return nil
 		}
@@ -675,7 +675,7 @@ func TestTeardownAfterACancelledSetupStartsOnceWhatSetupStartedIsGone(t *testing
 			time.Sleep(10 * time.Millisecond)
 		}
 	}()
-	check := func(context.Context, string, executil.Env, string) []executil.Result { return nil }
+	check := func(context.Context, Planned) []executil.Result { return nil }
 	checkComponent(ctx, RunChecksIn{Environment: testEnvironment{}, Diagnostics: io.Discard},
 		Planned{Component: c, Dir: dir, Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)}}, check)
 

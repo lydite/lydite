@@ -8,8 +8,8 @@ import (
 	"lydite/lydite/internal/executil"
 )
 
-// Check answers for gosec and govulncheck and CheckAdvisories for the advisory check
-// alone, each saying so where its tool cannot be installed: the cancelled
+// Check answers for golangci-lint, gosec and govulncheck and CheckAdvisories for
+// the advisory check alone, each saying so where its tool cannot be installed: the cancelled
 // context and the empty home leave none to run and no way to fetch one.
 func TestCheckAdvisoriesIsTheAdvisoryPartOfCheck(t *testing.T) {
 	home := t.TempDir()
@@ -27,7 +27,7 @@ func TestCheckAdvisoriesIsTheAdvisoryPartOfCheck(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := names(Check(ctx, t.TempDir(), executil.Env{}, "key")), []string{GateGosec, GateGovulncheck}; !slices.Equal(got, want) {
+	if got, want := names(Check(ctx, t.TempDir(), t.TempDir(), executil.Env{}, "key", nil)), []string{GateGolangciLint, GateGosec, GateGovulncheck}; !slices.Equal(got, want) {
 		t.Errorf("Check ran %q, want %q", got, want)
 	}
 	if got, want := names(CheckAdvisories(ctx, t.TempDir(), executil.Env{}, "key")), []string{GateGovulncheck}; !slices.Equal(got, want) {

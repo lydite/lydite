@@ -1,9 +1,7 @@
-// Package golang runs gosec and govulncheck against every Go module found
-// under the scan root, and classifies the licence of every module that module
-// compiles. gosec and govulncheck are
-// installed via `go install` into a lydite-managed, version-keyed bin
-// directory (never trusting whatever gosec/govulncheck might already be on
-// PATH) — the same "pin the exact toolchain, don't reuse ambient installs"
+// Package golang runs golangci-lint, gosec and govulncheck over a Go module,
+// and classifies the licence of every module that module compiles. The three
+// tools are installed via `go install` into a lydite-managed, version-keyed bin
+// directory (never trusting whatever copy of one might already be on PATH) — the same "pin the exact toolchain, don't reuse ambient installs"
 // principle as the TypeScript toolchain, just using Go's own install
 // mechanism instead of npx/npm.
 //
@@ -72,12 +70,16 @@ const (
 // a language implies is the only thing that makes a zero distinguishable from
 // an absence. A fresh slice per call, because a package-level one is a
 // variable every caller can edit.
-func FindingGates() []string { return []string{GateGosec, GateGovulncheck, GateLicence} }
+func FindingGates() []string {
+	return []string{GateGolangciLint, GateGosec, GateGovulncheck, GateLicence}
+}
 
-// Check runs gosec and govulncheck in dir, with env on top of the caller's
-// own environment — the component's resolved Go toolchain.
+// Check runs golangci-lint, gosec and govulncheck in dir, with env on top of
+// the caller's own environment — the component's resolved Go toolchain. root is
+// the scan root, which bounds the search for a golangci config, and tags the
+// build tags the component's tests are run with.
 //
-// Both tools are module-scoped: govulncheck exits with "no go.mod file" when
+// The tools are module-scoped: govulncheck exits with "no go.mod file" when
 // run anywhere but a module root, which is why a Go component's directory has
 // to be its module root. It is the same requirement internal/coverage already
 // states for the same reason, and a component declared elsewhere fails here
@@ -85,8 +87,8 @@ func FindingGates() []string { return []string{GateGosec, GateGovulncheck, GateL
 //
 // Results are named for the tool alone. Which component they belong to is the
 // caller's to say.
-func Check(ctx context.Context, dir string, env executil.Env, toolchainKey string) []executil.Result {
-	var results []executil.Result
+func Check(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) []executil.Result {
+	results := []executil.Result{checkGolangciLint(ctx, dir, root, env, toolchainKey, tags)}
 
 	if bin, err := ensure(ctx, env.Install, toolchainKey, "gosec", gosecVersion, gosecPkg); err != nil {
 		// Detail as well as Err: report() prints Detail under a failing row

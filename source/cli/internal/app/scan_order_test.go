@@ -26,6 +26,7 @@ import (
 // directory and environment a single row saying so. The root-scoped gates
 // follow the whole walk.
 var scanOrderRows = []string{
+	"pass golangci-lint(order-a)",
 	"fail gosec(order-a)",
 	"pass govulncheck(order-a)",
 	"context licence(order-a)",
@@ -35,6 +36,7 @@ var scanOrderRows = []string{
 	"unmeasured scan(order-scripts)",
 	"unmeasured licence(order-scripts)",
 	"unmeasured findings(order-scripts)",
+	"pass golangci-lint(order-b)",
 	"fail gosec(order-b)",
 	"pass govulncheck(order-b)",
 	"context licence(order-b)",
@@ -79,7 +81,7 @@ var scanOrderWarnings = []string{
 // a language off by default, and a duplicate — with root-scoped gates after
 // them, in the text grammar and the JSON document alike.
 //
-// Real gosec, govulncheck and gitleaks run, as every other scan test here runs
+// Real golangci-lint, gosec, govulncheck and gitleaks run, as every other scan test here runs
 // them; Semgrep is switched off because its registry config is fetched over the
 // network. A tool that will not install fails the run, never skips it.
 func TestScanOrderIsDeclarationOrderThenRootScoped(t *testing.T) {
@@ -149,7 +151,7 @@ func TestADependenciesOnlyScanRunsNoCodeCheckAndSaysSo(t *testing.T) {
 	}
 	var want []string
 	for _, row := range scanOrderRows {
-		if !strings.Contains(row, " gosec(") && !strings.HasSuffix(row, " gitleaks") {
+		if !strings.Contains(row, " golangci-lint(") && !strings.Contains(row, " gosec(") && !strings.HasSuffix(row, " gitleaks") {
 			want = append(want, row)
 		}
 	}
@@ -174,7 +176,7 @@ func TestADependenciesOnlyScanNamesEveryGateItLeftOut(t *testing.T) {
 	for _, c := range doc.Crashed {
 		got = append(got, c.Gate+" "+scanOrderOrDash(c.Component))
 	}
-	want := []string{"gosec order-a", "licence order-a", "gosec order-b", "licence order-b", "semgrep -", "gitleaks -"}
+	want := []string{"golangci-lint order-a", "gosec order-a", "licence order-a", "golangci-lint order-b", "gosec order-b", "licence order-b", "semgrep -", "gitleaks -"}
 	if !slices.Equal(got, want) {
 		t.Errorf("crashed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

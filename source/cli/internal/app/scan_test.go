@@ -603,8 +603,8 @@ func TestTwoComponentsOverOneDirectoryAreScannedOnce(t *testing.T) {
 			checks = append(checks, r.Label)
 		}
 	}
-	if !slices.Equal(checks, []string{"gosec(api)", "govulncheck(api)", "licence(api)"}) {
-		t.Fatalf("checks = %v, want gosec, govulncheck and licence once each for the shared directory", checks)
+	if !slices.Equal(checks, []string{"golangci-lint(api)", "gosec(api)", "govulncheck(api)", "licence(api)"}) {
+		t.Fatalf("checks = %v, want each Go check and licence once for the shared directory", checks)
 	}
 	// And the second component says why it has none of its own, rather than
 	// disappearing from a report that is otherwise one row per component.
@@ -652,7 +652,7 @@ func TestAScannedComponentCarriesNoneOfTheRowsForAComponentNothingScans(t *testi
 			unscanned = append(unscanned, r.Label)
 		}
 	}
-	if !slices.Equal(scanned, []string{"gosec(api)", "govulncheck(api)", "licence(api)"}) {
+	if !slices.Equal(scanned, []string{"golangci-lint(api)", "gosec(api)", "govulncheck(api)", "licence(api)"}) {
 		t.Errorf("rows for the Go component = %v, want its checks and nothing else", scanned)
 	}
 	if !slices.Equal(unscanned, []string{"scan(legacy)", "licence(legacy)", "findings(legacy)"}) {
@@ -831,7 +831,7 @@ func TestEachLanguageNamesTheGatesThatReportItsFindings(t *testing.T) {
 		lang runner.Lang
 		want []string
 	}{
-		{runner.Go, []string{golang.GateGosec, golang.GateGovulncheck}},
+		{runner.Go, []string{golang.GateGolangciLint, golang.GateGosec, golang.GateGovulncheck}},
 		{runner.Rust, []string{rust.GateClippy, rust.GateAudit, rust.GateDeny}},
 		{runner.TypeScript, []string{typescript.GateBiome, typescript.GateLicence}},
 		{runner.Shell, []string{shell.Gate}},
