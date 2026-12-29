@@ -123,9 +123,9 @@ Behind the relay's check:
 | Editing a file that `.gitleaks.toml` extends is not a disqualifier | finding it means following a path `lydite` does not otherwise read (ADR 0035) | a repository that extends its config names the file in its own disqualifiers |
 | Logging out leaves a copied refresh token valid at GitHub until it expires | logout is local (ADR 0080) | the dashboard App holds `contents: read` only |
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
-| A component's setup can read the scan job's credentials from `lydite`'s own process | refusing it would rule out using the token and setup together (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
-| A setup can forge the checks that run after it and the saved report, and plant a scanner in a tool cache kept between runs | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup finish first, and the scan's exit status never comes from the saved report |
-| A failing Rust build script's output reaches the log, the report and the pull request comment | it is often the only account of what stopped the build (ADR 0091) | clippy output is quoted only when the run fails |
+| A component's setup or teardown can read the scan job's credentials, from `lydite`'s own process or from what the checkout left in the tree | refusing it would rule out using the token and setup together (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
+| A setup can forge the checks that run after it and the saved report, and, where a tool cache or a writable `PATH` directory is kept between runs, plant a scanner that later scans run, those of other repositories sharing it included | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup finish first in the same scan, and the scan's exit status never comes from the saved report |
+| What a failing Rust build script, setup or teardown printed reaches the log, the report and the pull request comment, a credential included if it printed one | it is often the only account of what stopped it (ADR 0091) | the report and the comment quote that output only when the check or the command fails |
 
 ## Out of scope
 
