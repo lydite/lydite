@@ -64,7 +64,10 @@ Five properties are load-bearing and easy to weaken by accident:
   per-line ones — `gitleaks:allow` among them, clearing a secret finding outright — because the
   broad form is strictly more powerful than the narrow one it would
   otherwise be the only one caught. `//nolint` is matched in every spelling golangci-lint
-  honours, `// nolint` included. gosec's suppressions are matched as `#nosec` and
+  honours, `// nolint` included. The other Go linters' comment directives are matched by the
+  same rule, after any slashes, spaces and tabs: `//revive:disable` (with `-line` and
+  `-next-line`), `//lint:ignore` and `//lint:file-ignore` (which golangci-lint's unused
+  honours), `//gocyclo:ignore`, `//gocognit:ignore` and `//exhaustive:ignore`. gosec's suppressions are matched as `#nosec` and
   `//gosec:disable`, the latter being the only spelling of that directive gosec reads. A ShellCheck directive (`# shellcheck disable=...`,
   `source=`, `shell=`, `extended-analysis=`) is vetoed as a class rather than by any one
   spelling, matched by `containsShellcheckDirective` on ShellCheck's own directive-reader

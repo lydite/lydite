@@ -240,8 +240,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		} else if containsNolintDirective(line.Text) {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces //nolint", line.Path))
+		} else if name, ok := containsCommentDirective(line.Text); ok {
+			add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
 		} else if containsShellcheckDirective(line.Text) {
 			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
 		}
@@ -337,18 +337,37 @@ func containsSubstring(text string, tokens []string) (string, bool) {
 	// different one]
 }
 
-// containsNolintDirective reports whether text carries a `//nolint` directive
-// in any spelling golangci-lint honours: it strips every leading slash and
-// space from a comment before looking for `nolint`, so `// nolint` suppresses
-// exactly as `//nolint` does.
-func containsNolintDirective(text string) bool {
+// commentDirectives are the suppressions a Go linter reads from the start of
+// a `//` comment: golangci-lint's `nolint`, revive's `disable` (with its
+// `-line` and `-next-line` forms), staticcheck's `lint:ignore` and
+// `lint:file-ignore`, which golangci-lint's unused honours, and the `ignore`
+// directives of gocyclo, gocognit and exhaustive.
+var commentDirectives = []string{
+	"nolint",
+	"revive:disable",
+	"lint:ignore",
+	"lint:file-ignore",
+	"gocyclo:ignore",
+	"gocognit:ignore",
+	"exhaustive:ignore",
+}
+
+// containsCommentDirective returns the first of commentDirectives that opens a
+// `//` comment in text. It strips every leading slash, space and tab, which is
+// at least as lenient as any of the tools: matching a spacing one of them
+// rejects costs a referral, and missing one it honours merges a suppression
+// unread.
+func containsCommentDirective(text string) (string, bool) {
 	for from := 0; ; {
 		i := strings.Index(text[from:], "//")
 		if i < 0 {
-			return false
+			return "", false
 		}
-		if strings.HasPrefix(strings.TrimLeft(text[from+i:], "/ "), "nolint") {
-			return true
+		comment := strings.TrimLeft(text[from+i:], "/ \t")
+		for _, name := range commentDirectives {
+			if strings.HasPrefix(comment, name) {
+				return name, true
+			}
 		}
 		from += i + 2
 	}

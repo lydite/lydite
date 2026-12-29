@@ -890,6 +890,34 @@ func TestAGolangciConfigEditDisqualifiesAtAnyDepth(t *testing.T) {
 	}
 }
 
+func TestEveryGoLintCommentDirectiveIsASuppressionNamedInItsEvidence(t *testing.T) {
+	for text, name := range map[string]string{
+		"x() //revive:disable":                      "revive:disable",
+		"x() //revive:disable-line":                 "revive:disable",
+		"// revive:disable-next-line:exported":      "revive:disable",
+		"//\trevive:disable":                        "revive:disable",
+		"//lint:ignore U1000 kept for reflection":   "lint:ignore",
+		"//lint:file-ignore U1000 generated":        "lint:file-ignore",
+		"//gocyclo:ignore":                          "gocyclo:ignore",
+		"//gocognit:ignore":                         "gocognit:ignore",
+		"//exhaustive:ignore":                       "exhaustive:ignore",
+		"//revive:enable":                           "",
+		"// revive reports revive:disable comments": "",
+	} {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: "a.go", Text: text}}}, Disqualifiers{})
+		if name == "" {
+			if len(d) != 0 {
+				t.Errorf("%q: got %+v, want no veto", text, d)
+			}
+			continue
+		}
+		want := "a.go introduces //" + name
+		if len(d) != 1 || d[0].Kind != "suppression added" || d[0].Evidence != want {
+			t.Errorf("%q: got %+v, want one suppression veto reading %q", text, d, want)
+		}
+	}
+}
+
 func TestEveryNolintSpellingGolangciHonoursIsASuppression(t *testing.T) {
 	for text, want := range map[string]int{
 		"x() //nolint":                1,
