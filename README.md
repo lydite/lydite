@@ -121,6 +121,10 @@ without it, such as a Tauri app that needs system libraries, sets `setup_before_
 scan runs the same commands first. That holds on your own machine too, so a setup that installs
 packages installs them there.
 
+Suites, build scripts and setups are the change's own code and can read every credential the job that
+runs them holds, the `contents: write` token and the Semgrep token of the [job below](#github-actions)
+included. Give that job no credential it can do without.
+
 Components run concurrently. `--concurrency` bounds how many at once (4 by default, or `max` for
 one slot per selected component), and two components that publish the same host port — or that are
 rooted at the same directory — run one after the other, because those conflicts are physical.
