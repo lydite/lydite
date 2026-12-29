@@ -20,6 +20,7 @@ Dependabot watches, colocated with the package that uses it:
 | semgrep | `internal/semgrep/requirements.txt` | parsed by `internal/semgrep/pins.go` |
 | shellcheck (via shellcheck-py) | `internal/shell/shellcheck-pin/requirements.txt` | parsed by `internal/shell/pins.go`, installed via pipx the way semgrep is |
 | gosec, govulncheck | `internal/golang/go-pin/go.mod` | **still Go constants** — see below |
+| golangci-lint | `internal/golang/golangci-lint-pin/go.mod` | **a Go constant** in `internal/golang/golang.go` — see below |
 | gitleaks | `internal/secrets/gitleaks-pin/go.mod` | **still a Go constant** — see below |
 | minisign | `internal/selfupdate/minisign-pin/go.mod` | `toleo-ship.yml` installs it with `go install tool` from the pin module, so no version is restated anywhere else |
 
@@ -28,6 +29,10 @@ by a **hash of that lockfile**. The old key was a hand-maintained string of conc
 numbers, so adding a dependency meant remembering to extend the key, and forgetting meant reusing
 a cache directory that predated it — precisely how "every .ts file is silently skipped" would have
 come back when the TypeScript parser was added. A lockfile hash cannot be forgotten.
+
+golangci-lint has a pin module of its own, so that its large dependency graph and the
+scanners' do not select versions for each other. It is built as released, with no
+`golang.org/x/tools` chosen by lydite.
 
 **Go tool pins are the exception, deliberately.** gotestsum's version is a constant in
 `internal/runner/pins.go` for exactly the reason gosec's and govulncheck's are constants in
@@ -69,8 +74,10 @@ report as `Crashed`, so a reader that cannot import never renders as a clean run
 
 ## A version stated twice: `internal/pins` and `go run ./tools/pinsync`
 
-Three pins are stated a second time somewhere Dependabot cannot reach: `golang.go`'s constants
-and `internal/secrets/pins.go`'s `gitleaksVersion`, both for the reason above, and `biome.json`'s
+Some versions are stated a second time somewhere Dependabot cannot reach: the constants in
+`internal/golang/golang.go` (gosec, govulncheck, `golang.org/x/tools`, golangci-lint),
+`internal/runner/pins.go`'s `gotestsumVersion` and `internal/secrets/pins.go`'s
+`gitleaksVersion`, all for the reason above, and `biome.json`'s
 `$schema` URL, which Biome never fetches and an editor validates that file against — a stale one
 has every local edit checked against the wrong schema. Dependabot edits a manifest and nothing
 else, so a bump arrives with the mirror still stating the old version.

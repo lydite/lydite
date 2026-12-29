@@ -1,6 +1,7 @@
-# Linters: Biome, and only Biome
+# TypeScript linting: Biome, and only Biome
 
 > **The reference for `internal/typescript`** — Biome, and why it is the only TypeScript linter.
+> Go's linter, golangci-lint, is in [scanning.md](scanning.md#go-is-linted-with-golangci-lint).
 
 Biome backs the TypeScript check. `typescript.linter` accepts `biome` and nothing else; the
 retired `eslint` value is **rejected** by `config.validateLinter` with an error naming the

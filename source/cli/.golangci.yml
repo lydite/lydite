@@ -8,10 +8,9 @@ run:
   # The tags a release builds with. Without them the linter analyses the
   # all-grammars build of gotreesitter, which is not the code that ships.
   #
-  # Under `run:`, which is where the v2 schema puts it. A top-level key is
-  # refused by `golangci-lint config verify` — which is what the CI action
-  # runs and a bare `golangci-lint run` does not, so a misplaced key lints
-  # clean locally and fails the build stage.
+  # Under `run:`, which is where the v2 schema puts it. `golangci-lint run`
+  # does not validate the schema, so a misplaced key lints clean and is
+  # ignored; `golangci-lint config verify` is what refuses it.
   build-tags:
     - grammar_subset
     - grammar_subset_rust

@@ -79,7 +79,7 @@ go test -race ./...            # run tests
 
 # The shipped shape (see mutation.md for why: gotreesitter's grammar_subset tags).
 go build -tags 'grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python' ./...
-golangci-lint run ./...        # lint — must be clean before a PR
+go run ./cmd/lydite scan --dir ../..  # lint and security checks — must be clean before a PR
 go run ./cmd/lydite            # run the CLI locally
 go run ./cmd/lydite review     # referral verdict for the current branch (exit 4 = refer)
 go run ./cmd/lydite test --dir ../..  # run each declared component's suite and measure its coverage
@@ -131,12 +131,13 @@ is each nested one: `test plan`, `test merge`, `test record`, `mutation merge`, 
   Keep those variable names and `package main` stable.
 - **golangci-lint uses the v2 config schema.** In golangci-lint v2, `gosimple` is
   part of `staticcheck` — don't add it as a separate linter (it will error).
+  `lydite scan` runs it under `source/cli/.golangci.yml`.
 - Lint must pass with zero issues; `errcheck` is on, so check returned errors.
 
 ## Boundaries
 
-- **Always:** run `go build ./...`, `go test -race ./...`, and `golangci-lint run ./...` before
-  proposing a PR.
+- **Always:** run `go build ./...` and `go test -race ./...` in `source/cli`, and
+  `go run ./cmd/lydite scan --dir ../..` there, before proposing a PR.
 - **Ask first:** changing the Go version, renaming the binary/`cmd` dir, altering the release
   archive layout, or editing CI.
 - **Never:** introduce cgo, commit `dist/` or secrets, or skip the lint/test gates.

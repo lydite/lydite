@@ -1,7 +1,7 @@
 # `source/cli` — the Go module
 
-Module path `lydite/lydite`, deliberately not `github.com/lydite/lydite`. Every `go` and
-`golangci-lint` command runs from this directory, and the suite runs under the release build
+Module path `lydite/lydite`, deliberately not `github.com/lydite/lydite`. Every `go`
+command runs from this directory, and the suite runs under the release build
 tags — a language whose own `grammar_subset_<lang>` tag is missing panics at its first parse,
 and a bare `go test` can never see it:
 

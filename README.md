@@ -22,7 +22,7 @@ against a lazily-computed baseline — no manual setup, no "works on my machine.
 |---|---|
 | Rust | `cargo fmt --check`, `cargo clippy` (pedantic/restriction groups come from the target repo's own `Cargo.toml`), `cargo-audit` (CVEs), `cargo-deny` (licenses + bans) |
 | TypeScript | [Biome](https://biomejs.dev)'s `security` and `correctness` rules, using a toolchain `lydite` bundles and pins itself — independent of whatever (if anything) the target package declares in its own `devDependencies`. Biome parses TypeScript with its own parser, so no compiler version can constrain it |
-| Go | `gosec`, `govulncheck` |
+| Go | [golangci-lint](https://golangci-lint.run) (under the nearest golangci config from the component up to the scan root, else its `standard` set), `gosec`, `govulncheck` |
 | All of the above | [Semgrep](https://semgrep.dev) |
 
 Every tool is pinned to an exact version and installed into a `lydite`-managed cache directory the
