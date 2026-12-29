@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.8.0 - 2026-12-29
+
+### Features
+
+- **cli:** run a component's setup before its scan when it asks (#871) (e433e4f)
+
+### Other changes
+
+- **deps:** bump go.vipengele.org/update from 0.2.1 to 0.2.4 in /source/cli (#856) (c194803)
+- **deps:** bump shellcheck-py from 0.11.0.1 to 0.12.0.1 in /source/cli/internal/shell/shellcheck-pin (#858) (d08c2eb)
+- **deps:** bump semgrep from 1.189.0 to 1.190.0 in /source/cli/internal/semgrep (#859) (874a2b0)
+- **deps:** bump @microsoft/api-extractor from 7.61.0 to 7.61.1 in /source/cli/internal/typescript/api-extractor-pin (#860) (bf44f15)
+- **deps:** bump go.vipengele.org/filelock from 0.1.0 to 0.1.2 in /source/cli (#861) (6b82cbf)
+- **deps:** bump go.vipengele.org/cli/core from 0.4.0 to 0.7.0 in /source/cli (#863) (c6400d5)
+- **deps:** bump go.vipengele.org/jsonschema from 0.1.0 to 0.2.1 in /source/cli (#865) (4645a96)
+- **deps:** update cargo-nextest requirement from =0.9.152 to =0.9.154 in /source/cli/internal/runner/cargo-nextest-pin (#854) (f75cdc9)
+
 ## v0.7.0 - 2026-12-25
 
 ### Features
