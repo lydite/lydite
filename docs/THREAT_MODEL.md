@@ -91,7 +91,7 @@ Behind the relay's check:
 - IP addresses are allowed in server logs and audit records.
 - A request or user object may be logged only when redacted.
 - Credentials, session and reset tokens, and contact details, email addresses included, are never logged.
-  What a build script, setup or teardown of the scanned repository printed is an exception: `lydite`
+  What the scanned repository's own scripts print, or set for their build, is an exception: `lydite`
   passes it on as it is (see [Accepted risks](#accepted-risks)).
 
 - A component's declared environment is reported by variable name, never by value (ADR 0046).
@@ -125,9 +125,9 @@ Behind the relay's check:
 | Editing a file that `.gitleaks.toml` extends is not a disqualifier | finding it means following a path `lydite` does not otherwise read (ADR 0035) | a repository that extends its config names the file in its own disqualifiers |
 | Logging out leaves a copied refresh token valid at GitHub until it expires | logout is local (ADR 0080) | the dashboard App holds `contents: read` only |
 | Once added, a dependency is trusted in every job, its install scripts included, even where a job publishes or signs | adding a dependency means vetting it | it was vetted when it was added |
-| A component's setup or teardown can read the scan job's credentials, from `lydite`'s own process or from what the checkout left in the tree | refusing it would rule out using the token and setup together (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
+| The change's own code (a suite, a build script, or a component's setup or teardown) can read the credentials of the CI job that runs it, from `lydite`'s own process or from what the checkout left in the tree | running that code is what the job is for, and refusing it beside a credential would rule out the README's single job (ADR 0091) | setup stays opt-in, and the docs say to give that job no credential it can do without |
 | A setup can forge the checks that run after it and the saved report, and, where a tool cache or a writable `PATH` directory is kept between runs, plant a scanner that later scans run, those of other repositories sharing it included | setup exists to change what its component's checks read (ADR 0091) | scanners that need no setup, the licence gate aside, finish first in the same scan, and the scan's exit status never comes from the saved report |
-| What a setup or teardown printed, and what a Rust build script printed as the build failed, reaches the log, a credential included if it printed one. A failing one's output reaches the report and the pull request comment too | it is often the only account of what the command did, or of what stopped it (ADR 0091) | the report and the comment quote that output only when the check or the command fails |
+| What the scanned repository's own scripts print, or set for their build, can reach the log and the saved report files, and the pull request comment too when they fail, a credential included | it is often the only account of what a command did, or of what stopped it (ADR 0091) | the comment quotes that output only when the check or the command fails |
 
 ## Out of scope
 

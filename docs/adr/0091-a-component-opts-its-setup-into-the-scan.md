@@ -111,9 +111,9 @@ setup therefore gives no evidence, and its change goes to a person.
   lydite's own from `/proc`, `SEMGREP_APP_TOKEN` with it, and whatever
   token a checkout left in the tree. A job that scans a component with a setup should hold no credential
   it can do without, a write token above all.
-- What a setup or teardown printed is in the log, whether or not it failed, and so is what a build script
-  printed as the build failed. A failing one's output is in the report and the pull request comment too.
-  Either can hold a credential of the job's, if the command printed one. The owner accepts that too.
+- What the scanned repository's own scripts print, or set for their build, can be in the log and the
+  saved report files, and in the pull request comment too when they fail. It can hold a credential of
+  the job's. The owner accepts that too.
 - Setup prepares the language checks only. `teardown:` runs before the licence gate, and that gate
   compares against a merge-base worktree where no setup runs. Under a stated licence policy, a Go
   component whose packages do not load without its setup gets an unmeasured licence row naming

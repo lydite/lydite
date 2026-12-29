@@ -119,9 +119,11 @@ is refused rather than quietly downgraded when it does not.
 `setup:` runs before the suite, and not before `lydite scan`. A component whose code does not compile
 without it, such as a Tauri app that needs system libraries, sets `setup_before_scan: true`, and the
 scan runs the same commands first. That holds on your own machine too, so a setup that installs
-packages installs them there. A setup is the change's own code and can read every credential the
-scan's job holds, the `contents: write` token and the Semgrep token of the
-[job below](#github-actions) included. Give that job no credential it can do without.
+packages installs them there.
+
+Suites, build scripts and setups are the change's own code and can read every credential the job that
+runs them holds, the `contents: write` token and the Semgrep token of the [job below](#github-actions)
+included. Give that job no credential it can do without.
 
 Components run concurrently. `--concurrency` bounds how many at once (4 by default, or `max` for
 one slot per selected component), and two components that publish the same host port — or that are
