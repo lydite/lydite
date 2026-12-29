@@ -180,6 +180,11 @@ func runClippy(ctx context.Context, dir string, env []string) executil.Result {
 	// RunQuiet, because the stream is JSON: streaming it would put a wall of
 	// machine-readable text where a developer expects clippy's own annotated
 	// source, which arrives instead as the row's Detail.
+	//
+	// Without the progress bar, which puts cargo's error in the middle of a line,
+	// where cargoReport does not find it. Last, so it wins over a value the job or
+	// the component sets.
+	env = slices.Concat(env, []string{"CARGO_TERM_PROGRESS_WHEN=never"})
 	r := named(GateClippy, executil.RunQuietEnv(ctx, dir, env, "cargo", clippyArgv()...))
 	if !r.Ok() {
 		fmt.Fprint(os.Stderr, r.Stderr)

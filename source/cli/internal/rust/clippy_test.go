@@ -411,6 +411,21 @@ func TestRunClippyPrintsTheStderrOfAFailingRunAlone(t *testing.T) {
 	}
 }
 
+// A progress bar leaves cargo's error in the middle of a line, so a component
+// that forces it on must not bring it into the report.
+func TestRunClippyTurnsCargosProgressBarOff(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"error: progress is $CARGO_TERM_PROGRESS_WHEN\" >&2\nexit 101\n"
+	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o755); err != nil { // #nosec G306 -- a program the test runs
+		t.Fatal(err)
+	}
+	captureFile(t, &os.Stderr)
+	r := runClippy(context.Background(), t.TempDir(), []string{"PATH=" + bin, "CARGO_TERM_PROGRESS_WHEN=always"})
+	if want := "error: progress is never"; r.Detail != want {
+		t.Errorf("detail = %q, want %q", r.Detail, want)
+	}
+}
+
 // captureFile points one of the process's streams at a file for the test, and
 // returns a reader of what was written to it.
 func captureFile(t *testing.T, stream **os.File) func() string {
