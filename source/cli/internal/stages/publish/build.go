@@ -3,6 +3,7 @@ package publishstages
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -330,15 +331,55 @@ func clipClaim(s string) string {
 //
 // A hosting platform refuses a comment over a size limit — GitHub's is 65536
 // bytes — and a refused comment is no surface at all, which is the outcome
-// this whole feature exists to prevent. Forty lines each is generous for the
+// this whole feature exists to prevent. quotedBytes each is generous for the
 // handful of failures a change usually has and ruinous for a repository where
-// twenty components fail at once, so the tail is capped and the remainder is
+// twenty components fail at once, so the rows are capped and the remainder is
 // counted. Every failing row is still in the table, and its log is still in
 // the artifact.
 const detailCap = 5
 
+// quotedBytes bounds one row's quoted output. A count of lines does not: a
+// compiler's command line alone runs to kilobytes.
+const quotedBytes = 4000
+
+// boundQuote cuts a row's quoted output to quotedBytes. A long line keeps its
+// start, and what still does not fit goes from the middle, because the cause can
+// stand at either end.
+func boundQuote(lines []string) []string {
+	clipped := make([]string, len(lines))
+	size := 0
+	for i, line := range lines {
+		if runes := []rune(line); len(runes) > claimRunes {
+			line = string(runes[:claimRunes]) + "…"
+		}
+		clipped[i] = line
+		size += len(line) + 1
+	}
+	if size <= quotedBytes {
+		return clipped
+	}
+	head, tail, left := 0, len(clipped), quotedBytes
+	for {
+		fromTail, next := head > len(clipped)-tail, clipped[head]
+		if fromTail {
+			next = clipped[tail-1]
+		}
+		if left -= len(next) + 1; left < 0 {
+			break
+		}
+		if fromTail {
+			tail--
+		} else {
+			head++
+		}
+	}
+	return slices.Concat(clipped[:head],
+		[]string{"… the middle is left out to fit this comment; the run's artifact holds all of it."},
+		clipped[tail:])
+}
+
 // failureLines is what a failing row shows: the detail it already carries, or the
-// tail of its log when it carries none.
+// tail of its log when it carries none, bounded either way.
 //
 // Detail first, because it is the reason the row's author chose to put next to
 // the verdict — Biome's findings reach a reader no other way, and clippy,
@@ -348,12 +389,12 @@ const detailCap = 5
 // holds a status and the output holds the reason.
 func failureLines(dir string, row ui.Row, readLog ReadLog) []string {
 	if len(row.Detail) > 0 {
-		return row.Detail
+		return boundQuote(row.Detail)
 	}
 	if row.Log == "" {
 		return nil
 	}
-	return readLog(dir, row.Log)
+	return boundQuote(readLog(dir, row.Log))
 }
 
 // worst is the section's status: the state the reader has to act on.

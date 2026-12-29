@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,6 +80,67 @@ func TestQuotedOutputIsCappedButNoRowIsLost(t *testing.T) {
 	}
 	if !strings.Contains(body, "3 further result(s)") {
 		t.Errorf("the comment does not say how many failures it left out:\n%s", body)
+	}
+}
+
+// A comment over the platform's limit is refused whole, so rows quoting output
+// nothing bounds at its source must still fit in one.
+func TestLongQuotedOutputFitsTheCommentAndKeepsBothEnds(t *testing.T) {
+	long := []string{"first", strings.Repeat("é", 5000)}
+	for range 78 {
+		long = append(long, strings.Repeat("x", 250))
+	}
+	long = append(long, "last")
+	doc := ui.Document{Command: "scan"}
+	for i, row := range failingRows(detailCap) {
+		if row.Detail = long; i == 0 {
+			row.Detail, row.Log = nil, "web.log"
+		}
+		doc.Rows = append(doc.Rows, row)
+	}
+	out, err := BuildComment(context.Background(), BuildIn{
+		Gathered: []ReportDir{{Dir: "reports", Documents: []ui.Document{doc}}},
+		ReadLog:  func(string, string) []string { return long }, TailLines: tailLines,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment := out.Comment
+	if body := comment.Render(); len(body) > 65536 {
+		t.Errorf("the comment is %d bytes, over the platform's limit", len(body))
+	}
+	for _, d := range comment.Sections[0].Details {
+		if len(d.Lines) < 3 || d.Lines[0] != "first" || d.Lines[len(d.Lines)-1] != "last" {
+			t.Errorf("%s quotes %q, want both ends", d.Title, d.Lines)
+		}
+		if quote := strings.Join(d.Lines, "\n"); strings.Count(quote, "the middle is left out") != 1 {
+			t.Errorf("%s does not say once that it leaves lines out:\n%s", d.Title, quote)
+		}
+	}
+}
+
+func TestBoundQuoteAtExactlyTheBudget(t *testing.T) {
+	var lines []string
+	for range quotedBytes / 100 {
+		lines = append(lines, strings.Repeat("x", 99))
+	}
+	if got := boundQuote(lines); !slices.Equal(got, lines) {
+		t.Errorf("a quote of exactly the budget was cut to %d lines", len(got))
+	}
+	over := slices.Concat(lines, lines[:1])
+	if got := boundQuote(over); len(got) != len(over) || !strings.Contains(got[20], "the middle is left out") {
+		t.Errorf("one line over the budget keeps %d lines, want exactly the budget and the notice", len(got)-1)
+	}
+	lines[0] += "x"
+	got := boundQuote(lines)
+	// 39 lines fit, one byte short of 40: the start takes the odd one.
+	want := slices.Concat(lines[:20], got[20:21], lines[21:])
+	if !slices.Equal(got, want) || !strings.Contains(got[20], "the middle is left out") {
+		t.Errorf("one byte over the budget keeps %d lines, want all but one of the middle", len(got))
+	}
+	exact := []string{"  " + strings.Repeat("y", claimRunes-2)}
+	if got := boundQuote(exact); !slices.Equal(got, exact) {
+		t.Errorf("a line of exactly the cap became %q", got)
 	}
 }
 
