@@ -58,7 +58,7 @@ A **Mutant** that does not compile. It is excluded from the denominator entirely
 _Avoid_: "invalid", "broken" — the mutant is well-formed as an edit; it is the resulting program that will not build.
 
 **Linter**:
-The engine backing lydite's TypeScript check: Biome, and only Biome. `typescript.linter` in `.lydite/config.yml` accepts `biome` alone; the retired `eslint` value is rejected with an error rather than accepted and quietly run under Biome.
+The engine backing a language's lint check: Biome for TypeScript, clippy for Rust, golangci-lint for Go. A linter fails on any finding, whether or not the change introduced it. Which rules run is Biome's from lydite, clippy's from the repository, and golangci-lint's from the repository where it has a golangci config and from lydite's default where it has none. `typescript.linter` in `.lydite/config.yml` accepts `biome` alone; the retired `eslint` value is rejected with an error rather than accepted and quietly run under Biome. See [ADR 0092](docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
 _Note_: the TypeScript check gates on **correctness** as well as security, so it is not "security findings only" the way the other language checks are. The ESLint stack it replaced covered a different set of security rules — Node/backend heuristics with no Biome equivalent — so this is a change in what is gated, not only in what runs it. See [ADR 0008](docs/adr/0008-biome-as-the-only-typescript-linter.md).
 _Avoid_: "linting mode", "the TS linter setting", describing Biome as opt-in.
 
