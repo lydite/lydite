@@ -237,7 +237,7 @@ mechanism covers them, and the self-scan benefits from the pin holding independe
 it is dogfooding.
 
 **The release pipeline is toleo's, and shares no machinery with `lydite-pr.yml`/`lydite-baseline.yml`
-above.** `.toleo.yaml` declares one module, `source/cli`, tagged `vX.Y.Z` with no prefix; the four
+above.** `.toleo.yaml` declares one module, `source/cli`, tagged `vX.Y.Z` with no prefix; the
 `*-pin` modules are `exclude`d because they are Dependabot pins, not releases. `toleo repo sync`
 renders `toleo.yml` and `.github/actions/toleo/` (managed: never edit them) and scaffolds
 `toleo-build.yml`, `toleo-ship.yml` and `toleo-validate.yml` once, which this repository owns. The
