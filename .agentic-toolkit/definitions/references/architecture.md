@@ -199,7 +199,9 @@ and the CLI supplies `cmd.ErrOrStderr()`.
 (`internal/app/scan.go`) reads `plan-components`'s `[]Planned` once and, per entry in declaration
 order, reads `run-checks`'s and `gate-licences`'s output at that same index — a non-`Scan` entry's
 unscanned, off-by-default or duplicate row; a `Scan` entry's check rows, findings and licence
-verdict, in that order. `semgrep` and `secrets` are read afterwards, though they ran first, each only when
+verdict, in that order, except that an entry with `Planned.CoveredBy` set renders its lint row and
+findings, then a row naming the component that covers the other checks, and no licence verdict.
+`semgrep` and `secrets` are read afterwards, though they ran first, each only when
 `!r.Skipped(stage)`: a gate a run's own configuration switched off contributes nothing, because a
 zero result in its place would render as a check that ran and found nothing — the same rule
 [the gate-that-could-not-run rule](../../agentic/rules/a-gate-that-could-not-run-never-renders-as-one-that-passed.md)
