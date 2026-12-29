@@ -252,16 +252,160 @@
       "severity": "AMBER",
       "test": null,
       "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "0d0230dacde529e62d91dc22ccfba677ac207085",
+        "time": "2026-12-29T04:49:15Z"
+      },
+      "accepted_by": "Accept & finish",
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 48,
+        "failure_scenario": "A repository copies the README workflow (README.md:184-196), which grants `contents: write` and passes SEMGREP_APP_TOKEN and CODECOV_TOKEN to one job that runs `lydite scan` and `lydite test`. A same-repository pull request edits a test or a `build.rs`, with no `setup_before_scan` involved. That code runs in the job and reads the inherited environment or the token that checkout left in `.git/config`. Under the base rule this configuration is a violation a reviewer must report. Under the edited rule it is excused by a link to a risk row that does not cover suites or build scripts, so later reviews treat it as settled.",
+        "fingerprint": "aafd3e302f56",
+        "issue": "The change rewrites a rule of the threat model. The base says \"In CI, a job that holds a write credential never runs it\", covering build scripts, lifecycle scripts, suites, setup and teardown. The change turns this into \"should not\" and carves out the README's single job. It points to Accepted risks for cover, but the only credential row there (line 128) accepts a component's setup or teardown alone. A suite, lifecycle script or build script running beside the write token is therefore permitted with no accepted risk behind it. The README's new warning also names only setup, although the same job runs the change's suites and build scripts. The person who can cause this is the author of a same-repository change. They already hold push access, so the `contents: write` token adds little for them. The owner should confirm the loosening, and whether the gap is better closed where it starts, in the README's single-job workflow. Overlaps with a documentation or architecture axis on the same line.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5081964377
+        ],
+        "severity": "AMBER",
+        "start_line": 48,
+        "suggestion": "Have the owner confirm the loosening. Either keep the \"never\" rule and split the README example so the job that runs the change's code holds no write token, or add an accepted-risk row that names suites, lifecycle scripts and build scripts in the README's job with its conditions. In the second case, widen the README warning beyond setup."
+      },
+      "fingerprint": "aafd3e302f56",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 48,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts that suites, build scripts and setups run beside the README job's write token, and approved the row that names them.",
+      "risk": "The change's own code reads the credentials of the CI job that runs it.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "0d0230dacde529e62d91dc22ccfba677ac207085",
+        "time": "2026-12-29T04:49:17Z"
+      },
+      "accepted_by": "Accept & finish",
+      "category": "security:threat-model-loosened",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-loosened",
+        "end_line": 95,
+        "failure_scenario": "A component with setup_before_scan: true has a setup that succeeds and prints a registry URL or token from its declared env, for example under `set -x`. runCommands streams the output to the scan's diagnostics (source/cli/internal/stages/scan/checks.go:128), so the value lands in a CI log that is world-readable on a public repository, with no failure to draw attention to it. The base document's logging rule and its failing-only accepted risk did not cover this case. Separately, a later change that prints a passing clippy run's stderr would satisfy the unconditional exception, although the code withholds that output today.",
+        "fingerprint": "95e040fb97a5",
+        "issue": "The change adds an exception to the rule that credentials are never logged, and widens the matching accepted risk from what a failing command printed to anything a setup or teardown printed, passing or not. review-notes/threat-model.md makes a loosened logging rule a finding for the owner to confirm. The exception is also broader than both the code and the accepted-risk row: it exempts whatever 'a build script' printed with no condition, while line 130 limits this to 'as the build failed' and clippy withholds a passing run's stderr because it holds what build scripts printed (source/cli/internal/rust/clippy.go:189-191 and 209-211). Whoever writes the setup or build script can already read the job's credentials, so the loosening gives them no new access, but it does let a credential reach the log. The question for the owner is whether that gap is worth closing where it starts, in what the scan job holds.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5081964385
+        ],
+        "severity": "AMBER",
+        "start_line": 94,
+        "suggestion": "Have the owner confirm the wider acceptance, and match the exception to the accepted-risk row: 'What a setup or teardown printed, and what a Rust build script printed as the build failed, is an exception'."
+      },
+      "fingerprint": "95e040fb97a5",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 94,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the wider exposure, and approved an exception and a row that cover the same output.",
+      "risk": "What the scanned repository's scripts print, or set for their build, reaches the log and the saved report files, and the comment when they fail, a credential included.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "0d0230dacde529e62d91dc22ccfba677ac207085",
+        "time": "2026-12-29T04:49:19Z"
+      },
+      "accepted_by": "Accept & finish",
+      "category": "security:credential-in-logs",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:credential-in-logs",
+        "end_line": 130,
+        "failure_scenario": "A Rust crate's `build.rs` prints `cargo:rustc-env=API_TOKEN=<value read from the job's environment>`, a common way to embed a build-time value. `lydite scan` runs clippy with the inherited environment (source/cli/internal/rust/clippy.go:188) and the build passes. `clippyResult` returns early at clippy.go:215-217 with the JSON stdout intact. `resultRows` passes it to `checkLog` (source/cli/internal/app/scan.go:588), which writes it under the scan report directory (source/cli/internal/app/reports.go:127). A workflow that uploads that directory publishes the token from a passing run, which the threat model says does not happen.",
+        "fingerprint": "bf9970d25592",
+        "issue": "The rewritten accepted risk says a Rust build script's output reaches the log only \"as the build failed\". That is not what the code does. A passing clippy run keeps cargo's whole JSON stdout as `Result.Output`, and that text is written to the row's log file. The stream includes `build-script-executed` messages, whose `env` field holds the variables the build script set through `cargo:rustc-env`. A value a build script emits that way is therefore saved on a green run, outside the stated condition. The build script's author can already read the job's environment, so they gain nothing. Readers of the uploaded report logs do see the value. The owner should decide whether to close the gap at the source, in what a passing run logs, or to state it. The unconfirmed step is that a real run with a non-empty `env` prints its values; the repository's fixture shows the field but only with empty lists.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "roots": [
+          5081964389
+        ],
+        "severity": "AMBER",
+        "start_line": 130,
+        "suggestion": "Drop `build-script-executed` messages from the Output a passing clippy run keeps, beside the existing choice to leave its stderr out. Otherwise, state in this row and in ADR 0091 that variables a build script sets are in the saved log of a passing run too."
+      },
+      "fingerprint": "bf9970d25592",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 130,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 2,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts that a passing clippy run's saved log holds the variables a build script sets, confirmed on v0.8.0, and approved the row that says so.",
+      "risk": "What the scanned repository's scripts print, or set for their build, reaches the log and the saved report files, and the comment when they fail, a credential included.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "0d0230dacde529e62d91dc22ccfba677ac207085",
-    "pass": 2,
-    "review_base": "2816533c974279819d12edea0e3500c6e5afa381",
-    "started": "2026-12-29T04:49:13Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "c0e37083724a9273e965a554c317e0df195ba497",
   "phase": "pr",
   "questions": [
@@ -357,6 +501,29 @@
       ],
       "pass": 1,
       "recorded": "2026-12-29T04:39:48Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "3e6ee5313de595bb62f1ea3ac4384fed10d7c59f"
+      ],
+      "fingerprints": [
+        "95e040fb97a5",
+        "aafd3e302f56",
+        "bf9970d25592"
+      ],
+      "head_after": "3e6ee5313de595bb62f1ea3ac4384fed10d7c59f",
+      "head_before": "0d0230dacde529e62d91dc22ccfba677ac207085",
+      "other_commits": [
+        {
+          "commit": "3e6ee5313de595bb62f1ea3ac4384fed10d7c59f",
+          "reason": "The two rows and the matching text as the owner approved them."
+        }
+      ],
+      "pass": 2,
+      "recorded": "2026-12-29T04:49:23Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
