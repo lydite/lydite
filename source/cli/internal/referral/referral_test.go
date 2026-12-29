@@ -545,13 +545,14 @@ func TestFileHeaderPathDropsGitsPadding(t *testing.T) {
 // veto the small suppression and wave the large one through.
 func TestBroadSuppressionFormsDisqualify(t *testing.T) {
 	cases := map[string]string{
-		"#![allow(clippy::all)]":       "suppression added",
-		"#[expect(dead_code)]":         "suppression added",
-		"#![expect(dead_code)]":        "suppression added",
-		"// @ts-nocheck":               "suppression added",
-		"func f() { //nolint:errcheck": "suppression added",
-		"//go:build ignore":            "test disabled",
-		"// +build ignore":             "test disabled",
+		"#![allow(clippy::all)]":           "suppression added",
+		"#[expect(dead_code)]":             "suppression added",
+		"#![expect(dead_code)]":            "suppression added",
+		"// @ts-nocheck":                   "suppression added",
+		"func f() { //nolint:errcheck":     "suppression added",
+		"x := run(c) //gosec:disable G204": "suppression added",
+		"//go:build ignore":                "test disabled",
+		"// +build ignore":                 "test disabled",
 		"\treturn a < b // [lydite:exclude_from_mutation][b is always a+1]": "suppression added",
 		// Every gate's declaration, by the prefix they share. The list is a
 		// prefix rather than a token precisely so a gate added later needs no

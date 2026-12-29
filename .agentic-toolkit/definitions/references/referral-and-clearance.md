@@ -64,7 +64,8 @@ Five properties are load-bearing and easy to weaken by accident:
   per-line ones — `gitleaks:allow` among them, clearing a secret finding outright — because the
   broad form is strictly more powerful than the narrow one it would
   otherwise be the only one caught. `//nolint` is matched in every spelling golangci-lint
-  honours, `// nolint` included. A ShellCheck directive (`# shellcheck disable=...`,
+  honours, `// nolint` included. gosec's suppressions are matched as `#nosec` and
+  `//gosec:disable`, the latter being the only spelling of that directive gosec reads. A ShellCheck directive (`# shellcheck disable=...`,
   `source=`, `shell=`, `extended-analysis=`) is vetoed as a class rather than by any one
   spelling, matched by `containsShellcheckDirective` on ShellCheck's own directive-reader
   prefix — `#`, optional spaces or tabs, `shellcheck`, then a space or tab — because the key

@@ -86,6 +86,7 @@ var suppressionTokens = []string{
 	// suppression means a change merges unread.
 	annotation.Prefix,
 	"#nosec",
+	"//gosec:disable",
 	"#[allow(",
 	"#![allow(",
 	"#[expect(",
