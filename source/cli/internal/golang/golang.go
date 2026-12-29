@@ -31,7 +31,8 @@ const (
 	// data, so it has to be at least as new as the newest Go a scanned
 	// repository may declare: one that is older rejects that Go's standard
 	// library as unreadable, and the scanner reports having checked nothing.
-	xToolsVersion = "v0.54.0"
+	xToolsVersion       = "v0.54.0"
+	golangciLintVersion = "v2.16.0"
 
 	gosecPkg       = "github.com/securego/gosec/v2/cmd/gosec@" + gosecVersion
 	govulncheckPkg = "golang.org/x/vuln/cmd/govulncheck@" + govulncheckVersion
@@ -39,6 +40,10 @@ const (
 
 // pinDir is the go-pin manifest's directory, relative to the repository root.
 const pinDir = "source/cli/internal/golang/go-pin"
+
+// lintPinDir is the golangci-lint-pin manifest's directory, relative to the
+// repository root.
+const lintPinDir = "source/cli/internal/golang/golangci-lint-pin"
 
 // PinnedInputs answers every pin this package holds, keyed by the manifest
 // directory Dependabot watches and the tool, for the ruleset identity a report
@@ -48,6 +53,7 @@ func PinnedInputs() map[string]string {
 		pinDir + "/gosec":              gosecVersion,
 		pinDir + "/govulncheck":        govulncheckVersion,
 		pinDir + "/golang.org/x/tools": xToolsVersion,
+		lintPinDir + "/golangci-lint":  golangciLintVersion,
 	}
 }
 
