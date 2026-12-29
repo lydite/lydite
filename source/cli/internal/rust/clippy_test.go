@@ -370,6 +370,15 @@ func TestClippyKeepsTheWholeOfStderrForTheRowsLog(t *testing.T) {
 	}
 }
 
+func TestAPassingClippyRunKeepsStderrOutOfItsLog(t *testing.T) {
+	run := stdoutRun(t, "clippy.ndjson")
+	run.Err, run.Stderr = nil, "warning: probe@0.1.0: using https://user:token@host\n"
+	want := run.Output
+	if r := clippyResult(crateUnderClippy(t), run); r.Output != want || r.Crashed {
+		t.Errorf("output =\n%s\ncrashed = %t, want the JSON alone and a whole answer", r.Output, r.Crashed)
+	}
+}
+
 func TestCargoReportElidesTheMiddleOfWhatDoesNotFit(t *testing.T) {
 	const head, tail = executil.TailLines, executil.TailLines
 	first := "error: head\n" + strings.Repeat("early\n", head-1)

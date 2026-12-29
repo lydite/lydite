@@ -206,17 +206,18 @@ func runClippy(ctx context.Context, dir string, env []string) executil.Result {
 // crates unlinted, while another crate of the workspace can still report lints,
 // so what cargo said about it follows those claims.
 //
-// Output, which becomes the row's log, ends with the whole of stderr, so what
-// Detail leaves out of cargo's report is always there.
+// A failing run's Output, which becomes the row's log, ends with the whole of
+// stderr, so what Detail leaves out of cargo's report is always there. A passing
+// run's leaves it out, since it holds whatever the build scripts printed.
 func clippyResult(dir string, r executil.Result) executil.Result {
 	messages := decodeClippy(strings.NewReader(r.Output))
 	r.Findings = clippyFindings(dir, messages)
-	r.Output += r.Stderr
-	died := cargoReport(r.Stderr, buildScriptDied)
-	r.Crashed = !r.Ok() && (died != "" || !clippyOnlyLinted(messages))
 	if r.Ok() {
 		return r
 	}
+	r.Output += r.Stderr
+	died := cargoReport(r.Stderr, buildScriptDied)
+	r.Crashed = died != "" || !clippyOnlyLinted(messages)
 	if detail := findingsDetail(r.Findings); detail != "" {
 		r.Detail = detail + died
 		return r
