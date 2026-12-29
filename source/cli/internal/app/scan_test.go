@@ -1503,6 +1503,32 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	}
 }
 
+// A component covered for every check but the lint says which component covers
+// the rest, carries no licence verdict of its own, and names the gates it did
+// not answer so a recording resolves nothing in their buckets.
+func TestACoveredComponentNamesWhatCoversItsOtherChecks(t *testing.T) {
+	plan := []scanstages.Planned{{Component: component.Component{Name: "e2e"}, Lang: runner.Go,
+		Disposition: scanstages.Scan, CoveredBy: "unit"}}
+	checks := []scanstages.Checked{{Results: []executil.Result{{Name: "golangci-lint(e2e)"}}}}
+	rep := ui.NewReport("scan")
+	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, make([]scanstages.LicenceVerdict, 1)), false); err != nil {
+		t.Fatalf("recordComponents: %v", err)
+	}
+
+	rows := rep.Rows()
+	if len(rows) != 2 || rows[0].Label != "golangci-lint(e2e)" || rows[1].Label != "scan(e2e)" ||
+		rows[1].Status != contract.StatusUnmeasured || !strings.Contains(rows[1].Value, "covered by unit") {
+		t.Errorf("rows = %+v, want the lint and then what covers the rest", rows)
+	}
+	var crashes []string
+	for _, c := range rep.Crashed() {
+		crashes = append(crashes, c.Gate+" "+c.Component)
+	}
+	if want := []string{"gosec e2e", "govulncheck e2e", "licence e2e"}; !slices.Equal(crashes, want) {
+		t.Errorf("crashes = %q, want %q", crashes, want)
+	}
+}
+
 // A disposition the report has no rows for is refused rather than rendered as
 // nothing: a component the report is silent about reads exactly like one that
 // was scanned and found clean.

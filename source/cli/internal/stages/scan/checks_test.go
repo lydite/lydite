@@ -455,6 +455,27 @@ func TestRunChecksWarnsBeforeEachComponentsChecksAndAnswersAtItsIndex(t *testing
 	}
 }
 
+// An entry covered for every check but the lint runs golangci-lint alone. This
+// runs the real linter.
+func TestACoveredComponentRunsTheLintAlone(t *testing.T) {
+	c := component.Component{Name: "e2e", Dir: "cli", Runner: runner.GoTest}
+	plan := []Planned{{Component: c, Lang: runner.Go, Disposition: Scan, CoveredBy: "unit", Tags: []string{"e2e"},
+		Dir: goModule(t, t.TempDir(), c.Dir), Env: executil.Env{Check: testEnvironment{}.Compose(nil, c)},
+		ToolchainKey: (*toolchain.Env)(nil).Key()}}
+
+	out, err := RunChecks(context.Background(), RunChecksIn{Plan: plan, Environment: testEnvironment{}, Diagnostics: io.Discard})
+	if err != nil {
+		t.Fatalf("RunChecks: %v", err)
+	}
+	var names []string
+	for _, r := range out.Checks[0].Results {
+		names = append(names, r.Name)
+	}
+	if want := []string{"golangci-lint(e2e)"}; !slices.Equal(names, want) {
+		t.Errorf("ran %v, want %v", names, want)
+	}
+}
+
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line

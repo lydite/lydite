@@ -1068,3 +1068,23 @@ func TestLicenceCrashedOnlyWhereTheGateClaimedNothingItCouldStandBehind(t *testi
 		}
 	}
 }
+
+// A covered entry's dependency set is the covering component's, so no gate is
+// asked about it.
+func TestACoveredComponentHasNoLicenceGate(t *testing.T) {
+	asked := 0
+	out, err := gateLicences(context.Background(), GateLicencesIn{Plan: []Planned{
+		{Component: component.Component{Name: "e2e"}, Lang: runner.Go, Disposition: Scan, CoveredBy: "unit"},
+	}}, func(runner.Lang) (licenceGate, error) {
+		return func(context.Context, *licenceBaseTree, Planned, licence.Policy, map[string][]int) LicenceVerdict {
+			asked++
+			return LicenceVerdict{Gated: true}
+		}, nil
+	})
+	if err != nil {
+		t.Fatalf("gateLicences: %v", err)
+	}
+	if asked != 0 || out.Licences[0].Gated {
+		t.Errorf("asked %d time(s), verdict %+v, want no gate", asked, out.Licences[0])
+	}
+}

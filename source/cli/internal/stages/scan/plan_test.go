@@ -328,7 +328,8 @@ func TestASetupDoesNotTellComponentsApartUnderDependenciesOnly(t *testing.T) {
 }
 
 // Build tags decide which files the lint compiles, so components differing in
-// them are two lints. No tag reaches a check under DependenciesOnly.
+// them are two lints. No other check reads them, so the later one is covered for
+// those by the first. No tag reaches a check under DependenciesOnly.
 func TestComponentsDifferingOnlyInTagsAreScannedSeparately(t *testing.T) {
 	components := []component.Component{
 		{Name: "unit", Dir: "cli", Runner: runner.GoTest},
@@ -341,6 +342,12 @@ func TestComponentsDifferingOnlyInTagsAreScannedSeparately(t *testing.T) {
 	}
 	if got[1].Root != "/repo" || !slices.Equal(got[1].Tags, []string{"e2e", "slow"}) {
 		t.Errorf("root = %q, tags = %q, want the scan root and the declared tags", got[1].Root, got[1].Tags)
+	}
+	if got[0].CoveredBy != "" || got[1].CoveredBy != "unit" {
+		t.Errorf("covered by %q and %q, want unit scanned whole and covering e2e", got[0].CoveredBy, got[1].CoveredBy)
+	}
+	if got[2].DuplicateOf != "e2e" {
+		t.Errorf("duplicate of %q, want the component that lints under the same tags", got[2].DuplicateOf)
 	}
 
 	out, err := PlanComponents(context.Background(), PlanComponentsIn{

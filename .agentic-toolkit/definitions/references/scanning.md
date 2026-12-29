@@ -169,7 +169,10 @@ unattended. See
 `checkComponent` runs the list in the component's directory, and `teardown:` after the checks whatever
 they answered. The scan starts none of the component's `compose:` services and installs none of its
 dependencies, so a setup that needs either brings it itself. Two components over one directory are one
-scan only when their setup before it is the same too. `--dependencies-only` runs neither list, and no
+scan only when their setup before it is the same too. Two Go components that differ only in their test
+build tags are two lints and one of everything else: the later one runs `golangci-lint` alone, has no
+licence gate, names the covering component on an `unmeasured` `scan(<name>)` row, and lists its other
+gates as crashed so a recording resolves nothing in them. `--dependencies-only` runs neither list, and no
 setup tells two components apart there: its answer is evidence a change is exempted on, and a setup is
 code the change controls. The reasons are in
 [ADR 0091](../../docs/adr/0091-a-component-opts-its-setup-into-the-scan.md).

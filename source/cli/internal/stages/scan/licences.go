@@ -106,7 +106,8 @@ func gateLicences(ctx context.Context, in GateLicencesIn, gateFor func(runner.La
 	policy := licence.NewPolicy(in.Config.Licence.Policy.Allow)
 	out := make([]LicenceVerdict, len(in.Plan))
 	for i, p := range in.Plan {
-		if p.Disposition != Scan {
+		// A covered entry's dependency set is the covering component's.
+		if p.Disposition != Scan || p.CoveredBy != "" {
 			continue
 		}
 		gate, _ := gateFor(p.Lang)

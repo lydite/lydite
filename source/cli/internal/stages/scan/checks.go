@@ -188,6 +188,9 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
+			if p.CoveredBy != "" {
+				return []executil.Result{golang.Lint(ctx, p.Dir, p.Root, p.Env, p.ToolchainKey, p.Tags)}
+			}
 			return golang.Check(ctx, p.Dir, p.Root, p.Env, p.ToolchainKey, p.Tags)
 		}, nil
 	case runner.Rust:

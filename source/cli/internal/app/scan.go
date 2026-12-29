@@ -167,6 +167,18 @@ func gatesLeftOut(component string, lang runner.Lang) []contract.Crash {
 	return out
 }
 
+// gatesBeyondLint is each gate of a component whose lint alone ran, as a gate
+// whose findings are not a complete answer.
+func gatesBeyondLint(component string, lang runner.Lang) []contract.Crash {
+	var out []contract.Crash
+	for _, gate := range scannerGates(lang) {
+		if gate != golang.GateGolangciLint {
+			out = append(out, contract.Crash{Gate: gate, Component: component})
+		}
+	}
+	return out
+}
+
 // scanToolchains is the toolchain provisioning the scan flow is handed: the
 // command's own, reporting what it downloads on the command's stderr.
 type scanToolchains struct{ stderr io.Writer }
@@ -300,6 +312,17 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 				rep.AddCrashed(gatesLeftOut(name, p.Lang)...)
 			}
 			record(rep, root, ch.Results, ch.Findings)
+			if p.CoveredBy != "" {
+				// The gates left out did not answer under this name, so a
+				// recording must not resolve what is open in their buckets.
+				rep.AddCrashed(gatesBeyondLint(name, p.Lang)...)
+				rep.Add(ui.Row{
+					Status: contract.StatusUnmeasured,
+					Label:  "scan(" + name + ")",
+					Value:  "only golangci-lint ran, for its build tags — gosec, govulncheck and the licence gate are covered by " + p.CoveredBy,
+				})
+				continue
+			}
 			recordLicence(rep, name, p.Lang, gated.Licences[i])
 		default:
 			// Refused rather than rendered as nothing: a component the report

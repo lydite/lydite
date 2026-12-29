@@ -75,9 +75,8 @@ func FindingGates() []string {
 }
 
 // Check runs golangci-lint, gosec and govulncheck in dir, with env on top of
-// the caller's own environment — the component's resolved Go toolchain. root is
-// the scan root, which bounds the search for a golangci config, and tags the
-// build tags the component's tests are run with.
+// the caller's own environment — the component's resolved Go toolchain. root and
+// tags are Lint's.
 //
 // The tools are module-scoped: govulncheck exits with "no go.mod file" when
 // run anywhere but a module root, which is why a Go component's directory has
@@ -88,7 +87,7 @@ func FindingGates() []string {
 // Results are named for the tool alone. Which component they belong to is the
 // caller's to say.
 func Check(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) []executil.Result {
-	results := []executil.Result{checkGolangciLint(ctx, dir, root, env, toolchainKey, tags)}
+	results := []executil.Result{Lint(ctx, dir, root, env, toolchainKey, tags)}
 
 	if bin, err := ensure(ctx, env.Install, toolchainKey, "gosec", gosecVersion, gosecPkg); err != nil {
 		// Detail as well as Err: report() prints Detail under a failing row
@@ -100,6 +99,13 @@ func Check(ctx context.Context, dir, root string, env executil.Env, toolchainKey
 	}
 
 	return append(results, CheckAdvisories(ctx, dir, env, toolchainKey)...)
+}
+
+// Lint runs golangci-lint alone, the one check here that build tags reach. root
+// is the scan root, which bounds the search for a golangci config, and tags the
+// build tags the component's tests are run with.
+func Lint(ctx context.Context, dir, root string, env executil.Env, toolchainKey string, tags []string) executil.Result {
+	return checkGolangciLint(ctx, dir, root, env, toolchainKey, tags)
 }
 
 // CheckAdvisories runs govulncheck alone, the one check here that answers for
