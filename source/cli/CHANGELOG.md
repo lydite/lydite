@@ -6,6 +6,23 @@ Every Go component gains a `golangci-lint` row in `lydite scan`, and any finding
 decision is in
 [ADR 0092](https://github.com/lydite/lydite/blob/main/docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
 
+## v0.9.0 - 2026-12-30
+
+### Features
+
+- **scan:** lint go components with golangci-lint (#881) (fd76fde)
+
+### Fixes
+
+- **cli:** keep toolchain output off stdout for review --json (#853) (d2efe01)
+
+### Other changes
+
+- **release:** source/cli@v0.9.0 (#886) (8c03fe9)
+- **deps:** bump @microsoft/api-extractor from 7.61.1 to 7.61.2 in /source/cli/internal/typescript/api-extractor-pin (#883) (7f6ae91)
+- correct what is said of a setup's credentials, output and ctrl-c (#878) (15546a3)
+- **deps:** bump @biomejs/biome from 2.6.10 to 2.6.11 in the biome pin (#876) (c0e3708)
+
 ## A Go repository can turn red on this release
 
 - The config is the nearest golangci config from the component's directory up to the scan root,
