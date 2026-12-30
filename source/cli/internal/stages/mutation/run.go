@@ -535,7 +535,10 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 			return finish(KindBaselineInterrupted, nil)
 		}
 		if !res.Ok() {
-			if deadlineReached(ctx) {
+			// Either end of the run kills the suite, and a suite killed by
+			// either says nothing about the tests: an interrupt is no more a
+			// failure of the baseline than the deadline is.
+			if ctx.Err() != nil {
 				return finish(KindBaselineInterrupted, nil)
 			}
 			out.Output = res.Output

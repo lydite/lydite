@@ -3,7 +3,7 @@
 > **The reference for `.github/workflows/`** — which stages exist, what blocks a merge, and the failures CI has actually had.
 
 gt renders `ci-orchestration.yml`, which calls one workflow per stage: `ci-preflight`,
-`ci-build` (`go build`), `ci-test` (`go test -race`) and `ci-end2end` (the
+`ci-build` (`go build`), `ci-test` (skipped by preflight) and `ci-end2end` (the
 proving ground). Go linting is `lydite scan`'s golangci-lint row, in the lydite stage. `ci-gate` is the single check branch protection requires, and it waits on all
 of them — so **what runs in a gt stage is what blocks a merge.**
 
@@ -17,8 +17,9 @@ repository is a plain consumer of it (ADR 0051).
 A pull request from a fork gets `lydite/referral` from that clearance: its own run cannot write, so the
 status stays absent until a maintainer comments `/lydite clear <sha>`.
 
-`ci-build.yml` keeps the plain `go build` and `ci-test.yml` the plain `go test -race`, which
-`ci-gate` blocks a merge on.
+`ci-build.yml` keeps the plain `go build`. **The suites run once, in the lydite stage**: the `cli`
+component carries `-race` and the release build tags in `.lydite/components.yml`, and
+`ci-preflight.yml` skips `ci-test`, so no suite runs a second time.
 
 **The Report bundle is built in the release, not guarded.** `toleo-build.yml` builds the web
 workspace (`pnpm install --frozen-lockfile && pnpm -r build`) and copies
@@ -232,7 +233,7 @@ and any literal `go-version:` to match in the same change.
 `internal/toolchain` (see [toolchains.md](toolchains.md)) now also sets `GOTOOLCHAIN` from the scanned repo's own
 `go.mod` before running any Go tooling, which fixes this class of drift for **consumers** — they no
 longer need to pin `go-version` on lydite's account. Keep the pins here regardless: this repo's
-`ci-build` and `ci-test` jobs invoke `go` directly rather than through lydite, so nothing in that
+`ci-build` job invokes `go` directly rather than through lydite, so nothing in that
 mechanism covers them, and the self-scan benefits from the pin holding independently of the feature
 it is dogfooding.
 
@@ -251,7 +252,7 @@ opens, and on its merge, which builds, tags, ships and publishes the Release.
   binaries (linux/darwin × amd64/arm64) at the release commit, named `lydite_<version>_<os>_<arch>`
   with the version unprefixed, stages `install.sh` beside them and writes `checksums.txt` over all of
   them. The
-  `grammar_subset*` tags are the same list `ci-test.yml` runs the suite under, so a grammar named in
+  `grammar_subset*` tags are the same list `.lydite/components.yml` runs the suite under, so a grammar named in
   neither fails at its first parse.
 - `toleo-ship.yml` checks out the release commit and refuses to continue unless it is on the default
   branch, since that commit supplies the minisign build and the public key that handle the secret key.

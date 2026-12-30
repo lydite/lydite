@@ -184,8 +184,20 @@ var ErrNoRepository = errors.New("not a git repository, so the files it contains
 func Tracked(ctx context.Context, root string) ([]string, error) {
 	res := executil.RunQuiet(ctx, root, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if !res.Ok() {
-		if !executil.RunQuiet(ctx, root, "git", "rev-parse", "--is-inside-work-tree").Ok() {
-			return nil, ErrNoRepository
+		// The probe runs under LC_ALL=C so its stderr is English and the
+		// match below is reliable. Only git's own "not a git repository"
+		// means there is no repository: a checkout git refuses over ownership
+		// ("detected dubious ownership") fails the same probe with a
+		// different message, and must reach the reader as git's own words.
+		probe := executil.RunQuietEnv(ctx, root, []string{"LC_ALL=C"}, "git", "rev-parse", "--is-inside-work-tree")
+		if !probe.Ok() {
+			if strings.Contains(probe.Stderr, "not a git repository") {
+				return nil, ErrNoRepository
+			}
+			if msg := firstLine(probe.Stderr); msg != "" {
+				return nil, errors.New(msg)
+			}
+			return nil, probe.Err
 		}
 		// git writes its diagnostics to stderr, which RunQuiet keeps apart
 		// from stdout — reading Output here would report an empty string and

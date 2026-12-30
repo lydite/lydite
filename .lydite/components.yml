@@ -28,7 +28,15 @@ components:
     # -timeout raises the bound the baseline run is held to; go test's default
     # of 10m is shorter than the instrumented suite takes. BuildOnly never
     # receives it: the mutation `go build` drops the go-test-only flags.
-    args: ["-race", "-timeout", "30m", "./..."]
+    # -tags is the set a release builds with, so this is the shipped shape: a
+    # language whose own grammar_subset tag is missing fails at its first parse,
+    # and a suite run without the tags embeds every grammar and cannot see it.
+    args:
+      - "-race"
+      - "-timeout"
+      - "30m"
+      - "-tags=grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python"
+      - "./..."
 
   - name: cloud-services
     dir: source/cloud-services

@@ -2,8 +2,8 @@ version: 1
 releases:
   - path: source/cli
     module: lydite/lydite
-    previous: v0.7.0
-    version: v0.8.0
+    previous: v0.8.0
+    version: v0.9.0
     level: 0
-    tree: 422da6bd64ca08fd003ec655c49fc442203e041d
+    tree: 6ede6c01542cb1aa22baf4a697e7c13ee72b5c82
     reason: changed

@@ -71,15 +71,27 @@ one bucket and updates this file alone. Until a marker exists, or that skill lea
 bucket on the `AGENTS.md` files already in the tree, keeping a reference current is
 something you do rather than something that happens.
 
+## Testing a change
+
+A change is tested by running lydite on this repository, with an installed release, 0.9 or later
+(`lydite update` brings it up to date). From the repository root:
+
+```sh
+lydite test --dir . --affected   # the suites the change could have broken, with coverage
+lydite scan --dir .              # code-quality and security checks
+```
+
+A bare `go test` or `vitest` serves the edit loop and replaces neither.
+
 ## Commands
 
 ```sh
 go build ./...                 # build the binary
-go test -race ./...            # run tests
+go test -race ./...            # one package or test while editing
 
 # The shipped shape (see mutation.md for why: gotreesitter's grammar_subset tags).
 go build -tags 'grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python' ./...
-go run ./cmd/lydite scan --dir ../..  # lint and security checks — must be clean before a PR
+go run ./cmd/lydite scan --dir ../..  # the scan as this tree builds it
 go run ./cmd/lydite            # run the CLI locally
 go run ./cmd/lydite review     # referral verdict for the current branch (exit 4 = refer)
 go run ./cmd/lydite test --dir ../..  # run each declared component's suite and measure its coverage
@@ -136,8 +148,7 @@ is each nested one: `test plan`, `test merge`, `test record`, `mutation merge`, 
 
 ## Boundaries
 
-- **Always:** run `go build ./...` and `go test -race ./...` in `source/cli`, and
-  `go run ./cmd/lydite scan --dir ../..` there, before proposing a PR.
+- **Always:** run `lydite test` and `lydite scan` (see "Testing a change") before proposing a PR.
 - **Ask first:** changing the Go version, renaming the binary/`cmd` dir, altering the release
   archive layout, or editing CI.
 - **Never:** introduce cgo, commit `dist/` or secrets, or skip the lint/test gates.

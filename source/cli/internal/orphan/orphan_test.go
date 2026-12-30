@@ -310,6 +310,31 @@ func TestAGitFailureIsReportedWithItsMessage(t *testing.T) {
 	}
 }
 
+// git refuses a checkout owned by another user, failing even the probe that
+// asks whether this is a work tree. That is a repository git will not read,
+// not a missing one, so the reader must be told git's reason rather than
+// "not a git repository" — the one thing that would send them looking in the
+// wrong place. GIT_TEST_ASSUME_DIFFERENT_OWNER reproduces the state without
+// changing who owns the files.
+func TestADubiousOwnershipIsReportedWithGitsMessage(t *testing.T) {
+	root := repo(t, map[string]string{"a.go": "package a\n"})
+	// A system or global config that trusts the directory (safe.directory)
+	// lifts the refusal, so the test ignores both and sees git's own check.
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	_, err := orphan.Find(context.Background(), root, component.File{})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if errors.Is(err, orphan.ErrNoRepository) {
+		t.Fatalf("err = %v, want git's ownership failure rather than a missing repository", err)
+	}
+	if !strings.Contains(err.Error(), "dubious ownership") {
+		t.Errorf("err = %v, want git's own message naming the ownership failure", err)
+	}
+}
+
 // A scan root that is itself ignored is inside a work tree and lists nothing,
 // exiting zero. Reported as its own state rather than as a clean pass: a gate
 // that examined no file at all must never read as one that examined the

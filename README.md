@@ -40,7 +40,7 @@ This installs to `~/.local/bin` by default (override with `LYDITE_INSTALL_DIR`);
 version with `LYDITE_VERSION=1.2.3 curl ... | sh`. Update in place any time with `lydite update`.
 
 > **Don't** `go install lydite/lydite/cmd/lydite@latest` — the module path is deliberately not a
-> resolvable `github.com/...` import path (see [AGENTS.md](AGENTS.md)), so `go install` won't find
+> resolvable `github.com/...` import path, so `go install` won't find
 > it. Use the installer above.
 
 ## Usage
@@ -76,7 +76,7 @@ repository — all summed from one measurement per component, so they cannot dis
 component needs `@vitest/coverage-v8` (or `-istanbul`) in its own dependencies; lydite will not add
 a dependency to the repository it is about to gate.
 
-See [`.agents/references/coverage.md`](.agents/references/coverage.md) for how the baseline is
+See [`.agentic-toolkit/definitions/references/coverage.md`](.agentic-toolkit/definitions/references/coverage.md) for how the baseline is
 computed, cached and carried forward.
 
 ## Components
@@ -167,7 +167,7 @@ so a big component and a small one contribute in proportion to their size. That 
 headline, and it is deliberately blind to a small component with no tests at all — `coverage.floor`
 is the opt-in gate for that second question.
 
-See [`.agents/references/configuration.md`](.agents/references/configuration.md) for the full
+See [`.agentic-toolkit/definitions/references/configuration.md`](.agentic-toolkit/definitions/references/configuration.md) for the full
 schema and merge semantics.
 
 Note there are no toolchain *versions* in there. lydite makes sure the Go, Rust and Node runtimes
@@ -175,7 +175,7 @@ its checks need are present at the version each ecosystem requires, and it reads
 the files your repo already has — the `go`/`toolchain` directives in every `go.mod` it discovers,
 `rust-toolchain.toml`, `engines.node` or `.nvmrc`. A toolchain already on PATH that satisfies the
 declared version is used as-is, so on a normal CI runner this costs nothing. See
-[`.agents/references/toolchains.md`](.agents/references/toolchains.md) for what gets provisioned
+[`.agentic-toolkit/definitions/references/toolchains.md`](.agentic-toolkit/definitions/references/toolchains.md) for what gets provisioned
 and how.
 
 ## GitHub Actions
@@ -213,7 +213,7 @@ in this repository.
 
 ## Contributing
 
-See [AGENTS.md](AGENTS.md) for the development commands, package layout, and conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for pull request titles, build and test commands, and the design documents.
 
 ## License
 

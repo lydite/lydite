@@ -2,73 +2,22 @@
 #
 # gt created it once and will never modify or delete it again.
 #
-# The Go suite, plainly.
-#
-# This is the stage `ci-gate` blocks a merge on, so it holds the checks that
-# must be green to merge and nothing that takes longer than they do.
-#
-# lydite once said everything about a pull request — the referral, the scan,
-# the suites through lydite with coverage gated, and the standing comment —
-# through `lydite-pr.yml`, as one workflow run. That file is deleted (ADR
-# 0051's 2026-09-22 amendment) until gt governance renders the equivalent
-# call to `lydite/actions`' reusable workflows; see agentic/references/ci.md.
+# Nothing runs here: ci-preflight.yml skips this stage. Every suite, the Go one
+# included, is run by `lydite test` in the lydite stage, as
+# .lydite/components.yml declares it, and `ci-gate` waits on that stage. The file
+# exists because ci-orchestration.yml calls it.
 name: ci-test
 
 on:
   workflow_call:
 
 permissions:
-  # read. This job runs the repository's own test suite, so on a pull request
-  # it runs code the pull request wrote. A token that can push to any branch,
-  # handed to a job that runs a branch's own code, is arbitrary write access to
-  # the repository for anyone who can open a pull request from a branch.
   contents: read
-
-# The grammar tables mutation parses Rust and TypeScript with. gotreesitter
-# embeds all 206 of its grammars unless `grammar_subset` turns the wildcard
-# embed off, and each `grammar_subset_<lang>` tag turns one blob back on.
-# `ci-build.yml` and `toleo-build.yml` carry the same list.
-env:
-  LYDITE_BUILD_TAGS: grammar_subset grammar_subset_rust grammar_subset_typescript grammar_subset_tsx grammar_subset_python
 
 jobs:
   test:
-    defaults:
-      run:
-        working-directory: source/cli
     name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # From go.mod's go/toolchain line. It was restated in five places, which
-          # is how one of them goes stale without anyone noticing.
-          go-version-file: source/cli/go.mod
-          cache: true
-          # Named: the module is at source/cli, and setup-go looks for the
-          # dependency file at the workspace root. Without it every restore
-          # misses and the job re-downloads the module graph — a slower run and
-          # never a red one, which is how it goes unnoticed.
-          cache-dependency-path: source/cli/go.sum
-
-      # The plain suite, not lydite's instrumented one. `ci-gate` is the only
-      # required check this repository has, so what runs here is what blocks a
-      # merge — and it must be the fastest honest form of the suite rather than
-      # the gated one.
-      #
-      # The gated run lived in `lydite-pr.yml`, deleted until gt governance
-      # replaces it (see agentic/references/ci.md). It cannot be a stage
-      # here: gt's CI accepts exactly preflight, build, test and end2end, so
-      # there is no stage a publish could be. The consequence is that
-      # lydite's own coverage gate does not
-      # block a merge, which is the state `lydite/referral` is already in and
-      # for the same reason — see #34, and #75 for this gap.
-      # Under the release tags, and that is not tidiness: with
-      # `grammar_subset` set, a language whose own tag is missing fails at its
-      # first parse rather than at build time, and a bare `go test` embeds
-      # every grammar and so can never see one missing. This is the run that
-      # blocks a merge, so it is the run that has to be the shipped shape.
-      - name: go test
-        run: go test -race -tags "$LYDITE_BUILD_TAGS" ./...
+      - name: Nothing to run
+        run: echo "lydite test runs the suites in the lydite stage"

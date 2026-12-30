@@ -38,5 +38,7 @@ jobs:
     steps:
       - name: Decide which stages to run
         id: decide
-        # Emitting nothing runs everything. Replace with change detection.
-        run: echo "every stage runs by default"
+        # A stage nothing is emitted for runs. The test stage is off because
+        # `lydite test` runs the suites in the lydite stage, and running them
+        # here too would run each of them twice.
+        run: echo "run-test=false" >> "$GITHUB_OUTPUT"

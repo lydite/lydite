@@ -144,7 +144,7 @@ tags ship today: `grammar_subset_rust`, `_typescript` and `_tsx` for mutation's 
 `_python` for both mutation's and crap.md's Python walk (a ~60KB blob) — a single tag serves both
 gates, since neither owns the tables. A build without them is correct and larger; a build with
 `grammar_subset` and a language's own tag missing panics at that language's first parse, which is
-why `ci-test` runs the suite under the exact tag list `go build` uses (see the root
+why the `cli` component runs the suite under the exact tag list `go build` uses (see the root
 [`AGENTS.md`](../../AGENTS.md) Commands section).
 
 **The node types are the whole of what lydite knows per language**, held in one `grammar` table
