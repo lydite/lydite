@@ -7174,7 +7174,8 @@
         "defer",
         "stop"
       ],
-      "pass": 9
+      "pass": 9,
+      "relay_run": 53033923595
     },
     {
       "closed": false,
@@ -7184,7 +7185,8 @@
         "defer",
         "stop"
       ],
-      "pass": 9
+      "pass": 9,
+      "relay_run": 53033923595
     },
     {
       "closed": false,
@@ -7194,7 +7196,8 @@
         "defer",
         "stop"
       ],
-      "pass": 9
+      "pass": 9,
+      "relay_run": 53033923595
     }
   ],
   "raised": [
