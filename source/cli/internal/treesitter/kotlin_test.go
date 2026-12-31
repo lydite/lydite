@@ -104,13 +104,15 @@ func TestAKotlinDeclarationAboveNoFunctionIsUnused(t *testing.T) {
 }
 
 // Every Kotlin reader refuses a file it could not read, naming it, whether the
-// tree carries an error or a top-level declaration was read as an expression.
+// tree carries an error or holds an expression or a statement at its top level.
 func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
 	for name, src := range map[string]string{
 		"syntax error":     "fun f() {\n",
 		"one-line body":    "class A { val x = 1 }\n",
 		"infix expression": "@A\nprivate fun String.f() {\n    g()\n}\n\nfun g() = 1\n",
 		"call expression":  "public actual abstract class C<T> {\n    fun f() {\n    }\n}\n\nfun g() = 1\n",
+		"assignment":       "var hits = 0\n    private set\n\nprivate fun List<Int>.total() = 1\n",
+		"loop statement":   "while (true) {\n    g()\n}\n",
 	} {
 		_, _, scored := ScoredFunctions(kotlin, "src/A.kt", []byte(src))
 		_, excluded := DeclaredExclusions(kotlin, "src/A.kt", []byte(src), annotation.Coverage)
@@ -126,8 +128,8 @@ func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
 	}
 }
 
-// A file with nothing in it, and one whose expressions all sit inside
-// declarations, are read.
+// A file with nothing in it, one whose expressions and statements all sit
+// inside declarations, and one with a property accessor are read.
 func TestAReadableKotlinFileIsNotRefused(t *testing.T) {
 	for _, src := range []string{
 		"",
@@ -136,6 +138,9 @@ func TestAReadableKotlinFileIsNotRefused(t *testing.T) {
 		"@A\nprivate fun String.f(): Int = 1\n",
 		"@A\nprivate\nfun String.f() {\n}\n",
 		"val x = 1 to 2\n\nfun f() {\n    1 to 2\n    x.run {\n    }\n}\n",
+		"fun f() {\n    var i = 0\n    while (i < 3) {\n        i = i + 1\n    }\n}\n",
+		"var hits = 0\n    private set\n\nfun f() = 1\n",
+		"val hits: Int\n    get() = 1\n\nfun f() = 1\n",
 	} {
 		if _, _, err := Kotlin.Parse("src/A.kt", []byte(src)); err != nil {
 			t.Errorf("%q: %v", src, err)

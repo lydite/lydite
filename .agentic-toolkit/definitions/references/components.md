@@ -522,10 +522,11 @@ source. A `.kts` script is not.
 | referral | a disabled or removed test, and a file that becomes unreadable, refer (see [Referral](referral-and-clearance.md)) |
 
 **A file is read whole or not at all.** `treesitter.Grammar.Parse` answers `ErrUnparsed`, naming the
-file, for a tree holding an error or missing node, and for a Kotlin tree with an expression among its
-top-level nodes. A `.kt` file holds only declarations there, and the gotreesitter v0.59.0 tables read
-some valid declarations as expressions with no error node, leaving every function inside them absent.
-Only top-level nodes are asked about, so a misreading inside a lambda is not detected. See
+file, for a tree holding an error or missing node, and for a Kotlin tree with an expression, an
+assignment or a loop statement among its top-level nodes. A `.kt` file holds only declarations there,
+and the gotreesitter v0.59.0 tables read some valid declarations as expressions or assignments with
+no error node, leaving every function inside them absent. Only top-level nodes are asked about, so a
+misreading inside a lambda is not detected. See
 [ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).
 
 **Test code is the Gradle test source sets**: a file under `src/test/` or `src/<name>Test/`

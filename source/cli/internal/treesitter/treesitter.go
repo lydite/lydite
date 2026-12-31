@@ -156,7 +156,7 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 	}
 	if g == Kotlin && misreadKotlin(root, language) {
 		return nil, nil, ErrUnparsed{Path: path,
-			Reason: "a top-level declaration was read as an expression, so what it declares is missing from the tree"}
+			Reason: "a top-level declaration was read as an expression or a statement, so what it declares is missing from the tree"}
 	}
 	return root, language, nil
 }
@@ -166,14 +166,20 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 //
 // Where another declaration follows, the Kotlin tables read some modifiers as
 // names: `@A`, then `private fun String.f() {}`, is an infix call, and
-// `public actual abstract class C<T> {}` is a call taking a lambda. Every
-// function inside is then absent with nothing reported. A .kt file holds only
-// declarations at its top level, so an expression there is always such a
-// misreading. Only direct children are asked about, since below them an
-// expression is ordinary code.
+// `public actual abstract class C<T> {}` is a call taking a lambda. After a
+// property with a bare `private set`, `private fun List<Int>.f() = 1` is an
+// assignment. Every function inside is then absent with nothing reported. A
+// .kt file holds only declarations at its top level, so an expression, an
+// assignment or a loop statement there is always such a misreading. Only
+// direct children are asked about, since below them each is ordinary code.
+//
+// The misread kinds are named rather than the declarations, because a tree
+// that lost nothing can hold a `simple_identifier`, `setter`, `getter` or
+// `annotation` at its top level.
 func misreadKotlin(root *gotreesitter.Node, language *gotreesitter.Language) bool {
 	for i := range root.ChildCount() {
-		if strings.HasSuffix(root.Child(i).Type(language), "_expression") {
+		kind := root.Child(i).Type(language)
+		if kind == "assignment" || strings.HasSuffix(kind, "_expression") || strings.HasSuffix(kind, "_statement") {
 			return true
 		}
 	}
