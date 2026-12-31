@@ -182,6 +182,29 @@ func TestChangedIgnoresDiffRelative(t *testing.T) {
 
 // TestPrefix is how a repository-root-relative diff is mapped onto
 // scan-root-relative component directories.
+// A committed .gitmodules can ask git to leave a submodule out of a diff, which
+// would let a change move one without anyone seeing the path.
+func TestChangedReportsAGitlinkItsGitmodulesIgnores(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, ".gitmodules", "[submodule \"vendor/lib\"]\n\tpath = vendor/lib\n\turl = ./lib\n\tignore = all\n")
+	run(t, dir, "add", "-A")
+	gitlink := func(sha string) {
+		run(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+sha+",vendor/lib")
+		run(t, dir, "commit", "-qm", "gitlink")
+	}
+	gitlink(strings.Repeat("1", 40))
+	b := strings.TrimSpace(run(t, dir, "rev-parse", "HEAD"))
+	gitlink(strings.Repeat("2", 40))
+
+	got, err := Changed(context.Background(), dir, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(got.All, "vendor/lib") {
+		t.Errorf("All = %q, want vendor/lib in it", join(got.All))
+	}
+}
+
 func TestPrefix(t *testing.T) {
 	dir := repo(t)
 	write(t, dir, "source/go/api/main.go", "package main\n")

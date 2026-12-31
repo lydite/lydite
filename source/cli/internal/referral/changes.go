@@ -103,7 +103,7 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 	// -U0 drops context lines, so every "+" line inside a hunk is one the
 	// change actually introduced.
 	patchArgs := append(gitdiff.Config(),
-		"diff", "-M", "--text", "--unified=0", base+"..HEAD")
+		"diff", "--ignore-submodules=none", "-M", "--text", "--unified=0", base+"..HEAD")
 	patch := executil.RunQuiet(ctx, dir, "git", patchArgs...)
 	if !patch.Ok() {
 		return Change{}, fmt.Errorf("git diff --unified=0 %s..HEAD: %w", base, patch.Err)

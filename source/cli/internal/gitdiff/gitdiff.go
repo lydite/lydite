@@ -45,6 +45,8 @@ import (
 //   - diff.mnemonicPrefix: emits "w/" instead of "b/", which referral's patch
 //     header parser would not recognise.
 //
+// `diff` itself takes --ignore-submodules=none: a tree's .gitmodules can hide a moved gitlink.
+//
 // A function returning a fresh slice rather than a package-level variable:
 // every caller appends its own subcommand to these, and a shared backing array
 // lets one caller's append land in another's arguments.
@@ -88,7 +90,7 @@ type Paths struct {
 // a caller reads a diff of nothing — which for referral passes everything and
 // for selection runs nothing.
 func Changed(ctx context.Context, dir, base string) (Paths, error) {
-	args := append(Config(), "diff", "--name-status", "-z", "-M", base+"..HEAD")
+	args := append(Config(), "diff", "--ignore-submodules=none", "--name-status", "-z", "-M", base+"..HEAD")
 	res := executil.RunQuiet(ctx, dir, "git", args...)
 	if !res.Ok() {
 		return Paths{}, fmt.Errorf("git diff --name-status %s..HEAD: %w", base, res.Err)
