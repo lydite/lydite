@@ -420,6 +420,9 @@ type KotlinAnnotation struct {
 	// Hides says the declaration gives a type of the file's own a test
 	// annotation's name, so `@Test` in its scope or package can stand for it.
 	Hides bool
+	// Aliases says the declaration is a `typealias`, and the standing is that of
+	// the name it declares.
+	Aliases bool
 }
 
 // KotlinAnnotations counts every annotation in a Kotlin file, and answers with
@@ -782,7 +785,7 @@ func (w *testWalk) kotlinTypeStanding(n *gotreesitter.Node) KotlinAnnotation {
 		if name, target = w.kotlinAlias(n); target != "" {
 			on.KotlinStanding = w.scope.Standing(target)
 		}
-		on.Declaration = "typealias " + name
+		on.Declaration, on.Aliases = "typealias "+name, true
 	case "class_declaration":
 		modifiers := childOfType(n, "modifiers", w.language)
 		if modifiers == nil || !w.kotlinModified(modifiers, "annotation") {

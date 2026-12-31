@@ -174,8 +174,9 @@ var (
 	kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[|(` + kotlinName + `))`)
 	// kotlinGrouped captures a name written anywhere.
 	kotlinGrouped = regexp.MustCompile(`(` + kotlinName + `)`)
-	// kotlinAlias matches a `typealias` on one line, and captures what it names.
-	kotlinAlias = regexp.MustCompile(`\btypealias(?:\s+` + kotlinWord + `|\s*` + kotlinQuoted + `)[^=]*=\s*(` + kotlinName + `)`)
+	// kotlinAlias matches a `typealias` on one line, and captures the name it
+	// declares and what that stands for.
+	kotlinAlias = regexp.MustCompile(`\btypealias(\s+` + kotlinWord + `|\s*` + kotlinQuoted + `)[^=]*=\s*(` + kotlinName + `)`)
 
 	kotlinSegments = regexp.MustCompile(kotlinSegment)
 )
@@ -323,7 +324,7 @@ func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
 func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
 	names := kotlinNamesIn(line.Text)
 	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
-		names = append(names, kotlinPlain(m[1]))
+		names = append(names, kotlinPlain(m[2]))
 	}
 	for _, name := range names {
 		if scope.Standing(name).Disables {
@@ -378,6 +379,9 @@ func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
 
 // annotation vetoes an annotation that came to disable or hide a test, or that
 // declared one and is lost. changed is every delta of the change, a among them.
+//
+// A lost annotation is a test's only on a test path. An alias is used in files the
+// change need not touch, so where it is declared says nothing of what it declares.
 func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
 	on := carrier(a.Declaration)
 	switch {
@@ -385,7 +389,7 @@ func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
 		v.add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, a.Name, on))
 	case a.gained() && a.Hides:
 		v.add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
-	case !a.gained() && a.Test != treesitter.KotlinNoTest && IsTestPath(a.Path):
+	case !a.gained() && a.Test != treesitter.KotlinNoTest && (a.Aliases || IsTestPath(a.Path)):
 		switch now, kept := standsFor(changed, a); {
 		case !kept:
 			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, a.Name, on))

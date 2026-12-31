@@ -172,6 +172,50 @@ func TestAKotlinTestMovedOutOfItsTestSourceSetIsATestRemoved(t *testing.T) {
 	}
 }
 
+// Adding an alias of a test annotation outside a test path takes no test away, and
+// whatever later stops it standing for one does.
+func TestLosingATestTypealiasRefersWhereverItsFileIs(t *testing.T) {
+	const name = "src/testFixtures/kotlin/Aliases.kt"
+	dir, git, write, commit := kotlinRepo(t)
+	kinds := func(base string) []string {
+		t.Helper()
+		ch, err := Changes(context.Background(), dir, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range Disqualifications(ch, Disqualifiers{}) {
+			out = append(out, d.Kind+" "+d.Path)
+		}
+		return out
+	}
+	filler := strings.Repeat("// shared by every test\n", 20)
+	write("src/test/kotlin/PayTest.kt", "class PayTest {\n    @Case\n    fun pays() {}\n}\n")
+	commit()
+	start := git("rev-parse", "HEAD")
+
+	write(name, "typealias Case = org.junit.Test\n"+filler)
+	commit()
+	added := git("rev-parse", "HEAD")
+	if got := kinds(start); len(got) != 0 {
+		t.Errorf("alias added: got %q, want none", got)
+	}
+
+	want := []string{"tests removed " + name}
+	write(name, "typealias Case = com.acme.Nop\n"+filler)
+	commit()
+	if got := kinds(added); !slices.Equal(got, want) {
+		t.Errorf("alias repointed: got %q, want %q", got, want)
+	}
+
+	git("reset", "-q", "--hard", added)
+	git("mv", name, name+".txt")
+	commit()
+	if got := kinds(added); !slices.Equal(got, want) {
+		t.Errorf("alias renamed out of Kotlin: got %q, want %q", got, want)
+	}
+}
+
 func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 	cases := []struct {
 		path, text string

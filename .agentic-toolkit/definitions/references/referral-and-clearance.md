@@ -113,7 +113,9 @@ These properties are load-bearing and easy to weaken by accident:
   - A type declaration that changes what a name means refers itself, because its uses can be in files
     the change does not touch. An added `typealias` for a disabling annotation is a disabled test. An
     added annotation class or `typealias` that takes one of the five test names, and is not a
-    framework's, is a removed test.
+    framework's, is a removed test. So is a `typealias` that stops standing for a test annotation, on
+    any path: `typealias Case = org.junit.Test` repointed, removed or deleted with its file in
+    `src/testFixtures`, or in production code, takes every `@Case` test out of the suite.
   - In a file the grammar refuses, an `import` or `package` line the parser lost is kept as unread
     text (`KotlinScope.unread`) and never read as absent. A bare `@Ignore`, `@Disabled` or
     JUnit condition there, or a name such a line binds with `as`, refers unless a known class settles it.

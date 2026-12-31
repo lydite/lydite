@@ -301,6 +301,11 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	aliased := func(above, annotations string) string {
 		return above + "\nclass A {\n" + annotations + "    fun f() {}\n}\n"
 	}
+	const (
+		fixtures = "src/testFixtures/kotlin/"
+		testCase = "typealias Case = org.junit.Test\n"
+		nopCase  = "typealias Case = com.acme.Nop\n"
+	)
 	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
 	// named is a file the grammar refuses, whose imports give Ignore two more
@@ -428,6 +433,19 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 			aliased("typealias Case = com.acme.Nop\n", ""), []string{removed}},
 		{"typealias of a test moved to junit 5", tests, tests, aliased("typealias Case = org.junit.Test\n", "    @Case\n"),
 			aliased("typealias Case = org.junit.jupiter.api.Test\n", "    @Case\n"), nil},
+		{"typealias of a test added to fixtures", fixtures, fixtures, aliased("", ""), aliased(testCase, ""), nil},
+		{"typealias of a test repointed in fixtures", fixtures, fixtures, aliased(testCase, ""), aliased(nopCase, ""), []string{removed}},
+		{"typealias of a test repointed in a production set", "src/main/kotlin/", "src/main/kotlin/", aliased(testCase, ""), aliased(nopCase, ""), []string{removed}},
+		{"typealias of a test repointed in an unreadable file", fixtures, fixtures,
+			aliased(testCase, "") + broken, aliased(nopCase, "") + broken, []string{removed}},
+		{"typealias of a test removed from fixtures", fixtures, fixtures, aliased(testCase, ""), aliased("", ""), []string{removed}},
+		{"typealias of a test deleted with its file", fixtures, "", aliased(testCase, ""), "", []string{removed}},
+		{"typealias of a test deleted with its unreadable file", fixtures, "", aliased(testCase, "") + broken, "", []string{removed}},
+		{"typealias of a test moved to junit 5 in fixtures", fixtures, fixtures, aliased(testCase, ""),
+			aliased("typealias Case = org.junit.jupiter.api.Test\n", ""), nil},
+		{"typealias of a test moved to junit 5 in an unreadable file", fixtures, fixtures, aliased(testCase, "") + broken,
+			aliased("typealias Case = org.junit.jupiter.api.Test\n", "") + broken, nil},
+		{"use of a test typealias removed from fixtures", fixtures, fixtures, aliased(testCase, "    @Case\n"), aliased(testCase, ""), nil},
 		{"unreadable at the base", tests, tests, file("    @Slow\n") + "class B { val x = 1 }\n", file("    @Slow\n"), nil},
 	}
 

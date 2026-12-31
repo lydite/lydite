@@ -139,23 +139,21 @@ type kotlinComparison struct {
 // change took nothing out of the gates that was in them. A submodule or a
 // symlink is not a Kotlin file, whatever it is named, so one at HEAD is
 // unreadable there and one at the base is no file at all. A file unreadable at
-// either is compared by writtenAnnotations at both, and a new one with an empty
-// file.
+// either is compared by writtenAnnotations at both, and a new or a deleted one
+// with an empty file.
 func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (kotlinComparison, error) {
 	out := kotlinComparison{scopes: map[string]treesitter.KotlinScope{}}
-	gone := map[string]bool{}
-	for _, p := range touched.Deleted {
-		gone[p] = true
-	}
+	renamedAway := map[string]bool{}
 	from := map[string]string{}
 	for _, r := range touched.Renamed {
-		gone[r.From] = true
+		// Renamed to a name that is not Kotlin's, a file is a deleted one.
+		renamedAway[r.From] = isKotlin(r.To)
 		from[r.To] = r.From
 	}
 	var kotlin, before []string
 	was := map[string]string{}
 	for _, p := range touched.All {
-		if gone[p] || !isKotlin(p) {
+		if renamedAway[p] || !isKotlin(p) {
 			continue
 		}
 		kotlin = append(kotlin, p)
@@ -181,10 +179,17 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 		if err := ctx.Err(); err != nil {
 			return kotlinComparison{}, err
 		}
-		now := head[p]
+		now, kept := head[p]
 		old := atBase[was[p]]
 		annotated, scope, unread := treesitter.KotlinAnnotations(p, now.content)
 		annotatedBefore, scopeBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
+		if !kept {
+			if unreadBefore != nil {
+				annotatedBefore = writtenAnnotations(old.content, scopeBefore)
+			}
+			out.annotations = append(out.annotations, annotationDeltas(p, annotatedBefore, nil)...)
+			continue
+		}
 		out.scopes[p] = scope
 		if now.file && old.file && (unread != nil || unreadBefore != nil) {
 			annotated = writtenAnnotations(now.content, scope)
@@ -203,14 +208,20 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 	return out, nil
 }
 
-// writtenAnnotations is what each annotation name on a line of src stands for in
-// scope, once however often it is written. It is how two revisions are compared
-// when one has no tree, and shows an import that gives a name another meaning.
+// writtenAnnotations is what each annotation name on a line of src, and each
+// `typealias` written on one, stands for in scope, once however often it is
+// written. It is how two revisions are compared when one has no tree, and shows an
+// import that gives a name another meaning.
 func writtenAnnotations(src []byte, scope treesitter.KotlinScope) map[treesitter.KotlinAnnotation]int {
 	found := map[treesitter.KotlinAnnotation]int{}
 	for text := range strings.Lines(string(src)) {
 		for _, name := range kotlinNamesIn(text) {
 			found[treesitter.KotlinAnnotation{KotlinStanding: scope.Standing(name)}] = 1
+		}
+		if m := kotlinAlias.FindStringSubmatch(text); m != nil {
+			found[treesitter.KotlinAnnotation{
+				Declaration: "typealias " + kotlinPlain(m[1]), KotlinStanding: scope.Standing(kotlinPlain(m[2])), Aliases: true,
+			}] = 1
 		}
 	}
 	return found
