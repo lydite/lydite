@@ -5204,16 +5204,395 @@
       "severity": "AMBER",
       "test": "TestAKotlinAliasDeclaredManyTimesResolvesOnce",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request author runs `git mv tests/test_pay.py .disabled/test_pay.py` (or `build/test_pay.py`), with no content edit, in a repository whose exemption covers both paths. gitdiff.Changed reports a rename and lostTestFiles (disqualify.go:354) calls leavesSuite. The pytest collector tests only path.Base, so it is true for both names; `collected` becomes true, no other collector matched `from`, and line 58 returns false. The patch has no hunks, so no line veto fires either. Decide returns Referred=false although pytest no longer collects the file. At the origin base, IsTestPath(\"tests/test_pay.py\") was true and IsTestPath(\".disabled/test_pay.py\") was false, so the same change was referred as `tests removed`.",
+        "fingerprint": "b1f2752edf3e",
+        "issue": "The pytest collector ignores the directory, but pytest's default `norecursedirs` skips `.*`, `build`, `dist`, `node_modules`, `venv`, `*.egg`, `_darcs`, `CVS` and `{arch}`. A pytest file moved into one of those leaves the suite, yet `leavesSuite` says it is still collected and no veto is raised. The previous rule (`IsTestPath(from) && !IsTestPath(to)`) referred a move from `tests/` to such a directory, so this change loses an existing referral. An exempted change can then take tests out of the suite and merge without a person reading it.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242483,
+        "roots": [
+          5112242483
+        ],
+        "severity": "RED",
+        "start_line": 26
+      },
+      "fingerprint": "b1f2752edf3e",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "0f6e185532c9a910a41c72e680ee42f49032c9a3",
+        "fingerprints": [
+          "ea8f0d36882d"
+        ]
+      },
+      "line": 26,
+      "loses": "Python tests leave the suite and merge unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 7,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "",
+      "risk": null,
+      "severity": "RED",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/changes.go:203"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "src/testFixtures/kotlin/Aliases.kt holds `typealias Case = org.junit.Test` plus a declaration the tables refuse, such as `class B { val x = 1 }`. A pull request replaces the file with a symlink. git reports status T, so readFiles returns an entry for HEAD with file=false, and `kept` is true, which skips the deletion branch. `now.file && old.file` is false, so writtenAnnotations is not called. The switch takes `!now.file`, but unreadBefore is non-nil, so nothing is added to unreadable. lostTestFiles does not fire because src/testFixtures is not a test path, and parseDiffLines drops the removed lines because their new side is /dev/null. The change is not referred, though every `@Case` test in the repository has lost its annotation. The deletion form of this change is covered by the test case `typealias of a test deleted with its unreadable file`.",
+        "fingerprint": "2ff84541ff3f",
+        "issue": "When a Kotlin file that was already unreadable at the base is replaced by a symlink or submodule, its annotations and typealiases are never compared. Deleting the same file does compare them through writtenAnnotations and refers a lost test typealias. Replacing it instead loses the alias with no referral, although referral-and-clearance.md says a typealias that stops standing for a test annotation refers on any path.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/changes.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242492,
+        "roots": [
+          5112242492
+        ],
+        "severity": "AMBER",
+        "start_line": 203
+      },
+      "fingerprint": "2ff84541ff3f",
+      "fix_files": [
+        "source/cli/internal/referral/changes.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "line": 203,
+      "loses": "A lost test typealias merges unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 7,
+      "path": "source/cli/internal/referral/changes.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose in the session to defer the four remaining Kotlin gaps to one issue",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/changes.go:228"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Tests in package com.acme use `import org.junit.*` and `@Test`. A pull request adds src/test/kotlin/com/acme/Marks.kt containing `package com.acme`, `annotation class Test` and `class B { val x = 1 }`; the repository's own tests use that last line as valid Kotlin the tables refuse. KotlinAnnotations returns ErrUnparsed. old.file is false, so the writtenAnnotations branch at line 194 is skipped, and the `unread != nil` case reports unreadable only when the base file was readable. The added lines hold no `@` name and no disabling alias, so addedKotlinLine is silent. The same-package class now hides the star import's `Test`, so JUnit stops collecting every `@Test` in those files, and an exempted change is not referred. Adding the declaration to a file already unreadable at the base is missed too, because writtenAnnotations yields no Hides delta.",
+        "fingerprint": "d824d37d9ba4",
+        "issue": "A declaration that takes a test annotation's name (`annotation class Test`, or `typealias Test = com.acme.Nop`) is only recognised in the syntax tree, through `Hides`. `writtenAnnotations`, the fallback for a file the grammar refuses, never sets `Hides` and does not look for annotation classes. A file that is new and unreadable is not passed to it at all. referral-and-clearance.md says an added annotation class or typealias that takes one of the five test names is a removed test, and its list of unfollowed cases for unreadable files does not mention this one. The author of a change can therefore drop tests with no referral.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/changes.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242502,
+        "roots": [
+          5112242502
+        ],
+        "severity": "AMBER",
+        "start_line": 228
+      },
+      "fingerprint": "d824d37d9ba4",
+      "fix_files": [
+        "source/cli/internal/referral/changes.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 228,
+      "loses": "Tests stop being tests and the change merges unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 7,
+      "path": "source/cli/internal/referral/changes.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose in the session to defer the four remaining Kotlin gaps to one issue",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request author runs `git mv pkg/pay_test.go pkg/pay_windows_test.go`. On a Linux CI runner the implicit build constraint excludes the file, so its tests stop running. The Go collector sees only the `_test.go` suffix and returns true for both names, so leavesSuite returns false, and a pure rename has no hunks for the line vetoes. Likewise `git mv tests/pay.rs tests/old/pay.rs` stops Cargo building the target, while `strings.Contains(\"/\"+p, \"/tests/\")` stays true. An exemption covering both paths then lets the change merge unread. The origin base also missed both, because IsTestPath was true on each side.",
+        "fingerprint": "c75cabe64066",
+        "issue": "The Go and Cargo collectors claim to answer what each runner takes by default, but both accept names those runners skip. `go test` drops a file whose name carries a GOOS or GOARCH suffix for another platform. Cargo auto-discovers only `tests/*.rs` and `tests/*/main.rs`, not other files in subdirectories. A rename into such a name removes a test from the suite and raises no `tests removed` veto.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242511,
+        "roots": [
+          5112242511
+        ],
+        "severity": "AMBER",
+        "start_line": 34
+      },
+      "fingerprint": "c75cabe64066",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "0f6e185532c9a910a41c72e680ee42f49032c9a3",
+        "fingerprints": [
+          "ea8f0d36882d"
+        ]
+      },
+      "line": 34,
+      "loses": "Go or Rust tests stop running and merge unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "asked",
+      "pass": 7,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-injection",
+      "commit": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:output-injection",
+        "failure_scenario": "A pull request author, who may be on a fork, adds to a Kotlin file the lines ``import org.junit.Ignore as `@octocat` `` and ``@`@octocat` fun f() {}``. kotlinNamesIn returns `@octocat`, and KotlinScope.Standing resolves it through the import alias to org.junit.Ignore, which disables. The evidence becomes `A.kt introduces the annotation @octocat`. addDisqualificationRows sets it as the row Value, stages/publish/build.go:196 copies it to CommentRow.Result, and ui/comment.go:231 writes it unfenced into the table. GitHub then notifies that user from the App's comment. A name such as `[cleared](https://3232235777/x)`, which has no dot and so still resolves as an alias, renders as a live link in the verdict table.",
+        "fingerprint": "ea485285b778",
+        "issue": "The evidence for a Kotlin veto carries an author-chosen annotation name into the pull request comment as live Markdown. kotlinPlain strips the backticks from a quoted Kotlin name, and that name can hold any other character, including `@`, `[`, `(`, `!` and `<`. gitdiff.Reportable only quotes non-printing characters, and ui.escapeCell only escapes `|` and line breaks. The function's comment says evidence drops the `@` so that the comment mentions no user, and a quoted name defeats that. The author gains mentions, links and HTML posted under the lydite App's identity, inside the row that reports the verdict. threads.claimText already neutralises the same kind of text for review threads.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242516,
+        "roots": [
+          5112242516
+        ],
+        "severity": "AMBER",
+        "start_line": 331
+      },
+      "fingerprint": "ea485285b778",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 331,
+      "loses": "A fork author gets mentions and links posted under lydite identity",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 7,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "disqualify_test.go: aliases holding a mention or a markdown link",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:464"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A pull request author edits `src/test/kotlin/PayTest.kt`, which an exemption covers, and deletes only the `@Nested` line above `inner class Refunds { @Test fun a() {} ... }`. removedTestLine sees the name `Nested`, whose Standing has Test=KotlinNoTest, so it adds nothing. The tree delta for `Nested` also has KotlinNoTest, so vetoes.annotation ignores it. The inner @Test annotations keep the same Scope and Declaration and produce no delta. The file still parses, so no disqualification is raised and the change merges unread, while JUnit stops running every test in Refunds and the suite stays green.",
+        "fingerprint": "523335ce1da1",
+        "issue": "The table of annotations that declare tests omits `org.junit.jupiter.api.Nested`. JUnit 5 collects an inner class's tests only when the class carries it, so removing that one annotation takes every test in the class out of the suite with no referral. The documentation lists cases that are not followed and does not name this one. This overlaps with the correctness axis.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242524,
+        "roots": [
+          5112242524
+        ],
+        "severity": "AMBER",
+        "start_line": 464
+      },
+      "fingerprint": "523335ce1da1",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 464,
+      "loses": "Every test in a nested class stops running and merges unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 7,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose in the session to defer the four remaining Kotlin gaps to one issue",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:668"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A pull request author edits a Kotlin test file covered by an exemption. They write the bytes `// helpers\\rimport org.junit.Ignore as Skip\\n` in the import block and `@Skip` above a test. The tree has no error node, so refusedKotlinScope and its `unread` fallback never run. kotlinScope records no import for `Skip`. addedKotlinLine asks Standing(\"Skip\"), which returns Disables=false, and the tree comparison uses the same scope and agrees. No line check looks at an `import ... as` line. No disqualification is raised and the change passes as exempt, while the compiler normalises `\\r` to a line break, binds Skip to org.junit.Ignore and the test stops running.",
+        "fingerprint": "f8f779369dba",
+        "issue": "The Kotlin scope is read from a parse of the raw bytes, with no line-separator normalisation. The Kotlin compiler treats a lone carriage return as a line break, while a tree-sitter line comment runs to the next `\\n`. An import placed after `// x\\r` is therefore real to the compiler and a comment to lydite, so an alias it binds is unknown and a disabled test is not referred. The harm is an unread merge of a disabled test where an exemption covers the path. The author can already empty a test's body without a referral, so the gain over existing access is limited. Unconfirmed step: I could not run the embedded grammar to check that its line_comment token does not stop at `\\r`.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "3477e7f80318cfc706d46407916ae96309c27b2c",
+        "root": 5112242531,
+        "roots": [
+          5112242531
+        ],
+        "severity": "AMBER",
+        "start_line": 668
+      },
+      "fingerprint": "f8f779369dba",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "line": 668,
+      "loses": "A test disabled through a hidden alias merges unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 7,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose in the session to defer the four remaining Kotlin gaps to one issue",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 7,
-  "open": {
-    "head": "3477e7f80318cfc706d46407916ae96309c27b2c",
-    "pass": 7,
-    "review_base": "5ce8d27a5ccb8b73f14eda844cb3aa4c1ed59342",
-    "started": "2026-12-31T19:40:32Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "questions": [
@@ -5553,6 +5932,27 @@
       "head_before": "5ce8d27a5ccb8b73f14eda844cb3aa4c1ed59342",
       "pass": 6,
       "recorded": "2026-12-31T19:40:16Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "97304d664f30a4ec2b6d00d8eec78485d925a734"
+      ],
+      "fingerprints": [
+        "2ff84541ff3f",
+        "523335ce1da1",
+        "b1f2752edf3e",
+        "c75cabe64066",
+        "d824d37d9ba4",
+        "ea485285b778",
+        "f8f779369dba"
+      ],
+      "head_after": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+      "head_before": "3477e7f80318cfc706d46407916ae96309c27b2c",
+      "pass": 7,
+      "recorded": "2026-12-31T19:49:14Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
