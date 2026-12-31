@@ -937,3 +937,24 @@ func TestEveryNolintSpellingGolangciHonoursIsASuppression(t *testing.T) {
 		}
 	}
 }
+
+// git C-quotes a header naming a path with a quote, backslash or control
+// character, and adds a tab after one holding a space.
+func TestAQuotedPatchHeaderNamesTheUnquotedPath(t *testing.T) {
+	for header, want := range map[string]string{
+		`+++ "b/A\"b.kt"`:            `A"b.kt`,
+		"+++ \"b/a \\\"b.kt\"\t":     `a "b.kt`,
+		`+++ "b/a\\b\tc\303\251.kt"`: "a\\b\tcé.kt",
+	} {
+		added, _, err := parseDiffLines("diff --git a/x b/x\n" + header + "\n@@ -0,0 +1 @@\n+@Disabled\n")
+		if err != nil {
+			t.Fatalf("%q: %v", header, err)
+		}
+		if len(added) != 1 || added[0].Path != want {
+			t.Errorf("%q: added = %+v, want path %q", header, added, want)
+		}
+	}
+	if _, _, err := parseDiffLines("diff --git a/x b/x\n+++ \"b/x\n"); err == nil {
+		t.Error("a header that cannot be unquoted must be an error")
+	}
+}

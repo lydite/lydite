@@ -129,10 +129,9 @@ func TestChangedReportsBothSidesOfARename(t *testing.T) {
 	}
 }
 
-// TestChangedKeepsAwkwardPathsIntact guards the core.quotePath pinning. Without
-// it git wraps a non-ASCII path in quotes with escaped bytes, and a prefix test
-// against a component directory then fails while a "**" pattern still matches
-// the mangled string — so the path silently stops selecting its component.
+// TestChangedKeepsAwkwardPathsIntact: a path git would wrap in quotes with
+// escaped bytes fails a prefix test against its component directory and reads
+// with a quote on the end of its extension, so it must arrive verbatim.
 func TestChangedKeepsAwkwardPathsIntact(t *testing.T) {
 	dir := repo(t)
 	write(t, dir, "keep.go", "package a\n")
@@ -140,13 +139,15 @@ func TestChangedKeepsAwkwardPathsIntact(t *testing.T) {
 
 	write(t, dir, "go/api/déploy.go", "package main\n")
 	write(t, dir, "web/a file.ts", "export {}\n")
+	write(t, dir, "web/a\"b.kt", "class A\n")
+	write(t, dir, "web/a\\b\tc\nd.ts", "export {}\n")
 	commit(t, dir)
 
 	got, err := Changed(context.Background(), dir, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"go/api/déploy.go", "web/a file.ts"} {
+	for _, want := range []string{"go/api/déploy.go", "web/a file.ts", "web/a\"b.kt", "web/a\\b\tc\nd.ts"} {
 		if !contains(got.All, want) {
 			t.Errorf("All = %q, want it to contain %q verbatim", join(got.All), want)
 		}
@@ -222,18 +223,18 @@ func contains(hay []string, needle string) bool {
 // directly, because --name-status' rename records carry both paths behind a
 // similarity-suffixed status letter and that shape is what a caller depends on.
 func TestParseNameStatusCollectsRenamesAndDeletions(t *testing.T) {
-	got, err := parseNameStatus("R100\tsrc/a_test.go\tsrc/a.go\nD\tsrc/b_test.go\nM\tREADME.md\n")
+	got, err := parseNameStatus("R100\x00src/a_test.go\x00src/a\"b.go\x00D\x00src/b_test.go\x00M\x00README.md\x00")
 	if err != nil {
 		t.Fatalf("parseNameStatus: %v", err)
 	}
-	if want := "README.md,src/a.go,src/a_test.go,src/b_test.go"; join(got.All) != want {
+	if want := "README.md,src/a\"b.go,src/a_test.go,src/b_test.go"; join(got.All) != want {
 		t.Errorf("All = %q, want %q — a rename contributes both of its paths", join(got.All), want)
 	}
 	if len(got.Deleted) != 1 || got.Deleted[0] != "src/b_test.go" {
 		t.Errorf("Deleted = %v, want [src/b_test.go]", got.Deleted)
 	}
-	if len(got.Renamed) != 1 || got.Renamed[0] != (Rename{From: "src/a_test.go", To: "src/a.go"}) {
-		t.Errorf("Renamed = %+v, want one src/a_test.go -> src/a.go", got.Renamed)
+	if len(got.Renamed) != 1 || got.Renamed[0] != (Rename{From: "src/a_test.go", To: "src/a\"b.go"}) {
+		t.Errorf("Renamed = %+v, want one src/a_test.go -> src/a\"b.go", got.Renamed)
 	}
 }
 
@@ -252,6 +253,14 @@ func TestRelMapsOntoTheScanRoot(t *testing.T) {
 		got, inside := Rel(tc.prefix, tc.in)
 		if got != tc.want || inside != tc.inside {
 			t.Errorf("Rel(%q, %q) = %q,%v; want %q,%v", tc.prefix, tc.in, got, inside, tc.want, tc.inside)
+		}
+	}
+}
+
+func TestATruncatedNameStatusRecordIsAnError(t *testing.T) {
+	for _, out := range []string{"M\x00", "R100\x00a.go\x00"} {
+		if _, err := parseNameStatus(out); err == nil {
+			t.Errorf("parseNameStatus(%q) returned no error", out)
 		}
 	}
 }

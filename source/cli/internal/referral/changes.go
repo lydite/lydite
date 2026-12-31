@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 
 	"lydite/lydite/internal/executil"
@@ -196,11 +197,8 @@ func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
 		case strings.HasPrefix(line, "@@ "):
 			inHunk = true
 		case !inHunk && strings.HasPrefix(line, "+++ "):
-			// git pads the header with a tab when the path contains a
-			// space, so the raw remainder is not the path.
-			file = strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/"), "\t")
-			if file == "/dev/null" {
-				file = ""
+			if file, err = headerPath(strings.TrimPrefix(line, "+++ ")); err != nil {
+				return nil, nil, err
 			}
 		case inHunk && file != "" && strings.HasPrefix(line, "+"):
 			added = append(added, DiffLine{Path: file, Text: strings.TrimPrefix(line, "+")})
@@ -212,6 +210,27 @@ func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
 		return nil, nil, fmt.Errorf("reading git diff: %w", err)
 	}
 	return added, removed, nil
+}
+
+// headerPath is the path a "+++ " header names, "" for /dev/null.
+//
+// git pads the header with a tab when the path contains a space, and C-quotes
+// the whole "b/…" name when it holds a double quote, a backslash or a control
+// character. Read raw, a quoted name ends in a quote, so its extension matches
+// no language and every content veto on the file is skipped.
+func headerPath(name string) (string, error) {
+	name = strings.TrimRight(name, "\t")
+	if strings.HasPrefix(name, `"`) {
+		unquoted, err := strconv.Unquote(name)
+		if err != nil {
+			return "", fmt.Errorf("reading git diff: unquoting path %s: %w", name, err)
+		}
+		name = unquoted
+	}
+	if name == "/dev/null" {
+		return "", nil
+	}
+	return strings.TrimPrefix(name, "b/"), nil
 }
 
 // Dirty reports whether the working tree has changes Changes did not see.

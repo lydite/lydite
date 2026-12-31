@@ -15,7 +15,6 @@
 package gitdiff
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"path"
@@ -31,11 +30,11 @@ import (
 // settable in a user or global gitconfig lydite does not control and each one
 // silently changes what a caller sees.
 //
-//   - core.quotePath: without it ".github/workflows/déploy.yml" arrives
-//     wrapped in quotes with escaped bytes, so a prefix test against a
-//     component directory or ".github/workflows/" fails and the path stops
-//     selecting what it should — while a "**" pattern still matches the
-//     mangled string, so the failure is partial and silent.
+//   - core.quotePath: without it a patch header naming
+//     ".github/workflows/déploy.yml" arrives wrapped in quotes with escaped
+//     bytes. It covers non-ASCII bytes only: git quotes a path holding a
+//     double quote, a backslash or a control character either way, so a
+//     reader of patch headers unquotes and a reader of path lists passes -z.
 //   - diff.relative: the command runs with cmd.Dir set to the scan root, so
 //     this would scope the diff to that subtree and strip the prefix from what
 //     survives. In a monorepo scanned with --dir source it drops
@@ -83,7 +82,7 @@ type Paths struct {
 // a caller reads a diff of nothing — which for referral passes everything and
 // for selection runs nothing.
 func Changed(ctx context.Context, dir, base string) (Paths, error) {
-	args := append(Config(), "diff", "--name-status", "-M", base+"..HEAD")
+	args := append(Config(), "diff", "--name-status", "-z", "-M", base+"..HEAD")
 	res := executil.RunQuiet(ctx, dir, "git", args...)
 	if !res.Ok() {
 		return Paths{}, fmt.Errorf("git diff --name-status %s..HEAD: %w", base, res.Err)
@@ -122,8 +121,12 @@ func Rel(prefix, p string) (string, bool) {
 	return path.Clean(strings.TrimPrefix(p, prefix)), true
 }
 
-// parseNameStatus turns `git diff --name-status -M` into the paths a change
-// touches, plus the subsets it deletes and renames.
+// parseNameStatus turns `git diff --name-status -z -M` into the paths a change
+// touches, plus the subsets it deletes and renames. Each record is NUL-separated
+// fields: a status and a path, or for a rename or copy a status, the old path
+// and the new one. -z is what keeps a path holding a quote, backslash, tab or
+// newline verbatim; without it git C-quotes the name and its extension no
+// longer matches. A truncated record is an error, not a path silently dropped.
 //
 // A rename contributes *both* of its paths. Counting only the destination
 // would let a file be moved out of one tree — or into another — while the
@@ -138,25 +141,30 @@ func parseNameStatus(out string) (Paths, error) {
 			p.All = append(p.All, s)
 		}
 	}
-	scanner := bufio.NewScanner(strings.NewReader(out))
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
-	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) < 2 || fields[0] == "" {
-			continue
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if out == "" {
+		fields = nil
+	}
+	for len(fields) > 0 {
+		status := fields[0]
+		n := 1
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			n = 2
 		}
-		for _, f := range fields[1:] {
+		if status == "" || len(fields) <= n {
+			return Paths{}, fmt.Errorf("reading git diff --name-status: truncated record %q", fields)
+		}
+		paths := fields[1 : n+1]
+		fields = fields[n+1:]
+		for _, f := range paths {
 			add(f)
 		}
 		switch {
-		case fields[0] == "D":
-			p.Deleted = append(p.Deleted, fields[1])
-		case strings.HasPrefix(fields[0], "R") && len(fields) >= 3:
-			p.Renamed = append(p.Renamed, Rename{From: fields[1], To: fields[2]})
+		case status == "D":
+			p.Deleted = append(p.Deleted, paths[0])
+		case strings.HasPrefix(status, "R"):
+			p.Renamed = append(p.Renamed, Rename{From: paths[0], To: paths[1]})
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Paths{}, fmt.Errorf("reading git diff --name-status: %w", err)
 	}
 	sort.Strings(p.All)
 	sort.Strings(p.Deleted)
@@ -173,8 +181,7 @@ var ErrNoRepository = errors.New("not a git repository, so the files it contains
 // Tracked asks git for the paths it knows about, relative to root.
 //
 // -z rather than newline-separated output, so a path containing a newline or
-// a byte git would otherwise render as a quoted escape arrives intact. That
-// removes the need to pin core.quotePath the way Changed above has to.
+// a byte git would otherwise render as a quoted escape arrives intact.
 //
 // Duplicates are dropped here rather than with git's own --deduplicate,
 // which needs git 2.31 and would turn a Debian 11 runner's whole `lydite

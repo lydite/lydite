@@ -1,9 +1,15 @@
 package referral
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/executil"
 )
 
 // The mutation-equivalence marker is a suppression token whatever language it
@@ -90,6 +96,70 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 		d := Disqualifications(Change{Removed: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
 		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
 			t.Errorf("%s %q: got %+v, want removed %v", c.path, c.text, d, c.want)
+		}
+	}
+}
+
+// A Kotlin file whose name git quotes is still Kotlin to every content veto,
+// whether it is edited or renamed to that name.
+func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
+	const body = "package a\n\nclass T {\n    @Test\n    fun a() {\n        g()\n    }\n\n    fun b() {\n        g()\n    }\n}\n"
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(context.Background(), dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func() {
+		t.Helper()
+		git("add", "-A")
+		git("commit", "-qm", "c")
+	}
+	edited, renamed := `src/test/kotlin/A"b.kt`, `src/test/kotlin/C "d.kt`
+
+	git("init", "-q")
+	write(edited, body)
+	write("src/test/kotlin/Old.kt", body+"// old\n")
+	commit()
+	base := git("rev-parse", "HEAD")
+	git("mv", "src/test/kotlin/Old.kt", renamed)
+	changed := strings.Replace(body, "@Test", "@Disabled", 1)
+	write(edited, changed)
+	write(renamed, changed+"// old\n")
+	commit()
+
+	ch, err := Changes(context.Background(), dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Rename{{From: "src/test/kotlin/Old.kt", To: renamed}}; !slices.Equal(ch.Renamed, want) {
+		t.Fatalf("Renamed = %+v, want %+v", ch.Renamed, want)
+	}
+	got := map[string]bool{}
+	for _, dq := range Disqualifications(ch, Disqualifiers{}) {
+		got[dq.Kind+" "+dq.Path] = true
+	}
+	for _, p := range []string{edited, renamed} {
+		for _, kind := range []string{"test disabled", "tests removed"} {
+			if !got[kind+" "+p] {
+				t.Errorf("no %q veto for %s, got %v", kind, p, got)
+			}
 		}
 	}
 }
