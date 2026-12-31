@@ -2254,27 +2254,17 @@
       "path": "source/cli/internal/treesitter/testcode.go",
       "reason": "",
       "severity": "GREEN"
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "176d97438021": {
-        "category": "security:gate-bypass",
-        "failure_scenario": "`src/test/kotlin/A.kt` is unreadable at the merge-base because it contains a one-line body such as `class B { val x = 1 }`, which kotlin_test.go lists as refused. It also has `import org.junit.Ignore`. An exemption at the base covers `src/test/**`. A pull request author adds the line \"@`Ignore`\" above a test. compareKotlin finds both revisions unread, so it uses writtenAnnotations, which calls kotlinNamesIn (changes.go:212). The regexp needs `\\w` or `[` after `@`, sees a backtick and returns nothing. The added-line loop at disqualify.go:268 also returns nothing, and Unreadable stays empty because the base was unreadable. There are no disqualifications, so Decide returns Referred=false and the disabled test merges unattended.",
-        "fingerprint": "176d97438021",
-        "issue": "In a Kotlin file the grammar cannot read, annotations are found only through this regexp, which accepts bare ASCII `\\w` names. A backticked annotation, a name with spaces around its dots, or a non-ASCII import alias does not match, so a disabled or removed test raises no veto. The tree comparison that handles those spellings does not run for such a file. ADR 0093 says valid Kotlin is commonly unreadable, and a file unreadable at both revisions is deliberately not reported. A change covered by an exemption can then disable a test and merge with no person reading it. The reference document lists only three cases as not followed, and a backticked name on one line is not among them.",
-        "origin": "introduced",
-        "path": "source/cli/internal/referral/disqualify.go",
-        "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-        "root": 5110842156,
-        "roots": [
-          5110842156
-        ],
-        "severity": "AMBER",
-        "start_line": 167
-      },
-      "335560076400": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "security",
         "failure_scenario": "src/test/kotlin/A.kt is unreadable at both revisions (it contains `class B { val x = 1 }`) and imports org.junit.Ignore. A pull request adds the valid Kotlin line ``@`Ignore` `` or `@org . junit . Ignore` above an existing `@Test`. kotlinNamesIn returns nothing for the backticked form and only `org` for the spaced form, so neither the added-line check nor writtenAnnotations sees a disabling annotation. No disqualification is raised, and an exemption covering the path lets the change through. TestAKotlinAnnotationIsComparedThroughTheTree covers both spellings only in readable files.",
         "fingerprint": "335560076400",
@@ -2289,22 +2279,122 @@
         "severity": "AMBER",
         "start_line": 167
       },
-      "4cb2caeb91fa": {
+      "fingerprint": "335560076400",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 167,
+      "loses": "A disabled test merges with no referral",
+      "needs": [
+        {
+          "condition": "the annotation is backticked, spaced or aliased with non-ASCII letters",
+          "line": "source/cli/internal/referral/disqualify.go:167"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:364",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "security:gate-bypass",
-        "failure_scenario": "A readable `src/test/kotlin/PayTest.kt` imports `org.testng.annotations.Test` and has a test annotated over several lines: `@Test(`, `    groups = [\"pay\"],`, `)`. A pull request author, on a path an exemption covers, adds only the line `    enabled = false,`. kotlinNamesIn finds no `@` in the added line. KotlinAnnotations returns the same KotlinAnnotation (same scope, declaration and `Test` standing) at both revisions, so annotationDeltas is empty. Disqualifications returns nothing and the change is reported as exempt, while TestNG stops running the test.",
-        "fingerprint": "4cb2caeb91fa",
-        "issue": "The tree comparison counts an annotation by its name and never looks at its arguments. TestNG is one of the frameworks this table supports (`org.testng.annotations.Test`), and it disables a test with an argument: `@Test(enabled = false)`. When the annotation spans several lines, the added argument line has no `@`, so neither the line match nor the tree comparison sees it. A change covered by an exemption can disable a TestNG test and merge unread, which is the outcome the `test disabled` veto exists to stop.",
+        "failure_scenario": "`src/test/kotlin/A.kt` is unreadable at the merge-base because it contains a one-line body such as `class B { val x = 1 }`, which kotlin_test.go lists as refused. It also has `import org.junit.Ignore`. An exemption at the base covers `src/test/**`. A pull request author adds the line \"@`Ignore`\" above a test. compareKotlin finds both revisions unread, so it uses writtenAnnotations, which calls kotlinNamesIn (changes.go:212). The regexp needs `\\w` or `[` after `@`, sees a backtick and returns nothing. The added-line loop at disqualify.go:268 also returns nothing, and Unreadable stays empty because the base was unreadable. There are no disqualifications, so Decide returns Referred=false and the disabled test merges unattended.",
+        "fingerprint": "176d97438021",
+        "issue": "In a Kotlin file the grammar cannot read, annotations are found only through this regexp, which accepts bare ASCII `\\w` names. A backticked annotation, a name with spaces around its dots, or a non-ASCII import alias does not match, so a disabled or removed test raises no veto. The tree comparison that handles those spellings does not run for such a file. ADR 0093 says valid Kotlin is commonly unreadable, and a file unreadable at both revisions is deliberately not reported. A change covered by an exemption can then disable a test and merge with no person reading it. The reference document lists only three cases as not followed, and a backticked name on one line is not among them.",
         "origin": "introduced",
-        "path": "source/cli/internal/treesitter/testcode.go",
+        "path": "source/cli/internal/referral/disqualify.go",
         "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-        "root": 5110842202,
+        "root": 5110842156,
         "roots": [
-          5110842202
+          5110842156
         ],
         "severity": "AMBER",
-        "start_line": 676
+        "start_line": 167
       },
-      "8e2df51c63c1": {
+      "fingerprint": "176d97438021",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 167,
+      "loses": "A disabled test merges with no referral",
+      "needs": [
+        {
+          "condition": "the annotation is backticked, spaced or aliased with non-ASCII letters",
+          "line": "source/cli/internal/referral/disqualify.go:167"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:364",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "src/test/kotlin/A.kt is unreadable at both revisions, for example because it holds the valid one-line class `class B { val x = 1 }`. It has `import org.junit.jupiter.api.Test as Case` and two functions annotated `@Case`. A pull request deletes one `@Case fun f() {...}`. Changes (changes.go:189-193) compares writtenAnnotations, which is {Test: 1} on both sides, so there is no delta. The removed line `@Case` reaches this loop, and KotlinScope{}.Standing(\"Case\") returns KotlinNoTest, so nothing is added. The file was already unreadable at the base, so 'source became unreadable' does not fire either. With an exemption covering the path, the review passes. The same deletion in a readable file refers through the tree comparison.",
         "fingerprint": "8e2df51c63c1",
@@ -2319,37 +2409,149 @@
         "severity": "AMBER",
         "start_line": 317
       },
-      "a65254fa2d42": {
-        "category": "correctness",
-        "failure_scenario": "The merge-base holds `import org.junit.*`, then `typealias Slower = Slow`, then `typealias Slow = Ignore`. A pull request adds `@Slower` to an existing test in that file. When `Slower` is visited, s.explicit[\"Slow\"] is still empty, so names(\"Slow\") yields only `org.junit.Slow`, which is unknown. Standing(\"Slower\") therefore has Disables=false in both the line check and the tree comparison. Both aliases are unchanged, so neither is an added delta. The disabled test is not referred. Swapping the two alias lines makes the same change refer.",
-        "fingerprint": "a65254fa2d42",
-        "issue": "A typealias target is resolved while the file is being walked, using only the aliases and imports seen so far. Kotlin does not require top-level declarations in order, so an alias of an alias declared further down resolves to an unknown name. A later use of it then reads as neither a disabling nor a test annotation, and the veto is silently missed. TestAKotlinNameDisablesATestByWhatItResolvesTo covers only the ordering where the target comes first.",
-        "origin": "introduced",
-        "path": "source/cli/internal/treesitter/testcode.go",
-        "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-        "root": 5110842191,
-        "roots": [
-          5110842191
-        ],
-        "severity": "AMBER",
-        "start_line": 605
-      },
-      "a96500e53c5a": {
-        "category": "performance",
-        "failure_scenario": "A pull request adds or edits a .kt file with a generated single-line string constant of about 5MB, such as embedded JSON or a template, with `@[` near its start. With around one word per five bytes that is about a million iterations, each copying on average 2.5MB, or roughly 2.5TB of memory copying. Disqualifications runs this for the added line. If the file is also unreadable, writtenAnnotations runs it again for each revision. The review job runs until its CI timeout and posts no verdict.",
-        "fingerprint": "a96500e53c5a",
-        "issue": "Once a line contains `@[`, every later word on it counts as an annotation name, and each iteration copies the whole rest of the line to put the `@[` prefix back. The cost is quadratic in line length. parseDiffLines accepts lines up to 10MB, and nothing in this loop checks the context, so one long line can stall `lydite review`. The run then hangs rather than passing.",
+      "fingerprint": "8e2df51c63c1",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 317,
+      "loses": "A deleted test merges with no referral",
+      "needs": [
+        {
+          "condition": "a test annotation is imported under an alias",
+          "line": "source/cli/internal/treesitter/testcode.go:624"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:366",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinAnnotationIsComparedThroughTheTree",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:information-disclosure",
+      "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:information-disclosure",
+        "failure_scenario": "A pull request adds `@Ignore val apiKey = \"ghp_...\"` to a Kotlin test class that imports `org.junit.Ignore`. If the line match fires first, its evidence names only the annotation. With the annotation split over lines or aliased (`import org.junit.Ignore as Skip` already present and `@[` / `Skip` / `]` above the property), only the tree delta fires. a.Declaration is then `val apiKey = \"ghp_...\"`; testcode_test.go pins the same shape as `val x = 1`. add() stores `A.kt introduces @Ignore on val apiKey = \"ghp_...\"`, review.go:315 renders it as a row value, and `lydite publish` posts it in the comment. The author force-pushes the secret away, but the comment's edit history, notification emails and job log keep it. gitleaks, run with --redact, would have hidden it.",
+        "fingerprint": "d76b18fc6a7f",
+        "issue": "The evidence for a Kotlin annotation now quotes the declaration's source verbatim, up to 500 runes. kotlinHead stops only at a `*_body` child, so for a property it includes the initialiser, and for a function it includes default argument values. A literal credential there is copied into the job log, the saved review document and the pull request comment. The threat model says credentials are never logged and that a secret gitleaks finds is never quoted in a Finding. This row is built with no redaction and no knowledge of what gitleaks reported. The author who wrote the line already holds the secret and readers of the branch can see it, so the added exposure is a copy that outlives a force-push. The question is whether the evidence needs the initialiser at all.",
         "origin": "introduced",
         "path": "source/cli/internal/referral/disqualify.go",
         "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-        "root": 5110842189,
+        "root": 5110842168,
         "roots": [
-          5110842189
+          5110842168
         ],
         "severity": "AMBER",
-        "start_line": 417
+        "start_line": 327
       },
-      "b28912e379cc": {
+      "fingerprint": "d76b18fc6a7f",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 327,
+      "loses": "A committed secret is copied into the log and comment",
+      "needs": [
+        {
+          "condition": "a literal credential sits in an annotated declaration's head",
+          "line": "source/cli/internal/treesitter/testcode.go:738"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:186",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestTheEvidenceQuotesNoValueOfADeclaration",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A readable `src/test/kotlin/PayTest.kt` imports `org.testng.annotations.Test` and has a test annotated over several lines: `@Test(`, `    groups = [\"pay\"],`, `)`. A pull request author, on a path an exemption covers, adds only the line `    enabled = false,`. kotlinNamesIn finds no `@` in the added line. KotlinAnnotations returns the same KotlinAnnotation (same scope, declaration and `Test` standing) at both revisions, so annotationDeltas is empty. Disqualifications returns nothing and the change is reported as exempt, while TestNG stops running the test.",
+        "fingerprint": "4cb2caeb91fa",
+        "issue": "The tree comparison counts an annotation by its name and never looks at its arguments. TestNG is one of the frameworks this table supports (`org.testng.annotations.Test`), and it disables a test with an argument: `@Test(enabled = false)`. When the annotation spans several lines, the added argument line has no `@`, so neither the line match nor the tree comparison sees it. A change covered by an exemption can disable a TestNG test and merge unread, which is the outcome the `test disabled` veto exists to stop.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
+        "root": 5110842202,
+        "roots": [
+          5110842202
+        ],
+        "severity": "AMBER",
+        "start_line": 676
+      },
+      "fingerprint": "4cb2caeb91fa",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 676,
+      "loses": "A switched-off TestNG test merges with no referral",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:186",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinTestSwitchedOffByItsArgumentIsDisabled",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:resource-exhaustion",
+      "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
         "category": "security:resource-exhaustion",
         "failure_scenario": "A pull request from anyone, a fork included, adds a `.kt` file with one line made of `@[` followed by `a ` repeated 100,000 times (about 200 KB). The line enters through parseDiffLines (changes.go:364) into ch.Added, and Disqualifications calls kotlinNamesIn on it at disqualify.go:268. Each of the 100,000 iterations matches one name, sees `[` in rest[m[0]:m[2]], and builds `\"@[\" + rest[m[3]:]`, averaging about 100 KB. `names` holds a substring of every copy, so about 10 GB stays live and the runner is OOM-killed. The scanner accepts lines up to 10 MB, and nothing in the loop checks the context or bounds the length.",
         "fingerprint": "b28912e379cc",
@@ -2364,108 +2566,164 @@
         "severity": "AMBER",
         "start_line": 417
       },
-      "d76b18fc6a7f": {
-        "category": "security:information-disclosure",
-        "failure_scenario": "A pull request adds `@Ignore val apiKey = \"ghp_...\"` to a Kotlin test class that imports `org.junit.Ignore`. If the line match fires first, its evidence names only the annotation. With the annotation split over lines or aliased (`import org.junit.Ignore as Skip` already present and `@[` / `Skip` / `]` above the property), only the tree delta fires. a.Declaration is then `val apiKey = \"ghp_...\"`; testcode_test.go pins the same shape as `val x = 1`. add() stores `A.kt introduces @Ignore on val apiKey = \"ghp_...\"`, review.go:315 renders it as a row value, and `lydite publish` posts it in the comment. The author force-pushes the secret away, but the comment's edit history, notification emails and job log keep it. gitleaks, run with --redact, would have hidden it.",
-        "fingerprint": "d76b18fc6a7f",
-        "issue": "The evidence for a Kotlin annotation now quotes the declaration's source verbatim, up to 500 runes. kotlinHead stops only at a `*_body` child, so for a property it includes the initialiser, and for a function it includes default argument values. A literal credential there is copied into the job log, the saved review document and the pull request comment. The threat model says credentials are never logged and that a secret gitleaks finds is never quoted in a Finding. This row is built with no redaction and no knowledge of what gitleaks reported. The author who wrote the line already holds the secret and readers of the branch can see it, so the added exposure is a copy that outlives a force-push. The question is whether the evidence needs the initialiser at all.",
+      "fingerprint": "b28912e379cc",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 417,
+      "loses": "The review dies on a very long line",
+      "needs": [
+        {
+          "condition": "a line of hundreds of kilobytes holds @[",
+          "line": "source/cli/internal/referral/changes.go:351"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:364",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAddedKotlinDisablingAnnotationIsATestDisabled",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "performance",
+        "failure_scenario": "A pull request adds or edits a .kt file with a generated single-line string constant of about 5MB, such as embedded JSON or a template, with `@[` near its start. With around one word per five bytes that is about a million iterations, each copying on average 2.5MB, or roughly 2.5TB of memory copying. Disqualifications runs this for the added line. If the file is also unreadable, writtenAnnotations runs it again for each revision. The review job runs until its CI timeout and posts no verdict.",
+        "fingerprint": "a96500e53c5a",
+        "issue": "Once a line contains `@[`, every later word on it counts as an annotation name, and each iteration copies the whole rest of the line to put the `@[` prefix back. The cost is quadratic in line length. parseDiffLines accepts lines up to 10MB, and nothing in this loop checks the context, so one long line can stall `lydite review`. The run then hangs rather than passing.",
         "origin": "introduced",
         "path": "source/cli/internal/referral/disqualify.go",
         "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-        "root": 5110842168,
+        "root": 5110842189,
         "roots": [
-          5110842168
+          5110842189
         ],
         "severity": "AMBER",
-        "start_line": 327
-      }
+        "start_line": 417
+      },
+      "fingerprint": "a96500e53c5a",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 417,
+      "loses": "The review stalls on a very long line",
+      "needs": [
+        {
+          "condition": "a line of megabytes holds @[",
+          "line": "source/cli/internal/referral/changes.go:351"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:364",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAddedKotlinDisablingAnnotationIsATestDisabled",
+      "tracked": null
     },
-    "head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-    "locks": {
-      "176d97438021": {
-        "category": "security:gate-bypass",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "the annotation is backticked, spaced or aliased with non-ASCII letters (source/cli/internal/referral/disqualify.go:167)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "335560076400": {
-        "category": "security",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "the annotation is backticked, spaced or aliased with non-ASCII letters (source/cli/internal/referral/disqualify.go:167)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "4cb2caeb91fa": {
-        "category": "security:gate-bypass",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "8e2df51c63c1": {
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:600",
+        "source/cli/internal/treesitter/testcode.go:643",
+        "source/cli/internal/treesitter/testcode_test.go:393"
+      ],
+      "finding": {
         "category": "correctness",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "a test annotation is imported under an alias (source/cli/internal/treesitter/testcode.go:624)",
-        "not_dismissed": "yes",
+        "failure_scenario": "The merge-base holds `import org.junit.*`, then `typealias Slower = Slow`, then `typealias Slow = Ignore`. A pull request adds `@Slower` to an existing test in that file. When `Slower` is visited, s.explicit[\"Slow\"] is still empty, so names(\"Slow\") yields only `org.junit.Slow`, which is unknown. Standing(\"Slower\") therefore has Disables=false in both the line check and the tree comparison. Both aliases are unchanged, so neither is an added delta. The disabled test is not referred. Swapping the two alias lines makes the same change refer.",
+        "fingerprint": "a65254fa2d42",
+        "issue": "A typealias target is resolved while the file is being walked, using only the aliases and imports seen so far. Kotlin does not require top-level declarations in order, so an alias of an alias declared further down resolves to an unknown name. A later use of it then reads as neither a disabling nor a test annotation, and the veto is silently missed. TestAKotlinNameDisablesATestByWhatItResolvesTo covers only the ordering where the target comes first.",
         "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "a65254fa2d42": {
-        "category": "correctness",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "a typealias of another disabling typealias (source/cli/internal/treesitter/testcode.go:647); the outer alias is declared first (source/cli/internal/treesitter/testcode.go:605)",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "a96500e53c5a": {
-        "category": "performance",
-        "finding": "yes",
-        "needs": "a line of megabytes holds @[ (source/cli/internal/referral/changes.go:351)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "b28912e379cc": {
-        "category": "security:resource-exhaustion",
-        "finding": "yes",
-        "needs": "a line of hundreds of kilobytes holds @[ (source/cli/internal/referral/changes.go:351)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "d76b18fc6a7f": {
-        "category": "security:information-disclosure",
-        "finding": "yes",
-        "harm": "security",
-        "needs": "a literal credential sits in an annotated declaration's head (source/cli/internal/treesitter/testcode.go:738)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
-    },
-    "pass": 2,
-    "review_base": "d021fad3104a3064db1743cd76367526203d6d53",
-    "started": "2026-12-31T16:24:46Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2026-12-31T16:36:16Z",
-        "errors": [
-          "commit abe1546749b2 is in this step's range and neither a reported fix nor other_commits names it"
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
+        "root": 5110842191,
+        "roots": [
+          5110842191
         ],
-        "head": "abe1546749b237969720e46a7883a3ecb3aa3356"
-      }
-    ]
-  },
+        "severity": "AMBER",
+        "start_line": 605
+      },
+      "fingerprint": "a65254fa2d42",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 605,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "a typealias of another disabling typealias",
+          "line": "source/cli/internal/treesitter/testcode.go:647"
+        },
+        {
+          "condition": "the outer alias is declared first",
+          "line": "source/cli/internal/treesitter/testcode.go:605"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Two separate unlikely things must already be in the base file; adding the inner alias in a change refers on its own.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": null,
+      "reason": "Needs a typealias of a disabling typealias, declared above the one it names, already in the base; a single alias and a chain in the usual order both resolve.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "steps": [
@@ -2492,6 +2750,35 @@
       "head_before": "d021fad3104a3064db1743cd76367526203d6d53",
       "pass": 1,
       "recorded": "2026-12-31T16:19:20Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+        "abe1546749b237969720e46a7883a3ecb3aa3356"
+      ],
+      "fingerprints": [
+        "176d97438021",
+        "335560076400",
+        "4cb2caeb91fa",
+        "8e2df51c63c1",
+        "a65254fa2d42",
+        "a96500e53c5a",
+        "b28912e379cc",
+        "d76b18fc6a7f"
+      ],
+      "head_after": "abe1546749b237969720e46a7883a3ecb3aa3356",
+      "head_before": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
+      "other_commits": [
+        {
+          "commit": "abe1546749b237969720e46a7883a3ecb3aa3356",
+          "reason": "Takes back the line-matcher widening d3f519f made for 335560076400 and 176d97438021, which land on a redesigned chain and are asked."
+        }
+      ],
+      "pass": 2,
+      "recorded": "2026-12-31T16:36:24Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
