@@ -102,3 +102,46 @@ func TestKotlinTestSourceSetsAreTestPaths(t *testing.T) {
 		}
 	}
 }
+
+// A submodule named like a Kotlin file is not one. A blob git cannot read is an
+// error, never an empty or a readable file.
+func TestReadingKotlinBlobs(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(ctx, dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "A.kt"), []byte("fun f() = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "A.kt")
+	git("commit", "-qm", "c")
+	base := git("rev-parse", "HEAD")
+	git("update-index", "--add", "--cacheinfo", "160000,"+base+",Sub.kt")
+	git("commit", "-qm", "c")
+
+	ch, err := Changes(ctx, dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Unreadable) != 0 {
+		t.Errorf("Unreadable = %v, want none", ch.Unreadable)
+	}
+
+	id := git("rev-parse", "HEAD:A.kt")
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", id[:2], id[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFiles(ctx, dir, "HEAD", []string{"A.kt"}); err == nil {
+		t.Error("readFiles over a missing blob succeeded, want an error")
+	}
+}

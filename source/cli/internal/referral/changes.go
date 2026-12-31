@@ -115,54 +115,150 @@ func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Pat
 		gone[r.From] = true
 		from[r.To] = r.From
 	}
-	var out []string
+	var kotlin []string
 	for _, p := range touched.All {
-		if gone[p] {
+		if !gone[p] && isKotlin(p) {
+			kotlin = append(kotlin, p)
+		}
+	}
+	head, err := readFiles(ctx, dir, "HEAD", kotlin)
+	if err != nil {
+		return nil, err
+	}
+	var unread, before []string
+	was := map[string]string{}
+	for _, p := range kotlin {
+		f, held := head[p]
+		// A submodule is not a Kotlin file, whatever it is named.
+		if held && !f.blob {
 			continue
 		}
-		before, renamed := from[p]
+		// A path HEAD does not hold is not readable there.
+		if held {
+			if readable, err := parsesKotlin(ctx, p, f.content); err != nil {
+				return nil, err
+			} else if readable {
+				continue
+			}
+		}
+		unread = append(unread, p)
+		old, renamed := from[p]
 		if !renamed {
-			before = p
+			old = p
 		}
-		// The base is read only for a file that is unreadable at HEAD.
-		if kotlin, readable, err := readableKotlin(ctx, dir, "HEAD", p); err != nil {
-			return nil, err
-		} else if !kotlin || readable {
+		if isKotlin(old) {
+			was[p] = old
+			before = append(before, old)
+		}
+	}
+	// The base is read only for the files that are unreadable at HEAD.
+	atBase, err := readFiles(ctx, dir, base, before)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range unread {
+		f := atBase[was[p]]
+		if !f.blob {
 			continue
 		}
-		_, readable, err := readableKotlin(ctx, dir, base, before)
-		if err != nil {
+		if readable, err := parsesKotlin(ctx, was[p], f.content); err != nil {
 			return nil, err
-		}
-		if readable {
+		} else if readable {
 			out = append(out, p)
 		}
 	}
 	return out, nil
 }
 
-// readableKotlin reports whether p names a Kotlin file, and whether the grammar
-// can read it at rev. A path rev does not hold is not readable there.
-func readableKotlin(ctx context.Context, dir, rev, p string) (kotlin, readable bool, err error) {
-	g, ok := treesitter.GrammarFor(runner.Kotlin, p)
-	if !ok {
-		return false, false, nil
+func isKotlin(p string) bool {
+	_, ok := treesitter.GrammarFor(runner.Kotlin, p)
+	return ok
+}
+
+// parsesKotlin reports whether the grammar can read src. The only error is
+// ctx's: a parse takes no context, so it is asked between files.
+func parsesKotlin(ctx context.Context, p string, src []byte) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
-	// ls-tree answers an absent path with nothing and a clean exit, so every
-	// failure of either command is a real one.
-	listed := executil.RunQuiet(ctx, dir, "git", "ls-tree", "--full-tree", "--name-only", rev, "--", p)
+	_, _, unread := treesitter.Kotlin.Parse(p, src)
+	return unread == nil, nil
+}
+
+// heldFile is what a revision holds at a path. blob is false for an entry with
+// no contents of its own, which is a submodule, and content is then nil.
+type heldFile struct {
+	blob    bool
+	content []byte
+}
+
+// readFiles is what rev holds at each of paths, which are repository-root-
+// relative. A path rev does not hold has no entry in the answer.
+//
+// It runs one git process to list the tree and one to read the blobs, however
+// many paths there are: a process per file makes a repository-wide reformat
+// cost thousands of them.
+func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string]heldFile, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	listed := executil.RunQuiet(ctx, dir, "git", "ls-tree", "-r", "-z", "--full-tree", rev)
 	if !listed.Ok() {
-		return true, false, fmt.Errorf("git ls-tree %s %s: %w", rev, p, listed.Err)
+		return nil, fmt.Errorf("git ls-tree %s: %w", rev, listed.Err)
 	}
-	if listed.Output == "" {
-		return true, false, nil
+	type entry struct{ kind, id string }
+	tree := map[string]entry{}
+	for _, record := range strings.Split(strings.TrimSuffix(listed.Output, "\x00"), "\x00") {
+		if record == "" {
+			continue
+		}
+		// "<mode> <type> <id>\t<path>"
+		meta, p, ok := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 {
+			return nil, fmt.Errorf("reading git ls-tree %s: malformed record %q", rev, record)
+		}
+		tree[p] = entry{kind: fields[1], id: fields[2]}
 	}
-	blob := executil.RunQuiet(ctx, dir, "git", "cat-file", "blob", rev+":"+p)
-	if !blob.Ok() {
-		return true, false, fmt.Errorf("git cat-file blob %s:%s: %w", rev, p, blob.Err)
+	held := map[string]heldFile{}
+	var blobs []string
+	var ids strings.Builder
+	for _, p := range paths {
+		e, ok := tree[p]
+		switch {
+		case !ok:
+		case e.kind != "blob":
+			held[p] = heldFile{}
+		default:
+			blobs = append(blobs, p)
+			ids.WriteString(e.id + "\n")
+		}
 	}
-	_, _, unread := g.Parse(p, []byte(blob.Output))
-	return true, unread == nil, nil
+	if len(blobs) == 0 {
+		return held, nil
+	}
+	read := executil.RunQuietInput(ctx, dir, strings.NewReader(ids.String()), "git", "cat-file", "--batch")
+	if !read.Ok() {
+		return nil, fmt.Errorf("git cat-file --batch at %s: %w", rev, read.Err)
+	}
+	rest := read.Output
+	for _, p := range blobs {
+		// "<id> blob <size>\n<contents>\n". git answers an object it cannot
+		// read with "<id> missing" and a clean exit.
+		header, body, _ := strings.Cut(rest, "\n")
+		fields := strings.Fields(header)
+		if len(fields) != 3 || fields[1] != "blob" {
+			return nil, fmt.Errorf("git cat-file --batch %s:%s: unexpected answer %q", rev, p, header)
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || size < 0 || size >= len(body) {
+			return nil, fmt.Errorf("git cat-file --batch %s:%s: truncated answer %q", rev, p, header)
+		}
+		held[p] = heldFile{blob: true, content: []byte(body[:size])}
+		rest = body[size+1:]
+	}
+	return held, nil
 }
 
 // parseDiffLines extracts the lines a patch adds and removes, and fails
