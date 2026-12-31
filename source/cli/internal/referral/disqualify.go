@@ -241,54 +241,98 @@ var testDeclarations = []string{
 // and the alternative is matching removals against additions to decide which
 // are "really" new, which is a heuristic an agent can aim at.
 func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
-	var out []Disqualification
-	seen := map[[2]string]bool{}
-	add := func(kind, p, evidence string) {
-		key := [2]string{kind, p}
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, Disqualification{Kind: kind, Path: p, Evidence: gitdiff.Reportable(evidence)})
-	}
-
+	v := vetoes{seen: map[[2]string]bool{}}
 	for _, line := range ch.Added {
-		if tok, ok := containsAny(line.Text, suppressionTokens); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		} else if name, ok := containsCommentDirective(line.Text); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
-		} else if containsShellcheckDirective(line.Text) {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
-		}
-		if tok, ok := containsAny(line.Text, skipTokens); ok {
-			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		}
-		// Kotlin evidence writes an annotation's name without its `@`, which a pull
-		// request comment renders as a mention of a user.
-		if isKotlin(line.Path) {
-			names := kotlinNamesIn(line.Text)
-			if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
-				names = append(names, m[1])
-			}
-			for _, name := range names {
-				if ch.KotlinScopes[line.Path].Standing(name).Disables {
-					add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, name))
-				}
-			}
+		v.addedLine(line, ch.KotlinScopes[line.Path])
+	}
+	v.lostTestFiles(ch)
+	for _, line := range ch.Removed {
+		if IsTestPath(line.Path) {
+			v.removedTestLine(line, ch.KotlinScopes[line.Path])
 		}
 	}
+	// The tree reads an annotation however it is spelled: aliased, split over
+	// lines, in backticks. An annotation whose name comes to stand for another is a
+	// delta too. The line checks above run over every file, and are all that
+	// covers one it cannot read.
+	for _, a := range ch.Annotations {
+		v.annotation(a, ch.Annotations)
+	}
+	// A gate that parses a file scores nothing in one it cannot read, so a line
+	// that breaks the parse takes every function in the file out of the gates.
+	for _, p := range ch.Unreadable {
+		v.add("source became unreadable", p, p+" parses at the merge-base and not at HEAD")
+	}
+	for _, p := range ch.Paths {
+		v.path(p, extra)
+	}
+	return v.out
+}
+
+// vetoes collects disqualifications in the order they are added, keeping the
+// first of each kind for a file.
+type vetoes struct {
+	seen map[[2]string]bool
+	out  []Disqualification
+}
+
+func (v *vetoes) add(kind, p, evidence string) {
+	key := [2]string{kind, p}
+	if v.seen[key] {
+		return
+	}
+	v.seen[key] = true
+	v.out = append(v.out, Disqualification{Kind: kind, Path: p, Evidence: gitdiff.Reportable(evidence)})
+}
+
+// addedLine vetoes a line that turns a finding off or stops a test from running.
+// scope is that of the line's file, where it is Kotlin.
+func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
+	if tok, ok := containsAny(line.Text, suppressionTokens); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	} else if name, ok := containsCommentDirective(line.Text); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
+	} else if containsShellcheckDirective(line.Text) {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
+	}
+	if tok, ok := containsAny(line.Text, skipTokens); ok {
+		v.add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	}
+	if isKotlin(line.Path) {
+		v.addedKotlinLine(line, scope)
+	}
+}
+
+// addedKotlinLine vetoes a disabling annotation the line writes or aliases.
+//
+// Kotlin evidence writes an annotation's name without its `@`, which a pull
+// request comment renders as a mention of a user.
+func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
+	names := kotlinNamesIn(line.Text)
+	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
+		names = append(names, m[1])
+	}
+	for _, name := range names {
+		if scope.Standing(name).Disables {
+			v.add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, name))
+		}
+	}
+}
+
+// lostTestFiles vetoes every test file the change takes out of the suite whole.
+func (v *vetoes) lostTestFiles(ch Change) {
 	for _, p := range ch.Deleted {
 		if IsTestPath(p) {
-			add("tests removed", p, p+" deleted")
+			v.add("tests removed", p, p+" deleted")
 		}
 	}
 	// What an entry of another type replaced is gone, in every language and
 	// whatever its lines were.
 	for _, p := range ch.TypeChanged {
 		if IsTestPath(p) {
-			add("tests removed", p, p+" replaced by an entry of another type")
+			v.add("tests removed", p, p+" replaced by an entry of another type")
 		}
 	}
 	// A rename out of what a test runner collects takes the file out of the suite
@@ -297,73 +341,70 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	// patch with no hunks at all.
 	for _, r := range ch.Renamed {
 		if leavesSuite(r.From, r.To) {
-			add("tests removed", r.From, r.From+" renamed to "+r.To)
+			v.add("tests removed", r.From, r.From+" renamed to "+r.To)
 		}
 	}
-	for _, line := range ch.Removed {
-		if !IsTestPath(line.Path) {
-			continue
-		}
-		if tok, ok := containsAny(line.Text, testDeclarations); ok {
-			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
-		}
-		if isKotlin(line.Path) {
-			for _, name := range kotlinNamesIn(line.Text) {
-				// A test annotation's bare name is enough, whatever the file makes of
-				// it. An alias is a test's only in the file's scope.
-				if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
-					ch.KotlinScopes[line.Path].Standing(name).Test != treesitter.KotlinNoTest {
-					add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, name))
-				}
-			}
+}
+
+// removedTestLine vetoes a line removed from a test file that declared a test.
+// scope is that of the line's file, where it is Kotlin.
+func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
+	if tok, ok := containsAny(line.Text, testDeclarations); ok {
+		v.add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
+	}
+	if !isKotlin(line.Path) {
+		return
+	}
+	for _, name := range kotlinNamesIn(line.Text) {
+		// A test annotation's bare name is enough, whatever the file makes of
+		// it. An alias is a test's only in the file's scope.
+		if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
+			scope.Standing(name).Test != treesitter.KotlinNoTest {
+			v.add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, name))
 		}
 	}
-	// The tree reads an annotation however it is spelled: aliased, split over
-	// lines, in backticks. An annotation whose name comes to stand for another is a
-	// delta too. The line checks above run over every file, and are all that
-	// covers one it cannot read.
-	for _, a := range ch.Annotations {
-		on := carrier(a.Declaration)
-		switch {
-		case a.Delta > 0 && a.Disables:
-			add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, a.Name, on))
-		case a.Delta > 0 && a.Hides:
-			add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
-		case a.Delta < 0 && a.Test != treesitter.KotlinNoTest && IsTestPath(a.Path):
-			switch now, kept := standsFor(ch.Annotations, a); {
-			case !kept:
-				add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, a.Name, on))
-			case now <= a.Test:
-				add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, a.Name, on))
-			}
+}
+
+// annotation vetoes an annotation that came to disable or hide a test, or that
+// declared one and is lost. changed is every delta of the change, a among them.
+func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
+	on := carrier(a.Declaration)
+	switch {
+	case a.gained() && a.Disables:
+		v.add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, a.Name, on))
+	case a.gained() && a.Hides:
+		v.add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
+	case !a.gained() && a.Test != treesitter.KotlinNoTest && IsTestPath(a.Path):
+		switch now, kept := standsFor(changed, a); {
+		case !kept:
+			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, a.Name, on))
+		case now <= a.Test:
+			v.add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, a.Name, on))
 		}
 	}
-	// A gate that parses a file scores nothing in one it cannot read, so a line
-	// that breaks the parse takes every function in the file out of the gates.
-	for _, p := range ch.Unreadable {
-		add("source became unreadable", p, p+" parses at the merge-base and not at HEAD")
+}
+
+// path vetoes a file whose very edit can switch a gate off, or that the
+// repository declares disqualifying.
+func (v *vetoes) path(p string, extra Disqualifiers) {
+	switch {
+	case InConfigDir(p):
+		v.add("lydite config edited", p, p)
+	case path.Base(p) == gitAttributes:
+		v.add("diff rendering edited", p, p)
+	case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
+		v.add("secret-scan config edited", p, p)
+	case slices.Contains(golangciConfigs, path.Base(p)):
+		v.add("lint config edited", p, p)
+	case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
+		v.add(disqualificationWorkflowEdited, p, p)
 	}
-	for _, p := range ch.Paths {
-		switch {
-		case InConfigDir(p):
-			add("lydite config edited", p, p)
-		case path.Base(p) == gitAttributes:
-			add("diff rendering edited", p, p)
-		case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
-			add("secret-scan config edited", p, p)
-		case slices.Contains(golangciConfigs, path.Base(p)):
-			add("lint config edited", p, p)
-		case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
-			add(disqualificationWorkflowEdited, p, p)
-		}
-		for _, pattern := range extra.Paths {
-			if pathmatch.Match(pattern, p) {
-				add("declared disqualifying path", p, fmt.Sprintf("%s matches %s", p, pattern))
-				break
-			}
+	for _, pattern := range extra.Paths {
+		if pathmatch.Match(pattern, p) {
+			v.add("declared disqualifying path", p, fmt.Sprintf("%s matches %s", p, pattern))
+			break
 		}
 	}
-	return out
 }
 
 // containsAny finds the first token present in text as a whole word.
@@ -389,12 +430,18 @@ func containsAny(text string, tokens []string) (string, bool) {
 	return "", false
 }
 
+// gained reports whether HEAD carries the annotation more times than the base. A
+// delta is never zero, so one that is not gained is lost.
+func (a AnnotationDelta) gained() bool {
+	return a.Delta >= 1
+}
+
 // standsFor is how surely the annotation lost declares a test at HEAD, and whether
 // it is still written there under the same name on the same declaration. One that
 // becomes surer took no test away.
 func standsFor(changed []AnnotationDelta, lost AnnotationDelta) (now treesitter.KotlinTest, kept bool) {
 	for _, a := range changed {
-		if a.Delta > 0 && a.Path == lost.Path && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
+		if a.gained() && a.Path == lost.Path && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
 			now, kept = max(now, a.Test), true
 		}
 	}

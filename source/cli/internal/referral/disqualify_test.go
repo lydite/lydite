@@ -217,6 +217,18 @@ func TestTheEvidenceQuotesOnlyTheNameOfADeclaration(t *testing.T) {
 	}
 }
 
+// An annotation with no declaration of its own is on the file.
+func TestTheEvidenceSaysAFileAnnotationIsOnTheFile(t *testing.T) {
+	found, _, err := treesitter.KotlinAnnotations("A.kt", []byte("@file:Ignore\n\nimport org.junit.Ignore\n\nclass A\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Disqualifications(Change{Annotations: annotationDeltas("A.kt", nil, found)}, Disqualifiers{})
+	if len(d) != 1 || d[0].Evidence != "A.kt introduces the annotation Ignore on the file" {
+		t.Errorf("got %+v, want it on the file", d)
+	}
+}
+
 // kotlinRepo is an empty git repository in a temporary directory, with the ways
 // a test runs git in it, writes a file and commits everything.
 func kotlinRepo(t *testing.T) (dir string, git func(...string) string, write func(name, src string), commit func()) {

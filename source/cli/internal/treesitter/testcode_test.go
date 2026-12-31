@@ -360,6 +360,30 @@ class A {
 	}
 }
 
+// Only an annotation class can take a test annotation's name from it. A class with
+// any other modifier annotates nothing.
+func TestOnlyAKotlinAnnotationClassHidesATestAnnotation(t *testing.T) {
+	for declaration, want := range map[string]bool{
+		"annotation class Test":         true,
+		"private annotation class Test": true,
+		"private class Test":            false,
+		"data class Test(val x: Int)":   false,
+		"class Test":                    false,
+	} {
+		got, _, err := KotlinAnnotations("A.kt", []byte(declaration+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hides := false
+		for a := range got {
+			hides = hides || a.Hides
+		}
+		if hides != want {
+			t.Errorf("%q hides = %v, want %v", declaration, hides, want)
+		}
+	}
+}
+
 // What an annotation is on starts right after it, with or without a space.
 func TestAKotlinAnnotationTouchingWhatItIsOnKeepsIt(t *testing.T) {
 	src := "import org.junit.Ignore\n\nfun f() {\n    @[Ignore]g()\n}\n"
@@ -471,6 +495,7 @@ func TestAKotlinImportTheParserLostIsNotAnAbsentOne(t *testing.T) {
 		{"import org.junit.1x\nimport a.B", "Disabled", true},
 		{"@file:Foo(\nimport org.junit.Ignore as Skip", "BeforeEach", false},
 		{"import org.junit.1x\nimport androidx.room.Ignore", "Ignore", false},
+		{"@@file\n/* c */import org.junit.Ignore", "Ignore", true},
 		{"@@file\n// import org.junit.Ignore\n/* import org.junit.Ignore */", "Ignore", false},
 	} {
 		src := []byte(c.header + "\n\nclass A\n")
