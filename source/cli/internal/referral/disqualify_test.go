@@ -291,6 +291,47 @@ func TestTheEvidenceSaysAFileAnnotationIsOnTheFile(t *testing.T) {
 	}
 }
 
+// An alias in backticks can spell a mention or a link, and the evidence is
+// rendered as markdown.
+func TestTheEvidenceKeepsMarkdownOutOfAnAnnotationName(t *testing.T) {
+	for alias, want := range map[string]string{
+		"@octocat":           "(name withheld)",
+		"[x](http://evil)":   "(name withheld)",
+		"see [x](http://ev)": "see",
+	} {
+		imports := "import org.junit.Ignore as `" + alias + "`\nimport org.junit.Test as `" + alias + "2`\n"
+		_, scope, err := treesitter.KotlinAnnotations("A.kt", []byte(imports))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scopes := map[string]treesitter.KotlinScope{"src/test/kotlin/A.kt": scope}
+		line := func(name string) []DiffLine {
+			return []DiffLine{{Path: "src/test/kotlin/A.kt", Text: "@`" + name + "`"}}
+		}
+		// A delta carries the name as written where the file does not settle it.
+		delta := func(by int, standing treesitter.KotlinStanding) Change {
+			standing.Name = alias
+			return Change{Annotations: []AnnotationDelta{{
+				Path: "src/test/kotlin/A.kt", Delta: by,
+				KotlinAnnotation: treesitter.KotlinAnnotation{Declaration: "fun f", KotlinStanding: standing},
+			}}}
+		}
+		sure := treesitter.KotlinStanding{Test: treesitter.KotlinSureTest}
+		for evidence, ch := range map[string]Change{
+			"introduces the annotation " + want:               {Added: line(alias), KotlinScopes: scopes},
+			"drops the annotation " + want:                    {Removed: line(alias + "2"), KotlinScopes: scopes},
+			"introduces the annotation " + want + " on fun f": delta(1, treesitter.KotlinStanding{Disables: true}),
+			"drops the annotation " + want + " on fun f":      delta(-1, sure),
+		} {
+			evidence = "src/test/kotlin/A.kt " + evidence
+			d := Disqualifications(ch, Disqualifiers{})
+			if len(d) != 1 || d[0].Evidence != evidence {
+				t.Errorf("%q: got %+v, want %q", alias, d, evidence)
+			}
+		}
+	}
+}
+
 // kotlinRepo is an empty git repository in a temporary directory, with the ways
 // a test runs git in it, writes a file and commits everything.
 func kotlinRepo(t *testing.T) (dir string, git func(...string) string, write func(name, src string), commit func()) {

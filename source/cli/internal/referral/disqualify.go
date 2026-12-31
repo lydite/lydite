@@ -320,7 +320,7 @@ func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
 // addedKotlinLine vetoes a disabling annotation the line writes or aliases.
 //
 // Kotlin evidence writes an annotation's name without its `@`, which a pull
-// request comment renders as a mention of a user.
+// request comment renders as a mention of a user, and through annotationName.
 func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
 	names := kotlinNamesIn(line.Text)
 	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
@@ -328,7 +328,7 @@ func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
 	}
 	for _, name := range names {
 		if scope.Standing(name).Disables {
-			v.add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, name))
+			v.add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, annotationName(name)))
 		}
 	}
 }
@@ -372,7 +372,7 @@ func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
 		// it. An alias is a test's only in the file's scope.
 		if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
 			scope.Standing(name).Test != treesitter.KotlinNoTest {
-			v.add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, name))
+			v.add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, annotationName(name)))
 		}
 	}
 }
@@ -383,18 +383,18 @@ func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
 // A lost annotation is a test's only on a test path. An alias is used in files the
 // change need not touch, so where it is declared says nothing of what it declares.
 func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
-	on := carrier(a.Declaration)
+	name, on := annotationName(a.Name), carrier(a.Declaration)
 	switch {
 	case a.gained() && a.Disables:
-		v.add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, a.Name, on))
+		v.add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, name, on))
 	case a.gained() && a.Hides:
 		v.add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
 	case !a.gained() && a.Test != treesitter.KotlinNoTest && (a.Aliases || IsTestPath(a.Path)):
 		switch now, kept := standsFor(changed, a); {
 		case !kept:
-			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, a.Name, on))
+			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, name, on))
 		case now <= a.Test:
-			v.add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, a.Name, on))
+			v.add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, name, on))
 		}
 	}
 }
@@ -512,12 +512,25 @@ func carrier(declaration string) string {
 	if declaration == "" {
 		return "the file"
 	}
-	if i := strings.IndexFunc(declaration, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_ .`", r)
+	return cmp.Or(leadingWords(declaration, "_ .`"), "an expression")
+}
+
+// annotationName is an annotation's name for a report. A name in backticks can
+// hold any text, so what a pull request comment reads as a mention, a link or
+// HTML is cut from it, the backtick included.
+func annotationName(name string) string {
+	return cmp.Or(leadingWords(name, "_ ."), "(name withheld)")
+}
+
+// leadingWords is text up to its first rune that is not a letter, a digit or one
+// of punctuation, without the spaces around it.
+func leadingWords(text, punctuation string) string {
+	if i := strings.IndexFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(punctuation, r)
 	}); i >= 0 {
-		declaration = declaration[:i]
+		text = text[:i]
 	}
-	return cmp.Or(strings.TrimSpace(declaration), "an expression")
+	return strings.TrimSpace(text)
 }
 
 // containsSubstring finds the first token present in text anywhere, with no
