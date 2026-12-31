@@ -6,8 +6,8 @@ import (
 	"unicode"
 )
 
-// breaker separates the halves of a mention, an issue reference or a bare URL.
-// A platform links those from the rendered text, after every escape in it is
+// breaker separates the halves of a mention, an issue reference, a bare URL or an
+// emoji shortcode. A platform reads those from the rendered text, after every escape in it is
 // decoded, so only a character between the halves stops it. The character has
 // no width, so the text reads the same.
 const breaker = "&#8203;"
@@ -28,6 +28,23 @@ var commentEscapes = map[rune]string{
 // bareLink matches the start of a URL or an issue reference that a platform
 // links with no markup around it, split where the breaker goes.
 var bareLink = regexp.MustCompile(`(?i)(:)(//)|(www)(\.)|(\bgh)(-[0-9])`)
+
+// shortcodeName is every character the name in an emoji shortcode is made of.
+const shortcodeName = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+-"
+
+// opensShortcode says whether what follows a colon is a name and the colon that
+// closes it, which a platform renders as an emoji.
+func opensShortcode(after []rune) bool {
+	for i, r := range after {
+		if r == ':' {
+			return i > 0
+		}
+		if !strings.ContainsRune(shortcodeName, r) {
+			return false
+		}
+	}
+	return false
+}
 
 // CommentText is text as a comment may show it: one line, with nothing in it
 // that a platform renders or links. It is safe in Markdown, in a table cell and
@@ -56,6 +73,10 @@ func escapeComment(text string) string {
 		// hold one.
 		case r == '_' && (!word(i-1) || !word(i+1)):
 			b.WriteString("&#95;")
+		// The closing colon is written on its own turn, because it can open the
+		// next shortcode.
+		case r == ':' && opensShortcode(runes[i+1:]):
+			b.WriteString(":" + breaker)
 		default:
 			b.WriteRune(r)
 		}
@@ -83,12 +104,12 @@ func CommentInline(text string) string {
 			continue
 		}
 		run := len(text[i:]) - len(strings.TrimLeft(text[i:], "`"))
-		width := strings.IndexByte(text[i+run:], '`')
-		end := i + run + width + 1
-		if run != 1 || width < 0 || strings.HasPrefix(text[end:], "`") || strings.Contains(text[i:end], "|") {
+		inside, after, closed := strings.Cut(text[i+run:], "`")
+		if run != 1 || !closed || strings.HasPrefix(after, "`") || strings.Contains(inside, "|") {
 			i += run
 			continue
 		}
+		end := len(text) - len(after)
 		b.WriteString(escapeComment(text[plain:i]))
 		b.WriteString(text[i:end])
 		i, plain = end, end

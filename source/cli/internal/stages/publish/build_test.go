@@ -166,6 +166,182 @@ func TestClaimsWithLongPathsFitTheComment(t *testing.T) {
 	}
 }
 
+// Claims that fit the line bound can still pass the byte bound, and the count of
+// what is left out covers both.
+func TestEveryClaimIsShownOrCounted(t *testing.T) {
+	for name, tc := range map[string]struct{ claims, bytes, shown int }{
+		"over the byte bound":    {claims: 45, bytes: 150, shown: 26},
+		"over the line bound":    {claims: 45, bytes: 20, shown: tailLines},
+		"exactly the byte bound": {claims: 40, bytes: 99, shown: 40},
+		"one byte more a claim":  {claims: 40, bytes: 100, shown: 39},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var found []contract.Finding
+			for range tc.claims {
+				found = append(found, contract.Finding{
+					Path: "a.go", Message: strings.Repeat("x", tc.bytes-len("a.go ")), Anchor: contract.AnchorNowhere,
+				})
+			}
+			lines := detailFor("", ui.Row{Status: contract.StatusFail}, found, noLog, tailLines)
+			shown, counted := 0, 0
+			for _, line := range lines {
+				if strings.HasPrefix(line, "a.go ") {
+					shown++
+				} else if _, err := fmt.Sscanf(line, "%d more finding(s)", &counted); err != nil {
+					t.Errorf("unexpected line %q", line)
+				}
+			}
+			if shown != tc.shown || shown+counted != tc.claims {
+				t.Errorf("%d shown and %d counted of %d, want %d shown", shown, counted, tc.claims, tc.shown)
+			}
+		})
+	}
+}
+
+func TestALongPathLeavesTheRestOfItsClaim(t *testing.T) {
+	got := claimLine(contract.Finding{
+		Path: strings.Repeat("d", claimRunes+1), Line: 7, Rule: strings.Repeat("r", claimRunes+1), Message: "a claim",
+	})
+	want := strings.Repeat("d", claimRunes) + "…:7 " + strings.Repeat("r", claimRunes) + "… a claim"
+	if got != want {
+		t.Errorf("claimLine = %q, want %q", got, want)
+	}
+}
+
+// leftOut is the count a section gives of its results that are not in it whole,
+// which it gives at most once.
+func leftOut(t *testing.T, s ui.CommentSection) int {
+	t.Helper()
+	if len(s.Items) == 0 {
+		return 0
+	}
+	n := 0
+	if _, err := fmt.Sscanf(s.Items[0], "%d further result(s)", &n); err != nil || len(s.Items) != 1 {
+		t.Fatalf("%s has items %q, want one count", s.Title, s.Items)
+	}
+	return n
+}
+
+// Each document is within its own bounds, and together they are not.
+func TestSeveralLongDocumentsFitTheCommentAndKeepEveryRow(t *testing.T) {
+	var dirs []ReportDir
+	for _, command := range []string{"review", "scan", "test", "mutation", "extra"} {
+		rows := failingRows(detailCap + 1)
+		for i := range rows {
+			rows[i].Detail = slices.Repeat([]string{strings.Repeat("x", 99)}, 39)
+		}
+		dirs = append(dirs, reportDirWith(command, rows...))
+	}
+	comment := buildComment(t, dirs...)
+	body := comment.Render()
+	if len(body) > commentBytes || len(body) < commentBytes-quotedBytes {
+		t.Errorf("the comment is %d bytes, want it under %d by less than one quote", len(body), commentBytes)
+	}
+	if len(comment.Sections) != len(dirs) {
+		t.Fatalf("%d sections, want %d", len(comment.Sections), len(dirs))
+	}
+	var quotes []int
+	for _, s := range comment.Sections {
+		if s.Status != contract.StatusFail || s.Summary != "6 failed" || len(s.Rows) != detailCap+1 {
+			t.Errorf("%s is %s, %q with %d rows, want it whole", s.Title, s.Status, s.Summary, len(s.Rows))
+		}
+		if got := leftOut(t, s); got != len(s.Rows)-len(s.Details) {
+			t.Errorf("%s counts %d left out and quotes %d of %d", s.Title, got, len(s.Details), len(s.Rows))
+		}
+		quotes = append(quotes, len(s.Details))
+	}
+	// Equal sections give up their output in turn, the last one first.
+	if want := []int{4, 3, 3, 3, 3}; !slices.Equal(quotes, want) {
+		t.Errorf("sections quote %v rows, want %v", quotes, want)
+	}
+}
+
+// The section quoting the most bytes gives up output, however few blocks it is in.
+func TestOutputIsDroppedFromTheSectionQuotingMost(t *testing.T) {
+	sections := []ui.CommentSection{
+		{Details: []ui.CommentDetail{{Title: "a", Lines: []string{"short"}}, {Title: "b", Lines: []string{"short"}}}},
+		{Details: []ui.CommentDetail{{Title: "c", Lines: []string{strings.Repeat("x", 100)}}}},
+		{},
+	}
+	for _, want := range [][]int{{2, 0, 0}, {1, 0, 0}, {0, 0, 0}} {
+		if !dropQuote(sections) {
+			t.Fatal("nothing was dropped while a section quotes output")
+		}
+		if got := []int{len(sections[0].Details), len(sections[1].Details), len(sections[2].Details)}; !slices.Equal(got, want) {
+			t.Fatalf("sections quote %v blocks, want %v", got, want)
+		}
+	}
+	if dropQuote(sections) {
+		t.Error("a block was dropped from sections that quote none")
+	}
+}
+
+func TestThousandsOfRowsFitTheComment(t *testing.T) {
+	for name, tc := range map[string]struct{ failing, passing int }{
+		"mostly passing": {failing: 20, passing: 4000},
+		"mostly failing": {failing: 4000, passing: 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var rows []ui.Row
+			for i := range tc.passing {
+				rows = append(rows, ui.Row{Status: contract.StatusPass, Label: fmt.Sprintf("scan(p%d)", i), Value: "passed"})
+			}
+			rows = append(rows, failingRows(tc.failing)...)
+			referred := ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "referred"}
+			comment := buildComment(t, reportDirWith("review", referred), reportDirWith("scan", rows...))
+			if size := len(comment.Render()); size > commentBytes || size < commentBytes-100 {
+				t.Errorf("the comment is %d bytes, want it just under %d", size, commentBytes)
+			}
+			if len(comment.Sections) != 2 || len(comment.Sections[0].Rows) != 1 {
+				t.Fatalf("the referral is not whole: %#v", comment.Sections[0])
+			}
+			s := comment.Sections[1]
+			if want := fmt.Sprintf("%d failed, %d passed", tc.failing, tc.passing); s.Status != contract.StatusFail || s.Summary != want {
+				t.Errorf("the section is %s, %q, want failed, %q", s.Status, s.Summary, want)
+			}
+			var passing, failing int
+			for _, row := range s.Rows {
+				label := fmt.Sprintf("scan(p%d)", passing)
+				if row.Status == contract.StatusFail {
+					label = fmt.Sprintf("test(c%d)", failing)
+					failing++
+				} else {
+					passing++
+				}
+				if row.Check != label {
+					t.Fatalf("row is %q, want %q: rows go from the end", row.Check, label)
+				}
+			}
+			if failing != tc.failing && passing != 0 {
+				t.Errorf("%d failing rows were dropped while %d passing ones stayed", tc.failing-failing, passing)
+			}
+			if got, want := leftOut(t, s), tc.failing+tc.passing-passing; got != want {
+				t.Errorf("the section counts %d results left out, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestACommentOfExactlyTheLimitIsLeftWhole(t *testing.T) {
+	build := func(version int) ui.Comment {
+		out, err := BuildComment(context.Background(), BuildIn{
+			Gathered: []ReportDir{reportDirWith("test", failingRows(1)...)},
+			Version:  strings.Repeat("v", version), ReadLog: noLog, TailLines: tailLines,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Comment
+	}
+	exact := commentBytes - len(build(0).Render())
+	if got := build(exact); len(got.Render()) != commentBytes || len(got.Sections[0].Details) != 1 {
+		t.Errorf("a comment of the limit became %d bytes", len(got.Render()))
+	}
+	if got := build(exact + 1); len(got.Sections[0].Details) != 0 || leftOut(t, got.Sections[0]) != 1 {
+		t.Errorf("a comment one byte over the limit still quotes output: %#v", got.Sections[0])
+	}
+}
+
 func TestBoundQuoteAtExactlyTheBudget(t *testing.T) {
 	var lines []string
 	for range quotedBytes / 100 {

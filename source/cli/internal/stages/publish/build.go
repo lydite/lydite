@@ -145,7 +145,7 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 	}
 	comment.Verdict = verdictOf(comment.Sections)
 	comment.Headline = headline(comment.Sections, comment.Verdict)
-	return BuildOut{Comment: comment}, nil
+	return BuildOut{Comment: fitComment(comment)}, nil
 }
 
 // absentConcern is the section a concern gets when the run expected it and no
@@ -213,14 +213,12 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 	// reads as a misconfiguration rather than as the answer it is. The
 	// terminal says this too; the comment is where the person whose change
 	// it is actually reads it.
-	var quoted int
 	for _, row := range s.doc.Rows {
-		if row.Status != contract.StatusFail && row.Status != contract.StatusRefer {
+		if !wantsAttention(row.Status) {
 			continue
 		}
-		quoted++
-		if quoted > detailCap {
-			continue
+		if len(out.Details) == detailCap {
+			break
 		}
 		out.Details = append(out.Details, ui.CommentDetail{
 			Title: fitCell(row.Label, gitdiff.CommentInline),
@@ -228,9 +226,106 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 			Log:   fitCell(row.Log, gitdiff.CommentText),
 		})
 	}
-	if rest := quoted - detailCap; rest > 0 {
-		out.Items = append(out.Items,
-			fmt.Sprintf("%d further result(s) are in the run's artifact rather than here", rest))
+	return out
+}
+
+// wantsAttention says whether a row is one the reader has to act on.
+func wantsAttention(status contract.Status) bool {
+	return status == contract.StatusFail || status == contract.StatusRefer
+}
+
+// commentBytes is the size over which GitHub refuses a comment.
+const commentBytes = 65536
+
+// fitComment leaves results out of a comment until it renders within
+// commentBytes, and counts them in the section they belong to.
+//
+// Quoted output goes first, because the row it is about stays in the table, and
+// table rows go only once no output is left. A section, its status and its
+// summary counts always stay: a section that vanishes reads as a concern that
+// passed. So a comment whose sections alone are over the limit stays over it.
+func fitComment(comment ui.Comment) ui.Comment {
+	sections := comment.Sections
+	without := func(rows int) ui.Comment {
+		comment.Sections = leaveOut(sections, rows)
+		return comment
+	}
+	fits := func(rows int) bool { return len(without(rows).Render()) <= commentBytes }
+	for !fits(0) {
+		if !dropQuote(sections) {
+			total := 0
+			for _, s := range sections {
+				total += len(s.Rows)
+			}
+			// Searched rather than counted up, because each try renders the
+			// whole comment and a run can hold thousands of rows.
+			return without(sort.Search(total, fits))
+		}
+	}
+	return without(0)
+}
+
+// dropQuote removes the last block of output from the section quoting the most
+// bytes, the later of two that quote the same. It answers false when no section
+// quotes anything.
+func dropQuote(sections []ui.CommentSection) bool {
+	var from *ui.CommentSection
+	most := 0
+	for i := range sections {
+		size := 0
+		for _, d := range sections[i].Details {
+			size += len(d.Title) + len(strings.Join(d.Lines, "\n")) + len(d.Log)
+		}
+		if len(sections[i].Details) > 0 && size >= most {
+			from, most = &sections[i], size
+		}
+	}
+	if from == nil {
+		return false
+	}
+	from.Details = from.Details[:len(from.Details)-1]
+	return true
+}
+
+// leaveOut is sections without the given number of table rows, each section
+// saying how many of its results are not in it whole.
+//
+// Rows go from the end of the comment, and one the reader has to act on goes
+// only after every other. A result counts once: a row that wants attention is
+// counted when its output is not quoted, so dropping it as well adds nothing.
+func leaveOut(sections []ui.CommentSection, rows int) []ui.CommentSection {
+	out := slices.Clone(sections)
+	left := make([]int, len(out))
+	for i, s := range out {
+		for _, row := range s.Rows {
+			if wantsAttention(row.Status) {
+				left[i]++
+			}
+		}
+		left[i] -= len(s.Details)
+	}
+	for _, attention := range []bool{false, true} {
+		for i := range slices.Backward(out) {
+			var kept []ui.CommentRow
+			for _, row := range slices.Backward(out[i].Rows) {
+				if rows == 0 || wantsAttention(row.Status) != attention {
+					kept = append(kept, row)
+					continue
+				}
+				rows--
+				if !attention {
+					left[i]++
+				}
+			}
+			slices.Reverse(kept)
+			out[i].Rows = kept
+		}
+	}
+	for i, n := range left {
+		if n > 0 {
+			out[i].Items = append(slices.Clone(out[i].Items),
+				fmt.Sprintf("%d further result(s) are in the run's artifact rather than here", n))
+		}
 	}
 	return out
 }
@@ -264,27 +359,24 @@ func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog
 		return failureLines(dir, row, readLog)
 	}
 	var lines []string
-	var located, over int
+	var located, over, size int
 	for _, f := range found {
 		if f.Anchor != contract.AnchorNowhere {
 			located++
 			continue
 		}
-		if len(lines) == tailLines {
+		// Bounded in lines and in bytes, the way a quoted log is. Every scanner
+		// emits findings, so one row over a repository with standing debt lists
+		// hundreds. A claim is left out whole, so the count below is every
+		// claim that is not shown.
+		line := claimLine(f)
+		if len(lines) == tailLines || size+len(line)+1 > quotedBytes {
 			over++
 			continue
 		}
-		lines = append(lines, claimLine(f))
+		size += len(line) + 1
+		lines = append(lines, line)
 	}
-	// A path is bounded by nothing, and neither is what a row's claims add up
-	// to.
-	if len(lines) > 0 {
-		lines = boundQuote(lines)
-	}
-	// Bounded the way a quoted log already is. Every scanner emits findings,
-	// so one row over a repository with standing debt lists hundreds; a
-	// comment over the platform's 65,536-byte limit is refused outright, and a
-	// section that vanishes reads as a concern that passed.
 	if over > 0 {
 		lines = append(lines, fmt.Sprintf("%d more finding(s) in this row. The run's log holds all of them.", over))
 	}
@@ -307,18 +399,21 @@ func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog
 // refuses to guess rather than pointing at code the author cannot act on — and
 // `go.mod:0` would put back exactly the invented reference that refusal
 // avoids.
+//
+// Each part is bounded on its own, so a long path takes neither the line, the
+// rule nor the message with it.
 func claimLine(f contract.Finding) string {
-	at := f.Path
+	at := clipClaim(f.Path)
 	if f.Line > 0 {
-		at = fmt.Sprintf("%s:%d", f.Path, f.Line)
+		at = fmt.Sprintf("%s:%d", at, f.Line)
 	}
 	if f.Rule == "" {
 		return at + " " + clipClaim(f.Message)
 	}
-	return at + " " + f.Rule + " " + clipClaim(f.Message)
+	return at + " " + clipClaim(f.Rule) + " " + clipClaim(f.Message)
 }
 
-// claimRunes bounds one claim's message.
+// claimRunes bounds each part of one claim, and one line of quoted output.
 //
 // A tool's diagnostic is a scanned repository's own text and nothing bounds it
 // at that end — semgrep's messages run to paragraphs. It is the rule
@@ -326,7 +421,7 @@ func claimLine(f contract.Finding) string {
 // reason is the same: a comment a platform refuses is no surface at all.
 const claimRunes = 300
 
-// clipClaim bounds a message, stated as a clamp so a message at exactly the
+// clipClaim bounds one part of a claim, stated as a clamp so text at exactly the
 // cap and one under it take the same path.
 func clipClaim(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -344,8 +439,8 @@ func clipClaim(s string) string {
 // this whole feature exists to prevent. quotedBytes each is generous for the
 // handful of failures a change usually has and ruinous for a repository where
 // twenty components fail at once, so the rows are capped and the remainder is
-// counted. Every failing row is still in the table, and its log is still in
-// the artifact.
+// counted. A row whose output is not quoted is still in the table, unless
+// fitComment has to drop it, and its log is still in the artifact.
 const detailCap = 5
 
 // quotedBytes bounds one row's quoted output. A count of lines does not: a

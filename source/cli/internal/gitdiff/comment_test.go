@@ -5,6 +5,12 @@ import "testing"
 func TestCommentTextLeavesNothingLive(t *testing.T) {
 	for in, want := range map[string]string{
 		"source/cli/main_test.go:3":   "source/cli/main_test.go:3",
+		"a_b":                         "a_b",
+		":white_check_mark:":          ":&#8203;white_check_mark:",
+		"a.go:100:5":                  "a.go:&#8203;100:5",
+		":+1: :-1:":                   ":&#8203;+1: :&#8203;-1:",
+		":a:b:":                       ":&#8203;a:&#8203;b:",
+		"a::b :a b: :a.b: :a":         "a::b :a b: :a.b: :a",
 		"@octocat.go":                 "@&#8203;octocat.go",
 		"[x](http://e)":               "&#91;x&#93;(http:&#8203;//e)",
 		"![x](//e)":                   "!&#91;x&#93;(//e)",
@@ -31,6 +37,7 @@ func TestCommentInlineKeepsOnlyAClosedCodeSpan(t *testing.T) {
 	for in, want := range map[string]string{
 		"run `lydite <a> @b` now, @c": "run `lydite <a> @b` now, @&#8203;c",
 		"`a` `b`":                     "`a` `b`",
+		"`:tada:` :tada:":             "`:tada:` :&#8203;tada:",
 		"$`\\color{green}{x}`$":       "&#36;&#8203;`\\color{green}{x}`&#36;&#8203;",
 		"`a`_b_":                      "`a`&#95;b&#95;",
 		"a`@b":                        "a&#96;@&#8203;b",

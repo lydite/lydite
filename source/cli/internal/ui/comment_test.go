@@ -109,7 +109,7 @@ func TestCommentRendersTheVerdictAndEachSection(t *testing.T) {
 		"<b>test</b>", "1 failed, 2 passed",
 		"| Check | Result |",
 		"| test(cli) | passed |",
-		"FAIL src/app.test.ts",
+		"\n**test(web)**\n\n```\nFAIL src/app.test.ts\n",
 		".lydite-reports/web/test.log",
 		"base 4c2eaea",
 	} {
