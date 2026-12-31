@@ -295,12 +295,16 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	// rename record and a patch with no hunks at all. A Kotlin test renamed
 	// to a non-Kotlin name is not compiled, even under a test directory, and one
 	// moved out of a test source set leaves the suite even where a directory
-	// named `test` keeps its path a test path.
+	// named `test` keeps its path a test path. Python and Go collect a test by its
+	// file name, so one that loses a test name leaves the suite wherever it stays.
 	for _, r := range ch.Renamed {
 		from, fromKotlin := treesitter.GrammarFor(runner.Kotlin, r.From)
 		to, toKotlin := treesitter.GrammarFor(runner.Kotlin, r.To)
 		leftKotlinSuite := fromKotlin && (!toKotlin || from.TestFile(r.From) && !to.TestFile(r.To))
-		if IsTestPath(r.From) && (!IsTestPath(r.To) || leftKotlinSuite) {
+		ext := path.Ext(r.From)
+		lostTestName := (ext == ".py" || ext == ".go") &&
+			IsTestPath(path.Base(r.From)) && !IsTestPath(path.Base(r.To))
+		if IsTestPath(r.From) && (!IsTestPath(r.To) || leftKotlinSuite) || lostTestName {
 			add("tests removed", r.From, r.From+" renamed to "+r.To)
 		}
 	}

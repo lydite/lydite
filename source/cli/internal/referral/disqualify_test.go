@@ -117,6 +117,25 @@ func TestAKotlinTestRenamedOutOfKotlinIsATestRemoved(t *testing.T) {
 	}
 }
 
+// A test directory keeps the path a test path, while pytest and `go test`
+// collect by the file's name.
+func TestAPythonOrGoTestRenamedOutOfItsTestNameIsATestRemoved(t *testing.T) {
+	cases := []struct {
+		from, to string
+		want     bool
+	}{
+		{"tests/test_pay.py", "tests/pay.py", true},
+		{"tests/test_pay.py", "tests/test_payment.py", false},
+		{"tests/pay_test.go", "tests/pay.go", true},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Renamed: []Rename{{From: c.from, To: c.to}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s -> %s: got %+v, want removed %v", c.from, c.to, d, c.want)
+		}
+	}
+}
+
 // A package directory named `test` does not keep a file in the suite once it
 // has left every test source set.
 func TestAKotlinTestMovedOutOfItsTestSourceSetIsATestRemoved(t *testing.T) {
