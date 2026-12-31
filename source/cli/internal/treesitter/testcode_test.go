@@ -597,6 +597,15 @@ func TestAKotlinNameDeclaresATestAsSurelyAsItsImportsSay(t *testing.T) {
 	}
 }
 
+// What an unsure answer hangs on names the bare type an alias ends at when the
+// file neither imports nor aliases it, so aliasing to another one changes it.
+func TestAnUnsureKotlinAnswerNamesTheBareTypeItsAliasEndsAt(t *testing.T) {
+	_, scope, _ := KotlinAnnotations("A.kt", []byte("typealias Case = Test\n\nclass A\n"))
+	if got := scope.Standing("Case"); got.Unsure != "Test *" {
+		t.Errorf("Case = %+v, want it to hang on Test", got)
+	}
+}
+
 func TestAnUnreadableKotlinFileIsAnError(t *testing.T) {
 	src := "class ShipsTest {\n    @Test\n    fun ships( {\n}\n"
 	got, err := DeclaredTests(runner.Kotlin, "src/test/kotlin/ShipsTest.kt", []byte(src))
