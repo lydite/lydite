@@ -156,8 +156,8 @@ type DeclaredTest struct {
 // A file the grammar could not read is ErrUnparsed and never an empty answer.
 // A parse failure is not a file that declares no tests, and a gate reading it
 // as one goes green on the change that broke the parser. A language lydite
-// parses but enumerates no tests for — Python — is ErrNoGrammar for the same
-// reason, spelled out at the switch's default.
+// parses but enumerates no tests for — Python, Kotlin — is ErrNoGrammar for the
+// same reason, spelled out at the switch's default.
 func DeclaredTests(lang runner.Lang, p string, src []byte) ([]DeclaredTest, error) {
 	g, ok := GrammarFor(lang, p)
 	if !ok {

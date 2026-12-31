@@ -28,6 +28,11 @@ import (
 // its own expression type left out exactly as Rust's closure is. A decorated
 // function is a function_definition inside a decorated_definition rather than
 // a node of its own — see decorated.
+//
+// Kotlin needs only function_declaration, which holds its own annotations in a
+// `modifiers` child. A lambda literal and an anonymous `fun` are expressions,
+// left out as Rust's closure is. A function_declaration with no body — an
+// interface's or an abstract class's — is no function: see bodies.
 var functions = map[Grammar]map[string]bool{
 	Rust: {
 		"function_item": true,
@@ -43,6 +48,34 @@ var functions = map[Grammar]map[string]bool{
 	Python: {
 		"function_definition": true,
 	},
+	Kotlin: {
+		"function_declaration": true,
+	},
+}
+
+// bodies is, for a grammar that writes a declaration with and without a body as
+// one node type, the type of the child that is the body.
+var bodies = map[Grammar]string{
+	Kotlin: "function_body",
+}
+
+// isFunction reports whether n introduces a function body.
+func (g Grammar) isFunction(n *gotreesitter.Node, language *gotreesitter.Language) bool {
+	if !functions[g.tables()][n.Type(language)] {
+		return false
+	}
+	body, required := bodies[g.tables()]
+	return !required || childOfType(n, body, language) != nil
+}
+
+// childOfType is n's first direct child of one node type, or nil.
+func childOfType(n *gotreesitter.Node, kind string, language *gotreesitter.Language) *gotreesitter.Node {
+	for i := range n.ChildCount() {
+		if c := n.Child(i); c.Type(language) == kind {
+			return c
+		}
+	}
+	return nil
 }
 
 // decorations are the node types that attach to the declaration below them
@@ -51,7 +84,9 @@ var functions = map[Grammar]map[string]bool{
 // They sit between a doc comment and the thing it is about — `#[inline]` and
 // `#[derive(...)]` in Rust, `@decorator` in TypeScript and Python — and a walk
 // that stopped at one would report every declaration on an attributed function
-// as covering nothing. Comments need no entry: every grammar marks them extra,
+// as covering nothing. Kotlin needs no entry: an annotation is part of the
+// declaration it is written on, so the declaration's span starts at it.
+// Comments need no entry: every grammar marks them extra,
 // so the parser itself says they are not the next thing.
 var decorations = map[Grammar]map[string]bool{
 	Rust: {
@@ -66,11 +101,14 @@ var decorations = map[Grammar]map[string]bool{
 }
 
 // decorated are the node types the walk steps *inside* rather than treating as
-// the anchor or a decoration to skip past, for the one grammar that wraps a
+// the anchor or a decoration to skip past, for the grammars that wrap a
 // declaration in something other than the declaration itself.
 //
 // Rust and TypeScript write a decoration as a preceding sibling of the
-// declaration, so the walk past them is over siblings. Python needs two
+// declaration, so the walk past them is over siblings. Kotlin needs `statements`,
+// for the reason Python needs `block`: the first comment inside a function body,
+// a lambda or a branch is a sibling of the node holding every statement there,
+// and anchoring on it would span them all. Python needs two
 // entries, for two different reasons it wraps something around the thing a
 // comment is actually about:
 //
@@ -105,6 +143,9 @@ var decorated = map[Grammar]map[string]bool{
 	Python: {
 		"decorated_definition": true,
 		"block":                true,
+	},
+	Kotlin: {
+		"statements": true,
 	},
 }
 
@@ -236,8 +277,8 @@ func (g Grammar) scope(comments map[int]*gotreesitter.Node, line, lines int, lan
 // a nil anchor as no match either way, so a third return carrying that
 // distinction would be a bool nothing ever reads before a nil check has
 // already settled the answer. Where the grammar wraps the declaration in
-// something else — Python's decorated_definition, or the block a comment's
-// first line inside a suite is lifted onto — the walk steps into the wrapper
+// something else — Python's decorated_definition, or the block or statement
+// list that follows the first comment inside a body — the walk steps into the wrapper
 // and carries on over its children, so what comes back is the declaration
 // itself and the wrapper is never the anchor.
 func (g Grammar) pastDecorations(n *gotreesitter.Node, prevEnd uint32,
@@ -270,7 +311,7 @@ func (g Grammar) introducesFunction(n *gotreesitter.Node, language *gotreesitter
 	if n == nil || n.StartPoint().Row != row {
 		return false
 	}
-	if functions[g.tables()][n.Type(language)] {
+	if g.isFunction(n, language) {
 		return true
 	}
 	for i := range n.ChildCount() {
@@ -284,7 +325,7 @@ func (g Grammar) introducesFunction(n *gotreesitter.Node, language *gotreesitter
 // commentNodes is every comment in a file, keyed by the line it starts on.
 //
 // The parser is the authority on what a comment is, so a token inside a string
-// or inside a block comment is not one. Both grammars mark a comment extra,
+// or inside a block comment is not one. Every grammar marks a comment extra,
 // which is also what lets the walk to a declaration's anchor skip them without
 // naming a node type per language.
 func commentNodes(root *gotreesitter.Node, language *gotreesitter.Language) map[int]*gotreesitter.Node {

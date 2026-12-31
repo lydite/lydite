@@ -151,15 +151,15 @@ jobs:
           else
             git tag "$TAG"
           fi
-          go -C source/cli run -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python ./cmd/lydite release check --dir ../.. --tag "$TAG"
+          go -C source/cli run -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python,grammar_subset_kotlin ./cmd/lydite release check --dir ../.. --tag "$TAG"
 
       # One raw binary per platform, named lydite_<version>_<os>_<arch> with the version
       # unprefixed: the names `lydite update` and scripts/install.sh look a release's
       # binary up by. install.sh is staged beside them, so the checksums.txt that
       # toleo-ship.yml signs lists the SHA-256 of every asset the release carries.
       #
-      # The grammar_subset tags embed only the four tree-sitter grammars lydite parses
-      # (Rust, TypeScript, TSX, Python). Each grammar_subset_<lang> tag switches one blob
+      # The grammar_subset tags embed only the five tree-sitter grammars lydite parses
+      # (Rust, TypeScript, TSX, Python, Kotlin). Each grammar_subset_<lang> tag switches one blob
       # back on, and a language named nowhere here fails at its first parse rather than at
       # build time; .lydite/components.yml runs the suite under these same tags.
       - id: stage
@@ -178,7 +178,7 @@ jobs:
           for os in linux darwin; do
             for arch in amd64 arm64; do
               GOOS="$os" GOARCH="$arch" go -C source/cli build -trimpath \
-                -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python \
+                -tags grammar_subset,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_python,grammar_subset_kotlin \
                 -ldflags "-s -w -X main.version=${version} -X main.commit=${COMMIT} -X main.date=${date}" \
                 -o "${out}/lydite_${version}_${os}_${arch}" ./cmd/lydite
             done

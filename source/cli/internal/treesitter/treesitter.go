@@ -1,5 +1,5 @@
-// Package treesitter is the parse tables lydite reads Rust, TypeScript, TSX
-// and Python with, and the questions both the coverage gates and the mutation
+// Package treesitter is the parse tables lydite reads Rust, TypeScript, TSX,
+// Python and Kotlin with, and the questions both the coverage gates and the mutation
 // engine ask of a syntax tree.
 //
 // Go is parsed with go/ast because the language ships its own parser and
@@ -16,7 +16,7 @@
 //
 // A build missing a `grammar_subset_<lang>` tag panics at that language's
 // first parse. The release tags and the module's own test invocation carry all
-// five.
+// six.
 package treesitter
 
 import (
@@ -48,6 +48,8 @@ const (
 	TSX
 	// Python reads .py.
 	Python
+	// Kotlin reads .kt. A .kts script is not Kotlin source to lydite.
+	Kotlin
 )
 
 // GrammarFor picks the tables for one file.
@@ -67,6 +69,11 @@ func GrammarFor(lang runner.Lang, file string) (Grammar, bool) {
 		return TypeScript, true
 	case runner.Python:
 		return Python, true
+	case "kotlin":
+		if !strings.EqualFold(path.Ext(file), ".kt") {
+			return 0, false
+		}
+		return Kotlin, true
 	default:
 		return 0, false
 	}
@@ -86,6 +93,8 @@ func (g Grammar) Language() *gotreesitter.Language {
 		return grammars.TsxLanguage()
 	case Python:
 		return grammars.PythonLanguage()
+	case Kotlin:
+		return grammars.KotlinLanguage()
 	default:
 		return nil
 	}
