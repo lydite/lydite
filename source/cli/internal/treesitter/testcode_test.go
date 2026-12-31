@@ -334,13 +334,13 @@ class A {
 		t.Fatal(err)
 	}
 	want := map[KotlinAnnotation]int{
-		{"", "Disabled"}:  1,
-		{"A", "Disabled"}: 3,
-		{"A.f", "Test"}:   1,
-		{"A.f", "Ignore"}: 1,
-		{"A.g h", "Test"}: 1,
-		{"A.g h", "Slow"}: 1,
-		{"A.B.f", "Test"}: 1,
+		{"", "Disabled"}:    1,
+		{"A", "Disabled"}:   3,
+		{"A.f()", "Test"}:   1,
+		{"A.f()", "Ignore"}: 1,
+		{"A.g h()", "Test"}: 1,
+		{"A.g h()", "Slow"}: 1,
+		{"A.B.f()", "Test"}: 1,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("KotlinAnnotations = %v, want %v", got, want)

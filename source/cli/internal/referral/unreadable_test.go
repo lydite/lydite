@@ -207,6 +207,14 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		return imports + "class A {\n" + annotations + "    fun f() {\n        g()\n    }\n}\n"
 	}
 	bare := file("")
+	// overloads and extensions are two functions sharing a name, the first and
+	// second carrying the given annotations.
+	overloads := func(first, second string) string {
+		return imports + "class A {\n" + first + "    fun f() {}\n" + second + "    fun f(x: Int) {}\n}\n"
+	}
+	extensions := func(first, second string) string {
+		return imports + first + "fun String.f() {}\n" + second + "fun Int.f() {}\n"
+	}
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
 	disabled, removed := "test disabled", "tests removed"
 	cases := []struct {
@@ -229,6 +237,10 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		{"disabled off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Slow\n"), []string{disabled}},
 		{"ignore off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Skip\n"), nil},
 		{"test off a test path", "src/main/kotlin/", "src/main/kotlin/", group("Test"), bare, nil},
+		{"alias moved between overloads", tests, tests,
+			overloads("    @Slow\n", ""), overloads("", "    @Slow\n"), []string{disabled}},
+		{"alias moved between extension receivers", tests, tests,
+			extensions("@Slow\n", ""), extensions("", "@Slow\n"), []string{disabled}},
 		{"enabled", tests, tests, file("    @Slow\n"), bare, nil},
 		{"test added", tests, tests, bare, group("Test"), nil},
 		{"unreadable at the base", tests, tests, file("    @Slow\n") + "class B { val x = 1 }\n", file("    @Slow\n"), nil},

@@ -91,7 +91,9 @@ These properties are load-bearing and easy to weaken by accident:
   alias, a name or group split over lines, a backticked name and spaces around the dots, and they
   only ever add a referral. Because the count is kept per declaration, moving a test annotation to
   another declaration, or renaming a test or the class around it, refers as a removed test, and
-  doing the same to a disabled one refers as a disabled test. A file
+  doing the same to a disabled one refers as a disabled test. A function is told apart by its
+  receiver type, name and parameter list, so changing an annotated function's parameters counts as
+  another declaration, as a rename does. A file
   the grammar cannot read at one of the revisions is matched by line alone. A `typealias` for one
   of these annotations is not followed, so `@Slow` after `typealias Slow = Disabled` refers nothing.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the

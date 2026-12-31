@@ -367,8 +367,10 @@ func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
 // KotlinAnnotation is an annotation and the declaration that carries it.
 type KotlinAnnotation struct {
 	// Declaration is the innermost named class, object or function around the
-	// annotation, the annotated one included, qualified by those around it. It
-	// is empty for a file annotation.
+	// annotation, the annotated one included, qualified by those around it. A
+	// function is written with its receiver type, when it has one, and its
+	// parameter list, whitespace removed, which tells overloads and same-named
+	// extensions apart. It is empty for a file annotation.
 	Declaration string
 	// Name is the last segment of the annotation's name, which for a name an
 	// `import ... as` binds is the last segment of what it imports.
@@ -421,6 +423,9 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 	kind := n.Type(w.language)
 	if named, ok := unfieldedNames[Kotlin][kind]; ok {
 		name := strings.Trim(w.text(childOfType(n, named, w.language)), "`")
+		if kind == "function_declaration" {
+			name = w.kotlinSignature(n, name)
+		}
 		scopes = append(scopes[:len(scopes):len(scopes)], name)
 	}
 	for i := range n.ChildCount() {
@@ -432,6 +437,16 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 		}
 		w.kotlinAnnotations(c, scopes, found)
 	}
+}
+
+// kotlinSignature is the function n declares under name, with its receiver type
+// and its parameter list.
+func (w *testWalk) kotlinSignature(n *gotreesitter.Node, name string) string {
+	signature := name + compact(w.text(childOfType(n, "function_value_parameters", w.language)))
+	if receiver := childOfType(n, "receiver_type", w.language); receiver != nil {
+		return compact(w.text(receiver)) + "." + signature
+	}
+	return signature
 }
 
 // typeScript enumerates the tests under n, prefixed by every enclosing
