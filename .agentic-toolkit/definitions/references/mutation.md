@@ -119,7 +119,7 @@ relational operator whose two ends are not equally observable.
 
 The reason is required, and its absence is an error rather than a silent non-honouring. What counts
 as a comment is each language's own parser to say, never a scan of the bytes: one scan would have
-to lex four languages correctly to be right once. `internal/annotation` holds the token and the
+to lex five languages correctly to be right once. `internal/annotation` holds the token and the
 rule, and is a **leaf** — `internal/referral` decides what merges unread and must not link a
 language parser to obtain one string.
 
