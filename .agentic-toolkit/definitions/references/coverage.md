@@ -107,8 +107,9 @@ same argument that keeps a types-only TypeScript package from being reported.
 - **No language is stored.** The component declaration already states it, and a second statement
   could only drift.
 - **The producer is what wrote the report**, not what lydite believes it invoked: the Go toolchain,
-  `cargo-llvm-cov` with the Rust toolchain whose LLVM wrote the line records, or a JavaScript
-  workspace's own runner and coverage provider read back from `node_modules` after the install. It
+  `cargo-llvm-cov` with the Rust toolchain whose LLVM wrote the line records, a JavaScript
+  workspace's own runner and coverage provider read back from `node_modules` after the install, or,
+  for `gradle-kotlin`, Kotlin, the Gradle version the wrapper names and Kover's XML format. It
   is compared verbatim, and a difference reports the component `new` rather than `regressed` — see
   [ADR 0025](../../docs/adr/0025-a-baseline-records-its-producer-and-only-record-writes-it.md).
 - **A Go producer names the package set it measured.** `runner.Producer` for `go-test` appends
@@ -313,6 +314,28 @@ directory. Python has an exclusion scan too — `internal/treesitter` holds a Py
 **A component with no measurable lines is unmeasured, never 0%.** An empty Go profile, a crate
 llvm-cov reports zero lines for, an lcov with no `LF` records — each is reported with its reason,
 so no 0/0 reaches an aggregate and no floor comparison fails a component no work could clear.
+
+## Kover reports
+
+A `gradle-kotlin` component writes one report per module, found by the component's coverage report
+patterns (see [Components](components.md#what-a-gradle-kotlin-component-gets)). The XML is
+JaCoCo-shaped: `package`, `sourcefile`, `line nr ci`. A line is covered when `ci > 0`, a line in
+several reports is covered when any of them covers it, so a merged report beside the reports it
+merges adds nothing, and lydite's exclusion comment works as it does for lcov.
+
+A report names a package and a file name, not a path. A source file is the file git tracks in the
+component with that name whose `package` declaration says that package, outside test code,
+preferring the report's own module (the nearest directory holding a build script). lydite never
+picks between two. What it cannot measure is listed, not scored:
+
+| Row | What is in it |
+|---|---|
+| `coverage-unreadable(<name>)` | Kotlin files a report covers and lydite cannot parse |
+| `coverage-unattributed(<name>)` | report entries matching no file, or more than one |
+| `coverage-unreported(<name>)` | modules holding Kotlin sources that no report mentions |
+
+A changed file in one of these gaps turns a passing `patch(<name>)` into `unmeasured`. A component
+with no report at all has unmeasured coverage.
 
 ## Patch coverage
 

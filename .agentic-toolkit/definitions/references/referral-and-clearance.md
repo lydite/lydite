@@ -79,7 +79,11 @@ These properties are load-bearing and easy to weaken by accident:
   with `[extend].path` is a named, accepted gap — that reference is not resolved, so a
   repository using it must name the extended file in its own `extra.Paths` (see ADR 0035). A
   golangci config (`.golangci.yml`, `.yaml`, `.toml` or `.json`, by base name) is vetoed the
-  same way, since it can switch linters off or exclude findings wholesale. The
+  same way, since it can switch linters off or exclude findings wholesale. So is the Gradle build
+  and wrapper, at any depth: `*.gradle`, `*.gradle.kts`, `gradle.properties`, `buildSrc/`,
+  `gradle/wrapper/`, `gradlew` and `gradlew.bat` decide what a test or coverage task runs. A version
+  catalog (`gradle/libs.versions.toml`) is not on the list, so a dependency or plugin version moved
+  there is not referred by this veto. The
   suppression list carries the whole-file and whole-crate forms
   (`#![allow(`, `#[expect(`, `@ts-nocheck`, `//nolint`, `//go:build ignore`) alongside the
   per-line ones — `gitleaks:allow` among them, clearing a secret finding outright — because the

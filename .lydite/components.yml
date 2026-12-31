@@ -101,6 +101,10 @@ components:
 # CI step rather than a suite). Each is exercised by the workflow that invokes
 # it, not by a suite.
 #
+# The Gradle fixtures are whole projects the gradle-fixtures CI job copies out
+# and runs the built binary against, as repositories of their own. Each holds its
+# own .lydite/components.yml, and nothing here builds or tests them.
+#
 # The installer that ships with every release is declared above instead, as a
 # `lang: shell` component with no suite of its own.
 excludes:
@@ -108,3 +112,5 @@ excludes:
   - "source/cli/internal/mutation/testdata/**"
   - ".github/assert-proving-ground.py"
   - ".github/assert-no-lydite-reports-collision.py"
+  - ".github/assert-gradle-fixture.py"
+  - "source/cli/testdata/gradle/**"

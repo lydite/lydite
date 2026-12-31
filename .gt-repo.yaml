@@ -21,6 +21,15 @@ dependabot:
     directory: /source/cli
   - ecosystem: github-actions
     directory: /
+  - ecosystem: gradle
+    directory: /source/cli/testdata/gradle/jvm
+    note: |
+      The JVM fixture the gradle-fixtures CI job runs the built lydite on: its
+      Gradle wrapper, Kotlin and Kover versions.
+  - ecosystem: gradle
+    directory: /source/cli/testdata/gradle/android
+    note: |
+      The Android fixture of the same job, which adds the Android Gradle plugin.
   - ecosystem: npm
     directory: /source/cli/internal/typescript/biome-pin
     note: |

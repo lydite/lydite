@@ -203,6 +203,8 @@ or supplies a raw `command:`, which opts out of the derived variants entirely.
   --frozen`), `poetry.lock` (`poetry install`), `Pipfile.lock` (`pipenv sync`), `requirements.txt`
   (`pip install -r`) — and installs nothing when there is none or more than one.
 
+- `gradle-kotlin` — the project's own `./gradlew`; see [below](#what-a-gradle-kotlin-component-gets).
+
 **What a Python component gets.** The runner reaches only part of lydite's pipeline:
 
 | concern | Python |
@@ -506,17 +508,71 @@ declaration rather than a run — by `lydite test` directly when unsharded, and 
 (`suiteRows`, `mutationRows`) when folding shards, where its absence from every shard's report is
 the plan working as declared rather than a shard that died.
 
+### What a `gradle-kotlin` component gets
+
+`runner: gradle-kotlin` implies `kotlin` and runs the project's own wrapper, `./gradlew`, in the
+component's directory, for a JVM project or an Android app. See
+[ADR 0094](../../docs/adr/0094-a-gradle-component-runs-its-own-wrapper-and-its-coverage-is-attributed-by-package.md).
+
+```yaml
+components:
+  - name: app
+    dir: android
+    runner: gradle-kotlin
+    gradle:                                   # every key is optional
+      test_tasks: [testDebugUnitTest]         # default: test
+      coverage_tasks: [koverXmlReportDebug]   # default: koverXmlReport
+      build_tasks: [compileDebugUnitTestKotlin]  # default: testClasses
+      junit_reports: ["**/build/test-results/*/TEST-*.xml"]     # the default
+      coverage_reports: ["**/build/reports/kover/report*.xml"]  # the default
+```
+
+| Variant | Runs |
+|---|---|
+| plain | the test tasks |
+| instrumented | the test tasks, then the coverage tasks; the project applies the Kover plugin |
+| build-only | the build tasks |
+
+Each invocation appends `--no-daemon`, `-Pkotlin.compiler.execution.strategy=in-process` and
+`--no-build-cache` after the declared `args:`, and `--rerun` to each test task, so no result comes
+from a cache. A wrapper whose `gradle-wrapper.properties` declares no `distributionSha256Sum`, or
+that runs a Gradle older than 7.6 (no `--rerun`), is not run. The JDK and the Android SDK are the
+machine's own, and a missing one fails the run with Gradle's message.
+
+A report pattern is relative to the component, stays inside it and names a literal `build`
+directory, because lydite deletes what the pattern matches before each run. A pattern that matches
+nothing after the run leaves that figure unmeasured.
+
+**The run is its own process group, and Gradle's daemon is not in it.** Where the daemon's JVM
+arguments differ from the client's (`org.gradle.jvmargs`), `--no-daemon` forks a single-use daemon
+that leads a session of its own, and its test workers belong to its group. Cancelling a run kills
+lydite's group, the wrapper's JVM included; the daemon and workers are still alive when lydite
+exits, and end by themselves once the daemon loses its client. The `gradle-fixtures` CI job holds
+that they do.
+
+| Gate | For a `gradle-kotlin` component |
+|---|---|
+| `lydite test` | measured: the test tasks |
+| orphan | measured: `.kt` files are source |
+| coverage, patch coverage | measured from Kover's XML (see [Coverage](coverage.md#kover-reports)) |
+| complexity (CRAP) | measured (see [CRAP](crap.md)) |
+| flaky | `unmeasured`: the gate has no second run for this runner |
+| mutation | `unmeasured`: lydite has no mutation backend for Kotlin |
+| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | `unmeasured`: there is no Kotlin scanner |
+| Semgrep, gitleaks | root-scoped, so they cover its source |
+| referral | a disabled or removed test, a file that becomes unreadable, and a change to the Gradle build or wrapper refer (see [Referral](referral-and-clearance.md)) |
+
 ### What a Kotlin component gets
 
-Kotlin is a language lydite reads and has no runner or scanner for. A component states it with
-`lang: kotlin`, beside a `command:` or alone; no `runner:` implies it. Only `.kt` files are Kotlin
-source. A `.kts` script is not.
+A component states Kotlin with `runner: gradle-kotlin`, or with `lang: kotlin` beside a `command:`
+or alone. Only `.kt` files are Kotlin source. A `.kts` script is not. What follows holds for both,
+and the table for the `lang: kotlin` form.
 
 | Gate | For a `lang: kotlin` component |
 |---|---|
 | `lydite test` | with a `command:`, measured: the command runs and its exit status is the row; alone, `unmeasured` |
 | orphan | measured: `.kt` files are source, so an unclaimed one is an orphan |
-| coverage, complexity (CRAP), flaky, mutation | `unmeasured`: there is no runner |
+| coverage, complexity (CRAP), flaky, mutation | `unmeasured`: the component declares no runner |
 | `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | `unmeasured`: there is no Kotlin scanner |
 | Semgrep, gitleaks | root-scoped, so they cover its source |
 | referral | a disabled or removed test, and a file that becomes unreadable, refer (see [Referral](referral-and-clearance.md)) |
@@ -541,8 +597,7 @@ type aliases, in [Referral and clearance](referral-and-clearance.md).
 
 **The one Kotlin unit in the function tables is a `function_declaration` with a body.** Getters,
 setters, `init` blocks, secondary constructors, lambda literals and anonymous `fun`s are not units,
-and neither is a declaration with no body. No gate scores a Kotlin function: CRAP has no Kotlin
-counting rule, and no runner produces coverage.
+and neither is a declaration with no body.
 
 ## Output: captured, not streamed
 

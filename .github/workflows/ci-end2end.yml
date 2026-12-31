@@ -219,6 +219,41 @@ jobs:
           path: proving-ground/.lydite-reports/
           if-no-files-found: ignore
 
+  # The gradle-kotlin runner, end to end: the binary built from this tree runs a
+  # JVM project and an Android app through their own wrappers, each made to pass
+  # and to fail, and no Gradle or Kotlin process may be left after a run, an
+  # interrupted one included. Both fixtures set org.gradle.jvmargs, which makes
+  # Gradle fork a daemon even under --no-daemon.
+  #
+  # The JDK and the Android SDK are the runner image's own.
+  gradle-fixtures:
+    name: gradle fixture (${{ matrix.fixture }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [jvm, android]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/cli/go.mod
+          cache: true
+          cache-dependency-path: source/cli/go.sum
+
+      - name: build lydite
+        working-directory: source/cli
+        run: go build -o /tmp/lydite ./cmd/lydite
+
+      - name: lydite test (gradle fixture)
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
+
   # The coverage gate, end to end, against a real repository: a baseline miss
   # measured in a worktree, a recording, a cache hit, a sharded run and the
   # fold.

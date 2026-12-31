@@ -94,7 +94,8 @@ components:
 ```
 
 The runner names the test command and thereby the language: `go-test`, `cargo-nextest`,
-`cargo-llvm-cov-nextest`, `vitest`, `jest`, or a raw `command:` for anything else. lydite
+`cargo-llvm-cov-nextest`, `vitest`, `jest`, `python-pytest`, `gradle-kotlin`, or a raw `command:`
+for anything else. lydite
 orchestrates around that command and never learns to run anyone's tests.
 
 A component whose suite needs services points at a compose file, and lydite brings them up before
@@ -129,12 +130,28 @@ Components run concurrently. `--concurrency` bounds how many at once (4 by defau
 one slot per selected component), and two components that publish the same host port — or that are
 rooted at the same directory — run one after the other, because those conflicts are physical.
 
-A Kotlin component declares `lang: kotlin`, beside a `command:` or alone. There is no Kotlin runner
-and no Kotlin scanner: a `command:` runs as the component's test row, and its coverage, complexity,
-flaky, mutation, scan, licence and findings rows are `unmeasured`. Only `.kt` files are Kotlin source;
-`.kts` scripts are not. The orphan gate counts `.kt` files, and `lydite review` refers a change that
-disables or removes a Kotlin test or leaves a readable Kotlin file unreadable. See
-[Components](.agentic-toolkit/definitions/references/components.md#what-a-kotlin-component-gets).
+A Kotlin component built with Gradle, a JVM project or an Android app, declares
+`runner: gradle-kotlin`. lydite runs the project's own `./gradlew` and gates its coverage, patch
+coverage and complexity. The project applies the [Kover](https://github.com/Kotlin/kotlinx-kover)
+plugin, its wrapper declares `distributionSha256Sum` and runs Gradle 7.6 or later, and the JDK and
+the Android SDK are already on the machine. An Android app names its variant's tasks:
+
+```yaml
+components:
+  - name: app
+    dir: android
+    runner: gradle-kotlin
+    gradle:
+      test_tasks: [testDebugUnitTest]
+      coverage_tasks: [koverXmlReportDebug]
+```
+
+lydite deletes the reports matching the component's report patterns, which are under `build/`,
+before each run. Flaky, mutation, scan, licence and findings rows are `unmeasured` for Kotlin, and
+`lydite review` refers a change to the Gradle build or wrapper. A component with `lang: kotlin`,
+beside a `command:` or alone, has its command as its test row and nothing gated. Only `.kt` files
+are Kotlin source; `.kts` scripts are not. See
+[Components](.agentic-toolkit/definitions/references/components.md#what-a-gradle-kotlin-component-gets).
 
 Components are declared rather than discovered, because the declaration is the reviewable
 statement of what gets tested and its history is the record of every change to that. See
