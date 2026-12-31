@@ -271,6 +271,11 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
 		}
 	}
+	// A gate that parses a file scores nothing in one it cannot read, so a line
+	// that breaks the parse takes every function in the file out of the gates.
+	for _, p := range ch.Unreadable {
+		add("source became unreadable", p, p+" parses at the merge-base and not at HEAD")
+	}
 	for _, p := range ch.Paths {
 		switch {
 		case InConfigDir(p):

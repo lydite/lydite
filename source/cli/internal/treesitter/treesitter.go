@@ -132,7 +132,11 @@ func (e ErrNoGrammar) Error() string {
 // A tree carrying an error node is refused. It is a file the grammar did not
 // understand — a syntax lydite's tables predate, or a file that does not
 // compile — and the byte ranges and line spans read off it come from a
-// misreading that nothing downstream can detect.
+// misreading that nothing downstream can detect. So is one the Kotlin tables
+// misread without an error: see misreadKotlin.
+//
+// It is the one answer to "could this file be read": a reader that asked
+// anything less would report a refused file as one declaring nothing.
 func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitter.Language, error) {
 	language := g.Language()
 	if language == nil {
@@ -150,5 +154,28 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 		return nil, nil, ErrUnparsed{Path: path,
 			Reason: "the tree carries a syntax error, so the byte ranges read off it cannot be trusted"}
 	}
+	if g == Kotlin && misreadKotlin(root, language) {
+		return nil, nil, ErrUnparsed{Path: path,
+			Reason: "a top-level declaration was read as an expression, so what it declares is missing from the tree"}
+	}
 	return root, language, nil
+}
+
+// misreadKotlin reports whether a tree with no error node still lost a
+// declaration.
+//
+// Where another declaration follows, the Kotlin tables read some modifiers as
+// names: `@A`, then `private fun String.f() {}`, is an infix call, and
+// `public actual abstract class C<T> {}` is a call taking a lambda. Every
+// function inside is then absent with nothing reported. A .kt file holds only
+// declarations at its top level, so an expression there is always such a
+// misreading. Only direct children are asked about, since below them an
+// expression is ordinary code.
+func misreadKotlin(root *gotreesitter.Node, language *gotreesitter.Language) bool {
+	for i := range root.ChildCount() {
+		if strings.HasSuffix(root.Child(i).Type(language), "_expression") {
+			return true
+		}
+	}
+	return false
 }

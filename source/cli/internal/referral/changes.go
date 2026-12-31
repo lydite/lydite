@@ -9,6 +9,7 @@ import (
 
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
+	"lydite/lydite/internal/treesitter"
 )
 
 // Rename is a path the change moves, from its old location to its new one.
@@ -46,6 +47,9 @@ type Change struct {
 	// to make a verdict go away, and so is a deleted test.
 	Added   []DiffLine
 	Removed []DiffLine
+	// Unreadable is every Kotlin file the grammar could read at the base and
+	// cannot at HEAD, by its path at HEAD.
+	Unreadable []string
 }
 
 // Changes reads the diff between base and HEAD.
@@ -84,10 +88,79 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
+	unreadable, err := becameUnreadable(ctx, dir, base, touched)
+	if err != nil {
+		return Change{}, err
+	}
 	return Change{
 		Paths: touched.All, Deleted: touched.Deleted, Renamed: touched.Renamed,
-		Added: added, Removed: removed,
+		Added: added, Removed: removed, Unreadable: unreadable,
 	}, nil
+}
+
+// becameUnreadable is every touched Kotlin file that parses at base and does
+// not at HEAD. A renamed file is compared with the path it was renamed from.
+//
+// A file unreadable at both, or new and unreadable, is not one: the change took
+// nothing out of the gates that was in them.
+func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Paths) ([]string, error) {
+	gone := map[string]bool{}
+	for _, p := range touched.Deleted {
+		gone[p] = true
+	}
+	from := map[string]string{}
+	for _, r := range touched.Renamed {
+		gone[r.From] = true
+		from[r.To] = r.From
+	}
+	var out []string
+	for _, p := range touched.All {
+		if gone[p] {
+			continue
+		}
+		before, renamed := from[p]
+		if !renamed {
+			before = p
+		}
+		// The base is read only for a file that is unreadable at HEAD.
+		if kotlin, readable, err := readableKotlin(ctx, dir, "HEAD", p); err != nil {
+			return nil, err
+		} else if !kotlin || readable {
+			continue
+		}
+		_, readable, err := readableKotlin(ctx, dir, base, before)
+		if err != nil {
+			return nil, err
+		}
+		if readable {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// readableKotlin reports whether p names a Kotlin file, and whether the grammar
+// can read it at rev. A path rev does not hold is not readable there.
+func readableKotlin(ctx context.Context, dir, rev, p string) (kotlin, readable bool, err error) {
+	g, ok := treesitter.GrammarFor("kotlin", p)
+	if !ok {
+		return false, false, nil
+	}
+	// ls-tree answers an absent path with nothing and a clean exit, so every
+	// failure of either command is a real one.
+	listed := executil.RunQuiet(ctx, dir, "git", "ls-tree", "--full-tree", "--name-only", rev, "--", p)
+	if !listed.Ok() {
+		return true, false, fmt.Errorf("git ls-tree %s %s: %w", rev, p, listed.Err)
+	}
+	if listed.Output == "" {
+		return true, false, nil
+	}
+	blob := executil.RunQuiet(ctx, dir, "git", "cat-file", "blob", rev+":"+p)
+	if !blob.Ok() {
+		return true, false, fmt.Errorf("git cat-file blob %s:%s: %w", rev, p, blob.Err)
+	}
+	_, _, unread := g.Parse(p, []byte(blob.Output))
+	return true, unread == nil, nil
 }
 
 // parseDiffLines extracts the lines a patch adds and removes, and fails

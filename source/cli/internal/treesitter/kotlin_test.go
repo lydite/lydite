@@ -1,6 +1,7 @@
 package treesitter
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -98,6 +99,46 @@ func TestAKotlinDeclarationAboveNoFunctionIsUnused(t *testing.T) {
 		}
 		if len(got.Funcs) != 0 || len(got.Unused) != 1 {
 			t.Errorf("%s: covered %v, unused %v, want one unused", strings.TrimSpace(src), got.Funcs, got.Unused)
+		}
+	}
+}
+
+// Every Kotlin reader refuses a file it could not read, naming it, whether the
+// tree carries an error or a top-level declaration was read as an expression.
+func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
+	for name, src := range map[string]string{
+		"syntax error":     "fun f() {\n",
+		"one-line body":    "class A { val x = 1 }\n",
+		"infix expression": "@A\nprivate fun String.f() {\n    g()\n}\n\nfun g() = 1\n",
+		"call expression":  "public actual abstract class C<T> {\n    fun f() {\n    }\n}\n\nfun g() = 1\n",
+	} {
+		_, _, scored := ScoredFunctions(kotlin, "src/A.kt", []byte(src))
+		_, excluded := DeclaredExclusions(kotlin, "src/A.kt", []byte(src), annotation.Coverage)
+		_, tests := DeclaredTests(kotlin, "src/A.kt", []byte(src))
+		for reader, err := range map[string]error{
+			"ScoredFunctions": scored, "DeclaredExclusions": excluded, "DeclaredTests": tests,
+		} {
+			var unparsed ErrUnparsed
+			if !errors.As(err, &unparsed) || unparsed.Path != "src/A.kt" {
+				t.Errorf("%s: %s: err = %v, want ErrUnparsed naming the file", name, reader, err)
+			}
+		}
+	}
+}
+
+// A file with nothing in it, and one whose expressions all sit inside
+// declarations, are read.
+func TestAReadableKotlinFileIsNotRefused(t *testing.T) {
+	for _, src := range []string{
+		"",
+		"// nothing\n",
+		"package a\n\nimport b.c\n",
+		"@A\nprivate fun String.f(): Int = 1\n",
+		"@A\nprivate\nfun String.f() {\n}\n",
+		"val x = 1 to 2\n\nfun f() {\n    1 to 2\n    x.run {\n    }\n}\n",
+	} {
+		if _, _, err := Kotlin.Parse("src/A.kt", []byte(src)); err != nil {
+			t.Errorf("%q: %v", src, err)
 		}
 	}
 }
