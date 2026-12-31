@@ -6885,6 +6885,13 @@
           "commit a9d9fcd6a443 is in this step's range and neither a reported fix nor other_commits names it"
         ],
         "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
+      },
+      {
+        "at": "2026-12-31T20:30:47Z",
+        "errors": [
+          "other_commits 0 is a str, not an object"
+        ],
+        "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
       }
     ]
   },
