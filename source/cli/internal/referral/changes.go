@@ -395,11 +395,18 @@ func RootRelative(ctx context.Context, dir string) (string, error) {
 }
 
 // IsTestPath reports whether p looks like a file whose job is to test other
-// code, by the naming conventions of Go, Rust and TypeScript, and by Gradle's
-// test source sets for a Kotlin file.
+// code, by the naming conventions of Go, Rust and TypeScript, by pytest's for a
+// Python file, and by Gradle's test source sets for a Kotlin file.
 func IsTestPath(p string) bool {
 	if g, ok := treesitter.GrammarFor(runner.Kotlin, p); ok && g.TestFile(p) {
 		return true
+	}
+	// The extension guards the Python convention, which is a rule on the stem
+	// alone and would otherwise claim test_data.json.
+	if path.Ext(p) == ".py" {
+		if g, ok := treesitter.GrammarFor(runner.Python, p); ok && g.TestFile(p) {
+			return true
+		}
 	}
 	base := path.Base(p)
 	switch {

@@ -105,6 +105,36 @@ func TestKotlinTestSourceSetsAreTestPaths(t *testing.T) {
 	}
 }
 
+// pytest's file names are test paths for Python source and nothing else.
+func TestPytestFileNamesAreTestPaths(t *testing.T) {
+	for p, want := range map[string]bool{
+		"pkg/test_pay.py":    true,
+		"pkg/pay_test.py":    true,
+		"pkg/pay.py":         false,
+		"pkg/test_data.json": false,
+	} {
+		if got := IsTestPath(p); got != want {
+			t.Errorf("IsTestPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+// A pytest file outside any test directory is tests removed when it is deleted
+// or replaced by an entry of another type, and so is a test renamed into a
+// bench target.
+func TestRemovingATestByNameOrIntoBenchesRefers(t *testing.T) {
+	for name, ch := range map[string]Change{
+		"deleted":      {Deleted: []string{"pkg/test_pay.py"}},
+		"type changed": {TypeChanged: []string{"pkg/test_pay.py"}},
+		"into benches": {Renamed: []Rename{{From: "tests/pay.rs", To: "benches/pay.rs"}}},
+	} {
+		d := Disqualifications(ch, Disqualifiers{})
+		if len(d) != 1 || d[0].Kind != "tests removed" {
+			t.Errorf("%s: got %+v, want tests removed", name, d)
+		}
+	}
+}
+
 // A Kotlin test replaced by a submodule or a symlink is unreadable and its tests
 // removed, though git reports a type change and no deletion. The symlink's
 // target is one the grammar would read as Kotlin.

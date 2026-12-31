@@ -52,7 +52,8 @@ These properties are load-bearing and easy to weaken by accident:
   out of the runner's view leaving nothing deleted and no hunk to read — an edit to
   any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
-  edit to `.gitattributes`. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
+  edit to `.gitattributes`. A removed test is one in a test path, which `IsTestPath` answers by
+  name, pytest's `test_*.py` and `*_test.py` included. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
   matched by base name rather than a repository-root path since the scan root referral runs
   over is not always the repository root: neither file is a token any one line can be checked
   against, so the file itself is the veto. A `.gitleaks.toml` that itself extends another file
