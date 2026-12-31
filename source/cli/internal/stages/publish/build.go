@@ -194,7 +194,11 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 		byRow[f.Row] = append(byRow[f.Row], f)
 	}
 	for _, row := range s.doc.Rows {
-		out.Rows = append(out.Rows, ui.CommentRow{Status: row.Status, Check: row.Label, Result: row.Value})
+		out.Rows = append(out.Rows, ui.CommentRow{
+			Status: row.Status,
+			Check:  fitCell(row.Label, gitdiff.CommentInline),
+			Result: fitCell(row.Value, gitdiff.CommentInline),
+		})
 	}
 	// Only a row the reader has to act on. A clean run has a log per check
 	// and pasting all of them would bury the verdict under the thing that
@@ -219,9 +223,9 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 			continue
 		}
 		out.Details = append(out.Details, ui.CommentDetail{
-			Title: row.Label,
+			Title: fitCell(row.Label, gitdiff.CommentInline),
 			Lines: detailFor(s.dir, row, byRow[row.Label], readLog, tailLines),
-			Log:   row.Log,
+			Log:   fitCell(row.Log, gitdiff.CommentText),
 		})
 	}
 	if rest := quoted - detailCap; rest > 0 {
@@ -271,6 +275,11 @@ func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog
 			continue
 		}
 		lines = append(lines, claimLine(f))
+	}
+	// A path is bounded by nothing, and neither is what a row's claims add up
+	// to.
+	if len(lines) > 0 {
+		lines = boundQuote(lines)
 	}
 	// Bounded the way a quoted log already is. Every scanner emits findings,
 	// so one row over a repository with standing debt lists hundreds; a
@@ -377,6 +386,31 @@ func boundQuote(lines []string) []string {
 	return slices.Concat(clipped[:head],
 		[]string{"… the middle is left out to fit this comment; the run's artifact holds all of it."},
 		clipped[tail:])
+}
+
+// cellBytes bounds one author-written string as it stands in the comment, after
+// escaping. A bound on the raw text does not hold there: one character escapes
+// to as many as twelve bytes.
+const cellBytes = 1500
+
+// fitCell is text cut until escape makes at most cellBytes of it. The raw text
+// is what is cut, so no character reference is split, and the cut is from the
+// middle, so a trailing count of what a list leaves out survives.
+func fitCell(text string, escape func(string) string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	keep := min(len(runes), cellBytes)
+	for {
+		cut := text
+		if keep < len(runes) {
+			cut = string(runes[:keep-keep/2]) + "…" + string(runes[len(runes)-keep/2:])
+		}
+		over := len(escape(cut)) - cellBytes
+		if over <= 0 {
+			return cut
+		}
+		keep -= max(1, over/12)
+	}
 }
 
 // failureLines is what a failing row shows: the detail it already carries, or the

@@ -20,6 +20,9 @@ var commentEscapes = map[rune]string{
 	'\\': "&#92;", '`': "&#96;", '*': "&#42;", '~': "&#126;",
 	'[': "&#91;", ']': "&#93;", '|': "&#124;",
 	'@': "@" + breaker, '#': "#" + breaker,
+	// A pair of dollars is math, around plain text or around a code span. The
+	// breaker keeps the two apart once the reference is decoded.
+	'$': "&#36;" + breaker,
 }
 
 // bareLink matches the start of a URL or an issue reference that a platform
@@ -62,7 +65,8 @@ func escapeComment(text string) string {
 
 // CommentInline is CommentText that keeps a code span, which is how lydite
 // writes a command or a file name in a sentence. Nothing inside a code span is
-// rendered or linked, so one an author writes is harmless too.
+// rendered or linked, so one an author writes is harmless too. A dollar beside
+// a span is escaped like any other, so the pair cannot make math of it.
 //
 // It is for Markdown only: inside an HTML block a backtick is an ordinary
 // character, and what the span holds would be live. A backtick that opens no

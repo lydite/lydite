@@ -15,6 +15,7 @@ func TestCommentTextLeavesNothingLive(t *testing.T) {
 		"#1":                          "#&#8203;1",
 		"GH-1 high-1":                 "GH&#8203;-1 high-1",
 		"WWW.e.com":                   "WWW&#8203;.e.com",
+		"$x$":                         "&#36;&#8203;x&#36;&#8203;",
 		"*a* ~b~ _c_ __init__.py":     "&#42;a&#42; &#126;b&#126; &#95;c&#95; &#95;&#95;init&#95;&#95;.py",
 		`\[x]`:                        "&#92;&#91;x&#93;",
 		"a\n\n# Success\r\n| b |\t c": "a #&#8203; Success &#124; b &#124; c",
@@ -30,6 +31,7 @@ func TestCommentInlineKeepsOnlyAClosedCodeSpan(t *testing.T) {
 	for in, want := range map[string]string{
 		"run `lydite <a> @b` now, @c": "run `lydite <a> @b` now, @&#8203;c",
 		"`a` `b`":                     "`a` `b`",
+		"$`\\color{green}{x}`$":       "&#36;&#8203;`\\color{green}{x}`&#36;&#8203;",
 		"`a`_b_":                      "`a`&#95;b&#95;",
 		"a`@b":                        "a&#96;@&#8203;b",
 		"``@b``":                      "&#96;&#96;@&#8203;b&#96;&#96;",

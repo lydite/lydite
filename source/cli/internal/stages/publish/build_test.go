@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/ui"
 )
 
@@ -116,6 +117,52 @@ func TestLongQuotedOutputFitsTheCommentAndKeepsBothEnds(t *testing.T) {
 		if quote := strings.Join(d.Lines, "\n"); strings.Count(quote, "the middle is left out") != 1 {
 			t.Errorf("%s does not say once that it leaves lines out:\n%s", d.Title, quote)
 		}
+	}
+}
+
+// Escaping lengthens text several times over, so a bound on what an author wrote
+// does not bound what the comment holds.
+func TestEscapedCellsFitTheComment(t *testing.T) {
+	names := strings.Repeat(strings.Repeat("@", 500)+", ", 8) + "…and 3 more"
+	doc := ui.Document{Command: "test"}
+	for _, row := range failingRows(8) {
+		row.Label, row.Value, row.Log = row.Label+" "+names, names, names
+		row.Detail = []string{strings.Repeat("x", 250), names}
+		for range 40 {
+			row.Detail = append(row.Detail, strings.Repeat("y", 250))
+		}
+		doc.Rows = append(doc.Rows, row)
+	}
+	comment := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}})
+	if body := comment.Render(); len(body) > 65536 {
+		t.Errorf("the comment is %d bytes, over the platform's limit", len(body))
+	}
+	for _, row := range comment.Sections[0].Rows {
+		for _, cell := range []string{row.Check, row.Result} {
+			if got := len(gitdiff.CommentInline(cell)); got > cellBytes {
+				t.Errorf("a cell is %d bytes, over %d", got, cellBytes)
+			}
+			if !strings.HasSuffix(cell, "…and 3 more") {
+				t.Errorf("a cell lost its trailing count: %q", cell)
+			}
+		}
+	}
+}
+
+// Claims name files, and a path is bounded by nothing.
+func TestClaimsWithLongPathsFitTheComment(t *testing.T) {
+	doc := ui.Document{Command: "scan", Rows: failingRows(detailCap)}
+	for _, row := range doc.Rows {
+		for range tailLines {
+			doc.Findings = append(doc.Findings, contract.Finding{
+				Row: row.Label, Path: strings.Repeat("d/", 2000), Message: "a claim",
+				Anchor: contract.AnchorNowhere,
+			})
+		}
+	}
+	comment := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}})
+	if body := comment.Render(); len(body) > 65536 {
+		t.Errorf("the comment is %d bytes, over the platform's limit", len(body))
 	}
 }
 
