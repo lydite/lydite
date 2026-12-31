@@ -392,6 +392,26 @@ func TestANoSuiteComponentClaimsOnlyItsDeclaredLanguage(t *testing.T) {
 	}
 }
 
+// Kotlin source is a .kt file: it has to be claimed, a lang: kotlin component
+// claims it, and no scanner gap is reported for it. A .kts script is not
+// Kotlin source, so a Java build script is never an orphan.
+func TestKotlinSourceIsClaimedAndNeverUnscanned(t *testing.T) {
+	root := repo(t, map[string]string{
+		"app/Main.kt":      "fun main() {}\n",
+		"lib/Other.kt":     "fun other() = 1\n",
+		"build.gradle.kts": "plugins {}\n",
+	})
+	f := component.File{Components: []component.Component{
+		{Name: "app", Dir: "app", DeclaredLang: runner.Kotlin},
+	}}
+	if res := find(t, root, f); !equal(res.Orphans, []string{"lib/Other.kt"}) {
+		t.Errorf("orphans = %v, want only lib/Other.kt", res.Orphans)
+	}
+	if gaps := unscanned(t, root, f); len(gaps) != 0 {
+		t.Errorf("gaps = %+v, want none — kotlin has no scanner to point", gaps)
+	}
+}
+
 // At the scan root the no-suite rule is what keeps the gate standing at all:
 // the component claims every shell file in the repository and leaves the rest
 // exactly as orphaned as it was without it.

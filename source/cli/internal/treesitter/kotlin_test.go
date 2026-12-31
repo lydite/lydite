@@ -9,7 +9,7 @@ import (
 	"lydite/lydite/internal/runner"
 )
 
-const kotlin = runner.Lang("kotlin")
+const kotlin = runner.Kotlin
 
 // A .kts file is a script, not Kotlin source, so no tables read it.
 func TestOnlyDotKtIsKotlin(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
+	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/treesitter"
 )
 
@@ -142,7 +143,7 @@ func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Pat
 // readableKotlin reports whether p names a Kotlin file, and whether the grammar
 // can read it at rev. A path rev does not hold is not readable there.
 func readableKotlin(ctx context.Context, dir, rev, p string) (kotlin, readable bool, err error) {
-	g, ok := treesitter.GrammarFor("kotlin", p)
+	g, ok := treesitter.GrammarFor(runner.Kotlin, p)
 	if !ok {
 		return false, false, nil
 	}

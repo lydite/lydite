@@ -222,7 +222,7 @@ func TestThePythonTestConventionsCoverWhatPytestCollects(t *testing.T) {
 // Kotlin is parsed and has no test enumeration either.
 func TestDeclaredTestsRefusesKotlin(t *testing.T) {
 	src := "class ShipsTest {\n    @Test\n    fun ships() {\n    }\n}\n"
-	got, err := DeclaredTests("kotlin", "src/test/kotlin/ShipsTest.kt", []byte(src))
+	got, err := DeclaredTests(runner.Kotlin, "src/test/kotlin/ShipsTest.kt", []byte(src))
 	var noGrammar ErrNoGrammar
 	if !errors.As(err, &noGrammar) {
 		t.Fatalf("Kotlin came back with %d test(s) and error %v, want ErrNoGrammar", len(got), err)

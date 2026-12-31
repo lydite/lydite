@@ -768,7 +768,7 @@ func TestRunsIsTrueForExactlyTheRunnersLanguages(t *testing.T) {
 			t.Errorf("runner %q is %q, which Runs reports lydite does not run", r.Name, r.Lang)
 		}
 	}
-	for _, l := range []Lang{Shell} {
+	for _, l := range []Lang{Shell, Kotlin} {
 		if Runs(l) {
 			t.Errorf("%s has no runner in the registry, so Runs must say so", l)
 		}

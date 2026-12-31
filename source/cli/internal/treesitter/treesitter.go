@@ -69,7 +69,7 @@ func GrammarFor(lang runner.Lang, file string) (Grammar, bool) {
 		return TypeScript, true
 	case runner.Python:
 		return Python, true
-	case "kotlin":
+	case runner.Kotlin:
 		if !strings.EqualFold(path.Ext(file), ".kt") {
 			return 0, false
 		}
