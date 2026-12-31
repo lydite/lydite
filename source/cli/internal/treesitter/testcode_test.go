@@ -360,6 +360,52 @@ class A {
 	}
 }
 
+// What an annotation is on starts right after it, with or without a space.
+func TestAKotlinAnnotationTouchingWhatItIsOnKeepsIt(t *testing.T) {
+	src := "import org.junit.Ignore\n\nfun f() {\n    @[Ignore]g()\n}\n"
+	got, _, err := KotlinAnnotations("A.kt", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for a := range got {
+		if a.Declaration != "g()" {
+			t.Errorf("Declaration = %q, want %q", a.Declaration, "g()")
+		}
+	}
+	if len(got) != 1 {
+		t.Errorf("KotlinAnnotations = %v, want one", got)
+	}
+}
+
+// A test annotation whose `enabled` argument is not a literal `true` disables its
+// test and declares none. The argument means nothing to any other annotation.
+func TestAKotlinTestSwitchedOffByItsArgumentIsDisabled(t *testing.T) {
+	sure := KotlinStanding{Name: "Test", Test: KotlinSureTest}
+	off := KotlinStanding{Name: "Test", Disables: true}
+	for annotation, want := range map[string]KotlinStanding{
+		"@Test":                                  sure,
+		"@Test()":                                sure,
+		"@Test(enabled = true)":                  sure,
+		"@Test(groups = [\"enabled\"])":          sure,
+		"@Test(priority = 1, enabled = false)":   off,
+		"@Test(\n    `enabled` = false,\n)":      off,
+		"@Test(enabled = ON)":                    off,
+		"@Test(enabled = !true)":                 off,
+		"@Tag(enabled = false)":                  {Name: "Tag"},
+		"@Test(enabled)":                         sure,
+		"@Test(enabled = true, enabled = false)": off,
+	} {
+		src := "import org.testng.annotations.Test\n\n" + annotation + "\nfun f() {\n}\n"
+		got, _, err := KotlinAnnotations("A.kt", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if on := (KotlinAnnotation{Scope: "source_file", Declaration: "fun f()", KotlinStanding: want}); len(got) != 1 || got[on] != 1 {
+			t.Errorf("%s: got %+v, want %+v", annotation, got, on)
+		}
+	}
+}
+
 // An annotation stops a test when the file's package, imports and aliases can
 // make its name a test framework's. Only an import of a known class hides a
 // package's name, since any other can be a function's. An error in a declaration
@@ -418,6 +464,10 @@ func TestAKotlinImportTheParserLostIsNotAnAbsentOne(t *testing.T) {
 		{"package a.\nimport org.junit.Ignore as\nimport org.junit.Test", "Ignore", true},
 		{"@file:Foo(\nimport org.junit.Ignore as Skip", "Skip", true},
 		{"@file:Foo(\nimport org.junit.Ignore as `Skip`", "Skip", true},
+		{"@file:Foo(\nimport org.junit.Ignore as Übé", "Übé", true},
+		{"@file:Foo(\nimport org.junit.Ignore as`not now`", "not now", true},
+		{"@file:Foo(\nimport org.junit.Ignore as Übéx", "Übé", false},
+		{"@file:Foo(\nimport org.junit.Ignore as `a\xff\xfeb`", "a\xff\xfeb", true},
 		{"import org.junit.1x\nimport a.B", "Disabled", true},
 		{"@file:Foo(\nimport org.junit.Ignore as Skip", "BeforeEach", false},
 		{"import org.junit.1x\nimport androidx.room.Ignore", "Ignore", false},
@@ -490,6 +540,7 @@ func TestKotlinTestCodeIsAGradleTestSourceSet(t *testing.T) {
 		"src/main/kotlin/test/A.kt":        false,
 		"jvmTest/A.kt":                     false,
 		"src/SmokeTest.kt":                 false,
+		"src/test":                         false,
 	} {
 		if got := Kotlin.TestFile(p); got != want {
 			t.Errorf("TestFile(%q) = %v, want %v", p, got, want)

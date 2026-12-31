@@ -158,16 +158,27 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
-// kotlinAnnotation matches any annotation as one line can spell it: plain or fully
-// qualified, behind a use-site target, or grouped in `@[...]`. It captures the
-// name with its qualifier, and says nothing of what the name stands for, which is
-// the file's scope's to answer. A name anywhere after a group's `[` matches,
-// because an argument can hold a `]` and reading past the group costs only a
-// referral.
-var kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[.*?\b)?((?:\w+\.)*\w+)\b`)
+// The spellings of a Kotlin name on one line. A segment is a run in backticks, or
+// letters and digits of any script, and a dot can have spaces around it. The
+// bound on the segments keeps reading a line linear in its length.
+const (
+	kotlinWord    = `[\p{L}\p{N}_]+`
+	kotlinQuoted  = "`[^`]+`"
+	kotlinSegment = `(?:` + kotlinQuoted + `|` + kotlinWord + `)`
+	kotlinName    = kotlinSegment + `(?:\s*\.\s*` + kotlinSegment + `){0,30}`
+)
 
-// kotlinAlias matches a `typealias` on one line, and captures what it names.
-var kotlinAlias = regexp.MustCompile(`\btypealias\s[^=]*=\s*((?:\w+\.)*\w+)`)
+var (
+	// kotlinAnnotation matches the start of an annotation, behind a use-site target
+	// or not. It captures the name as written, or nothing for the `[` of a group.
+	kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[|(` + kotlinName + `))`)
+	// kotlinGrouped captures a name written anywhere.
+	kotlinGrouped = regexp.MustCompile(`(` + kotlinName + `)`)
+	// kotlinAlias matches a `typealias` on one line, and captures what it names.
+	kotlinAlias = regexp.MustCompile(`\btypealias(?:\s+` + kotlinWord + `|\s*` + kotlinQuoted + `)[^=]*=\s*(` + kotlinName + `)`)
+
+	kotlinSegments = regexp.MustCompile(kotlinSegment)
+)
 
 // workflowDir is the tree whose contents decide what CI runs at all. A change
 // that edits it can turn off the checks that would have judged it, so every
@@ -267,7 +278,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if isKotlin(line.Path) {
 			names := kotlinNamesIn(line.Text)
 			if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
-				names = append(names, m[1])
+				names = append(names, kotlinPlain(m[1]))
 			}
 			for _, name := range names {
 				if ch.KotlinScopes[line.Path].Standing(name).Disables {
@@ -309,8 +320,10 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		}
 		if isKotlin(line.Path) {
 			for _, name := range kotlinNamesIn(line.Text) {
-				// No scope is asked: a test annotation's name is enough here.
-				if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest {
+				// A test annotation's bare name is enough, whatever the file makes of
+				// it. An alias is a test's only in the file's scope.
+				if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
+					ch.KotlinScopes[line.Path].Standing(name).Test != treesitter.KotlinNoTest {
 					add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
 				}
 			}
@@ -321,7 +334,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	// delta too. The line checks above run over every file, and are all that
 	// covers one it cannot read.
 	for _, a := range ch.Annotations {
-		on := cmp.Or(a.Declaration, "the file")
+		on := carrier(a.Declaration)
 		switch {
 		case a.Delta > 0 && a.Disables:
 			add("test disabled", a.Path, fmt.Sprintf("%s introduces @%s on %s", a.Path, a.Name, on))
@@ -400,22 +413,57 @@ func standsFor(changed []AnnotationDelta, lost AnnotationDelta) (now treesitter.
 }
 
 // kotlinNamesIn returns the name of every annotation in a line of Kotlin, as the
-// line qualifies it.
+// line qualifies it, without backticks or spaces around its dots. It says nothing
+// of what a name stands for, which is the file's scope's to answer.
+//
+// Every name after a group's `[` is returned, because an argument can hold a `]`.
+// A backtick can be a string's and not a name's, and then the run it opens can
+// hold an annotation, so reading resumes inside a run and not after it. Either
+// one can return a name that annotates nothing, which costs only a referral.
 func kotlinNamesIn(text string) []string {
 	var names []string
-	for rest := text; ; {
-		m := kotlinAnnotation.FindStringSubmatchIndex(rest)
+	pattern := kotlinAnnotation
+	for at := 0; ; {
+		m := pattern.FindStringSubmatchIndex(text[at:])
 		if m == nil {
 			return names
 		}
-		names = append(names, rest[m[2]:m[3]])
-		// A group can hold another name after this one, so it is reopened.
-		reopen := ""
-		if strings.Contains(rest[m[0]:m[2]], "[") {
-			reopen = "@["
+		if m[2] < 0 {
+			pattern = kotlinGrouped
+			at += m[1]
+			continue
 		}
-		rest = reopen + rest[m[3]:]
+		written := text[at+m[2] : at+m[3]]
+		names = append(names, kotlinPlain(written))
+		if quote := strings.IndexByte(written, '`'); quote >= 0 {
+			at += m[2] + quote + 1
+		} else {
+			at += m[3]
+		}
 	}
+}
+
+// kotlinPlain is a name as the syntax tree spells it: its segments joined by dots,
+// without backticks or spaces between them.
+func kotlinPlain(written string) string {
+	segments := kotlinSegments.FindAllString(written, -1)
+	for i, segment := range segments {
+		segments[i] = strings.Trim(segment, "`")
+	}
+	return strings.Join(segments, ".")
+}
+
+// carrier names the declaration an annotation is on for a report. It is cut
+// before the first `=` or `"`, because an initialiser, a default value or a string
+// can hold a credential, and a report outlives the branch it was read from.
+func carrier(declaration string) string {
+	if declaration == "" {
+		return "the file"
+	}
+	if i := strings.IndexAny(declaration, `="`); i >= 0 {
+		declaration = strings.TrimSpace(declaration[:i])
+	}
+	return cmp.Or(declaration, "an expression")
 }
 
 // containsSubstring finds the first token present in text anywhere, with no

@@ -19,7 +19,7 @@ func TestOnlyDotKtIsKotlin(t *testing.T) {
 		"build.gradle.kts": false, "src/A.java": false,
 	} {
 		g, ok := GrammarFor(kotlin, file)
-		if ok != want || (ok && g != Kotlin) {
+		if ok != want || (ok && g != Kotlin) || (!ok && g != 0) {
 			t.Errorf("GrammarFor(%q) = %v, %v", file, g, ok)
 		}
 	}

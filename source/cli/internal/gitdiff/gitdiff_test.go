@@ -279,14 +279,24 @@ func TestHeaderPath(t *testing.T) {
 			t.Errorf("HeaderPath(%q) = %q, %v; want %q", name, got, err, want)
 		}
 	}
-	if _, err := HeaderPath(`"b/x`); err == nil {
-		t.Error("a name that cannot be unquoted must be an error")
+	if got, err := HeaderPath(`"b/x`); err == nil || got != "" {
+		t.Errorf("a name that cannot be unquoted = %q, %v; want no path and an error", got, err)
 	}
 }
 
 func TestTextOfExactlyTheReportedLengthIsWhole(t *testing.T) {
 	if whole := strings.Repeat("é", ReportedRunes); Reportable(whole) != whole {
 		t.Errorf("text of exactly %d runes is cut, want it whole", ReportedRunes)
+	}
+}
+
+func TestTypeChangesAreSorted(t *testing.T) {
+	got, err := parseNameStatus("T\x00b.py\x00T\x00a.py\x00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a.py,b.py"; join(got.TypeChanged) != want {
+		t.Errorf("TypeChanged = %q, want %q", join(got.TypeChanged), want)
 	}
 }
 

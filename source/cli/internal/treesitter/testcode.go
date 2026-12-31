@@ -392,7 +392,7 @@ type KotlinStanding struct {
 	// `import ... as` binds is the last segment of what it imports.
 	Name string
 	// Disables says the annotation can be a test framework's that stops a test
-	// from running.
+	// from running, by its name or by an argument it is written with.
 	Disables bool
 	// Test is how sure it is that the annotation declares a test.
 	Test KotlinTest
@@ -532,7 +532,10 @@ func (s KotlinScope) Standing(name string) KotlinStanding {
 		}
 	}
 	if s.unread != "" {
-		alias := regexp.MustCompile("\\bas\\s+`?" + regexp.QuoteMeta(name) + "\\b").MatchString(s.unread)
+		// A pattern that is not UTF-8 does not compile, and matching reads a byte
+		// that is not as the same replacement character the conversion gives.
+		literal := regexp.QuoteMeta(string([]rune(name)))
+		alias := regexp.MustCompile("\\bas(?:\\s+|\\s*`)" + literal + `(?:[^\p{L}\p{N}_]|$)`).MatchString(s.unread)
 		out.Disables = out.Disables || alias || disablesByName(lastSegment(name))
 		if alias {
 			out.Test = max(out.Test, KotlinNamedLikeTest)
@@ -671,6 +674,9 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 		for i := range n.ChildCount() {
 			if name := w.kotlinWrittenName(n.Child(i)); name != "" {
 				on.KotlinStanding = w.scope.Standing(name)
+				if on.Test != KotlinNoTest && w.kotlinSwitchedOff(n.Child(i)) {
+					on.KotlinStanding = KotlinStanding{Name: on.Name, Disables: true}
+				}
 				found[on]++
 			}
 		}
@@ -687,6 +693,27 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 	for i := range n.ChildCount() {
 		w.kotlinAnnotations(n.Child(i), scopes, found)
 	}
+}
+
+// kotlinSwitchedOff reports whether an annotation's arguments set `enabled`, which
+// is how TestNG's `@Test` stops its test from running, to anything but a literal
+// `true`. The value can be a constant, whose own value the file need not hold.
+func (w *testWalk) kotlinSwitchedOff(n *gotreesitter.Node) bool {
+	arguments := childOfType(n, "value_arguments", w.language)
+	if arguments == nil {
+		return false
+	}
+	for i := range arguments.ChildCount() {
+		argument := arguments.Child(i)
+		if childOfType(argument, "=", w.language) == nil ||
+			strings.Trim(w.text(childOfType(argument, "simple_identifier", w.language)), "`") != "enabled" {
+			continue
+		}
+		if w.text(childOfType(argument, "boolean_literal", w.language)) != "true" {
+			return true
+		}
+	}
+	return false
 }
 
 // kotlinTypeStanding is what n does to the names of annotations, n being a

@@ -239,6 +239,20 @@ func TestReadingKotlinBlobs(t *testing.T) {
 	}
 }
 
+// An answer that ends with a blob's last byte, without the line break git writes
+// after it, is truncated.
+func TestAnAnswerCutAtTheEndOfABlobIsAnError(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase $1 in\nls-tree) printf '100644 blob abc\\tA.kt\\000' ;;\n*) printf 'abc blob 3\\nxyz' ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { // #nosec G306 -- a stand-in git has to be executable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if _, err := readFiles(context.Background(), t.TempDir(), "HEAD", []string{"A.kt"}); err == nil || !strings.Contains(err.Error(), "truncated answer") {
+		t.Errorf("error %v, want a truncated answer", err)
+	}
+}
+
 // The tree refers a disabled or removed Kotlin test in the spellings no single
 // diff line shows, and leaves alone what is on no test path or did not change.
 func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
@@ -289,6 +303,16 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	}
 	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
+	// named is a file the grammar refuses, whose imports give Ignore two more
+	// names, and whose one test carries annotations.
+	named := func(annotations string) string {
+		return "import org.junit.Ignore as Übé\nimport org.junit.Ignore as `not now`\n" + file(annotations) + broken
+	}
+	// testng is a test whose annotation spans lines, with the given argument lines.
+	testng := func(arguments string) string {
+		return "import org.testng.annotations.Test\n\nclass A {\n    @Test(\n        groups = [\"pay\"],\n" + arguments + "    )\n    fun f() {\n    }\n}\n"
+	}
+	const off, on = "        enabled = false,\n", "        enabled = true,\n"
 	disabled, removed := "test disabled", "tests removed"
 	cases := []struct {
 		name, from, to, before, after string
@@ -315,6 +339,16 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		{"room ignore in a test set", tests, tests, entity(""), entity("@Ignore "), nil},
 		{"room ignore in an unreadable file", tests, tests, entity("") + broken, entity("@Ignore ") + broken, nil},
 		{"ignore in an unreadable file", tests, tests, bare + broken, file("    @Ignore\n") + broken, []string{disabled}},
+		{"backticks in an unreadable file", tests, tests, named(""), named("    @`Ignore`\n"), []string{disabled}},
+		{"spaced dots in an unreadable file", tests, tests, named(""), named("    @org . junit . Ignore\n"), []string{disabled}},
+		{"non-ASCII alias in an unreadable file", tests, tests, named(""), named("    @Übé\n"), []string{disabled}},
+		{"backticked alias in an unreadable file", tests, tests, named(""), named("    @[Case `not now`]\n"), []string{disabled}},
+		{"one of two aliased tests deleted in an unreadable file", tests, tests,
+			pair(oneLine, "    @Case\n    fun h() = g()\n") + broken, pair(oneLine, "") + broken, []string{removed}},
+		{"test switched off by an argument", tests, tests, testng(""), testng(off), []string{disabled, removed}},
+		{"test switched from on to off", tests, tests, testng(on), testng(off), []string{disabled, removed}},
+		{"test switched on by an argument", tests, tests, testng(""), testng(on), nil},
+		{"argument switching a test off removed", tests, tests, testng(off), testng(""), nil},
 		{"import moved from room to junit", tests, tests, entity("@Ignore "),
 			strings.Replace(entity("@Ignore "), "androidx.room.Ignore", "org.junit.Ignore", 1), []string{disabled}},
 		{"import moved from junit to room", tests, tests,

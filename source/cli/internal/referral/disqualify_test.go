@@ -82,6 +82,22 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 		{"A.kt", room, "typealias Slow = Ignore", false},
 		{"A.kt", junit, "@DisabledOnOs(OS.LINUX)", false},
 		{"A.kt", junit, "val Disabled = 1", false},
+		{"A.kt", junit, "@`Ignore`", true},
+		{"A.kt", junit, "@org . `junit` . Ignore", true},
+		{"A.kt", junit, "@file : `Ignore`", true},
+		{"A.kt", junit, "@[Test `Ignore`]", true},
+		{"A.kt", junit, "@[Test org . junit . Ignore]", true},
+		{"A.kt", junit, "@[androidx . room . Ignore]", false},
+		{"A.kt", "import org.junit.Ignore as Übé\n", "@Übé", true},
+		{"A.kt", "import org.junit.Ignore as Übé\n", "@[Übé]", true},
+		{"A.kt", "import org.junit.Ignore as Übé\n", "@Übéx", false},
+		{"A.kt", "import org.junit.Ignore as `not now`\n", "@`not now` fun f() {}", true},
+		{"A.kt", junit, "@Tag(\"@`\") @Ignore fun `f g`() {}", true},
+		{"A.kt", junit, "@[Tag(\"`\") Ignore] fun `f g`() {}", true},
+		{"A.kt", junit, "@[Tag(\"a.`\") Ignore] fun `f g`() {}", true},
+		{"A.kt", room, "typealias `Slow = r` = org . junit . `Ignore`", true},
+		{"A.kt", room, "typealias`Slow`=org.junit.Ignore", true},
+		{"A.kt", room, "typealias Lángsam = org.junit.Ignore", true},
 		{"A.java", junit, "@Disabled", false},
 	}
 	for _, c := range cases {
@@ -137,6 +153,40 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 		d := Disqualifications(Change{Removed: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
 		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
 			t.Errorf("%s %q: got %+v, want removed %v", c.path, c.text, d, c.want)
+		}
+	}
+}
+
+// What a declaration is given as a value can be a credential, so the evidence
+// stops before it.
+func TestTheEvidenceQuotesNoValueOfADeclaration(t *testing.T) {
+	const imports, group = "import org.junit.Ignore as Skip\n\nclass A {\n", "    @[\n        Skip\n    ]\n"
+	for declaration, want := range map[string]string{
+		`val key = "s3cret"`:                             "val key",
+		`fun f(key: String = "s3cret") {}`:               "fun f(key: String",
+		`class B(val i: Int) : Base("s3cret") {}`:        "class B(val i: Int) : Base(",
+		`fun f() { @Skip "s3cret" }`:                     "fun f()",
+		"fun f() {\n    @[\n    Skip]\n    \"s3cret\" }": "",
+	} {
+		annotated := group
+		if want == "" {
+			annotated, want = "", "an expression"
+		}
+		src := imports + annotated + "    " + declaration + "\n}\n"
+		found, _, err := treesitter.KotlinAnnotations("A.kt", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		deltas := annotationDeltas("A.kt", nil, found)
+		for _, a := range deltas {
+			// One kind is reported once per file, so each is asked alone.
+			d := Disqualifications(Change{Annotations: []AnnotationDelta{a}}, Disqualifiers{})
+			if len(d) != 1 || strings.Contains(d[0].Evidence, "s3cret") {
+				t.Errorf("%s: got %+v, want one with no value", declaration, d)
+			}
+		}
+		if d := Disqualifications(Change{Annotations: deltas}, Disqualifiers{}); len(d) != 1 || d[0].Evidence != "A.kt introduces @Ignore on "+want {
+			t.Errorf("%s: got %+v, want it on %q", declaration, d, want)
 		}
 	}
 }

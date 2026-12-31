@@ -98,6 +98,9 @@ These properties are load-bearing and easy to weaken by accident:
     but less certain, or uncertain in another way: `import org.junit.Test` replaced by
     `import com.acme.Test`, or by `import org.junit.*`, since a type in the file's own package hides a
     `*` import's. Moving from JUnit 4 to JUnit 5, or from a `*` import to an explicit one, does not.
+  - One of those five with an argument named `enabled` that is not the literal `true` disables its test,
+    which is how TestNG does it (`@Test(enabled = false)`). Adding that argument refers, on a line of
+    its own too. Removing it from a line of its own does not. Only the syntax tree shows it.
   - A type declaration that changes what a name means refers itself, because its uses can be in files
     the change does not touch. An added `typealias` for a disabling annotation is a disabled test. An
     added annotation class or `typealias` that takes one of the five test names, and is not a
@@ -109,10 +112,13 @@ These properties are load-bearing and easy to weaken by accident:
   A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
   `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
-  `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
-  which annotations each declaration carries. The trees also catch an `import ... as`
-  alias, a name or group split over lines, a backticked name and spaces around the dots, and they
-  only ever add a referral. A declaration is compared as its verbatim text between its modifiers and
+  `@[...]`, with names in backticks, in letters of any script and with spaces around the dots. An added
+  or removed name is also read through the file's imports and aliases at HEAD, so removing one of
+  several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
+  trees at the merge-base and at HEAD are then compared, across a rename, by which annotations each
+  declaration carries. The trees also catch a name or group split over lines, and they only ever add a
+  referral. The evidence names the declaration up to its first `=` or `"`, because an
+  initialiser, a default value or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
   its body, and by every syntax node around it, never by a signature assembled from chosen parts: a
   part left out would let an annotation move unseen between two declarations differing only there.
   So moving a test annotation to another declaration, changing anything a test writes between its
@@ -124,9 +130,10 @@ These properties are load-bearing and easy to weaken by accident:
   diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
   the grammar cannot read at one of the revisions is matched by line, and by what
   each annotation name written on a line stands for at the two revisions, so an import swap refers
-  there too. Three cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
+  there too. Four cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
   already in another, an annotation nested in a supertype declared in another file that hides an
-  imported one, and a name or group split over lines in a file the grammar cannot read.
+  imported one, and, in a file the grammar cannot read, a name or group split over lines or by a
+  comment, and an `enabled` argument.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
