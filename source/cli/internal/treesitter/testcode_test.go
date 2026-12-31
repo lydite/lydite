@@ -291,8 +291,8 @@ fun topLevel() {
 	})
 }
 
-// Every annotation is counted on the declaration carrying it, under the name it
-// stands for, however it is spelled.
+// Every annotation is counted on the declaration carrying it as written, under
+// the name it stands for, however it is spelled.
 func TestKotlinAnnotationsAreCountedPerDeclaration(t *testing.T) {
 	src := `@file:Slow
 
@@ -333,14 +333,17 @@ class A {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const inA = "source_file > class_declaration A > class_body"
 	want := map[KotlinAnnotation]int{
-		{"", "Disabled"}:    1,
-		{"A", "Disabled"}:   3,
-		{"A.f()", "Test"}:   1,
-		{"A.f()", "Ignore"}: 1,
-		{"A.g h()", "Test"}: 1,
-		{"A.g h()", "Slow"}: 1,
-		{"A.B.f()", "Test"}: 1,
+		{"", "", "Disabled"}:                                              1,
+		{"source_file", "class A", "Disabled"}:                            1,
+		{inA, "fun f()", "Test"}:                                          1,
+		{inA, "fun f()", "Ignore"}:                                        1,
+		{inA, "fun `g h`()", "Test"}:                                      1,
+		{inA, "fun `g h`()", "Slow"}:                                      1,
+		{inA, "val x = 1", "Disabled"}:                                    1,
+		{inA, "val y = 1", "Disabled"}:                                    1,
+		{inA + " > object_declaration B > class_body", "fun f()", "Test"}: 1,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("KotlinAnnotations = %v, want %v", got, want)

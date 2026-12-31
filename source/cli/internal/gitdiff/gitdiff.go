@@ -67,6 +67,10 @@ type Paths struct {
 	All []string
 	// Deleted is the subset of All the change removes outright.
 	Deleted []string
+	// TypeChanged is the subset of All that is an entry of another type at HEAD:
+	// a regular file, a symlink and a submodule each replacing another. What the
+	// path held is gone, as a deletion's is, and Deleted does not list it.
+	TypeChanged []string
 	// Renamed carries both sides of each rename. A rename is how a file
 	// leaves a tree without being deleted, so a caller reading only Deleted
 	// misses it entirely.
@@ -123,8 +127,7 @@ func Rel(prefix, p string) (string, bool) {
 }
 
 // HeaderPath is the path a "--- " or "+++ " patch header names, given what
-// follows that marker, "" for /dev/null. It strips the new side's "b/"; a caller
-// reading the old side strips "a/" itself.
+// follows that marker, "" for /dev/null.
 //
 // git pads the header with a tab when the path contains a space, and C-quotes
 // the whole "b/…" name when it holds a double quote, a backslash or a control
@@ -146,7 +149,7 @@ func HeaderPath(name string) (string, error) {
 }
 
 // parseNameStatus turns `git diff --name-status -z -M` into the paths a change
-// touches, plus the subsets it deletes and renames. Each record is NUL-separated
+// touches, plus the subsets it deletes, renames and changes the type of. Each record is NUL-separated
 // fields: a status and a path, or for a rename or copy a status, the old path
 // and the new one. -z is what keeps a path holding a quote, backslash, tab or
 // newline verbatim; without it git C-quotes the name and its extension no
@@ -186,12 +189,15 @@ func parseNameStatus(out string) (Paths, error) {
 		switch {
 		case status == "D":
 			p.Deleted = append(p.Deleted, paths[0])
+		case status == "T":
+			p.TypeChanged = append(p.TypeChanged, paths[0])
 		case strings.HasPrefix(status, "R"):
 			p.Renamed = append(p.Renamed, Rename{From: paths[0], To: paths[1]})
 		}
 	}
 	sort.Strings(p.All)
 	sort.Strings(p.Deleted)
+	sort.Strings(p.TypeChanged)
 	return p, nil
 }
 

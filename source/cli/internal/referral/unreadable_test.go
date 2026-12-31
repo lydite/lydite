@@ -104,10 +104,11 @@ func TestKotlinTestSourceSetsAreTestPaths(t *testing.T) {
 	}
 }
 
-// A Kotlin test replaced by a submodule is unreadable and its tests removed,
-// though git reports a type change and no deletion.
-func TestAKotlinTestReplacedByASubmoduleIsReferred(t *testing.T) {
-	const p = "src/test/kotlin/A.kt"
+// A Kotlin test replaced by a submodule or a symlink is unreadable and its tests
+// removed, though git reports a type change and no deletion. The symlink's
+// target is one the grammar would read as Kotlin.
+func TestAKotlinTestReplacedByAnotherEntryTypeIsReferred(t *testing.T) {
+	const p, linked = "src/test/kotlin/A.kt", "src/test/kotlin/B.kt"
 	ctx := context.Background()
 	dir := t.TempDir()
 	git := func(args ...string) string {
@@ -126,12 +127,21 @@ func TestAKotlinTestReplacedByASubmoduleIsReferred(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := "class A {\n    @Test\n    fun f() {\n        g()\n    }\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, p), []byte(src), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{p, linked} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	git("add", "-A")
 	git("commit", "-qm", "c")
 	base := git("rev-parse", "HEAD")
+	if err := os.Remove(filepath.Join(dir, linked)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("x", filepath.Join(dir, linked)); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
 	git("update-index", "--cacheinfo", "160000,"+base+","+p)
 	git("commit", "-qm", "c")
 
@@ -139,15 +149,18 @@ func TestAKotlinTestReplacedByASubmoduleIsReferred(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{p}; !slices.Equal(ch.Unreadable, want) {
+	if want := []string{p, linked}; !slices.Equal(ch.Unreadable, want) {
 		t.Errorf("Unreadable = %v, want %v", ch.Unreadable, want)
 	}
 	var kinds []string
 	for _, dq := range Disqualifications(ch, Disqualifiers{}) {
-		kinds = append(kinds, dq.Kind)
+		kinds = append(kinds, dq.Kind+": "+dq.Path)
 	}
 	slices.Sort(kinds)
-	if want := []string{"source became unreadable", "tests removed"}; !slices.Equal(kinds, want) {
+	if want := []string{
+		"source became unreadable: " + p, "source became unreadable: " + linked,
+		"tests removed: " + p, "tests removed: " + linked,
+	}; !slices.Equal(kinds, want) {
 		t.Errorf("disqualifications = %q, want %q", kinds, want)
 	}
 }
@@ -215,6 +228,15 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	extensions := func(first, second string) string {
 		return imports + first + "fun String.f() {}\n" + second + "fun Int.f() {}\n"
 	}
+	// pair is a class holding two members as written, and nested one holding a
+	// function beside a companion object's of the same signature.
+	pair := func(first, second string) string {
+		return imports + "class A {\n" + first + second + "}\n"
+	}
+	nested := func(outer, inner string) string {
+		return pair(outer+"    fun f() {}\n", "    companion object {\n"+inner+"    fun f() {}\n    }\n")
+	}
+	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
 	disabled, removed := "test disabled", "tests removed"
 	cases := []struct {
@@ -241,6 +263,25 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 			overloads("    @Slow\n", ""), overloads("", "    @Slow\n"), []string{disabled}},
 		{"alias moved between extension receivers", tests, tests,
 			extensions("@Slow\n", ""), extensions("", "@Slow\n"), []string{disabled}},
+		{"alias moved between type-parameter bounds", tests, tests,
+			pair("    @Slow\n    fun <T : A> f() {}\n", "    fun <T : B> f() {}\n"),
+			pair("    fun <T : A> f() {}\n", "    @Slow\n    fun <T : B> f() {}\n"), []string{disabled}},
+		{"test moved between type constraints", tests, tests,
+			pair("    @Case\n    fun <T> f(x: T) where T : A {}\n", "    fun <T> f(x: T) where T : B {}\n"),
+			pair("    fun <T> f(x: T) where T : A {}\n", "    @Case\n    fun <T> f(x: T) where T : B {}\n"), []string{removed}},
+		{"alias moved between names differing in spaces", tests, tests,
+			pair("    @Slow\n    fun `f g`() {}\n", "    fun `fg`() {}\n"),
+			pair("    fun `f g`() {}\n", "    @Slow\n    fun `fg`() {}\n"), []string{disabled}},
+		{"alias moved into a companion object", tests, tests,
+			nested("    @Slow\n", ""), nested("", "    @Slow\n"), []string{disabled}},
+		{"declaration under an alias deleted", tests, tests,
+			pair("    @Slow\n    fun f() {}\n", "    fun h() {}\n"), pair("    @Slow\n", "    fun h() {}\n"), []string{disabled}},
+		{"alias uncommented", tests, tests,
+			file("    /*\n    @Slow\n    */\n"), file("    @Slow\n"), []string{disabled}},
+		{"body and neighbouring annotation edited", tests, tests,
+			file("    @Slow\n    @Case\n"), strings.Replace(file("    @Slow\n    @Tag(\"x\")\n    @Case\n"), "f() {", "f() = run {", 1), nil},
+		{"test added above another", tests, tests,
+			pair(oneLine, "    @Case\n    fun h() = g()\n"), pair(oneLine+"    @Case\n    fun i() = g()\n", "    @Case\n    fun h() = g()\n"), nil},
 		{"enabled", tests, tests, file("    @Slow\n"), bare, nil},
 		{"test added", tests, tests, bare, group("Test"), nil},
 		{"unreadable at the base", tests, tests, file("    @Slow\n") + "class B { val x = 1 }\n", file("    @Slow\n"), nil},

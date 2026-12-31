@@ -47,7 +47,8 @@ These properties are load-bearing and easy to weaken by accident:
   record of widenings that #15 exists to protect.
 - **Disqualifiers veto any match, and the built-in set cannot be removed.** A net-new
   suppression annotation, a newly skipped or `.only`-focused test, a removed test — deleted,
-  gutted, or renamed out of a test path, since `git mv foo_test.go foo_disabled.go` takes it
+  gutted, replaced by a symlink or a submodule (git's `T` status, `gitdiff.Paths.TypeChanged`,
+  which `Deleted` does not list), or renamed out of a test path, since `git mv foo_test.go foo_disabled.go` takes it
   out of the runner's view leaving nothing deleted and no hunk to read — an edit to
   any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
@@ -87,18 +88,21 @@ These properties are load-bearing and easy to weaken by accident:
   or any path `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
   `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
-  how many of each annotation each declaration carries. The trees also catch an `import ... as`
+  which annotations each declaration carries. The trees also catch an `import ... as`
   alias, a name or group split over lines, a backticked name and spaces around the dots, and they
-  only ever add a referral. Because the count is kept per declaration, moving a test annotation to
-  another declaration, or renaming a test or the class around it, refers as a removed test, and
-  doing the same to a disabled one refers as a disabled test. A function is told apart by its
-  receiver type, name and parameter list, so changing an annotated function's parameters counts as
-  another declaration, as a rename does. A file
+  only ever add a referral. A declaration is compared as its verbatim text between its modifiers and
+  its body, and by every syntax node around it, never by a signature assembled from chosen parts: a
+  part left out would let an annotation move unseen between two declarations differing only there.
+  So moving a test annotation to another declaration, changing anything a test writes between its
+  modifiers and its body, line breaks included, or renaming the class around it, refers as a removed
+  test, and doing the same to a disabled one refers as a disabled test. Editing the body, or the
+  other modifiers and annotations, does not. The trees are compared rather than the annotation's
+  diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
   the grammar cannot read at one of the revisions is matched by line alone. A `typealias` for one
   of these annotations is not followed, so `@Slow` after `typealias Slow = Disabled` refers nothing.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
-  exemption does not clear it. A readable Kotlin file replaced by a submodule entry counts as
+  exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
   `source became unreadable` too. A file unreadable at both revisions, or added unreadable, is not
   one. What counts as unreadable is in [Components](components.md#what-a-kotlin-component-gets), and
   the reasoning in

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -701,7 +702,8 @@ func TestRenamingATestAwayDisqualifies(t *testing.T) {
 }
 
 // A test replaced by a symlink is a type change, which git lists as no
-// deletion: the patch's removed lines are what show the tests going.
+// deletion. It is tests removed in every language, whatever the file declared
+// its tests with, and a file on no test path is not.
 func TestReplacingATestWithASymlinkDisqualifies(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -717,18 +719,33 @@ func TestReplacingATestWithASymlinkDisqualifies(t *testing.T) {
 		return strings.TrimSpace(r.Output)
 	}
 	git("init", "-q")
-	test := filepath.Join(dir, "a_test.go")
-	if err := os.WriteFile(test, []byte("package a\n\nfunc TestA(t *testing.T) {}\n"), 0o600); err != nil {
-		t.Fatal(err)
+	files := map[string]string{
+		"a.go":              "package a\n",
+		"a_test.go":         "package a\n\nfunc TestA(t *testing.T) {}\n",
+		"tests/test_pay.py": "def test_charge():\n    assert pay()\n",
+		"tests/pay.rs":      "#[tokio::test]\nasync fn pays() {}\n",
+		"web/pay.test.ts":   "it.each([1])('pays %d', () => {})\n",
+	}
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	git("add", "-A")
 	git("commit", "-qm", "c")
 	base := git("rev-parse", "HEAD")
-	if err := os.Remove(test); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("elsewhere", test); err != nil {
-		t.Fatal(err)
+	for name := range files {
+		p := filepath.Join(dir, name)
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("elsewhere", p); err != nil {
+			t.Fatal(err)
+		}
 	}
 	git("add", "-A")
 	git("commit", "-qm", "c")
@@ -737,9 +754,16 @@ func TestReplacingATestWithASymlinkDisqualifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Disqualifications(ch, Disqualifiers{})
-	if len(d) != 1 || d[0].Kind != "tests removed" || d[0].Path != "a_test.go" {
-		t.Errorf("got %+v, want a tests-removed veto on a_test.go", d)
+	var got []string
+	for _, d := range Disqualifications(ch, Disqualifiers{}) {
+		got = append(got, d.Kind+": "+d.Path)
+	}
+	want := []string{
+		"tests removed: a_test.go", "tests removed: tests/pay.rs",
+		"tests removed: tests/test_pay.py", "tests removed: web/pay.test.ts",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

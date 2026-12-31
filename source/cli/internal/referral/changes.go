@@ -52,6 +52,9 @@ type Change struct {
 	Paths []string
 	// Deleted is the subset of Paths the change removes outright.
 	Deleted []string
+	// TypeChanged is the subset of Paths whose entry is of another type at HEAD,
+	// such as a file replaced by a symlink or a submodule.
+	TypeChanged []string
 	// Renamed carries both sides of each rename. A rename is how a file
 	// leaves a tree without being deleted, so a veto that reads only
 	// Deleted misses it entirely.
@@ -110,7 +113,7 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 		return Change{}, err
 	}
 	return Change{
-		Paths: touched.All, Deleted: touched.Deleted, Renamed: touched.Renamed,
+		Paths: touched.All, Deleted: touched.Deleted, TypeChanged: touched.TypeChanged, Renamed: touched.Renamed,
 		Added: added, Removed: removed, Unreadable: unreadable, Annotations: annotations,
 	}, nil
 }
@@ -120,10 +123,10 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 // base and not at HEAD, and with what changed in the annotations of the rest.
 //
 // A file unreadable at both, or new and unreadable, is not in the first: the
-// change took nothing out of the gates that was in them. A submodule is not a
-// Kotlin file, whatever it is named, so one at HEAD is unreadable there. A file
-// unreadable at either is not in the second, and a new one is compared with an
-// empty file.
+// change took nothing out of the gates that was in them. A submodule or a
+// symlink is not a Kotlin file, whatever it is named, so one at HEAD is
+// unreadable there and one at the base is no file at all. A file unreadable at
+// either is not in the second, and a new one is compared with an empty file.
 func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (unreadable []string, deltas []AnnotationDelta, err error) {
 	gone := map[string]bool{}
 	for _, p := range touched.Deleted {
@@ -168,10 +171,8 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 		annotated, unread := treesitter.KotlinAnnotations(p, now.content)
 		annotatedBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
 		switch {
-		// A path HEAD does not hold, or holds as a submodule, is not readable
-		// there.
-		case !now.blob || unread != nil:
-			if old.blob && unreadBefore == nil {
+		case !now.file || unread != nil:
+			if old.file && unreadBefore == nil {
 				unreadable = append(unreadable, p)
 			}
 		case unreadBefore == nil:
@@ -198,7 +199,7 @@ func annotationDeltas(p string, before, after map[treesitter.KotlinAnnotation]in
 		}
 	}
 	slices.SortFunc(out, func(a, b AnnotationDelta) int {
-		return cmp.Or(cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name))
 	})
 	return out
 }
@@ -208,10 +209,11 @@ func isKotlin(p string) bool {
 	return ok
 }
 
-// heldFile is what a revision holds at a path. blob is false for an entry with
-// no contents of its own, which is a submodule, and content is then nil.
+// heldFile is what a revision holds at a path. file is false for an entry that
+// is not a regular file, which is a submodule or a symlink, and content is then
+// nil.
 type heldFile struct {
-	blob    bool
+	file    bool
 	content []byte
 }
 
@@ -229,7 +231,7 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 	if !listed.Ok() {
 		return nil, fmt.Errorf("git ls-tree %s: %w", rev, listed.Err)
 	}
-	type entry struct{ kind, id string }
+	type entry struct{ mode, id string }
 	tree := map[string]entry{}
 	for _, record := range strings.Split(strings.TrimSuffix(listed.Output, "\x00"), "\x00") {
 		if record == "" {
@@ -241,7 +243,7 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 		if !ok || len(fields) != 3 {
 			return nil, fmt.Errorf("reading git ls-tree %s: malformed record %q", rev, record)
 		}
-		tree[p] = entry{kind: fields[1], id: fields[2]}
+		tree[p] = entry{mode: fields[0], id: fields[2]}
 	}
 	held := map[string]heldFile{}
 	var blobs []string
@@ -250,7 +252,9 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 		e, ok := tree[p]
 		switch {
 		case !ok:
-		case e.kind != "blob":
+		// 100644 and 100755 are the regular files. A symlink is a blob too,
+		// holding its target's path.
+		case !strings.HasPrefix(e.mode, "100"):
 			held[p] = heldFile{}
 		default:
 			blobs = append(blobs, p)
@@ -277,7 +281,7 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 		if err != nil || size < 0 || size >= len(body) {
 			return nil, fmt.Errorf("git cat-file --batch %s:%s: truncated answer %q", rev, p, header)
 		}
-		held[p] = heldFile{blob: true, content: []byte(body[:size])}
+		held[p] = heldFile{file: true, content: []byte(body[:size])}
 		rest = body[size+1:]
 	}
 	return held, nil
@@ -303,13 +307,10 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 // an added line beginning with "++" be read as content, which a bare "+++"
 // prefix test discards.
 //
-// A removed line belongs to the file the "+++" header names, and to the one the
-// "---" header names where the new side is /dev/null. A file replaced by a
-// submodule or a symlink reaches the patch as a deletion at a path that is in no
-// list of deleted files, so its removed lines are the only evidence of what it
-// held.
+// The lines of a file whose new side is /dev/null are not read. Its path is in
+// Change's Deleted or TypeChanged, which says it is gone whatever it held.
 func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
-	var file, old string
+	var file string
 	inHunk := false
 	scanner := bufio.NewScanner(strings.NewReader(patch))
 	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
@@ -317,22 +318,17 @@ func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			file, old, inHunk = "", "", false
+			file, inHunk = "", false
 		case strings.HasPrefix(line, "@@ "):
 			inHunk = true
-		case !inHunk && strings.HasPrefix(line, "--- "):
-			if old, err = gitdiff.HeaderPath(strings.TrimPrefix(line, "--- ")); err != nil {
-				return nil, nil, err
-			}
-			old = strings.TrimPrefix(old, "a/")
 		case !inHunk && strings.HasPrefix(line, "+++ "):
 			if file, err = gitdiff.HeaderPath(strings.TrimPrefix(line, "+++ ")); err != nil {
 				return nil, nil, err
 			}
 		case inHunk && file != "" && strings.HasPrefix(line, "+"):
 			added = append(added, DiffLine{Path: file, Text: strings.TrimPrefix(line, "+")})
-		case inHunk && cmp.Or(file, old) != "" && strings.HasPrefix(line, "-"):
-			removed = append(removed, DiffLine{Path: cmp.Or(file, old), Text: strings.TrimPrefix(line, "-")})
+		case inHunk && file != "" && strings.HasPrefix(line, "-"):
+			removed = append(removed, DiffLine{Path: file, Text: strings.TrimPrefix(line, "-")})
 		}
 	}
 	if err := scanner.Err(); err != nil {

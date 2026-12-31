@@ -364,13 +364,15 @@ func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
 	return name
 }
 
-// KotlinAnnotation is an annotation and the declaration that carries it.
+// KotlinAnnotation is an annotation, and the declaration that carries it as the
+// source writes it. Two declarations a compiler accepts in one scope differ
+// somewhere in what they write before their body, so no two share a value.
 type KotlinAnnotation struct {
-	// Declaration is the innermost named class, object or function around the
-	// annotation, the annotated one included, qualified by those around it. A
-	// function is written with its receiver type, when it has one, and its
-	// parameter list, whitespace removed, which tells overloads and same-named
-	// extensions apart. It is empty for a file annotation.
+	// Scope is where the declaration sits: the type of every node around it,
+	// outermost first, with the name of each that is a class, object or function.
+	Scope string
+	// Declaration is the declaration's text between its modifiers and its body,
+	// verbatim. It is empty for a file annotation.
 	Declaration string
 	// Name is the last segment of the annotation's name, which for a name an
 	// `import ... as` binds is the last segment of what it imports.
@@ -418,35 +420,52 @@ func (w *testWalk) kotlinImportAliases(root *gotreesitter.Node) map[string]strin
 }
 
 // kotlinAnnotations counts into found the annotations under n, scopes being
-// every named declaration around it, outermost first.
+// every node around it, outermost first.
 func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, found map[KotlinAnnotation]int) {
 	kind := n.Type(w.language)
-	if named, ok := unfieldedNames[Kotlin][kind]; ok {
-		name := strings.Trim(w.text(childOfType(n, named, w.language)), "`")
-		if kind == "function_declaration" {
-			name = w.kotlinSignature(n, name)
+	if kind == "annotation" || kind == "file_annotation" {
+		on := KotlinAnnotation{}
+		if kind == "annotation" {
+			// The last scope is the declaration itself, or its modifiers.
+			carrier, after := n.Parent(), n
+			depth := len(scopes) - 1
+			if strings.HasSuffix(carrier.Type(w.language), "modifiers") {
+				carrier, after = carrier.Parent(), carrier
+				depth--
+			}
+			on.Scope = strings.Join(scopes[:depth], " > ")
+			on.Declaration = w.kotlinHead(carrier, after)
 		}
-		scopes = append(scopes[:len(scopes):len(scopes)], name)
-	}
-	for i := range n.ChildCount() {
-		c := n.Child(i)
-		if kind == "annotation" || kind == "file_annotation" {
-			if name := w.kotlinAnnotationName(c); name != "" {
-				found[KotlinAnnotation{Declaration: strings.Join(scopes, "."), Name: name}]++
+		for i := range n.ChildCount() {
+			if on.Name = w.kotlinAnnotationName(n.Child(i)); on.Name != "" {
+				found[on]++
 			}
 		}
-		w.kotlinAnnotations(c, scopes, found)
+	}
+	scope := kind
+	if named, ok := unfieldedNames[Kotlin][kind]; ok {
+		scope += " " + w.text(childOfType(n, named, w.language))
+	}
+	scopes = append(scopes, scope)
+	for i := range n.ChildCount() {
+		w.kotlinAnnotations(n.Child(i), scopes, found)
 	}
 }
 
-// kotlinSignature is the function n declares under name, with its receiver type
-// and its parameter list.
-func (w *testWalk) kotlinSignature(n *gotreesitter.Node, name string) string {
-	signature := name + compact(w.text(childOfType(n, "function_value_parameters", w.language)))
-	if receiver := childOfType(n, "receiver_type", w.language); receiver != nil {
-		return compact(w.text(receiver)) + "." + signature
+// kotlinHead is the text of n that follows its child after, up to n's body.
+func (w *testWalk) kotlinHead(n, after *gotreesitter.Node) string {
+	start, end := after.EndByte(), after.EndByte()
+	for i := range n.ChildCount() {
+		c := n.Child(i)
+		if c.StartByte() < start {
+			continue
+		}
+		if strings.HasSuffix(c.Type(w.language), "_body") {
+			break
+		}
+		end = c.EndByte()
 	}
-	return signature
+	return strings.TrimSpace(string(w.src[start:end]))
 }
 
 // typeScript enumerates the tests under n, prefixed by every enclosing

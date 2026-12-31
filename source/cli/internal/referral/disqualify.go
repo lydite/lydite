@@ -286,6 +286,13 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			add("tests removed", p, p+" deleted")
 		}
 	}
+	// What an entry of another type replaced is gone, in every language and
+	// whatever its lines were.
+	for _, p := range ch.TypeChanged {
+		if IsTestPath(p) {
+			add("tests removed", p, p+" replaced by an entry of another type")
+		}
+	}
 	// A rename out of a test path takes the file out of the test runner's
 	// view exactly as a deletion does, and leaves nothing in Deleted or in
 	// Removed to notice: `git mv foo_test.go foo_disabled.go` produces a

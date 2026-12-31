@@ -288,3 +288,33 @@ func TestTextOfExactlyTheReportedLengthIsWhole(t *testing.T) {
 		t.Errorf("text of exactly %d runes is cut, want it whole", ReportedRunes)
 	}
 }
+
+// A file replaced by a symlink or a submodule is in TypeChanged and not in
+// Deleted.
+func TestChangedReportsTypeChanges(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "link.py", "x = 1\n")
+	write(t, dir, "module.py", "x = 1\n")
+	b := base(t, dir)
+
+	if err := os.Remove(filepath.Join(dir, "link.py")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("elsewhere", filepath.Join(dir, "link.py")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, dir, "add", "-A")
+	run(t, dir, "update-index", "--cacheinfo", "160000,"+b+",module.py")
+	run(t, dir, "commit", "-qm", "change")
+
+	got, err := Changed(context.Background(), dir, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "link.py,module.py"; join(got.TypeChanged) != want || join(got.All) != want {
+		t.Errorf("TypeChanged = %q and All = %q, want both %q", join(got.TypeChanged), join(got.All), want)
+	}
+	if len(got.Deleted) != 0 {
+		t.Errorf("Deleted = %q, want none", got.Deleted)
+	}
+}
