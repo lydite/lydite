@@ -124,3 +124,17 @@ func TestOrphanRowWarnsAboutAnUnusedExcludeOnTheWriterItIsGiven(t *testing.T) {
 		t.Errorf("warnings = %q, want the unused exclude named", warned.String())
 	}
 }
+
+// A file name is the author's to write, so one that does not print is quoted
+// rather than drawn into the report.
+func TestOrphanRowQuotesAnOrphanNameThatDoesNotPrint(t *testing.T) {
+	root := gitRepo(t, map[string]string{"stray\x1b[2K.go": "package main\n"})
+
+	row := OrphanRow(context.Background(), root, component.File{}, io.Discard)
+	if row.Status != contract.StatusFail {
+		t.Fatalf("row = %+v, want a fail: no component covers the file", row)
+	}
+	if want := `"stray\x1b[2K.go"`; len(row.Detail) == 0 || row.Detail[0] != want {
+		t.Errorf("detail = %q, want %q first", row.Detail, want)
+	}
+}

@@ -124,6 +124,9 @@ func parseUnifiedDiff(diff string) (map[string][]int, error) {
 			nextLine, remaining = start, length
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("reading git diff: %w", err)
+	}
 	return changed, nil
 }
 

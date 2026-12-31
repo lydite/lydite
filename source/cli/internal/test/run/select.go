@@ -58,7 +58,9 @@ func OrphanRow(ctx context.Context, dir string, file component.File, w io.Writer
 	// which component each one belongs to, and a truncated list turns that
 	// into a second run to discover the rest.
 	detail := make([]string, 0, len(res.Orphans)+1)
-	detail = append(detail, res.Orphans...)
+	for _, orphan := range res.Orphans {
+		detail = append(detail, gitdiff.Reportable(orphan))
+	}
 	detail = append(detail, "declare a component covering these, or add them to "+component.FileName+"'s excludes")
 	return ui.Row{
 		Status: contract.StatusFail,

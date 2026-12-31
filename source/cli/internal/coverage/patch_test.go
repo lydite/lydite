@@ -1,11 +1,14 @@
 package coverage
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/contract"
@@ -76,6 +79,22 @@ func TestParseUnifiedDiffNewFile(t *testing.T) {
 	want := map[string][]int{"new.go": {1, 2}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
+	}
+}
+
+// A line over the scanner's buffer stops the read, and a partial map would
+// gate only the files ahead of it.
+func TestParseUnifiedDiffRefusesALineOverTheBuffer(t *testing.T) {
+	diff := "+++ b/big.go\n" +
+		"@@ -0,0 +1 @@\n" +
+		"+" + strings.Repeat("x", 10*1024*1024) + "\n" +
+		"+++ b/next.go\n" +
+		"@@ -0,0 +1 @@\n" +
+		"+package next\n"
+
+	got, err := parseUnifiedDiff(diff)
+	if !errors.Is(err, bufio.ErrTooLong) || got != nil {
+		t.Fatalf("parseUnifiedDiff = %+v, %v, want nil and bufio.ErrTooLong", got, err)
 	}
 }
 
