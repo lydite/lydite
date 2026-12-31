@@ -239,6 +239,9 @@ func RootRelative(ctx context.Context, dir string) (string, error) {
 // IsTestPath reports whether p looks like a file whose job is to test other
 // code, by the naming conventions of the three ecosystems lydite gates.
 func IsTestPath(p string) bool {
+	if g, ok := treesitter.GrammarFor(runner.Kotlin, p); ok && g.TestFile(p) {
+		return true
+	}
 	base := path.Base(p)
 	switch {
 	case strings.HasSuffix(base, "_test.go"):

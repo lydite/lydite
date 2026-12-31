@@ -219,12 +219,100 @@ func TestThePythonTestConventionsCoverWhatPytestCollects(t *testing.T) {
 	}
 }
 
-// Kotlin is parsed and has no test enumeration either.
-func TestDeclaredTestsRefusesKotlin(t *testing.T) {
-	src := "class ShipsTest {\n    @Test\n    fun ships() {\n    }\n}\n"
+// A Kotlin test is a function carrying a test annotation, however the
+// annotation is written, qualified by every named class and object around it. A
+// `fun` inside another is no test, and an annotation whose runs are named from
+// arguments declares a test with no readable name.
+func TestKotlinTestsAreDeclared(t *testing.T) {
+	src := `class ShipsTest {
+    @Test
+    fun ships() {
+        @Test
+        fun local() {
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    fun ` + "`ships twice`" + `() {
+    }
+
+    @Test(timeout = 1)
+    private suspend fun timed() {
+    }
+
+    @[Ignore Test]
+    fun grouped() {
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1])
+    fun each(i: Int) {
+    }
+
+    @BeforeEach
+    fun setUp() {
+    }
+
+    fun helper() {
+    }
+
+    class Inner {
+        @Test
+        fun nested() {
+        }
+    }
+
+    companion object {
+        @Test
+        fun shared() {
+        }
+    }
+}
+
+@Test
+fun topLevel() {
+}
+`
+	rel := "src/test/kotlin/ShipsTest.kt"
+	got, err := DeclaredTests(runner.Kotlin, rel, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDeclared(t, rel, got, []DeclaredTest{
+		{Name: "ShipsTest.ships", Line: 2},
+		{Name: "ShipsTest.ships twice", Line: 9},
+		{Name: "ShipsTest.timed", Line: 13},
+		{Name: "ShipsTest.grouped", Line: 17},
+		{Line: 21, Unreadable: true},
+		{Name: "ShipsTest.Inner.nested", Line: 34},
+		{Name: "ShipsTest.shared", Line: 40},
+		{Name: "topLevel", Line: 46},
+	})
+}
+
+func TestAnUnreadableKotlinFileIsAnError(t *testing.T) {
+	src := "class ShipsTest {\n    @Test\n    fun ships( {\n}\n"
 	got, err := DeclaredTests(runner.Kotlin, "src/test/kotlin/ShipsTest.kt", []byte(src))
-	var noGrammar ErrNoGrammar
-	if !errors.As(err, &noGrammar) {
-		t.Fatalf("Kotlin came back with %d test(s) and error %v, want ErrNoGrammar", len(got), err)
+	var unparsed ErrUnparsed
+	if !errors.As(err, &unparsed) {
+		t.Fatalf("%d test(s) and error %v, want ErrUnparsed", len(got), err)
+	}
+}
+
+func TestKotlinTestCodeIsAGradleTestSourceSet(t *testing.T) {
+	for p, want := range map[string]bool{
+		"src/test/kotlin/A.kt":            true,
+		"app/src/androidTest/kotlin/A.kt": true,
+		"src/jvmTest/kotlin/A.kt":         true,
+		"src/commonTest/kotlin/A.kt":      true,
+		"src/main/kotlin/A.kt":            false,
+		"src/testFixtures/kotlin/A.kt":    false,
+		"src/main/kotlin/test/A.kt":       false,
+		"jvmTest/A.kt":                    false,
+		"src/SmokeTest.kt":                false,
+	} {
+		if got := Kotlin.TestFile(p); got != want {
+			t.Errorf("TestFile(%q) = %v, want %v", p, got, want)
+		}
 	}
 }

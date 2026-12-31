@@ -42,6 +42,9 @@ var testConventions = map[Grammar]testCode{
 	Python: {
 		file: pythonTestFile,
 	},
+	Kotlin: {
+		file: kotlinTestFile,
+	},
 }
 
 // TestFile reports whether a whole file is the suite rather than the code
@@ -90,6 +93,18 @@ var rustTestAttributes = map[string]bool{
 	"#[async_std::test]": true,
 }
 
+// kotlinTestAnnotations are the annotations that declare a test, by the last
+// segment of the annotation's name, and whether the test carries the name its
+// function is written with. JUnit names each run of the others from arguments
+// or a factory's result, which is a test whose name no parser can state.
+var kotlinTestAnnotations = map[string]bool{
+	"Test":              true,
+	"ParameterizedTest": false,
+	"RepeatedTest":      false,
+	"TestFactory":       false,
+	"TestTemplate":      false,
+}
+
 // typeScriptSuites are the calls whose title qualifies the tests written
 // inside them, and typeScriptCases the calls that declare a test of their own.
 var (
@@ -129,7 +144,8 @@ const (
 type DeclaredTest struct {
 	// Name is the test as its runner reports it: a Rust function qualified by
 	// every enclosing module with `::`, a vitest title qualified by every
-	// enclosing describe with " > ". It is empty when Unreadable.
+	// enclosing describe with " > ", a Kotlin function qualified by every
+	// enclosing named class and object with ".". It is empty when Unreadable.
 	Name string
 	// Line is the 1-indexed line the declaration begins on, which is all there
 	// is to identify an unreadable one by.
@@ -149,14 +165,14 @@ type DeclaredTest struct {
 // DeclaredTests is every test one file declares, in the order the tree
 // declares them.
 //
-// It answers for Rust and TypeScript the question go/ast answers for Go, and
+// It answers for Rust, TypeScript and Kotlin the question go/ast answers for Go, and
 // it answers it statically: "new" is a set difference of declared names at two
 // revisions, so the enumeration has to hold whether or not anything ran.
 //
 // A file the grammar could not read is ErrUnparsed and never an empty answer.
 // A parse failure is not a file that declares no tests, and a gate reading it
 // as one goes green on the change that broke the parser. A language lydite
-// parses but enumerates no tests for — Python, Kotlin — is ErrNoGrammar for the
+// parses but enumerates no tests for — Python — is ErrNoGrammar for the
 // same reason, spelled out at the switch's default.
 func DeclaredTests(lang runner.Lang, p string, src []byte) ([]DeclaredTest, error) {
 	g, ok := GrammarFor(lang, p)
@@ -173,6 +189,8 @@ func DeclaredTests(lang runner.Lang, p string, src []byte) ([]DeclaredTest, erro
 		w.rust(root, nil, g.TestFile(p))
 	case TypeScript:
 		w.typeScript(root, "", false)
+	case Kotlin:
+		w.kotlin(root, nil)
 	default:
 		// A grammar with tables but no enumeration of its own is refused, not
 		// answered with nothing. The two are opposite answers a caller cannot
@@ -269,6 +287,73 @@ func attributePath(compact string) string {
 		return compact[:i] + "]"
 	}
 	return compact
+}
+
+// kotlin enumerates the tests under n, qualified by scopes — every enclosing
+// class and object's name, outermost first.
+//
+// A function is not descended into: no runner names a `fun` written inside
+// another.
+func (w *testWalk) kotlin(n *gotreesitter.Node, scopes []string) {
+	for i := range n.ChildCount() {
+		c := n.Child(i)
+		kind := c.Type(w.language)
+		name := strings.Trim(w.text(childOfType(c, unfieldedNames[Kotlin][kind], w.language)), "`")
+		switch kind {
+		case "function_declaration":
+			w.kotlinFunction(c, scopes, name)
+		case "class_declaration", "object_declaration":
+			w.kotlin(c, append(scopes[:len(scopes):len(scopes)], name))
+		default:
+			w.kotlin(c, scopes)
+		}
+	}
+}
+
+// kotlinFunction records what the annotations in n's modifiers say about it.
+func (w *testWalk) kotlinFunction(n *gotreesitter.Node, scopes []string, name string) {
+	modifiers := childOfType(n, "modifiers", w.language)
+	if modifiers == nil {
+		return
+	}
+	for i := range modifiers.ChildCount() {
+		annotation := modifiers.Child(i)
+		if annotation.Type(w.language) != "annotation" {
+			continue
+		}
+		// `@[A B]` is one annotation node holding several.
+		for j := range annotation.ChildCount() {
+			named, ok := kotlinTestAnnotations[w.kotlinAnnotationName(annotation.Child(j))]
+			if !ok {
+				continue
+			}
+			if named {
+				w.out = append(w.out, DeclaredTest{Name: qualify(scopes, name, "."), Line: line(n)})
+			} else {
+				w.out = append(w.out, DeclaredTest{Line: line(n), Unreadable: true})
+			}
+			return
+		}
+	}
+}
+
+// kotlinAnnotationName is the last segment of the type n names, n being a
+// `user_type` or the `constructor_invocation` of an annotation with arguments,
+// and empty for any other node.
+func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
+	if n.Type(w.language) == "constructor_invocation" {
+		n = childOfType(n, "user_type", w.language)
+	}
+	if n == nil || n.Type(w.language) != "user_type" {
+		return ""
+	}
+	name := ""
+	for i := range n.ChildCount() {
+		if c := n.Child(i); c.Type(w.language) == "type_identifier" {
+			name = c.Text(w.src)
+		}
+	}
+	return name
 }
 
 // typeScript enumerates the tests under n, prefixed by every enclosing
@@ -488,6 +573,20 @@ func pythonTestFile(p string) bool {
 		return true
 	}
 	return strings.HasPrefix(p, "tests/") || strings.Contains(p, "/tests/")
+}
+
+// kotlinTestFile reports whether a file sits in a Gradle test source set:
+// `src/test/`, or `src/<name>Test/` as in `jvmTest`, `commonTest` and
+// `androidTest`.
+func kotlinTestFile(p string) bool {
+	segments := strings.Split(p, "/")
+	// The last segment is the file, so a source set has one after it.
+	for i := 0; i+2 < len(segments); i++ {
+		if set := segments[i+1]; segments[i] == "src" && (set == "test" || strings.HasSuffix(set, "Test")) {
+			return true
+		}
+	}
+	return false
 }
 
 // compact removes every space from an attribute, so one form is recognised

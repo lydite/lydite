@@ -85,3 +85,20 @@ func TestAKotlinFileThatBecomesUnreadableIsReferred(t *testing.T) {
 		t.Errorf("Referred = %v over %v, want a referral over %v", d.Referred, vetoed, want)
 	}
 }
+
+// A Kotlin file in any Gradle test source set is a test path, so deleting one
+// is tests removed. The same directory names mean nothing for other files.
+func TestKotlinTestSourceSetsAreTestPaths(t *testing.T) {
+	for p, want := range map[string]bool{
+		"src/test/kotlin/A.kt":            true,
+		"app/src/androidTest/kotlin/A.kt": true,
+		"src/jvmTest/kotlin/A.kt":         true,
+		"src/commonTest/kotlin/A.kt":      true,
+		"src/main/kotlin/A.kt":            false,
+		"src/abTest/variant.ts":           false,
+	} {
+		if got := IsTestPath(p); got != want {
+			t.Errorf("IsTestPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
