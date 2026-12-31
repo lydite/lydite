@@ -143,14 +143,14 @@ func (m Measurement) CRAPEntry() contract.CRAPEntry {
 
 // Scorable reports whether CRAP could ever apply to this component, which is a
 // property of the language rather than of the run: lydite walks go/ast for Go
-// and internal/treesitter's tables for Rust and TypeScript, all in-process. A
-// component declaring a raw command states no language at all, so there is
-// nothing to walk.
+// and internal/treesitter's tables for Rust, TypeScript and Kotlin, all
+// in-process. A component declaring a raw command states no language at all, so
+// there is nothing to walk.
 //
-// The three are enumerated rather than written as "any language lydite gates",
-// so a fourth added without a walk behind it does not become scorable by
-// default — it would score zero functions, which reads exactly like a component
-// that scored clean.
+// They are enumerated rather than written as "any language lydite gates", so
+// one added without a walk behind it does not become scorable by default — it
+// would score zero functions, which reads exactly like a component that scored
+// clean.
 func (m Measurement) Scorable() bool {
 	return ScorableLang(m.Lang)
 }
@@ -160,7 +160,7 @@ func (m Measurement) Scorable() bool {
 // declaration, before any measurement exists to ask.
 func ScorableLang(lang runner.Lang) bool {
 	switch lang {
-	case runner.Go, runner.Rust, runner.TypeScript:
+	case runner.Go, runner.Rust, runner.TypeScript, runner.Kotlin:
 		return true
 	default:
 		return false
@@ -299,9 +299,9 @@ func Score(root string, m Measurement) (crap.Report, string) {
 		return rep, fmt.Sprintf("every function the coverage report describes is excluded (%d)", rep.Excluded)
 	case len(rep.Skipped) > 0:
 		// Every file the report described was one this walk could not read —
-		// a JSX-bearing component, most likely — rather than a component with
-		// nothing in it. The reason says so instead of reading the same as an
-		// empty one.
+		// a JSX-bearing or all-Java component, most likely — rather than a
+		// component with nothing in it. The reason says so instead of reading
+		// the same as an empty one.
 		return rep, fmt.Sprintf("every file the coverage report describes could not be walked (%d)", len(rep.Skipped))
 	default:
 		return rep, "the coverage report describes no function to score"
@@ -309,14 +309,16 @@ func Score(root string, m Measurement) (crap.Report, string) {
 }
 
 // noComplexitySource says why a component is not scored, for the one reason
-// that is a property of the metric rather than of the run: every language
-// lydite gates is walked, so the only component left with no complexity source
-// is one whose language is never stated.
+// that is a property of the metric rather than of the run: its language is never
+// stated, or is one ScorableLang does not name.
 //
 // Built here rather than read off the measurement, because such a component
 // also carries whatever stopped its coverage being measured — and "not scored
 // — the suite failed" reads as though fixing the suite would produce a score.
 func noComplexitySource(m Measurement) string {
+	if m.Lang != "" {
+		return fmt.Sprintf("lydite does not score %s functions", m.Lang)
+	}
 	return m.Name + " declares a raw command, so its language is unstated and there is no source to walk"
 }
 

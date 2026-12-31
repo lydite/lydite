@@ -1,4 +1,4 @@
-// Package crap computes the CRAP index for Go: `comp² × (1 − cov)³ + comp` per
+// Package crap computes the CRAP index: `comp² × (1 − cov)³ + comp` per
 // function, where comp is the function's cyclomatic complexity and cov is the
 // fraction of its statements a test executed.
 //
@@ -10,12 +10,11 @@
 // term is what makes that a cliff rather than a slope — a complexity-12
 // function at 100% is 12, at 50% is 30, and at 0% is 156.
 //
-// Go, Rust and TypeScript, each walked in-process: go/ast for Go, which ships
-// its own parser, and internal/treesitter's tables for the other two. No
-// language costs a tool, a pin, an install or a staleness risk, which is what
-// rules out the complexity tools neither of those two communities has kept
-// current — see ADR 0036. The counting rules are per language and the formula
-// is not: a Function and Index are the same in all three.
+// Go, Rust, TypeScript, Python and Kotlin, each walked in-process: go/ast for
+// Go, which ships its own parser, and internal/treesitter's tables for the
+// others. No language costs a tool, a pin, an install or a staleness risk — see
+// ADR 0036. The counting rules are per language and the formula is not: a
+// Function and Index are the same in all of them.
 //
 // Nothing here executes anything or reads a coverage report. The component's
 // instrumented run already wrote one and internal/coverage already parsed it
@@ -88,8 +87,8 @@ type Report struct {
 	// Unused names each declaration that covers no function, so an author who
 	// believes they have answered a score is told when nothing they wrote did.
 	Unused []string
-	// Skipped names each file this gate could not walk despite its language
-	// otherwise being scored — a JSX-bearing TypeScript extension today. A
+	// Skipped names each file the report describes and this gate could not
+	// walk — a JSX-bearing TypeScript extension, or Java beside Kotlin. A
 	// component whose report holds one of these is not fully scored, and this
 	// is what keeps that from reading as though it were: see skipped in
 	// treesitter.go.
@@ -133,11 +132,11 @@ func (r Report) Measured() bool { return r.Scored > 0 }
 // compare against a baseline taken over all of them.
 //
 // A file this gate never attempted at all — a JSX-bearing TypeScript
-// extension no walk table covers — is a different thing from that failure,
-// and Report.Skipped is where it goes: named rather than silently absent from
-// both the scored count and the file list above, since a component whose
-// report holds one of these has not been fully scored and must not read as
-// though it were.
+// extension no walk table covers, a Java file — is a different thing from that
+// failure, and Report.Skipped is where it goes: named rather than silently
+// absent from both the scored count and the file list above, since a component
+// whose report holds one of these has not been fully scored and must not read
+// as though it were.
 func Measure(root string, hits coverage.LineHits) (Report, error) {
 	files := make([]string, 0, len(hits))
 	var skippedFiles []string

@@ -1,6 +1,8 @@
 package measure
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -326,5 +328,43 @@ func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 	failed := PatchGapRow("patch(app)", PatchRow("patch(app)", 0, 1, lines(1, 1), 0), skipped)
 	if failed.Status != contract.StatusFail || len(failed.Detail) != len(skipped)+1 {
 		t.Errorf("row = %+v, want the failure to stand and name what it left out", failed)
+	}
+}
+
+// A Kotlin component is scored from the hits its Kover reports gave, and its
+// row says so. One holding only Java has no function lydite can walk, which is
+// a gap in the score and never a clean zero.
+func TestAKotlinComponentIsScored(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "A.kt"), []byte("fun f(a: Boolean): Int = if (a) 1 else 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := measured("app", runner.Kotlin, 0, 1)
+	m.Hits = coverage.LineHits{"A.kt": {1: 0}, "J.java": {1: 0}}
+	m.CRAP, m.CRAPWhy = Score(root, m)
+	row, _ := CRAPRow(m, nil, false)
+	if want := "0 function(s) above 30, worst 6.0, 1 file(s) not walked"; row.Value != want {
+		t.Errorf("value = %q, want %q", row.Value, want)
+	}
+
+	m.Hits = coverage.LineHits{"J.java": {1: 0}}
+	m.CRAP, m.CRAPWhy = Score(root, m)
+	row, _ = CRAPRow(m, nil, false)
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(row.Value, "could not be walked (1)") {
+		t.Errorf("row = %+v, want it unmeasured and naming the file it could not walk", row)
+	}
+}
+
+// Only a component that states no language is said to declare a raw command. One
+// whose language lydite does not score is told that instead.
+func TestAnUnscoredComponentIsToldWhy(t *testing.T) {
+	for lang, want := range map[runner.Lang]string{
+		"":           "declares a raw command",
+		runner.Shell: "lydite does not score shell functions",
+	} {
+		row, _ := CRAPRow(measured("app", lang, 0, 1), nil, false)
+		if row.Status != contract.StatusContext || !strings.Contains(row.Value, want) {
+			t.Errorf("%q: row = %+v, want context saying %q", lang, row, want)
+		}
 	}
 }
