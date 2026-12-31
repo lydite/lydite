@@ -1935,16 +1935,26 @@
       "severity": "AMBER",
       "test": "TestSeveralLongDocumentsFitTheCommentAndKeepEveryRow",
       "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "6c4e081efb3a",
+      "fix_files": [],
+      "line": 1,
+      "origin": "preexisting",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/cli/internal/stages/publish/build.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "96636937248ee4d52380c5f179ddea19c299ad17",
-    "pass": 3,
-    "review_base": "2e927fe1721ce2259fb6c3e523705dee24d38578",
-    "started": "2026-12-31T21:50:47Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "90780d14b36b242e0f4edf13c6dc22c3fd72335f",
   "phase": "pr",
   "questions": [
@@ -2427,6 +2437,17 @@
       "head_before": "2e927fe1721ce2259fb6c3e523705dee24d38578",
       "pass": 2,
       "recorded": "2026-12-31T21:47:26Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [],
+      "head_after": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "head_before": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "pass": 3,
+      "recorded": "2026-12-31T21:50:58Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
