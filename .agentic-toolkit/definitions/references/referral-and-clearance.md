@@ -35,7 +35,7 @@ disqualifiers:
   paths: ["infra/**"]
 ```
 
-Five properties are load-bearing and easy to weaken by accident:
+These properties are load-bearing and easy to weaken by accident:
 
 - **The file is read from the merge-base, never from the branch.** A change that widens the
   gate gets no benefit from its own widening — otherwise one pull request declares itself
