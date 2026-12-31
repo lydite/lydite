@@ -6877,7 +6877,16 @@
     "pass": 9,
     "review_base": null,
     "started": "2026-12-31T20:17:44Z",
-    "step": "check"
+    "step": "check",
+    "violations": [
+      {
+        "at": "2026-12-31T20:30:39Z",
+        "errors": [
+          "commit a9d9fcd6a443 is in this step's range and neither a reported fix nor other_commits names it"
+        ],
+        "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
+      }
+    ]
   },
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
