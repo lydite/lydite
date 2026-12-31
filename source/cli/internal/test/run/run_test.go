@@ -590,3 +590,49 @@ func TestWithTestCountsSaysWhyAReportIsMissing(t *testing.T) {
 		})
 	}
 }
+
+// gradleComponent writes a wrapper that runs script in place of Gradle.
+func gradleComponent(t *testing.T, root, script string) component.Component {
+	t.Helper()
+	write(t, root, "gradle/wrapper/gradle-wrapper.properties",
+		"distributionUrl=https\\://example.test/gradle-8.14.9-bin.zip\ndistributionSha256Sum=abc\n")
+	write(t, root, "gradlew", "#!/bin/sh\n"+script)
+	if err := os.Chmod(filepath.Join(root, "gradlew"), 0o700); err != nil { // #nosec G302 -- the wrapper has to be executable
+		t.Fatal(err)
+	}
+	return component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin,
+		Gradle: runner.Gradle{TestTasks: []string{"testDebugUnitTest"}}}
+}
+
+func TestAGradleSuiteIsCountedAcrossItsReportsAndItsCoverageIsUnmeasured(t *testing.T) {
+	const suite = `<testsuite><testcase name="a"/><testcase name="b"><failure/></testcase><testcase name="c"><skipped/></testcase></testsuite>`
+	root := t.TempDir()
+	write(t, root, "old/build/test-results/test/TEST-Stale.xml", suite)
+	c := gradleComponent(t, root, `
+case "$*" in *"testDebugUnitTest --rerun koverXmlReport") ;; *) exit 1 ;; esac
+for m in app lib; do
+  mkdir -p $m/build/test-results/test
+  echo '`+suite+`' > $m/build/test-results/test/TEST-$m.xml
+done
+`)
+	row, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, &FlakyGate{})
+	if row.Status != contract.StatusPass {
+		t.Fatalf("row = %+v", row)
+	}
+	if want := (contract.Counts{Total: 6, Failed: 2, Skipped: 2}); m.Tests == nil || *m.Tests != want {
+		t.Errorf("Tests = %+v (%s), want %+v", m.Tests, m.TestsWhy, want)
+	}
+	if m.Why == "" || m.Unmeasurable {
+		t.Errorf("coverage Why = %q, Unmeasurable = %v, want unmeasured by this run", m.Why, m.Unmeasurable)
+	}
+}
+
+func TestAGradleSuiteWritingNoReportCountsNothing(t *testing.T) {
+	root := t.TempDir()
+	c := gradleComponent(t, root, "exit 0\n")
+	write(t, root, "build/test-results/test/TEST-Stale.xml", `<testsuite><testcase name="a"/></testsuite>`)
+	_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, &FlakyGate{})
+	if m.Tests != nil || !strings.Contains(m.TestsWhy, "no report matches") {
+		t.Errorf("Tests = %+v, TestsWhy = %q", m.Tests, m.TestsWhy)
+	}
+}

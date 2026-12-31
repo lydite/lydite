@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/component"
@@ -481,6 +482,9 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 			return Failure(label, out.Rel, err.Error(), "not runnable", ""), m
 		}
 	}
+	if err := runner.ClearReports(dir, slices.Concat(inv.CoverageReports, inv.JUnitReports)); err != nil {
+		return Failure(label, out.Rel, "clearing the reports of an earlier run: "+err.Error(), "not runnable", ""), m
+	}
 	if prepared, ok := Prepare(ctx, inv, dir, root, label, c, cfg, tc, out); !ok {
 		return prepared, m
 	}
@@ -510,7 +514,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		return failed, m
 	}
 
-	res := executil.RunOutput(ctx, dir, ChildEnv(tc, c, inv), out.W, inv.Name, inv.Args...)
+	res := inv.Run(ctx, dir, ChildEnv(tc, c, inv), out.W)
 	// Here, and not in a later pass over the report: the stack this component
 	// declared is still up, and a service-dependent test rerun after teardown
 	// fails because nothing is listening — which would report the most
@@ -551,10 +555,18 @@ func withTestCounts(m *measure.Measurement, dir string, inv runner.Invocation) {
 	// of the declaration rather than something its author left undone, and a
 	// line about it on every run is how a diagnostic earns a reader who skims
 	// past the ones that matter.
-	if inv.JUnitReport == "" {
+	if inv.JUnitReport == "" && len(inv.JUnitReports) == 0 {
 		return
 	}
-	counts, err := junit.ReadFile(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+	reports := []string{inv.JUnitReport}
+	if len(inv.JUnitReports) > 0 {
+		var err error
+		if reports, err = runner.FindReports(dir, inv.JUnitReports); err != nil {
+			m.TestsWhy = "the test report was not written: " + err.Error()
+			return
+		}
+	}
+	counts, err := junit.ReadFiles(dir, reports)
 	if err != nil {
 		m.TestsWhy = "the test report was not written: " + err.Error()
 		return
@@ -714,7 +726,7 @@ func Invocation(c component.Component, variant runner.Variant) (runner.Invocatio
 	if !ok {
 		return runner.Invocation{}, fmt.Errorf("unknown runner %q", c.Runner)
 	}
-	inv, ok := r.Build(variant, c.Args)
+	inv, ok := r.BuildWith(variant, c.Args, c.Gradle)
 	if !ok {
 		return runner.Invocation{}, fmt.Errorf("runner %q supplies no %s variant", c.Runner, variant)
 	}

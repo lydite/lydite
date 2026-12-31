@@ -78,8 +78,8 @@ func UnmeasurableByDeclaration(c component.Component) bool {
 	if !ok {
 		return true
 	}
-	inv, ok := r.Build(runner.Instrumented, c.Args)
-	return !ok || inv.CoverageReport == ""
+	inv, ok := r.BuildWith(runner.Instrumented, c.Args, c.Gradle)
+	return !ok || !inv.WritesCoverage()
 }
 
 // SameEntries reports whether two of one metric's baselines hold the same

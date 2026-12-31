@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -49,6 +50,23 @@ func ReadFile(path string) (contract.Counts, error) {
 		return contract.Counts{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
+}
+
+// ReadFiles sums the counts of the reports at the given slash-separated paths
+// under dir. One that cannot be read fails the whole, since the rest would
+// count fewer tests than ran.
+func ReadFiles(dir string, reports []string) (contract.Counts, error) {
+	var sum contract.Counts
+	for _, report := range reports {
+		c, err := ReadFile(filepath.Join(dir, filepath.FromSlash(report)))
+		if err != nil {
+			return contract.Counts{}, err
+		}
+		sum.Total += c.Total
+		sum.Failed += c.Failed
+		sum.Skipped += c.Skipped
+	}
+	return sum, nil
 }
 
 // Outcome is what a report records became of one test.

@@ -590,7 +590,8 @@ func langNames() []string {
 }
 
 // validateGradle refuses gradle keys no runner reads, a task that Gradle would
-// read as something else, and a report pattern reaching outside the component.
+// read as something else, and a report pattern reaching outside the component
+// or outside a build directory.
 func validateGradle(where string, c Component, strict bool) error {
 	g := c.Gradle
 	if strict && !g.IsZero() && c.Runner != runner.GradleKotlin {
@@ -617,6 +618,12 @@ func validateGradle(where string, c Component, strict bool) error {
 			}
 			if err := pathmatch.ValidatePattern(p); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
+			}
+			// Without a literal build directory, a pattern such as **/*.xml
+			// deletes source files.
+			segments := strings.Split(p, "/")
+			if !slices.Contains(segments[:len(segments)-1], "build") {
+				return fmt.Errorf("%s: %q must name a file under a build directory, Gradle's output: lydite deletes what the pattern matches before a run", at, p)
 			}
 		}
 	}

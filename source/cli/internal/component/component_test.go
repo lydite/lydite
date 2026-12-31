@@ -840,11 +840,11 @@ func TestGradleKeys(t *testing.T) {
 		_, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: "+runner+"\n    gradle:\n      "+key+"\n"), "c.yml")
 		return err
 	}
-	f, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: gradle-kotlin\n    gradle:\n      test_tasks: [':app:test']\n      coverage_tasks: [k]\n      build_tasks: [b]\n      junit_reports: ['**/TEST-*.xml']\n      coverage_reports: [app/r.xml]\n"), "c.yml")
+	f, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: gradle-kotlin\n    gradle:\n      test_tasks: [':app:test']\n      coverage_tasks: [k]\n      build_tasks: [b]\n      junit_reports: ['**/build/test-results/*/TEST-*.xml']\n      coverage_reports: [app/build/r.xml]\n"), "c.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := f.Components[0]; c.Lang() != runner.Kotlin || c.Gradle.TestTasks[0] != ":app:test" || c.Gradle.CoverageReports[0] != "app/r.xml" {
+	if c := f.Components[0]; c.Lang() != runner.Kotlin || c.Gradle.TestTasks[0] != ":app:test" || c.Gradle.CoverageReports[0] != "app/build/r.xml" {
 		t.Errorf("component = %+v", c)
 	}
 	for _, key := range []string{
@@ -854,6 +854,8 @@ func TestGradleKeys(t *testing.T) {
 		"coverage_reports: ['~/b.xml']",
 		"coverage_reports: ['[']",
 		"coverage_reports: ['']",
+		"junit_reports: ['**/*.xml']",
+		"coverage_reports: ['**/build']",
 		"test_tasks: [--offline]",
 		"build_tasks: ['']",
 		"tasks: [test]",

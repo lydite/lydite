@@ -180,8 +180,8 @@ func UnmeasurableByDeclaration(c component.Component) bool {
 	if !ok {
 		return true
 	}
-	inv, ok := r.Build(runner.Instrumented, c.Args)
-	return !ok || inv.CoverageReport == ""
+	inv, ok := r.BuildWith(runner.Instrumented, c.Args, c.Gradle)
+	return !ok || !inv.WritesCoverage()
 }
 
 // declaredOnly is a baseline narrowed to the components the tree declares.

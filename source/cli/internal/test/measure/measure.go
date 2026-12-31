@@ -223,8 +223,10 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 		return UnmeasuredComponent(c, "coverage is off for this run")
 	case len(c.Command) > 0:
 		return UnmeasurableComponent(c, "the component declares a raw command, which has no instrumented variant")
-	case inv.CoverageReport == "":
+	case !inv.WritesCoverage():
 		return UnmeasurableComponent(c, "the runner's instrumented variant names no coverage report")
+	case inv.CoverageReport == "":
+		return UnmeasuredComponent(c, "lydite has no reader for the coverage reports of a "+string(c.Runner)+" component")
 	}
 	rep, err := coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
 	if err != nil {
