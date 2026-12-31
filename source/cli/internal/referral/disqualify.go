@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/gitdiff"
@@ -422,17 +423,20 @@ func kotlinNamesIn(text string) []string {
 	}
 }
 
-// carrier names the declaration an annotation is on for a report. It is cut
-// before the first `=` or `"`, because an initialiser, a default value or a string
-// can hold a credential, and a report outlives the branch it was read from.
+// carrier names the declaration an annotation is on for a report. It keeps only
+// the leading words that name it, because a comment, an argument, an initialiser
+// or a string can hold a credential, and a report outlives the branch it was read
+// from.
 func carrier(declaration string) string {
 	if declaration == "" {
 		return "the file"
 	}
-	if i := strings.IndexAny(declaration, `="`); i >= 0 {
-		declaration = strings.TrimSpace(declaration[:i])
+	if i := strings.IndexFunc(declaration, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_ .`", r)
+	}); i >= 0 {
+		declaration = declaration[:i]
 	}
-	return cmp.Or(declaration, "an expression")
+	return cmp.Or(strings.TrimSpace(declaration), "an expression")
 }
 
 // containsSubstring finds the first token present in text anywhere, with no

@@ -122,8 +122,9 @@ These properties are load-bearing and easy to weaken by accident:
   trees at the merge-base and at HEAD are then compared, across a rename, by which annotations each
   declaration carries. The trees also catch a name or group split over lines, a backticked name and
   spaces around the dots, and they only ever add a
-  referral. The evidence names the declaration up to its first `=` or `"`, because an
-  initialiser, a default value or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
+  referral. The evidence keeps only the leading words that name the declaration, up to the
+  first character that is not a letter, digit, underscore, space, dot or backtick, because a comment,
+  an argument, an initialiser or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
   its body, and by every syntax node around it, never by a signature assembled from chosen parts: a
   part left out would let an annotation move unseen between two declarations differing only there.
   So moving a test annotation to another declaration, changing anything a test writes between its

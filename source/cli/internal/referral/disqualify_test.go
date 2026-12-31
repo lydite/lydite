@@ -178,15 +178,20 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 	}
 }
 
-// What a declaration is given as a value can be a credential, so the evidence
-// stops before it.
-func TestTheEvidenceQuotesNoValueOfADeclaration(t *testing.T) {
+// A value, an argument or a comment in a declaration can be a credential, so the
+// evidence stops at the end of the words that name it.
+func TestTheEvidenceQuotesOnlyTheNameOfADeclaration(t *testing.T) {
 	const imports, group = "import org.junit.Ignore as Skip\n\nclass A {\n", "    @[\n        Skip\n    ]\n"
 	for declaration, want := range map[string]string{
 		`val key = "s3cret"`:                             "val key",
-		`fun f(key: String = "s3cret") {}`:               "fun f(key: String",
-		`class B(val i: Int) : Base("s3cret") {}`:        "class B(val i: Int) : Base(",
-		`fun f() { @Skip "s3cret" }`:                     "fun f()",
+		`fun f(key: String = "s3cret") {}`:               "fun f",
+		`class B(val i: Int) : Base("s3cret") {}`:        "class B",
+		`fun f() { @Skip "s3cret" }`:                     "fun f",
+		`fun login() /* pw: s3cret */ { g() }`:           "fun login",
+		`class T : Base(s3cret)`:                         "class T",
+		`class T : Base(4815)`:                           "class T",
+		"fun `pays s_2`() {}":                            "fun `pays s_2`",
+		"fun String.é() {}":                              "fun String.é",
 		"fun f() {\n    @[\n    Skip]\n    \"s3cret\" }": "",
 	} {
 		annotated := group
