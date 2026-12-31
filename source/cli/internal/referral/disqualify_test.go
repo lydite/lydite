@@ -184,3 +184,12 @@ func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
 		}
 	}
 }
+
+// Path is matched as a path; Evidence is shown to a reader.
+func TestAFileNameDrawsNoLineOfItsOwnInEvidence(t *testing.T) {
+	name := "a\n✓ referral_test.go"
+	got := Disqualifications(Change{Deleted: []string{name}}, Disqualifiers{})
+	if len(got) != 1 || got[0].Path != name || strings.Contains(got[0].Evidence, "\n") {
+		t.Errorf("disqualifications = %q, want the raw path and evidence with no line break", got)
+	}
+}

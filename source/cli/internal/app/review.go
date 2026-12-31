@@ -14,6 +14,7 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/flow"
 	reviewflow "lydite/lydite/internal/flows/review"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/reviewdecision"
 	"lydite/lydite/internal/runner"
@@ -225,6 +226,15 @@ func capped(items []string) []string {
 	return reviewdecision.Capped(items)
 }
 
+// reportedPaths is the capped list of paths, each as a report may show it.
+func reportedPaths(paths []string) []string {
+	var out []string
+	for _, p := range capped(paths) {
+		out = append(out, gitdiff.Reportable(p))
+	}
+	return out
+}
+
 // rowStatus renders each status reviewdecision decides as exactly one row
 // status, so the report's verdict is folded over the same answers the
 // decision's own verdict is.
@@ -284,7 +294,7 @@ func bundlingRow(o reviewdecision.Outcome, status contract.Status) ui.Row {
 		Status: status,
 		Label:  "exemption change not isolated",
 		Value:  fmt.Sprintf("%d other path(s) in the same change", len(o.Bundled)),
-		Detail: append(capped(o.Bundled),
+		Detail: append(reportedPaths(o.Bundled),
 			referral.FileName+" must be the only path a change touches, so its history is the complete record of what may merge unread",
 			"split this into two pull requests"),
 	}
@@ -392,7 +402,7 @@ func referralDetail(d referral.Decision, declared int, ineligible []string) []st
 		}
 	case len(d.Uncovered) > 0:
 		detail = append(detail, fmt.Sprintf("%d path(s) covered by no exemption:", len(d.Uncovered)))
-		detail = append(detail, capped(d.Uncovered)...)
+		detail = append(detail, reportedPaths(d.Uncovered)...)
 	case declared > 0:
 		// Every path is covered by something, but by no single exemption.
 		// Saying "no exemption matched" alone would send the reader looking

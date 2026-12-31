@@ -282,3 +282,9 @@ func TestHeaderPath(t *testing.T) {
 		t.Error("a name that cannot be unquoted must be an error")
 	}
 }
+
+func TestTextOfExactlyTheReportedLengthIsWhole(t *testing.T) {
+	if whole := strings.Repeat("é", ReportedRunes); Reportable(whole) != whole {
+		t.Errorf("text of exactly %d runes is cut, want it whole", ReportedRunes)
+	}
+}

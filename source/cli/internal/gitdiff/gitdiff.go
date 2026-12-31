@@ -1,5 +1,5 @@
 // Package gitdiff reads paths out of git: the ones a change touches, and the
-// ones the work tree holds.
+// ones the work tree holds. It also renders such text safe for a report.
 //
 // One implementation rather than two that agree today. internal/referral asks
 // what a change touches to decide whether it may merge unread, and
@@ -193,6 +193,26 @@ func parseNameStatus(out string) (Paths, error) {
 	sort.Strings(p.All)
 	sort.Strings(p.Deleted)
 	return p, nil
+}
+
+// ReportedRunes bounds one piece of text a change's author supplied. A platform
+// refuses a comment over its size limit, and a refused comment tells a reader
+// nothing.
+const ReportedRunes = 500
+
+// Reportable is text as a report may show it: quoted when a character in it
+// does not print, and cut at ReportedRunes. A file name, and a package's name
+// and version out of a manifest, are the change's author's to write, and a line
+// break or an escape sequence in one would otherwise draw rows of its own
+// beside the verdict.
+func Reportable(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		text = strconv.Quote(text)
+	}
+	if runes := []rune(text); len(runes) > ReportedRunes {
+		return string(runes[:ReportedRunes]) + "…"
+	}
+	return text
 }
 
 // ErrNoRepository reports that a directory is not inside a git repository, so

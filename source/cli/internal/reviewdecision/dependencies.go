@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -289,7 +288,7 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyDeltaUnmeasured,
 				Path:     m.Path,
-				Evidence: reportable(m.Path + ": " + m.Unmeasured),
+				Evidence: gitdiff.Reportable(m.Path + ": " + m.Unmeasured),
 			})
 			continue
 		}
@@ -298,12 +297,12 @@ func referDependencies(d *referral.Decision, deltas []ManifestDelta) {
 			// others or the count Capped ends with.
 			added := slices.Clone(Capped(m.Delta.Added))
 			for i, name := range added {
-				added[i] = reportable(name)
+				added[i] = gitdiff.Reportable(name)
 			}
 			refer(d, referral.Disqualification{
 				Kind:     referral.DisqualificationDependencyAdded,
 				Path:     m.Path,
-				Evidence: fmt.Sprintf("%s pins %s", reportable(m.Path), strings.Join(added, ", ")),
+				Evidence: fmt.Sprintf("%s pins %s", gitdiff.Reportable(m.Path), strings.Join(added, ", ")),
 			})
 		}
 	}
@@ -329,7 +328,7 @@ func ineligibleVersions(deltas []ManifestDelta) []string {
 	var out []string
 	seen := map[string]bool{"": true}
 	add := func(reason string) {
-		reason = reportable(reason)
+		reason = gitdiff.Reportable(reason)
 		if !seen[reason] {
 			seen[reason] = true
 			out = append(out, reason)
@@ -349,25 +348,6 @@ func ineligibleVersions(deltas []ManifestDelta) []string {
 		}
 	}
 	return out
-}
-
-// reportedRunes bounds one piece of text a manifest supplied. A platform
-// refuses a comment over its size limit, and a refused comment tells a reader
-// nothing.
-const reportedRunes = 500
-
-// reportable is text as a report may show it: quoted when a character in it
-// does not print, and cut at reportedRunes. A package's name and version come
-// out of a manifest the change's author writes, and a line break or an escape
-// sequence in one would otherwise draw rows of its own beside the verdict.
-func reportable(text string) string {
-	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
-		text = strconv.Quote(text)
-	}
-	if runes := []rune(text); len(runes) > reportedRunes {
-		return string(runes[:reportedRunes]) + "…"
-	}
-	return text
 }
 
 // usesOnly is the set of manifests whose change is a measured `uses:` bump

@@ -245,3 +245,11 @@ func TestAnExcludeDoesNotNarrowSelection(t *testing.T) {
 		t.Errorf("selected = %q, want %q — an exclude says nobody tests the path, not that nothing depends on it", got, want)
 	}
 }
+
+func TestAFileNameDrawsNoLineOfItsOwnInAReason(t *testing.T) {
+	for _, kind := range []Kind{KindDir, KindWatch, KindInvalidator, KindUnmatched} {
+		if got := (Reason{Kind: kind, Path: "web/a\n✓ test"}).String(); strings.Contains(got, "\n") {
+			t.Errorf("%s reason = %q, want no line break", kind, got)
+		}
+	}
+}

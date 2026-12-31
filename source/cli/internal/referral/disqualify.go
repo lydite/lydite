@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/pathmatch"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/treesitter"
@@ -257,7 +258,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			return
 		}
 		seen[key] = true
-		out = append(out, Disqualification{Kind: kind, Path: p, Evidence: evidence})
+		out = append(out, Disqualification{Kind: kind, Path: p, Evidence: gitdiff.Reportable(evidence)})
 	}
 
 	for _, line := range ch.Added {

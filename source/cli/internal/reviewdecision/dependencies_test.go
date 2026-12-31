@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/depdelta"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
 )
 
@@ -533,11 +534,8 @@ func TestAReasonIsBounded(t *testing.T) {
 	got := ineligibleVersions([]ManifestDelta{{Path: "package-lock.json", Delta: depdelta.Delta{Changed: []depdelta.Change{
 		{Name: "p", Base: []string{"1.0.0"}, Head: []string{strings.Repeat("é", 70000)}},
 	}}}})
-	if len(got) != 1 || len([]rune(got[0])) != reportedRunes+1 || !strings.HasPrefix(got[0], "p 1.0.0 to é") {
-		t.Errorf("%d reason(s), want one of %d runes and an ellipsis naming the package", len(got), reportedRunes)
-	}
-	if whole := strings.Repeat("é", reportedRunes); reportable(whole) != whole {
-		t.Errorf("text of exactly %d runes is cut, want it whole", reportedRunes)
+	if len(got) != 1 || len([]rune(got[0])) != gitdiff.ReportedRunes+1 || !strings.HasPrefix(got[0], "p 1.0.0 to é") {
+		t.Errorf("%d reason(s), want one of %d runes and an ellipsis naming the package", len(got), gitdiff.ReportedRunes)
 	}
 }
 
