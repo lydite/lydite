@@ -90,15 +90,18 @@ const (
 	Python Lang = "python"
 )
 
-// The languages lydite recognises as source and runs nothing for. No runner
-// implies one, so nothing that resolves a suite, a coverage report, a
-// toolchain or a language's scanners ever meets one — those all reach a Lang
-// through a runner. What does meet one is a question asked of a path alone:
-// whether some component claims the file.
+// The languages lydite recognises as source and has no runner for. No runner
+// implies one, so nothing that resolves a suite, a coverage report or a
+// toolchain through a runner ever meets one. What does meet one is a question
+// asked of a path or of a component's declared lang: whether some component
+// claims the file, how its grammar reads it, whether anything scans it.
 const (
 	// Shell is a shell script, which lydite reads as source and runs no tool
 	// over.
 	Shell Lang = "shell"
+	// Kotlin is a .kt file, which lydite parses and runs no suite or scanner
+	// over. A .kts script is not Kotlin source.
+	Kotlin Lang = "kotlin"
 )
 
 // sourceExts is the file extensions each language's source is written in.
@@ -121,6 +124,7 @@ var sourceExts = map[Lang][]string{
 	TypeScript: {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"},
 	Python:     {".py"},
 	Shell:      {".sh", ".bash"},
+	Kotlin:     {".kt"},
 }
 
 // Runs reports whether lydite has a runner for the language, which is what a

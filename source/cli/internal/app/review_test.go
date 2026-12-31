@@ -2269,3 +2269,24 @@ func TestReviewSaysWhichHalfOfTheVersionConditionFailed(t *testing.T) {
 		t.Errorf("only the scan evidence is missing, got:\n%s", out)
 	}
 }
+
+func TestReviewShowsNoFileNameAsALineOfItsOwn(t *testing.T) {
+	const name, forged = "src/a\nforged", `"src/a\nforged"`
+	exemptions := "exemptions:\n  - name: readme-only\n    reason: r\n    paths: [\"README.md\"]\n"
+	for label, head := range map[string]map[string]string{
+		"uncovered": {name: "x"},
+		"bundled":   {name: "x", referral.FileName: exemptions},
+	} {
+		t.Run(label, func(t *testing.T) {
+			base := map[string]string{"README.md": "hello"}
+			if label == "uncovered" {
+				base[referral.FileName] = exemptions
+			}
+			dir, sha := reviewRepo(t, base, head)
+			out, err := runReview(t, dir, sha)
+			if err == nil || !strings.Contains(out, forged) || strings.Contains(out, name) {
+				t.Errorf("want the file name quoted on one line, got %v:\n%s", err, out)
+			}
+		})
+	}
+}

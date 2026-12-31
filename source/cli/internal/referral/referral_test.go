@@ -1,11 +1,16 @@
 package referral
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/executil"
 )
 
 func parseOrFail(t *testing.T, yaml string) File {
@@ -625,6 +630,23 @@ func TestRemovedTestsDisqualify(t *testing.T) {
 	}
 }
 
+func TestARemovedPytestFunctionDisqualifies(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"def test_charge():", true},
+		{"    async def test_charge(self):", true},
+		{"def helper():", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Removed: []DiffLine{{Path: "pkg/test_pay.py", Text: c.line}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%q: got %+v, want removed %v", c.line, d, c.want)
+		}
+	}
+}
+
 // Patterns are repository-root-relative, so a repo scanned with --dir source
 // declares "source/README.md". Matching them against the scan-root-relative
 // form would leave every exemption silently dead in a monorepo.
@@ -693,6 +715,72 @@ func TestRenamingATestAwayDisqualifies(t *testing.T) {
 	}, Disqualifiers{})
 	if len(moved) != 0 {
 		t.Errorf("moving a test between test paths must not veto, got %+v", moved)
+	}
+}
+
+// A test replaced by a symlink is a type change, which git lists as no
+// deletion. It is tests removed in every language, whatever the file declared
+// its tests with, and a file on no test path is not.
+func TestReplacingATestWithASymlinkDisqualifies(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(ctx, dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	git("init", "-q")
+	files := map[string]string{
+		"a.go":              "package a\n",
+		"a_test.go":         "package a\n\nfunc TestA(t *testing.T) {}\n",
+		"tests/test_pay.py": "def test_charge():\n    assert pay()\n",
+		"tests/pay.rs":      "#[tokio::test]\nasync fn pays() {}\n",
+		"web/pay.test.ts":   "it.each([1])('pays %d', () => {})\n",
+	}
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+	base := git("rev-parse", "HEAD")
+	for name := range files {
+		p := filepath.Join(dir, name)
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("elsewhere", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+
+	ch, err := Changes(ctx, dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range Disqualifications(ch, Disqualifiers{}) {
+		got = append(got, d.Kind+": "+d.Path)
+	}
+	want := []string{
+		"tests removed: a_test.go", "tests removed: tests/pay.rs",
+		"tests removed: tests/test_pay.py", "tests removed: web/pay.test.ts",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -935,5 +1023,26 @@ func TestEveryNolintSpellingGolangciHonoursIsASuppression(t *testing.T) {
 		if len(d) != want {
 			t.Errorf("%q: got %+v, want %d vetoes", text, d, want)
 		}
+	}
+}
+
+// git C-quotes a header naming a path with a quote, backslash or control
+// character, and adds a tab after one holding a space.
+func TestAQuotedPatchHeaderNamesTheUnquotedPath(t *testing.T) {
+	for header, want := range map[string]string{
+		`+++ "b/A\"b.kt"`:            `A"b.kt`,
+		"+++ \"b/a \\\"b.kt\"\t":     `a "b.kt`,
+		`+++ "b/a\\b\tc\303\251.kt"`: "a\\b\tcé.kt",
+	} {
+		added, _, err := parseDiffLines("diff --git a/x b/x\n" + header + "\n@@ -0,0 +1 @@\n+@Disabled\n")
+		if err != nil {
+			t.Fatalf("%q: %v", header, err)
+		}
+		if len(added) != 1 || added[0].Path != want {
+			t.Errorf("%q: added = %+v, want path %q", header, added, want)
+		}
+	}
+	if _, _, err := parseDiffLines("diff --git a/x b/x\n+++ \"b/x\n"); err == nil {
+		t.Error("a header that cannot be unquoted must be an error")
 	}
 }

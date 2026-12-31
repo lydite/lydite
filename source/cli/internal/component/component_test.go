@@ -118,7 +118,7 @@ components:
 // declarable: the scan reports what it could not do, rather than the
 // declaration being refused.
 func TestLangNeedNotHaveARunner(t *testing.T) {
-	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Python, runner.Shell} {
+	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Python, runner.Shell, runner.Kotlin} {
 		doc := "components:\n  - {name: a, dir: cli, lang: " + string(l) + "}\n"
 		f, err := Parse([]byte(doc), FileName)
 		if err != nil {
@@ -314,7 +314,7 @@ func TestParseRejects(t *testing.T) {
 		{
 			name: "unknown lang",
 			yaml: "components:\n  - {name: a, dir: cli, lang: cobol}\n",
-			want: `unknown lang "cobol" (languages: go, python, rust, shell, typescript)`,
+			want: `unknown lang "cobol" (languages: go, kotlin, python, rust, shell, typescript)`,
 		},
 		{
 			name: "unknown lang beside a command",

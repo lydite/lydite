@@ -95,7 +95,7 @@ source/cli/internal/mutation/     # the mutants, the isolation strategies, and w
                                   #   (see mutation.md)
 source/cli/internal/treedigest/   # the content digest of a source tree, part of the fingerprint
                                   #   a resumable mutation run keys its state on (see mutation.md)
-source/cli/internal/treesitter/   # the shared grammar tables crap and mutation both read: function
+source/cli/internal/treesitter/   # the shared grammar tables crap, mutation and referral read: function
                                   #   spans, test-code classification, and which tests a file
                                   #   declares (see crap.md and mutation.md; coverage.md for
                                   #   exclusion resolution)

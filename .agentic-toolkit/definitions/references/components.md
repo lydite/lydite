@@ -466,7 +466,7 @@ from it. Each gate either measures it, renders it `unmeasured` with a reason, or
 | Gate | For a raw `command:` component |
 |---|---|
 | `lydite test` | measured: the command runs and its exit status is the row |
-| orphan | measured: it claims the files under its directory like any component; an unclaimed `.py`, `.sh` or `.bash` file elsewhere is an orphan, cleared by an exclude |
+| orphan | measured: it claims the files under its directory like any component; an unclaimed `.py`, `.kt`, `.sh` or `.bash` file elsewhere is an orphan, cleared by an exclude |
 | Semgrep, gitleaks | measured: root-scoped, so they cover the component's source |
 | `scan(<name>)` | unmeasured: the component declares a raw command, which implies no language, so no linter, vulnerability or SAST check runs over it |
 | `licence(<name>)` | unmeasured: same reason, so there is no dependency set to read licences from |
@@ -497,7 +497,7 @@ it reaches the scan's checks.
 | Gate | For a `lang:`-only component |
 |---|---|
 | orphan | measured, but only for its declared language: it claims the files of that language under its directory, not every file there — a `lang: shell` component at `dir: .` would otherwise clear the gate for the whole repository |
-| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | as any scanned language: measured once lydite has a scanner for it, `unmeasured` with a reason naming the language until then (shell today) |
+| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | as any scanned language: measured once lydite has a scanner for it, `unmeasured` with a reason naming the language until then (Python and Kotlin) |
 | `lydite test`, coverage, complexity (CRAP), mutation, flaky | `unmeasured`, each with the reason that the component declares no suite — a different sentence from a raw command's, because the declaration an author would change differs |
 
 It is not scheduled, sharded or locked: `test plan`'s `planItems` skips it, so it takes no
@@ -505,6 +505,44 @@ scheduler item and serialises nothing beside it. Its test-side rows are produced
 declaration rather than a run — by `lydite test` directly when unsharded, and by `test merge`
 (`suiteRows`, `mutationRows`) when folding shards, where its absence from every shard's report is
 the plan working as declared rather than a shard that died.
+
+### What a Kotlin component gets
+
+Kotlin is a language lydite reads and has no runner or scanner for. A component states it with
+`lang: kotlin`, beside a `command:` or alone; no `runner:` implies it. Only `.kt` files are Kotlin
+source. A `.kts` script is not.
+
+| Gate | For a `lang: kotlin` component |
+|---|---|
+| `lydite test` | with a `command:`, measured: the command runs and its exit status is the row; alone, `unmeasured` |
+| orphan | measured: `.kt` files are source, so an unclaimed one is an orphan |
+| coverage, complexity (CRAP), flaky, mutation | `unmeasured`: there is no runner |
+| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | `unmeasured`: there is no Kotlin scanner |
+| Semgrep, gitleaks | root-scoped, so they cover its source |
+| referral | a disabled or removed test, and a file that becomes unreadable, refer (see [Referral](referral-and-clearance.md)) |
+
+**A file is read whole or not at all.** `treesitter.Grammar.Parse` answers `ErrUnparsed`, naming the
+file, for a tree holding an error or missing node, and for a Kotlin tree with an expression, an
+assignment or a loop statement among its top-level nodes. A `.kt` file holds only declarations there,
+and the gotreesitter v0.59.0 tables read some valid declarations as expressions or assignments with
+no error node, leaving every function inside them absent. Only top-level nodes are asked about those,
+so such a misreading inside a lambda is not detected. An infix call named by the keyword `fun` is
+refused at any depth: `class C : I by x { … }` followed by `fun f() { … }` is read as a class delegating
+to `x { … } fun f() { … }`, and `f` is absent. See
+[ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).
+
+**Test code is the Gradle test source sets**: a file under `src/<set>/` where the set's name, read as
+words split at capitals, `-` and `_`, has the word `test` or `tests` in any case (`test`, `jvmTest`,
+`androidTest`, `testDebug`, `androidUnitTestRelease`, `integrationTests`, `integration-test`).
+`testFixtures` and its variants (`testFixturesDebug`, `test-fixtures`) are not. A custom set such as
+`testUtils` is spelled as a variant of `test` is, so it counts as test code. The name
+decides only that; what an annotation does to a test is read from the file's package, imports and
+type aliases, in [Referral and clearance](referral-and-clearance.md).
+
+**The one Kotlin unit in the function tables is a `function_declaration` with a body.** Getters,
+setters, `init` blocks, secondary constructors, lambda literals and anonymous `fun`s are not units,
+and neither is a declaration with no body. No gate scores a Kotlin function: CRAP has no Kotlin
+counting rule, and no runner produces coverage.
 
 ## Output: captured, not streamed
 

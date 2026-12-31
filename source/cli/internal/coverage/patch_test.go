@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/contract"
@@ -21,7 +22,10 @@ func TestParseUnifiedDiffSingleHunk(t *testing.T) {
 		"+line12\n" +
 		"+line13\n"
 
-	got := parseUnifiedDiff(diff)
+	got, err := parseUnifiedDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string][]int{"main.go": {11, 12, 13}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
@@ -44,7 +48,10 @@ func TestParseUnifiedDiffMultipleHunksAndFiles(t *testing.T) {
 		"@@ -5,0 +6 @@\n" +
 		"+onlyline\n"
 
-	got := parseUnifiedDiff(diff)
+	got, err := parseUnifiedDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string][]int{
 		"a.go": {1, 21, 22},
 		"b.go": {6},
@@ -63,8 +70,31 @@ func TestParseUnifiedDiffNewFile(t *testing.T) {
 		"+package foo\n" +
 		"+func Foo() {}\n"
 
-	got := parseUnifiedDiff(diff)
+	got, err := parseUnifiedDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string][]int{"new.go": {1, 2}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
+	}
+}
+
+// A line length limit would cut the read short and leave the files after a long
+// line ungated.
+func TestParseUnifiedDiffReadsPastAVeryLongLine(t *testing.T) {
+	diff := "+++ b/big.go\n" +
+		"@@ -0,0 +1 @@\n" +
+		"+" + strings.Repeat("x", 10*1024*1024+1) + "\n" +
+		"+++ b/next.go\n" +
+		"@@ -0,0 +1 @@\n" +
+		"+package next\n"
+
+	got, err := parseUnifiedDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]int{"big.go": {1}, "next.go": {1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
 	}
@@ -79,9 +109,42 @@ func TestParseUnifiedDiffDeletedFileIgnored(t *testing.T) {
 		"-package foo\n" +
 		"-func Foo() {}\n"
 
-	got := parseUnifiedDiff(diff)
+	got, err := parseUnifiedDiff(diff)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 0 {
 		t.Fatalf("parseUnifiedDiff for a deleted file = %+v, want empty", got)
+	}
+}
+
+// git C-quotes a header naming a path with a double quote and adds a tab after
+// one holding a space; either read raw keys the changed lines to no file.
+func TestParseUnifiedDiffNamesTheUnquotedPath(t *testing.T) {
+	for header, want := range map[string]string{
+		"+++ b/my file.ts\t": "my file.ts",
+		`+++ "b/a\"b.ts"`:    `a"b.ts`,
+	} {
+		got, err := parseUnifiedDiff(header + "\n@@ -0,0 +1 @@\n+x\n")
+		if err != nil {
+			t.Fatalf("%q: %v", header, err)
+		}
+		if !reflect.DeepEqual(got, map[string][]int{want: {1}}) {
+			t.Errorf("%q: parseUnifiedDiff = %+v, want line 1 of %q", header, got, want)
+		}
+	}
+	if _, err := parseUnifiedDiff("+++ \"b/x\n"); err == nil {
+		t.Error("a header that cannot be unquoted must be an error")
+	}
+}
+
+func TestParseUnifiedDiffAddedLineShapedLikeAHeader(t *testing.T) {
+	got, err := parseUnifiedDiff("+++ b/a.ts\n@@ -0,0 +1,2 @@\n+++ \"i\n+x\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string][]int{"a.ts": {1, 2}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
 	}
 }
 

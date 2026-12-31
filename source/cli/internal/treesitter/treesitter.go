@@ -1,5 +1,5 @@
-// Package treesitter is the parse tables lydite reads Rust, TypeScript, TSX
-// and Python with, and the questions both the coverage gates and the mutation
+// Package treesitter is the parse tables lydite reads Rust, TypeScript, TSX,
+// Python and Kotlin with, and the questions both the coverage gates and the mutation
 // engine ask of a syntax tree.
 //
 // Go is parsed with go/ast because the language ships its own parser and
@@ -16,7 +16,7 @@
 //
 // A build missing a `grammar_subset_<lang>` tag panics at that language's
 // first parse. The release tags and the module's own test invocation carry all
-// five.
+// six.
 package treesitter
 
 import (
@@ -48,6 +48,8 @@ const (
 	TSX
 	// Python reads .py.
 	Python
+	// Kotlin reads .kt. A .kts script is not Kotlin source to lydite.
+	Kotlin
 )
 
 // GrammarFor picks the tables for one file.
@@ -67,6 +69,11 @@ func GrammarFor(lang runner.Lang, file string) (Grammar, bool) {
 		return TypeScript, true
 	case runner.Python:
 		return Python, true
+	case runner.Kotlin:
+		if !strings.EqualFold(path.Ext(file), ".kt") {
+			return 0, false
+		}
+		return Kotlin, true
 	default:
 		return 0, false
 	}
@@ -86,6 +93,8 @@ func (g Grammar) Language() *gotreesitter.Language {
 		return grammars.TsxLanguage()
 	case Python:
 		return grammars.PythonLanguage()
+	case Kotlin:
+		return grammars.KotlinLanguage()
 	default:
 		return nil
 	}
@@ -123,7 +132,11 @@ func (e ErrNoGrammar) Error() string {
 // A tree carrying an error node is refused. It is a file the grammar did not
 // understand — a syntax lydite's tables predate, or a file that does not
 // compile — and the byte ranges and line spans read off it come from a
-// misreading that nothing downstream can detect.
+// misreading that nothing downstream can detect. So is one the Kotlin tables
+// misread without an error: see misreadKotlin.
+//
+// It is the one answer to "could this file be read": a reader that asked
+// anything less would report a refused file as one declaring nothing.
 func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitter.Language, error) {
 	language := g.Language()
 	if language == nil {
@@ -141,5 +154,55 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 		return nil, nil, ErrUnparsed{Path: path,
 			Reason: "the tree carries a syntax error, so the byte ranges read off it cannot be trusted"}
 	}
+	if g == Kotlin && misreadKotlin(root, src, language) {
+		return nil, nil, ErrUnparsed{Path: path,
+			Reason: "a declaration was read as an expression or a statement, so what it declares is missing from the tree"}
+	}
 	return root, language, nil
+}
+
+// misreadKotlin reports whether a tree with no error node still lost a
+// declaration.
+//
+// Where another declaration follows, the Kotlin tables read some modifiers as
+// names: `@A`, then `private fun String.f() {}`, is an infix call, and
+// `public actual abstract class C<T> {}` is a call taking a lambda. After a
+// property with a bare `private set`, `private fun List<Int>.f() = 1` is an
+// assignment. Every function inside is then absent with nothing reported. A
+// .kt file holds only declarations at its top level, so an expression, an
+// assignment or a loop statement there is always such a misreading. Only
+// direct children are asked about those, since below them each is ordinary
+// code.
+//
+// The misread kinds are named rather than the declarations, because a tree
+// that lost nothing can hold a `simple_identifier`, `setter`, `getter` or
+// `annotation` at its top level.
+//
+// A delegation takes the function after its class with it: `class C : I by x
+// {}`, then `fun f() {}`, is one class delegating to the infix call `x {} fun
+// f() {}`. `fun` is a hard keyword, so an infix call naming it is a misreading
+// at any depth, and a function named `fun` in backticks keeps them. A lambda
+// after the delegate is no sign of it: `by a + b {}` reads the class body as
+// one and loses nothing, and `by x()` with no body loses `f` without one.
+func misreadKotlin(root *gotreesitter.Node, src []byte, language *gotreesitter.Language) bool {
+	for i := range root.ChildCount() {
+		kind := root.Child(i).Type(language)
+		if kind == "assignment" || strings.HasSuffix(kind, "_expression") || strings.HasSuffix(kind, "_statement") {
+			return true
+		}
+	}
+	misread := false
+	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
+		if n.Type(language) != "infix_expression" {
+			return gotreesitter.WalkContinue
+		}
+		for i := range n.ChildCount() {
+			if c := n.Child(i); c.Type(language) == "simple_identifier" && c.Text(src) == "fun" {
+				misread = true
+				return gotreesitter.WalkStop
+			}
+		}
+		return gotreesitter.WalkContinue
+	})
+	return misread
 }

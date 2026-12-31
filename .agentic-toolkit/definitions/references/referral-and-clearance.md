@@ -35,7 +35,7 @@ disqualifiers:
   paths: ["infra/**"]
 ```
 
-Five properties are load-bearing and easy to weaken by accident:
+These properties are load-bearing and easy to weaken by accident:
 
 - **The file is read from the merge-base, never from the branch.** A change that widens the
   gate gets no benefit from its own widening — otherwise one pull request declares itself
@@ -47,11 +47,32 @@ Five properties are load-bearing and easy to weaken by accident:
   record of widenings that #15 exists to protect.
 - **Disqualifiers veto any match, and the built-in set cannot be removed.** A net-new
   suppression annotation, a newly skipped or `.only`-focused test, a removed test — deleted,
-  gutted, or renamed out of a test path, since `git mv foo_test.go foo_disabled.go` takes it
-  out of the runner's view leaving nothing deleted and no hunk to read — an edit to
+  gutted, replaced by a symlink or a submodule (git's `T` status, `gitdiff.Paths.TypeChanged`,
+  which `Deleted` does not list), or renamed out of what a test runner collects, since `git mv foo_test.go foo_disabled.go`
+  leaves nothing deleted and no hunk to read — an edit to
   any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
-  edit to `.gitattributes`. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
+  edit to `.gitattributes`. A removed test is one in a test path, which `IsTestPath` answers by
+  name, pytest's `test_*.py` and `*_test.py` included. A rename is judged by `leavesSuite`
+  instead, from one table of what each runner collects by default, and losing any entry that
+  collected the file refers:
+  - Go by file name, outside `testdata` and any `_` or `.` directory, once for each of linux, darwin
+    and windows on amd64 and arm64: `pay_windows_test.go` is a build constraint, so a rename to it
+    refers.
+  - pytest by file name, outside its default `norecursedirs` (`build`, `dist`, `venv`, `.*` and the
+    rest), and once more for such a file under `test/` or `tests/`, which `testpaths` commonly names.
+  - vitest by file name, and jest by name or `__tests__/`, both outside `node_modules`.
+  - Cargo by `tests/*.rs` and `tests/*/main.rs`, and once more for any Rust file under `tests/`,
+    which can be a module of a target.
+  - Gradle by source set.
+
+  A test path none of them collects refers when it stops being a test path, or takes another
+  extension that is no language lydite knows. An extension lydite does not know can be a test's
+  (`pay.spec.rb`). Only `.json`, `.yaml`, `.yml`, `.toml`, `.xml`, `.csv`, `.txt`, `.md` and `.snap`
+  are data: a data file named like a test (`pay.test.json`) is not one, and refers only when it
+  leaves a test directory.
+
+  gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
   matched by base name rather than a repository-root path since the scan root referral runs
   over is not always the repository root: neither file is a token any one line can be checked
   against, so the file itself is the veto. A `.gitleaks.toml` that itself extends another file
@@ -78,6 +99,80 @@ Five properties are load-bearing and easy to weaken by accident:
   replaces a hunk body with `Binary files ... differ`, and git reads that attribute from the
   branch — the diff is passed `--text` so the trick does not work, and the edit is referred
   anyway.
+- **Kotlin is read by its own rules.** What an annotation in a `.kt` file does to a test is answered
+  by one resolver, `treesitter.KotlinScope.Standing`, from one table of qualified names
+  (`kotlinKnownAnnotations`). The path plays no part in it: Room and Realm give a production
+  annotation the name `Ignore`, and a source set can have any name. A name the file does not settle
+  counts as the answer that refers:
+  - An added annotation refers as a disabled test when the file's package, imports and type aliases
+    can make its name `org.junit.Ignore`, `kotlin.test.Ignore`, `org.testng.annotations.Ignore`,
+    `org.junit.jupiter.api.Disabled` or any condition of `org.junit.jupiter.api.condition`
+    (`@DisabledIf`, `@EnabledOnOs` and the rest). A condition is not evaluated: it can stop its test
+    on every run, so adding one refers. Only an import of a class the table knows hides a `*` import's
+    name. `androidx.room.Ignore` and `io.realm.annotations.Ignore` are known, so an entity in a test
+    file that imports one beside `org.junit.*` is left alone. Any other import can be a function's,
+    which hides no class, so `import helpers.Ignore` beside `org.junit.*` refers. An alias of an alias
+    is followed whatever order the file declares them in, and each name once, so a cycle or an alias
+    declared again and again ends.
+  - `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` and `@TestTemplate` declare a test
+    with one of three degrees of certainty: an explicit import or a qualified name of a
+    framework's, then a `*` import that can supply it, then the bare name with nothing tying it to a
+    framework. On a test path, losing the annotation refers as a removed test, and so does an edit that leaves it written
+    but less certain, or uncertain in another way: `import org.junit.Test` replaced by
+    `import com.acme.Test`, or by `import org.junit.*`, since a type in the file's own package hides a
+    `*` import's. Moving from JUnit 4 to JUnit 5, or from a `*` import to an explicit one, does not.
+  - One of those five with an argument named `enabled` that is not the literal `true` disables its test,
+    which is how TestNG does it (`@Test(enabled = false)`). Adding that argument refers, on a line of
+    its own too. Removing it from a line of its own does not. Only the syntax tree shows it.
+  - A type declaration that changes what a name means refers itself, because its uses can be in files
+    the change does not touch. An added `typealias` for a disabling annotation is a disabled test. An
+    added annotation class or `typealias` that takes one of the five test names, and is not a
+    framework's, is a removed test. So is a `typealias` that stops standing for a test annotation, on
+    any path: `typealias Case = org.junit.Test` repointed, removed or deleted with its file in
+    `src/testFixtures`, or in production code, takes every `@Case` test out of the suite.
+  - In a file the grammar refuses, an `import` or `package` line the parser lost is kept as unread
+    text (`KotlinScope.unread`) and never read as absent. A bare `@Ignore`, `@Disabled` or
+    JUnit condition there, or a name such a line binds with `as`, refers unless a known class settles it.
+
+  A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
+  `IsTestPath` counts in every language. An annotation is matched twice. The diff's
+  lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
+  `@[...]`, with names in backticks, in letters of any script and with spaces around the dots. An added
+  or removed name is also read through the file's imports and aliases at HEAD, so removing one of
+  several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
+  trees at the merge-base and at HEAD are then compared, across a rename, by which annotations each
+  declaration carries. The trees also catch a name or group split over lines, and they only ever add a
+  referral. The evidence keeps only the leading words that name the declaration, up to the
+  first character that is not a letter, digit, underscore, space, dot or backtick, because a comment,
+  an argument, an initialiser or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
+  its body, and by every syntax node around it, never by a signature assembled from chosen parts: a
+  part left out would let an annotation move unseen between two declarations differing only there.
+  So moving a test annotation to another declaration, changing anything a test writes between its
+  modifiers and its body, line breaks included, or renaming the class around it, refers as a removed
+  test, and doing the same to a disabled one refers as a disabled test. Editing the body, or the
+  other modifiers and annotations, does not refer when the annotation is on a line the change leaves
+  alone. A change that rewrites the annotated line, such as an edit to the body of a one-line
+  `@Test fun pays() = ...`, refers through the line match. The trees are compared rather than the annotation's
+  diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
+  the grammar cannot read at one of the revisions is matched by line, and by what
+  each annotation name written on a line stands for at the two revisions, so an import swap refers
+  there too. Among the cases that are not followed: `@Slow` in one file when
+  `typealias Slow = Disabled` was
+  already in another, an annotation nested in a supertype declared in another file that hides an
+  imported one, an edit to a JUnit condition's argument on a line of its own, and, in a file the grammar cannot read, a name or group split over lines or by a
+  comment, and an `enabled` argument.
+
+  The veto reads annotations, declaration tokens and paths, not whether a runner still collects a
+  test. These do not refer: a block comment around a test, in an unreadable Kotlin file and in every
+  line-matched language; a test moved where the build does not compile it, such as
+  `src/test/resources`; and a class made abstract or a function made private.
+- **A source file that stops being readable refers.** A touched `.kt` file that parses at the
+  merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
+  exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
+  `source became unreadable` too. A file unreadable at both revisions, or added unreadable, is not
+  one. What counts as unreadable is in [Components](components.md#what-a-kotlin-component-gets), and
+  the reasoning in
+  [ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).
 - **Everything matched on is evidence off the diff.** Nothing an author asserts about their
   own change may earn an exemption or clear a disqualifier. The `!` conventional-commit marker
   ADR 0013 held back stayed unimplemented for exactly that reason — nothing detected an
