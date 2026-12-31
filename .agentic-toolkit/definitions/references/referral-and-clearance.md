@@ -112,11 +112,11 @@ These properties are load-bearing and easy to weaken by accident:
   A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
   `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
-  `@[...]`, with names in backticks, in letters of any script and with spaces around the dots. An added
-  or removed name is also read through the file's imports and aliases at HEAD, so removing one of
-  several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
+  `@[...]`. An added or removed name is also read through the file's imports and aliases at HEAD, so
+  removing one of several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
   trees at the merge-base and at HEAD are then compared, across a rename, by which annotations each
-  declaration carries. The trees also catch a name or group split over lines, and they only ever add a
+  declaration carries. The trees also catch a name or group split over lines, a backticked name and
+  spaces around the dots, and they only ever add a
   referral. The evidence names the declaration up to its first `=` or `"`, because an
   initialiser, a default value or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
   its body, and by every syntax node around it, never by a signature assembled from chosen parts: a
@@ -130,10 +130,10 @@ These properties are load-bearing and easy to weaken by accident:
   diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
   the grammar cannot read at one of the revisions is matched by line, and by what
   each annotation name written on a line stands for at the two revisions, so an import swap refers
-  there too. Four cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
+  there too. Five cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
   already in another, an annotation nested in a supertype declared in another file that hides an
   imported one, and, in a file the grammar cannot read, a name or group split over lines or by a
-  comment, and an `enabled` argument.
+  comment, a backticked, spaced or non-ASCII annotation name, and an `enabled` argument.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as

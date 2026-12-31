@@ -303,11 +303,6 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	}
 	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
-	// named is a file the grammar refuses, whose imports give Ignore two more
-	// names, and whose one test carries annotations.
-	named := func(annotations string) string {
-		return "import org.junit.Ignore as Übé\nimport org.junit.Ignore as `not now`\n" + file(annotations) + broken
-	}
 	// testng is a test whose annotation spans lines, with the given argument lines.
 	testng := func(arguments string) string {
 		return "import org.testng.annotations.Test\n\nclass A {\n    @Test(\n        groups = [\"pay\"],\n" + arguments + "    )\n    fun f() {\n    }\n}\n"
@@ -339,10 +334,6 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		{"room ignore in a test set", tests, tests, entity(""), entity("@Ignore "), nil},
 		{"room ignore in an unreadable file", tests, tests, entity("") + broken, entity("@Ignore ") + broken, nil},
 		{"ignore in an unreadable file", tests, tests, bare + broken, file("    @Ignore\n") + broken, []string{disabled}},
-		{"backticks in an unreadable file", tests, tests, named(""), named("    @`Ignore`\n"), []string{disabled}},
-		{"spaced dots in an unreadable file", tests, tests, named(""), named("    @org . junit . Ignore\n"), []string{disabled}},
-		{"non-ASCII alias in an unreadable file", tests, tests, named(""), named("    @Übé\n"), []string{disabled}},
-		{"backticked alias in an unreadable file", tests, tests, named(""), named("    @[Case `not now`]\n"), []string{disabled}},
 		{"one of two aliased tests deleted in an unreadable file", tests, tests,
 			pair(oneLine, "    @Case\n    fun h() = g()\n") + broken, pair(oneLine, "") + broken, []string{removed}},
 		{"test switched off by an argument", tests, tests, testng(""), testng(off), []string{disabled, removed}},
