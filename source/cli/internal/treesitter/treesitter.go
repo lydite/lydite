@@ -154,9 +154,9 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 		return nil, nil, ErrUnparsed{Path: path,
 			Reason: "the tree carries a syntax error, so the byte ranges read off it cannot be trusted"}
 	}
-	if g == Kotlin && misreadKotlin(root, language) {
+	if g == Kotlin && misreadKotlin(root, src, language) {
 		return nil, nil, ErrUnparsed{Path: path,
-			Reason: "a top-level declaration was read as an expression or a statement, so what it declares is missing from the tree"}
+			Reason: "a declaration was read as an expression or a statement, so what it declares is missing from the tree"}
 	}
 	return root, language, nil
 }
@@ -171,17 +171,38 @@ func (g Grammar) Parse(path string, src []byte) (*gotreesitter.Node, *gotreesitt
 // assignment. Every function inside is then absent with nothing reported. A
 // .kt file holds only declarations at its top level, so an expression, an
 // assignment or a loop statement there is always such a misreading. Only
-// direct children are asked about, since below them each is ordinary code.
+// direct children are asked about those, since below them each is ordinary
+// code.
 //
 // The misread kinds are named rather than the declarations, because a tree
 // that lost nothing can hold a `simple_identifier`, `setter`, `getter` or
 // `annotation` at its top level.
-func misreadKotlin(root *gotreesitter.Node, language *gotreesitter.Language) bool {
+//
+// A delegation takes the function after its class with it: `class C : I by x
+// {}`, then `fun f() {}`, is one class delegating to the infix call `x {} fun
+// f() {}`. `fun` is a hard keyword, so an infix call naming it is a misreading
+// at any depth, and a function named `fun` in backticks keeps them. A lambda
+// after the delegate is no sign of it: `by a + b {}` reads the class body as
+// one and loses nothing, and `by x()` with no body loses `f` without one.
+func misreadKotlin(root *gotreesitter.Node, src []byte, language *gotreesitter.Language) bool {
 	for i := range root.ChildCount() {
 		kind := root.Child(i).Type(language)
 		if kind == "assignment" || strings.HasSuffix(kind, "_expression") || strings.HasSuffix(kind, "_statement") {
 			return true
 		}
 	}
-	return false
+	misread := false
+	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
+		if n.Type(language) != "infix_expression" {
+			return gotreesitter.WalkContinue
+		}
+		for i := range n.ChildCount() {
+			if c := n.Child(i); c.Type(language) == "simple_identifier" && c.Text(src) == "fun" {
+				misread = true
+				return gotreesitter.WalkStop
+			}
+		}
+		return gotreesitter.WalkContinue
+	})
+	return misread
 }

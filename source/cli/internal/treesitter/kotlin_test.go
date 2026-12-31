@@ -2,6 +2,7 @@ package treesitter
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,7 +105,8 @@ func TestAKotlinDeclarationAboveNoFunctionIsUnused(t *testing.T) {
 }
 
 // Every Kotlin reader refuses a file it could not read, naming it, whether the
-// tree carries an error or holds an expression or a statement at its top level.
+// tree carries an error, holds an expression or a statement at its top level, or
+// delegates a class to an infix call named by the `fun` of the next function.
 func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
 	for name, src := range map[string]string{
 		"syntax error":     "fun f() {\n",
@@ -113,6 +115,12 @@ func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
 		"call expression":  "public actual abstract class C<T> {\n    fun f() {\n    }\n}\n\nfun g() = 1\n",
 		"assignment":       "var hits = 0\n    private set\n\nprivate fun List<Int>.total() = 1\n",
 		"loop statement":   "while (true) {\n    g()\n}\n",
+
+		"delegation with a body":           "class C : I by x {\n    fun a() {}\n}\n\nfun after() {\n}\n",
+		"delegation to a call, no body":    "class C : I by create()\n\nfun after() {\n}\n",
+		"delegation to a call with a body": "class C(a: A) : J(), I<A> by Impl(a) {\n    fun a() {}\n}\n\nfun after() {\n}\n",
+		"delegation of an object":          "object O : I by x {\n    fun a() {}\n}\n\n/** d */\nfun String.after() {\n}\n",
+		"delegation of a local class":      "fun o() {\n    class C : I by x {\n        fun a() {}\n    }\n\n    fun after() {\n    }\n}\n",
 	} {
 		_, _, scored := ScoredFunctions(kotlin, "src/A.kt", []byte(src))
 		_, excluded := DeclaredExclusions(kotlin, "src/A.kt", []byte(src), annotation.Coverage)
@@ -124,6 +132,36 @@ func TestAKotlinFileThatCouldNotBeReadIsRefusedByEveryReader(t *testing.T) {
 			if !errors.As(err, &unparsed) || unparsed.Path != "src/A.kt" {
 				t.Errorf("%s: %s: err = %v, want ErrUnparsed naming the file", name, reader, err)
 			}
+		}
+	}
+}
+
+// A delegation the tables read whole keeps every function, the one after the
+// class included, even where the class body is read as a lambda of the delegate.
+func TestAKotlinDelegationReadWholeIsNotRefused(t *testing.T) {
+	const body = " {\n    fun a() {}\n}\n"
+	for src, want := range map[string][]string{
+		"class C : I by x" + body:                                                    {"C.a"},
+		"class C : I by x\n\nfun after() {\n}\n":                                     {"after"},
+		"class C : I by create()" + body + "\nfun after() = 1\n":                     {"C.a", "after"},
+		"class C : I by x" + body + "\nprivate fun after() {\n}\n":                   {"C.a", "after"},
+		"class C : I by x, J" + body + "\nfun after() {\n}\n":                        {"C.a", "after"},
+		"class C : I by a + b" + body + "\nfun after() {\n}\n":                       {"C.a", "after"},
+		"class C : I by a or b" + body + "\nfun after() {\n}\n":                      {"C.a", "after"},
+		"class C : I by a `fun` b\n\nfun after() {\n}\n":                             {"after"},
+		"object O : I<T> by x" + body + "\nclass D {\n    fun after() {\n    }\n}\n": {"O.a", "D.after"},
+	} {
+		funcs, _, err := ScoredFunctions(kotlin, "src/A.kt", []byte(src))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		var got []string
+		for _, f := range funcs {
+			got = append(got, f.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: scored %v, want %v", src, got, want)
 		}
 	}
 }

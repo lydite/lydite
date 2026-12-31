@@ -5,11 +5,16 @@ Some valid declarations come back as a tree with an error in it, and some as a t
 all in which a declaration has become an expression or an assignment and every function
 inside it is absent.
 
-**A `.kt` file is unreadable when its tree holds an error or missing node, or when a top-level node
-is an expression, an assignment or a loop statement. The parser answers for that file, by name,
+**A `.kt` file is unreadable when its tree holds an error or missing node, when a top-level node
+is an expression, an assignment or a loop statement, or when an infix call at any depth is named by
+the keyword `fun`. The parser answers for that file, by name,
 and never with an empty result. No gate fails on it. `lydite review` refers a change after which a
 file that was readable at the merge-base is not, naming each such file, whether or not an exemption
 covers it.**
+
+The infix call is how a delegation loses the function after it: `class C : I by x { … }` followed by
+`fun f() { … }` is read as one class delegating to `x { … } fun f() { … }`. `fun` is a hard keyword, so
+no valid call is named by it, and a function named `fun` in backticks keeps them in the tree.
 
 A gate is something the author clears by doing work. An author whose Kotlin compiles cannot clear a
 misreading by the tables, short of rewriting correct code around a parser. A file that stops being
@@ -26,6 +31,9 @@ that breaks the parse would otherwise take every function in the file out of vie
   passes, and its functions vanish with nothing reported.
 - **Refuse an expression or a statement at any depth.** Below the top level both are ordinary code,
   so this refuses nearly every file.
+- **Refuse a delegation whose delegate takes a trailing lambda.** The tables also read the class body
+  as a lambda in `by a + b { … }`, which loses nothing, and `by create()` with no body loses the next
+  function with no lambda on the delegate.
 - **Allow only known declarations at the top level.** The tables also leave a `simple_identifier`,
   `setter`, `getter` or `annotation` there in trees that lost nothing, so this refuses readable files.
 - **Refer every unreadable file a change touches.** A file the tables never could read would refer
@@ -34,4 +42,4 @@ that breaks the parse would otherwise take every function in the file out of vie
 ## Consequences
 
 - A file unreadable at both revisions, or added unreadable, is not reported.
-- A declaration misread inside a lambda is not detected.
+- A declaration misread inside a lambda is not detected, unless it is read as an infix call named `fun`.
