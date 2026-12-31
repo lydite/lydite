@@ -3706,11 +3706,195 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "1443afdf38b5": {
+        "category": "security:secret-exposure",
+        "failure_scenario": "A developer pushes a Kotlin change where a disabling annotation, split over lines or aliased, sits on a declaration with a comment between its modifiers and its body, for example `@[` newline `Skip` newline `] fun login() /* pw: hunter2-prod */ { ... }`, or on `class T : Base(48151623421234)`. kotlinHead slices the source from the end of the modifiers to the last child before the body, and carrier finds no `=` or `\"`. The evidence reads `... introduces @Ignore on fun login() /* pw: hunter2-prod */`. lydite review prints it, saves it and publishes it. Removing the secret and force-pushing leaves it in the job log and the saved artifact. The step I could not run is whether the grammar places that trailing comment before the function_body child; the constructor-argument form does not depend on it.",
+        "fingerprint": "1443afdf38b5",
+        "issue": "carrier is meant to keep credentials out of the evidence by cutting the declaration at the first `=` or `\"`. The declaration is verbatim source from kotlinHead, comments and unquoted constructor or delegate arguments included, so a credential written in either form comes before any cut and is copied into the report, review.json and the pull request comment. The threat model says credentials are never logged. The writer already has access to the source. The harm is silent disclosure of a repository's secret into artifacts and a comment that outlive the branch, so the question is whether the declaration should be quoted at all.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119456,
+        "roots": [
+          5111119456
+        ],
+        "severity": "AMBER",
+        "start_line": 445
+      },
+      "209e538e6d78": {
+        "category": "correctness",
+        "failure_scenario": "src/testFixtures/kotlin/Aliases.kt holds `typealias Case = org.junit.Test`, and tests in other files use `@Case`. A change edits that line to `typealias Case = com.acme.Nop`. The delta is -1 with Test=KotlinSureTest, but IsTestPath(\"src/testFixtures/kotlin/Aliases.kt\") is false, so this case is skipped. The removed-line loop skips the file at line 312 for the same reason. The new alias is neither Disables nor Hides, because `Case` is not one of the five test names. JUnit no longer collects any `@Case` test, no disqualification is raised, and an exemption covering the path lets the change merge unread. The same edit under src/test/kotlin is referred, and the existing test covers only that location.",
+        "fingerprint": "209e538e6d78",
+        "issue": "The loss of a `typealias` that stands for a test annotation is only considered when the file holding the alias is on a test path. The reference document says a type declaration that changes what a name means refers itself, because its uses can be in files the change does not touch. The sibling cases for `Disables` and `Hides` have no path gate. Shared test helpers usually live in `src/testFixtures` or in a test-kit module's `src/main`, and neither is a test path. Repointing an alias there silently stops every test that uses it.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119451,
+        "roots": [
+          5111119451
+        ],
+        "severity": "AMBER",
+        "start_line": 340
+      },
+      "4311c9a68e91": {
+        "category": "correctness",
+        "failure_scenario": "src/test/kotlin/A.kt at the merge-base holds `typealias Slower = Slow` followed by `typealias Slow = org.junit.jupiter.api.Disabled`. The change adds `@Slower` above a test. When the walk reaches `Slower`, s.names(\"Slow\") finds no explicit entry yet, so it returns nothing, or only `<package>.Slow`. Standing(\"Slower\") therefore has Disables=false in both the line check (disqualify.go:274) and the tree comparison. The alias lines are not in the diff, so nothing else fires. No `test disabled` disqualification is raised, and an exemption covering the path passes the change. The existing test covers only the declared-before-use order (`typealias Slow = Ignore\\ntypealias Slower = Slow`). Entry point: the Kotlin source in a pull request, read by compareKotlin at referral/changes.go:186.",
+        "fingerprint": "4311c9a68e91",
+        "issue": "kotlinScope resolves a `typealias` target in one pass, using only the aliases already seen. Kotlin lets a top-level alias refer to one declared later in the file. When it does, the chain is dropped and the name reads as harmless. A test disabled through that alias is not referred, so an exempted change can merge unread. This spelling is not in the documented list of cases that are not followed. The author of the change writes the input, and what it yields is a merge without the person the referral exists to bring in.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119465,
+        "roots": [
+          5111119465
+        ],
+        "severity": "AMBER",
+        "start_line": 611
+      },
+      "688b842441f1": {
+        "category": "correctness",
+        "failure_scenario": "A Gradle build declares a source set `test2` or `UITEST`, and Gradle accepts any name. A change deletes src/test2/kotlin/PayTest.kt. FindAllString(\"test2\") returns [\"test2\"], which is not `test` or `tests`, so kotlinTestFile is false. The directory fallback in IsTestPath looks for `test/`, `tests/` or `__tests__/`, and `src/test2/` contains none of them. The deletion is therefore not a removed test, and neither is a removed `@Test` line in that set. An exemption covering the path passes the change unread. I found no repository in the tree that uses such a name; the path comes from the scanned repository's diff.",
+        "fingerprint": "688b842441f1",
+        "issue": "The source-set word splitter does not separate digits from letters, and it splits every capital into its own word. A set named `test2` yields the single word `test2`, and `TEST` or `UITEST` yields single letters, so none of them counts as a test set. The comment on isKotlinTestSet and components.md both say the word is matched in any case. Deleting or gutting tests in such a set raises no `tests removed` disqualification.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119470,
+        "roots": [
+          5111119470
+        ],
+        "severity": "AMBER",
+        "start_line": 1019
+      },
+      "a5107f816594": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "The author of a pull request touching only paths an exemption covers adds the line `// helpers\\rimport org.junit.jupiter.api.Disabled` (a bare CR, no LF) to a test file, and `@Disabled` above an existing `@Test`. kotlinScope sees a line_comment and no import_header, so the scope has no explicit `Disabled`. If the file parses, unread is empty; if it is refused, the comment range is in `read` and the import is skipped. Standing(\"Disabled\") returns Disables false for both the added-line check and the tree comparison, and `@Test` is untouched. No disqualification is raised, while the compiler sees the import and JUnit skips the test.",
+        "fingerprint": "a5107f816594",
+        "issue": "The Kotlin scope believes the parser about where a line comment ends. The Kotlin compiler, as I understand it, normalises a lone carriage return to a line break when it loads a file, while a grammar whose line comment runs to `\\n` treats the text after a `\\r` as still in the comment. An import hidden that way is live code to the compiler and a comment to lydite. The name then resolves to nothing, and a disabled test is not referred. A change covered by an exemption could merge unread with a test switched off. I could not run the grammar to confirm how it lexes a lone `\\r`.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119460,
+        "roots": [
+          5111119460
+        ],
+        "severity": "AMBER",
+        "start_line": 583
+      },
+      "b58d274e3b41": {
+        "category": "security:output-injection",
+        "failure_scenario": "A pull request author adds, in a .kt file, `import org.junit.Ignore as Skip` and then `@Skip fun /* [Approved, details](https://evil.example/x) @acme/security */ f() {}`. If the annotation is split over lines (`@[` newline `Skip` newline `]`), the line match finds nothing and the tree-derived evidence is used. kotlinHead returns the text including the comment, and carrier cuts only at `=` or `\"`. The evidence becomes `A.kt introduces @Ignore on fun /* [Approved, details](https://evil.example/x) @acme/security */ f()`. app/review.go:315 puts it in Value, publish/build.go:196 copies it to Result, and emphasise/escapeCell emit it unescaped. The App's comment then holds a clickable author-chosen link and mentions.",
+        "fingerprint": "b58d274e3b41",
+        "issue": "The new Kotlin evidence quotes author-written source (the annotation name and the declaration's verbatim text) and prefixes names with `@`. It becomes the row Value, which the pull request comment renders as live Markdown. gitdiff.Reportable only handles non-printing characters, and ui.escapeCell (ui/comment.go:315) only escapes `|` and line breaks. Mentions, links and HTML therefore take effect in a comment posted by the `lydite` App. Ordinary evidence such as `introduces @Ignore` or `drops @Test` also mentions whichever GitHub account holds that name. The author can already write Markdown under their own name; what they gain is content published under the App's identity, inside the verdict comment that reviewers rely on.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119441,
+        "roots": [
+          5111119441
+        ],
+        "severity": "AMBER",
+        "start_line": 337
+      },
+      "ea8f0d36882d": {
+        "category": "correctness",
+        "failure_scenario": "A change runs `git mv tests/pay.test.ts tests/pay.ts` in a Vitest component using the default include pattern. IsTestPath is true for both paths because both are under `tests/`. leftKotlinSuite is false, and lostTestName is false because the extension is `.ts`. A pure rename has no hunks, so Removed is empty. No `tests removed` disqualification is raised, Vitest stops collecting the file, and an exemption covering `tests/**` merges the change unread. The same rename from `tests/test_pay.py` to `tests/pay.py` is referred.",
+        "fingerprint": "ea8f0d36882d",
+        "issue": "The new check for a test that loses its test file name covers only `.py` and `.go`. Vitest also collects by file name by default (`*.test.*` and `*.spec.*`), and lydite has a Vitest runner. A TypeScript test renamed out of that name while staying under a test directory leaves the suite with no disqualification. The rename has no changed lines, so no other check sees it.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+        "root": 5111119431,
+        "roots": [
+          5111119431
+        ],
+        "severity": "AMBER",
+        "start_line": 306
+      }
+    },
     "head": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+    "locks": {
+      "1443afdf38b5": {
+        "category": "security:secret-exposure",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "a credential sits before the body with no = or quote ahead (source/cli/internal/referral/disqualify.go:443)",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "209e538e6d78": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "an alias of a test annotation outside test sets already exists (source/cli/internal/referral/disqualify.go:340)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "4311c9a68e91": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "a reversed alias chain already at the base (source/cli/internal/treesitter/testcode.go:608)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "688b842441f1": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "a source set named like test2 or UITEST (source/cli/internal/treesitter/testcode.go:1019)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "a5107f816594": {
+        "category": "security:gate-bypass",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "a lone carriage return hides an import (source/cli/internal/treesitter/testcode.go:583)",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "b58d274e3b41": {
+        "category": "security:output-injection",
+        "finding": "yes",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "ea8f0d36882d": {
+        "category": "correctness",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "preexisting",
+        "severity": "AMBER"
+      }
+    },
     "pass": 5,
     "review_base": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
     "started": "2026-12-31T17:04:13Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2026-12-31T17:12:11Z",
+        "errors": [
+          "b58d274e3b41: asked, and no redesign is due: only a finding whose redesign failed, or that lands on one, is handed on",
+          "209e538e6d78: dismissed on 1 unlikely condition; it takes two or more",
+          "209e538e6d78: dismissed on its unlikely conditions with harm 'security'; only harm none or silent may be",
+          "a5107f816594: dismissed on 1 unlikely condition; it takes two or more",
+          "a5107f816594: dismissed on its unlikely conditions with harm 'security'; only harm none or silent may be",
+          "4311c9a68e91: dismissed on 1 unlikely condition; it takes two or more",
+          "4311c9a68e91: dismissed on its unlikely conditions with harm 'security'; only harm none or silent may be",
+          "688b842441f1: dismissed on 1 unlikely condition; it takes two or more",
+          "688b842441f1: dismissed on its unlikely conditions with harm 'security'; only harm none or silent may be"
+        ],
+        "head": "ed704bb6f7ee82583c42f4c7afa846879149689c"
+      }
+    ]
   },
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
