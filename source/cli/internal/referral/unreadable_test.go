@@ -225,6 +225,7 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		{"renamed file", tests + "old/", tests, group("Test"), bare, []string{removed}},
 		{"renamed file unchanged", tests + "old/", tests, group("Test"), group("Test"), nil},
 		{"new file", "", tests, "", file("    @Slow\n"), []string{disabled}},
+		{"ignore in a variant test set", "src/testDebug/kotlin/", "src/testDebug/kotlin/", bare, file("    @Ignore\n"), []string{disabled}},
 		{"disabled off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Slow\n"), []string{disabled}},
 		{"ignore off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Skip\n"), nil},
 		{"test off a test path", "src/main/kotlin/", "src/main/kotlin/", group("Test"), bare, nil},

@@ -82,7 +82,8 @@ These properties are load-bearing and easy to weaken by accident:
   test, and so does an added `@Ignore` when the file is on a test path. Off a test path `@Ignore` is
   left alone, because Room uses that name on production entities. A removed `@Test`,
   `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or `@TestTemplate` refers as a removed test
-  when the file is on a test path. A test path is the source sets `src/test/` and `src/<name>Test/`,
+  when the file is on a test path. A test path is the source sets `src/test/`, `src/<name>Test/` and the
+  variants of `test` or `androidTest`, such as `src/testDebug/` (`src/testFixtures/` is not one),
   or any path `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
   `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
@@ -95,7 +96,8 @@ These properties are load-bearing and easy to weaken by accident:
   of these annotations is not followed, so `@Slow` after `typealias Slow = Disabled` refers nothing.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
-  exemption does not clear it. A file unreadable at both revisions, or added unreadable, is not
+  exemption does not clear it. A readable Kotlin file replaced by a submodule entry counts as
+  `source became unreadable` too. A file unreadable at both revisions, or added unreadable, is not
   one. What counts as unreadable is in [Components](components.md#what-a-kotlin-component-gets), and
   the reasoning in
   [ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).

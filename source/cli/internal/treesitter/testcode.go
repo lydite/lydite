@@ -654,17 +654,32 @@ func pythonTestFile(p string) bool {
 }
 
 // kotlinTestFile reports whether a file sits in a Gradle test source set:
-// `src/test/`, or `src/<name>Test/` as in `jvmTest`, `commonTest` and
-// `androidTest`.
+// `src/test/`, `src/<name>Test/` as in `jvmTest`, `commonTest` and
+// `androidTest`, or a variant of `test` or `androidTest` as in `testDebug` and
+// `androidTestRelease`. `testFixtures` is not one.
 func kotlinTestFile(p string) bool {
 	segments := strings.Split(p, "/")
 	// The last segment is the file, so a source set has one after it.
 	for i := 0; i+2 < len(segments); i++ {
-		if set := segments[i+1]; segments[i] == "src" && (set == "test" || strings.HasSuffix(set, "Test")) {
+		if set := segments[i+1]; segments[i] == "src" && isKotlinTestSet(set) {
 			return true
 		}
 	}
 	return false
+}
+
+func isKotlinTestSet(set string) bool {
+	if set == "test" || strings.HasSuffix(set, "Test") {
+		return true
+	}
+	if set == "testFixtures" {
+		return false
+	}
+	variant, ok := strings.CutPrefix(set, "androidTest")
+	if !ok {
+		variant, ok = strings.CutPrefix(set, "test")
+	}
+	return ok && variant != "" && variant[0] >= 'A' && variant[0] <= 'Z'
 }
 
 // compact removes every space from an attribute, so one form is recognised
