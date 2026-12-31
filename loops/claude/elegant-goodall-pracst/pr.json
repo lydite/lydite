@@ -6918,9 +6918,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:markdown-injection",
+      "check_reason": "Real, harm security; a few lines in Reportable or escapeCell; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/gitdiff/gitdiff.go:227"
@@ -6955,7 +6956,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 10,
       "path": "source/cli/internal/gitdiff/gitdiff.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7025,9 +7026,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "Introduced, fix is a few lines in compareKotlin; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/changes.go:203"
@@ -7062,7 +7064,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 10,
       "path": "source/cli/internal/referral/changes.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7076,9 +7078,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Fix is a few lines in the collector table; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:30"
@@ -7119,7 +7122,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 10,
       "path": "source/cli/internal/referral/collected.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7133,9 +7136,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "One comparison in goSkips; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:72"
@@ -7179,7 +7183,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 10,
       "path": "source/cli/internal/referral/collected.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7193,9 +7197,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "Few lines in the rename check; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:153"
@@ -7239,7 +7244,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 10,
       "path": "source/cli/internal/referral/collected.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7253,9 +7258,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:resource-exhaustion",
+      "check_reason": "Introduced, a local fix; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:579"
@@ -7290,7 +7296,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 10,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7304,9 +7310,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Introduced, a few lines in the same file; no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:1"
@@ -7341,7 +7348,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 10,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -7726,13 +7733,7 @@
     }
   ],
   "max": 10,
-  "open": {
-    "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
-    "pass": 10,
-    "review_base": null,
-    "started": "2026-12-31T20:40:16Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "questions": [
@@ -8450,6 +8451,30 @@
       "recorded": "2026-12-31T20:40:04Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "1d3f665139db",
+        "24f0fa11dcbf",
+        "34bf951d1496",
+        "3f0d6c2d530b",
+        "48b7715669d8",
+        "6dcc975241f9",
+        "b1304a1c31e7"
+      ],
+      "head_after": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+      "head_before": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+      "pass": 10,
+      "recorded": "2026-12-31T20:41:26Z",
+      "step": "check",
+      "unfixed": [
+        "1d3f665139db",
+        "24f0fa11dcbf",
+        "34bf951d1496",
+        "6dcc975241f9"
+      ],
       "warnings": []
     }
   ],
