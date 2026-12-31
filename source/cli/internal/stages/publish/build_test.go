@@ -495,6 +495,47 @@ func TestADeclinedSectionDoesNotVoteOnTheVerdict(t *testing.T) {
 	}
 }
 
+// A block's log name is part of what its section quotes.
+func TestALogNameCountsTowardsWhatASectionQuotes(t *testing.T) {
+	sections := []ui.CommentSection{
+		{Details: []ui.CommentDetail{{Title: "a", Lines: []string{"0123456789"}}}},
+		{Details: []ui.CommentDetail{{Title: "b", Log: strings.Repeat("l", 100)}}},
+	}
+	if !dropQuote(sections) || len(sections[0].Details) != 1 || len(sections[1].Details) != 0 {
+		t.Errorf("sections quote %d and %d blocks, want the longer second one dropped",
+			len(sections[0].Details), len(sections[1].Details))
+	}
+}
+
+func TestACellOfExactlyTheBoundIsLeftWhole(t *testing.T) {
+	text := strings.Repeat("x", cellBytes)
+	if got := fitCell(text, func(s string) string { return s }); got != text {
+		t.Errorf("a cell of %d bytes was cut to %d", cellBytes, len(got))
+	}
+}
+
+// Claims are quoted up to quotedBytes, each counting its line and the newline
+// that ends it.
+func TestClaimsAreQuotedUpToExactlyTheByteBudget(t *testing.T) {
+	const each = 300
+	claim := func(size int) contract.Finding {
+		// The line is "a.go " and the message, then the newline.
+		return contract.Finding{Path: "a.go", Message: strings.Repeat("x", size-len("a.go \n"))}
+	}
+	for _, total := range []int{quotedBytes, quotedBytes + 1} {
+		var found []contract.Finding
+		for range total / each {
+			found = append(found, claim(each))
+		}
+		found = append(found, claim(total%each))
+		lines := detailFor(t.TempDir(), ui.Row{Status: contract.StatusFail}, found, noLog, tailLines)
+		dropped := strings.HasPrefix(lines[len(lines)-1], "1 more finding(s)")
+		if want := total > quotedBytes; dropped != want {
+			t.Errorf("claims of %d bytes: one left out = %t, want %t", total, dropped, want)
+		}
+	}
+}
+
 func TestAClaimWithNoLineIsShownAsTheFileAlone(t *testing.T) {
 	// A dependency advisory whose manifest line cannot be found carries line
 	// zero deliberately: the lookup refuses to guess rather than point at code
