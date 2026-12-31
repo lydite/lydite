@@ -1951,16 +1951,87 @@
       "path": "source/cli/internal/stages/publish/build.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/app/publish.go:38",
+        "source/cli/internal/app/publish.go:57",
+        ".agentic-toolkit/definitions/references/ci.md:147",
+        "source/cli/internal/stages/publish/gather.go:58",
+        ".github/workflows/ci-end2end.yml:849"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "** `lydite publish` is given many report directories (GatherIn.Dirs, gather.go:58) and about 44 or more hold a document that fails to decode with a long error. gather.go:62 stores err.Error() as Missing, and build.go:88-89 turns each into an item of up to 1500 escaped bytes. 44 x 1500 is more than 65536. dropQuote empties every section, sort.Search(total, fits) finds no fitting count and returns total, and the rendered body is still over 65536 with no rows left. The post is refused and no standing comment appears. With short reasons (about 100 bytes) it takes several hundred directories. I found no caller in the tree that passes that many; the count comes from the caller's --reports arguments.",
+        "fingerprint": "8785c35f2ae3",
+        "issue": "fitComment only sheds Details and Rows. The items of the \"missing reports\" section, one per unreadable directory and each up to cellBytes (1500), are never shed or counted. When they alone pass 65536 bytes, the loop drops every quote, sort.Search returns the full row total, and every table row goes too. The comment is still over the limit. GitHub then refuses it, so the reader loses the whole verdict, including failures in sections that would have fitted. The function's comment accepts overflow from \"sections alone\", but these are list entries inside one section and could be cut and counted like rows.\n\n**",
+        "origin": "preexisting",
+        "path": "source/cli/internal/stages/publish/build.go",
+        "reviewed_head": "039552498da28428e486f0720bece74ad32db7b1",
+        "root": 5113116879,
+        "roots": [
+          5113116879
+        ],
+        "severity": "AMBER",
+        "start_line": 266
+      },
+      "fingerprint": "8785c35f2ae3",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "96636937248ee4d52380c5f179ddea19c299ad17",
+        "fingerprints": [
+          "240668f7964b",
+          "bc07623273e3",
+          "9815c4960213"
+        ]
+      },
+      "line": 266,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The only callers in the repository pass one or two directories, and only an author crafting dozens of artifacts could reach the limit, on their own pull request, where a refused post fails the step.",
+      "not_worth_fixing": true,
+      "origin": "preexisting",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/cli/internal/stages/publish/build.go",
+      "reachable_by": null,
+      "reason": "The arithmetic holds, but no caller supplies the input: it takes about 44 report directories that each fail to decode with a near-1500-byte error, and publish is fed one directory per job, with shards folded before it reads them.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "42b624d77afe",
+      "fix_files": [],
+      "line": 314,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": "source/cli/internal/threads/threads.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "039552498da28428e486f0720bece74ad32db7b1",
-    "pass": 4,
-    "review_base": "96636937248ee4d52380c5f179ddea19c299ad17",
-    "started": "2026-12-31T22:11:16Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "90780d14b36b242e0f4edf13c6dc22c3fd72335f",
   "phase": "pr",
   "questions": [
@@ -2454,6 +2525,19 @@
       "head_before": "96636937248ee4d52380c5f179ddea19c299ad17",
       "pass": 3,
       "recorded": "2026-12-31T21:50:58Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "8785c35f2ae3"
+      ],
+      "head_after": "039552498da28428e486f0720bece74ad32db7b1",
+      "head_before": "039552498da28428e486f0720bece74ad32db7b1",
+      "pass": 4,
+      "recorded": "2026-12-31T22:12:14Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
