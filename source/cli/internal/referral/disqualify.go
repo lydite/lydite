@@ -156,10 +156,13 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
-// kotlinSkips and kotlinTestDeclarations are skipTokens' and testDeclarations'
-// counterparts for Kotlin annotations, read from Kotlin files alone.
+// kotlinDisabled and kotlinIgnore are skipTokens' counterparts for Kotlin
+// annotations, and kotlinTestDeclarations is testDeclarations', all read from
+// Kotlin files alone. kotlinIgnore counts only on a test path: Room's
+// `@Ignore` is an ordinary annotation on a production entity.
 var (
-	kotlinSkips            = kotlinAnnotation("Disabled|Ignore")
+	kotlinDisabled         = kotlinAnnotation("Disabled")
+	kotlinIgnore           = kotlinAnnotation("Ignore")
 	kotlinTestDeclarations = kotlinAnnotation("Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate")
 )
 
@@ -266,7 +269,10 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, skipTokens); ok {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		}
-		if name, ok := containsKotlinAnnotation(line, kotlinSkips); ok {
+		if name, ok := containsKotlinAnnotation(line, kotlinDisabled); ok {
+			add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+		}
+		if name, ok := containsKotlinAnnotation(line, kotlinIgnore); ok && IsTestPath(line.Path) {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
 		}
 	}

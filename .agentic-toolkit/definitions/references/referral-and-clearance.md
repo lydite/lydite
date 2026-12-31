@@ -78,11 +78,13 @@ Five properties are load-bearing and easy to weaken by accident:
   replaces a hunk body with `Binary files ... differ`, and git reads that attribute from the
   branch — the diff is passed `--text` so the trick does not work, and the edit is referred
   anyway.
-- **Kotlin is read by its own rules.** In a `.kt` file, an added `@Disabled` or `@Ignore` refers as
-  a disabled test. A removed `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or
-  `@TestTemplate` refers as a removed test when the file is on a test path: the source sets
-  `src/test/` and `src/<name>Test/`, or any path `IsTestPath` counts in every language. An annotation
-  is matched plain, fully qualified, behind a use-site target or inside `@[...]`.
+- **Kotlin is read by its own rules.** In a `.kt` file, an added `@Disabled` refers as a disabled
+  test, and so does an added `@Ignore` when the file is on a test path. Off a test path `@Ignore` is
+  left alone, because Room uses that name on production entities. A removed `@Test`,
+  `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or `@TestTemplate` refers as a removed test
+  when the file is on a test path. A test path is the source sets `src/test/` and `src/<name>Test/`,
+  or any path `IsTestPath` counts in every language. An annotation is matched plain, fully qualified,
+  behind a use-site target or inside `@[...]`.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A file unreadable at both revisions, or added unreadable, is not

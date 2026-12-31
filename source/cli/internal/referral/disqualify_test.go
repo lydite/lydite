@@ -51,19 +51,22 @@ func TestTextWithNoCommentDirectiveNamesNone(t *testing.T) {
 }
 
 // Every single-line spelling of a disabling annotation refers a Kotlin file,
-// and no other language's file or look-alike name.
+// and no other language's file or look-alike name. `@Ignore` refers only on a
+// test path, since Room spells a production annotation the same way.
 func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 	cases := []struct {
 		path, text string
 		want       bool
 	}{
 		{"A.kt", "@Disabled", true},
-		{"A.kt", `    @Ignore("flaky")`, true},
+		{"src/test/kotlin/A.kt", `    @Ignore("flaky")`, true},
 		{"A.kt", `@org.junit.jupiter.api.Disabled("x") class ShipsTest {`, true},
-		{"A.kt", "@org.junit.Ignore", true},
-		{"A.kt", "@file:Ignore", true},
-		{"A.kt", "@[Ignore Test]", true},
-		{"A.kt", `@[Tags(["a"]) org.junit.Ignore]`, true},
+		{"src/test/kotlin/A.kt", "@org.junit.Ignore", true},
+		{"src/test/kotlin/A.kt", "@file:Ignore", true},
+		{"src/test/kotlin/A.kt", "@[Ignore Test]", true},
+		{"src/test/kotlin/A.kt", `@[Tags(["a"]) org.junit.Ignore]`, true},
+		{"src/main/kotlin/User.kt", "@Ignore val avatar: Bitmap? = null", false},
+		{"src/main/kotlin/A.kt", "@Ignore @Disabled", true},
 		{"A.kt", "@DisabledOnOs(OS.LINUX)", false},
 		{"A.kt", "val Disabled = 1", false},
 		{"A.java", "@Disabled", false},
