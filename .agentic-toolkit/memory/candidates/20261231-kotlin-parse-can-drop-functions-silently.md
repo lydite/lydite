@@ -1,6 +1,7 @@
 ---
 about: "gotreesitter's Kotlin tables can drop a function from the tree with no error node"
-saw: "source/cli/internal/treesitter/treesitter.go"
+saw:
+  - source/cli/internal/treesitter/treesitter.go
 ---
 
 With gotreesitter v0.59.0, some valid Kotlin parses with no error or missing node and still loses a
