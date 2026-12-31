@@ -265,6 +265,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, skipTokens); ok {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		}
+		// Kotlin evidence writes an annotation's name without its `@`, which a pull
+		// request comment renders as a mention of a user.
 		if isKotlin(line.Path) {
 			names := kotlinNamesIn(line.Text)
 			if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
@@ -272,7 +274,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 			}
 			for _, name := range names {
 				if ch.KotlinScopes[line.Path].Standing(name).Disables {
-					add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+					add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, name))
 				}
 			}
 		}
@@ -311,7 +313,7 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 				// it. An alias is a test's only in the file's scope.
 				if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
 					ch.KotlinScopes[line.Path].Standing(name).Test != treesitter.KotlinNoTest {
-					add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
+					add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, name))
 				}
 			}
 		}
@@ -324,15 +326,15 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		on := carrier(a.Declaration)
 		switch {
 		case a.Delta > 0 && a.Disables:
-			add("test disabled", a.Path, fmt.Sprintf("%s introduces @%s on %s", a.Path, a.Name, on))
+			add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, a.Name, on))
 		case a.Delta > 0 && a.Hides:
 			add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
 		case a.Delta < 0 && a.Test != treesitter.KotlinNoTest && IsTestPath(a.Path):
 			switch now, kept := standsFor(ch.Annotations, a); {
 			case !kept:
-				add("tests removed", a.Path, fmt.Sprintf("%s drops @%s on %s", a.Path, a.Name, on))
+				add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, a.Name, on))
 			case now <= a.Test:
-				add("tests removed", a.Path, fmt.Sprintf("%s changes what @%s on %s stands for", a.Path, a.Name, on))
+				add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, a.Name, on))
 			}
 		}
 	}

@@ -211,7 +211,7 @@ func TestTheEvidenceQuotesOnlyTheNameOfADeclaration(t *testing.T) {
 				t.Errorf("%s: got %+v, want one with no value", declaration, d)
 			}
 		}
-		if d := Disqualifications(Change{Annotations: deltas}, Disqualifiers{}); len(d) != 1 || d[0].Evidence != "A.kt introduces @Ignore on "+want {
+		if d := Disqualifications(Change{Annotations: deltas}, Disqualifiers{}); len(d) != 1 || d[0].Evidence != "A.kt introduces the annotation Ignore on "+want {
 			t.Errorf("%s: got %+v, want it on %q", declaration, d, want)
 		}
 	}

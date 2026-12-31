@@ -462,6 +462,9 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	}
 	got := map[string][]string{}
 	for _, dq := range Disqualifications(ch, Disqualifiers{}) {
+		if strings.Contains(dq.Evidence, "@") {
+			t.Errorf("evidence %q mentions a user", dq.Evidence)
+		}
 		got[dq.Path] = append(got[dq.Path], dq.Kind)
 	}
 	for i, c := range cases {
