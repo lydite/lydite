@@ -275,3 +275,28 @@ func TestAPatchFindingCarriesItsFix(t *testing.T) {
 		t.Errorf("Fix = %q, want %q", findings[0].Fix, want)
 	}
 }
+
+func TestEachKindOfGapTakesItsOwnUnmeasuredRow(t *testing.T) {
+	m := measured("app", runner.Kotlin, 1, 1)
+	if rows := GapRows(m); len(rows) != 0 {
+		t.Fatalf("rows = %+v, want none without a gap", rows)
+	}
+	m.Gaps = coverage.Gaps{Unreadable: []string{"a\n✓.kt"}, Unattributed: make([]string, gapNames+2), Modules: []string{"lib"}}
+	rows := GapRows(m)
+	var labels []string
+	for _, row := range rows {
+		labels = append(labels, row.Label)
+		if row.Status != contract.StatusUnmeasured {
+			t.Errorf("%s is %s, want unmeasured", row.Label, row.Status)
+		}
+	}
+	if got, want := strings.Join(labels, " "), "coverage-unreadable(app) coverage-unattributed(app) coverage-unreported(app)"; got != want {
+		t.Fatalf("labels = %s, want %s", got, want)
+	}
+	if strings.Contains(rows[0].Detail[0], "\n") {
+		t.Errorf("a file name drew a line of its own: %q", rows[0].Detail[0])
+	}
+	if d := rows[1].Detail; len(d) != gapNames+1 || d[gapNames] != "and 2 more" {
+		t.Errorf("detail = %q", d)
+	}
+}

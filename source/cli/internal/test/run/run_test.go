@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -604,7 +605,7 @@ func gradleComponent(t *testing.T, root, script string) component.Component {
 		Gradle: runner.Gradle{TestTasks: []string{"testDebugUnitTest"}}}
 }
 
-func TestAGradleSuiteIsCountedAcrossItsReportsAndItsCoverageIsUnmeasured(t *testing.T) {
+func TestAGradleSuiteIsCountedAcrossItsReportsAndIsUnmeasuredWithNoKoverReport(t *testing.T) {
 	const suite = `<testsuite><testcase name="a"/><testcase name="b"><failure/></testcase><testcase name="c"><skipped/></testcase></testsuite>`
 	root := t.TempDir()
 	write(t, root, "old/build/test-results/test/TEST-Stale.xml", suite)
@@ -634,5 +635,29 @@ func TestAGradleSuiteWritingNoReportCountsNothing(t *testing.T) {
 	_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, &FlakyGate{})
 	if m.Tests != nil || !strings.Contains(m.TestsWhy, "no report matches") {
 		t.Errorf("Tests = %+v, TestsWhy = %q", m.Tests, m.TestsWhy)
+	}
+}
+
+func TestAGradleSuitesCoverageIsMeasuredAndWhatItLeavesOutTakesRows(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	c := gradleComponent(t, root, `
+mkdir -p app/build/reports/kover
+echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/><line nr="4" ci="0"/></sourcefile></package></report>' > app/build/reports/kover/report.xml
+`)
+	write(t, root, "app/build.gradle.kts", "")
+	write(t, root, "app/src/main/kotlin/A.kt", "package p\n\nfun a() = 1\nfun b() = 2\n")
+	write(t, root, "lib/build.gradle.kts", "")
+	write(t, root, "lib/src/main/kotlin/B.kt", "package p\n\nfun c() = 1\n")
+
+	rows, ms := RunComponents(t.Context(), root, []Plan{planFor(t, root, c)}, nil, nil, config.Default(), nil, 1, true, &FlakyGate{})
+	if want := (contract.LineCount{Covered: 1, Total: 2}); ms[0].Lines != want || !ms[0].Measured() {
+		t.Errorf("Lines = %+v (%s), want %+v", ms[0].Lines, ms[0].Why, want)
+	}
+	last := rows[len(rows)-1]
+	if last.Label != "coverage-unreported(app)" || last.Status != contract.StatusUnmeasured || !slices.Equal(last.Detail, []string{"lib"}) {
+		t.Errorf("last row = %+v, want lib named as unreported", last)
 	}
 }

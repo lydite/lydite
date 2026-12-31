@@ -12,6 +12,7 @@ import (
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
@@ -837,6 +838,39 @@ func composedValue(lines contract.LineCount, measured, carried, total int) strin
 		return fmt.Sprintf("%s, %d of %d component(s)", LineValue(lines), measured, total)
 	}
 	return fmt.Sprintf("%s, %d of %d component(s), %d carried forward", LineValue(lines), measured+carried, total, carried)
+}
+
+// gapNames is how many sites one gap row names. The value carries the whole
+// count, and a build generating hundreds of files would otherwise fill a
+// report with them.
+const gapNames = 20
+
+// GapRows is one row per kind of source the component's coverage reports left
+// unmeasured, and none when they left none. Without them the component's figure
+// would read as covering source it holds no line of.
+func GapRows(m Measurement) []ui.Row {
+	var rows []ui.Row
+	for _, gap := range []struct {
+		label, why string
+		sites      []string
+	}{
+		{"unreadable", "%d Kotlin file(s) lydite cannot parse, so their lines are in no figure", m.Gaps.Unreadable},
+		{"unattributed", "%d source file(s) in the coverage reports could not be matched to one file, so their lines are in no figure", m.Gaps.Unattributed},
+		{"unreported", "%d module(s) with Kotlin sources appear in no coverage report", m.Gaps.Modules},
+	} {
+		if len(gap.sites) == 0 {
+			continue
+		}
+		row := UnmeasuredRow("coverage-"+gap.label+"("+m.Name+")", fmt.Sprintf(gap.why, len(gap.sites)))
+		for _, site := range gap.sites[:min(len(gap.sites), gapNames)] {
+			row.Detail = append(row.Detail, gitdiff.Reportable(site))
+		}
+		if rest := len(gap.sites) - gapNames; rest > 0 {
+			row.Detail = append(row.Detail, fmt.Sprintf("and %d more", rest))
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // UnmeasuredRow is the shape every "this did not run" row takes: amber, never

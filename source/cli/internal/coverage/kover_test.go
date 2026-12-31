@@ -1,0 +1,260 @@
+package coverage
+
+import (
+	"context"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"lydite/lydite/internal/contract"
+)
+
+const koverHeader = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!DOCTYPE report PUBLIC "-//JACOCO//DTD Report 1.1//EN" "report.dtd">
+`
+
+// kover is a report over packages, each "p/q Name.kt nr:ci nr:ci".
+func kover(entries ...string) string {
+	var b strings.Builder
+	b.WriteString(koverHeader + `<report name="r">`)
+	for _, e := range entries {
+		f := strings.Split(e, " ")
+		b.WriteString(`<package name="` + f[0] + `"><class name="C" sourcefilename="` + f[1] + `"><method name="m" desc="()V" line="1"><counter type="LINE" missed="9" covered="9"/></method></class><sourcefile name="` + f[1] + `">`)
+		for _, line := range f[2:] {
+			nr, ci, _ := strings.Cut(line, ":")
+			b.WriteString(`<line nr="` + nr + `" mi="0" ci="` + ci + `" mb="0" cb="0"/>`)
+		}
+		b.WriteString(`</sourcefile></package>`)
+	}
+	b.WriteString(`<counter type="LINE" missed="9" covered="9"/></report>`)
+	return b.String()
+}
+
+// koverTree is a scan root holding a component at android, its files given
+// relative to that directory.
+func koverTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for name, content := range files {
+		file := filepath.Join(root, "android", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func measureKover(t *testing.T, files map[string]string) (Report, error) {
+	t.Helper()
+	var reports []string
+	for name := range files {
+		if strings.HasSuffix(name, ".xml") {
+			reports = append(reports, name)
+		}
+	}
+	slices.Sort(reports)
+	return MeasureKover(context.Background(), koverTree(t, files), "android", reports)
+}
+
+func mustMeasureKover(t *testing.T, files map[string]string) Report {
+	t.Helper()
+	rep, err := measureKover(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep
+}
+
+func sameHits(a, b LineHits) bool {
+	return maps.EqualFunc(a, b, func(x, y map[int]int) bool { return maps.Equal(x, y) })
+}
+
+func noGaps(t *testing.T, g Gaps) {
+	t.Helper()
+	if len(g.Unreadable)+len(g.Unattributed)+len(g.Modules) != 0 {
+		t.Errorf("Gaps = %+v, want none", g)
+	}
+}
+
+const (
+	appReport  = "app/build/reports/kover/report.xml"
+	libReport  = "lib/build/reports/kover/report.xml"
+	rootReport = "build/reports/kover/report.xml"
+)
+
+func TestKoverReportsAreUnionedPerLine(t *testing.T) {
+	rep := mustMeasureKover(t, map[string]string{
+		"app/build.gradle.kts":             "",
+		"app/src/main/kotlin/A.kt":         "@file:Suppress(\"package no\")\n\npackage `a`.b\n\nfun f() = 1\nfun g() = 2\n",
+		"app/src/main/java/a/b/J.java":     "/* package x; */ package a.b;\nclass J {}\n",
+		"app/src/test/kotlin/A.kt":         "package a.b\n\nfun f() = 1\n",
+		appReport:                          kover("a/b A.kt 5:0 6:3", "a/b J.java 2:0"),
+		"app/build/reports/kover/rDbg.xml": kover("a/b A.kt 5:2 6:0"),
+		rootReport:                         kover("a/b A.kt 5:0 6:0"),
+	})
+	want := LineHits{
+		"android/app/src/main/kotlin/A.kt":     {5: 2, 6: 3},
+		"android/app/src/main/java/a/b/J.java": {2: 0},
+	}
+	if !sameHits(rep.Hits, want) || rep.Lines != (contract.LineCount{Covered: 2, Total: 3}) {
+		t.Errorf("Hits = %v, Lines = %+v, want %v", rep.Hits, rep.Lines, want)
+	}
+	noGaps(t, rep.Gaps)
+}
+
+// Two modules hold a file of one name and package. Each module's own report
+// is about its own file, and a merged report, which cannot tell them apart,
+// is ignored once both are settled.
+func TestKoverPrefersTheReportsOwnModule(t *testing.T) {
+	files := map[string]string{
+		"app/build.gradle.kts":        "",
+		"lib/lib.gradle":              "",
+		"app/src/main/kotlin/Main.kt": "package p\n\nfun a() = 1\n",
+		"lib/src/main/kotlin/Main.kt": "package p\n\nfun b() = 1\n",
+		appReport:                     kover("p Main.kt 3:1"),
+		libReport:                     kover("p Main.kt 3:0"),
+		rootReport:                    kover("p Main.kt 3:1"),
+	}
+	rep := mustMeasureKover(t, files)
+	want := LineHits{"android/app/src/main/kotlin/Main.kt": {3: 1}, "android/lib/src/main/kotlin/Main.kt": {3: 0}}
+	if !sameHits(rep.Hits, want) {
+		t.Errorf("Hits = %v, want %v", rep.Hits, want)
+	}
+	noGaps(t, rep.Gaps)
+
+	// With only the merged report's word for lib's file, the entry is named.
+	delete(files, libReport)
+	rep = mustMeasureKover(t, files)
+	delete(want, "android/lib/src/main/kotlin/Main.kt")
+	if !sameHits(rep.Hits, want) {
+		t.Errorf("Hits = %v, want %v", rep.Hits, want)
+	}
+	if g := rep.Gaps.Unattributed; len(g) != 1 || !strings.Contains(g[0], "p/Main.kt: 2 files") ||
+		!strings.Contains(g[0], "lib/src/main/kotlin/Main.kt") {
+		t.Errorf("Unattributed = %q", g)
+	}
+}
+
+func TestKoverNamesWhatItCannotAttribute(t *testing.T) {
+	rep := mustMeasureKover(t, map[string]string{
+		"app/build.gradle.kts":           "",
+		"app/src/main/kotlin/A.kt":       "package p\n\nfun a() = 1\n",
+		"app/src/debug/kotlin/Cfg.kt":    "package p\n\nfun c() = 1\n",
+		"app/src/release/kotlin/Cfg.kt":  "package p\n\nfun c() = 2\n",
+		"silent/build.gradle":            "",
+		"silent/src/main/kotlin/S.kt":    "package s\n\nfun s() = 1\n",
+		"tests/build.gradle":             "",
+		"tests/src/test/kotlin/STest.kt": "package s\n",
+		// Same name, another package, and a generated file nothing lists.
+		appReport: kover("p A.kt 3:1", "p Cfg.kt 3:1", "other A.kt 3:1", "p Gen.kt 1:1 2:0"),
+	})
+	if want := (LineHits{"android/app/src/main/kotlin/A.kt": {3: 1}}); !sameHits(rep.Hits, want) || rep.Lines.Total != 1 {
+		t.Errorf("Hits = %v, Lines = %+v, want %v", rep.Hits, rep.Lines, want)
+	}
+	var names []string
+	for _, g := range rep.Gaps.Unattributed {
+		name, _, _ := strings.Cut(g, ":")
+		names = append(names, name)
+	}
+	if want := []string{"other/A.kt", "p/Gen.kt", "p/Cfg.kt"}; !slices.Equal(names, want) {
+		t.Errorf("Unattributed names %v, want %v", names, want)
+	}
+	if want := []string{"android/silent"}; !slices.Equal(rep.Gaps.Modules, want) {
+		t.Errorf("Modules = %v, want %v", rep.Gaps.Modules, want)
+	}
+}
+
+func TestKoverLeavesAnUnreadableFileOutAndNamesIt(t *testing.T) {
+	rep := mustMeasureKover(t, map[string]string{
+		"src/main/kotlin/A.kt": "package p\n\nfun a() = 1\n",
+		"src/main/kotlin/B.kt": "package p\n\nfun b( = {\n",
+		rootReport:             kover("p A.kt 3:1", "p B.kt 3:0"),
+	})
+	if want := (LineHits{"android/src/main/kotlin/A.kt": {3: 1}}); !sameHits(rep.Hits, want) {
+		t.Errorf("Hits = %v, want %v", rep.Hits, want)
+	}
+	if want := []string{"android/src/main/kotlin/B.kt"}; !slices.Equal(rep.Gaps.Unreadable, want) {
+		t.Errorf("Unreadable = %v, want %v", rep.Gaps.Unreadable, want)
+	}
+}
+
+func TestKoverHonoursACoverageExclusion(t *testing.T) {
+	files := map[string]string{
+		"src/main/kotlin/A.kt": `package p
+
+// [lydite:exclude_from_coverage][run in another process]
+fun a(): Int {
+    return 1
+}
+
+fun b(): Int {
+    // [lydite:exclude_from_coverage][covers nothing here]
+    return 2
+}
+`,
+		rootReport: kover("p A.kt 5:0 10:1"),
+	}
+	rep := mustMeasureKover(t, files)
+	const file = "android/src/main/kotlin/A.kt"
+	if rep.Lines != (contract.LineCount{Covered: 1, Total: 1}) || !maps.Equal(rep.Hits[file], map[int]int{10: 1}) ||
+		!maps.Equal(rep.Executed[file], map[int]int{5: 0, 10: 1}) {
+		t.Errorf("Lines = %+v, Hits = %v, Executed = %v", rep.Lines, rep.Hits, rep.Executed)
+	}
+	if want := []string{file + ":9"}; !slices.Equal(rep.Unused, want) {
+		t.Errorf("Unused = %v, want %v", rep.Unused, want)
+	}
+
+	files["src/main/kotlin/A.kt"] = "package p\n\n// [lydite:exclude_from_coverage]\nfun a() = 1\n"
+	if _, err := measureKover(t, files); err == nil || !strings.Contains(err.Error(), "needs a reason") {
+		t.Errorf("err = %v, want the declaration with no reason refused", err)
+	}
+}
+
+func TestKoverRefusesAReportItCannotReadWhole(t *testing.T) {
+	whole := kover("p A.kt 3:1")
+	for name, report := range map[string]string{
+		"empty":       "",
+		"cut short":   whole[:len(whole)-20],
+		"not a kover": `<testsuite><package name="p"/></testsuite>`,
+		"no number":   strings.Replace(whole, `ci="1"`, `ci="many"`, 1),
+		"an entity":   strings.Replace(koverHeader, `"report.dtd"`, `"report.dtd" [<!ENTITY x SYSTEM "file:///etc/hostname">]`, 1) + `<report name="&x;"/>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := measureKover(t, map[string]string{
+				"src/main/kotlin/A.kt": "package p\n\nfun a() = 1\n",
+				appReport:              whole,
+				rootReport:             report,
+			})
+			if err == nil || !strings.Contains(err.Error(), "android/"+rootReport) {
+				t.Errorf("err = %v, want one naming the report", err)
+			}
+		})
+	}
+}
+
+func TestThePackageOfASourceFileIsReadFromItsHeader(t *testing.T) {
+	for src, want := range map[string]string{
+		"package a.b.c\n":           "a.b.c",
+		"package a . `in`.c // x\n": "a.in.c",
+		"// package no\n/* package no */\n@file:JvmName(\"package no\")\npackage yes\n": "yes",
+		"@file:JvmName(\"X\") package x;import y":                                       "x",
+		"fun f() = \"\"\"\npackage no\n\"\"\"\nval `package x` = '\"'\n":                "",
+		"import a.b\n": "",
+	} {
+		root := koverTree(t, map[string]string{"A.kt": src})
+		got, err := newKoverReader(filepath.Join(root, "android"), "", nil).packageOf("A.kt")
+		if err != nil || got != want {
+			t.Errorf("packageOf(%q) = %q, %v, want %q", src, got, err, want)
+		}
+	}
+}

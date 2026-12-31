@@ -372,12 +372,13 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 	out := []ui.Row{ScheduleRow(ctx, outcome, suites, limit)}
 	// A component's install row sits immediately above the component it is
 	// about, so the two are read together rather than as two reports of
-	// different things.
+	// different things. What its coverage reports left out sits below it.
 	emit := func(i int) {
 		if notes[i].Label != "" {
 			out = append(out, notes[i])
 		}
 		out = append(out, rows[i])
+		out = append(out, measure.GapRows(measured[i])...)
 	}
 	if len(skipped) == 0 {
 		for i := range rows {

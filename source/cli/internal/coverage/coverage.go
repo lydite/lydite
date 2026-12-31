@@ -66,6 +66,9 @@ type Report struct {
 	// discarded — a declaration in a tree nobody is looking at must not be
 	// reported as this run's.
 	Unused []string
+	// Gaps is empty for every format but Kover's, the only one that names a
+	// source file by something other than its path.
+	Gaps Gaps
 }
 
 // Measure reads the report an instrumented run wrote for one component.

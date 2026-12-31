@@ -53,6 +53,10 @@ type Measurement struct {
 	// the referral a suppression brings and got none of its effect, which is
 	// the one state nothing they can see says anything about.
 	Unused []string
+	// Gaps is the part of this component its coverage reports leave
+	// unmeasured, which GapRows reports. It is carried whether or not Why is
+	// set: a component with every line in a gap has no measurement.
+	Gaps coverage.Gaps
 	// Producer names what wrote the report Lines was read from, and is what
 	// stops a comparison being made across a change to it. Empty for a
 	// component lydite could not identify an instrument for, and for one that
@@ -225,10 +229,8 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 		return UnmeasurableComponent(c, "the component declares a raw command, which has no instrumented variant")
 	case !inv.WritesCoverage():
 		return UnmeasurableComponent(c, "the runner's instrumented variant names no coverage report")
-	case inv.CoverageReport == "":
-		return UnmeasuredComponent(c, "lydite has no reader for the coverage reports of a "+string(c.Runner)+" component")
 	}
-	rep, err := coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
+	rep, err := readReport(ctx, root, c, inv, childEnv)
 	if err != nil {
 		return UnmeasuredComponent(c, err.Error())
 	}
@@ -238,14 +240,31 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 		// declaration that covers no function, and the command naming
 		// unused declarations reads it off the measurement — a report
 		// discarded past this point is a warning nobody sees.
-		m := UnmeasuredComponent(c, "the coverage report lists no coverable line")
-		m.Unused = rep.Unused
+		why := "the coverage report lists no coverable line"
+		if len(rep.Gaps.Unreadable)+len(rep.Gaps.Unattributed) > 0 {
+			why = "the coverage reports list no coverable line in a file lydite could match and parse"
+		}
+		m := UnmeasuredComponent(c, why)
+		m.Unused, m.Gaps = rep.Unused, rep.Gaps
 		return m
 	}
 	m := Measurement{Name: c.Name, Dir: c.Dir, Lang: LangOf(c),
-		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Producer: producerOf(root, c, cfg, tc)}
+		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Gaps: rep.Gaps, Producer: producerOf(root, c, cfg, tc)}
 	m.CRAP, m.CRAPWhy = Score(root, m)
 	return m
+}
+
+// readReport reads the one report the invocation names, or every report its
+// patterns match.
+func readReport(ctx context.Context, root string, c component.Component, inv runner.Invocation, childEnv []string) (coverage.Report, error) {
+	if inv.CoverageReport != "" {
+		return coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
+	}
+	reports, err := runner.FindReports(filepath.Join(root, filepath.FromSlash(c.Dir)), inv.CoverageReports)
+	if err != nil {
+		return coverage.Report{}, fmt.Errorf("finding the coverage reports: %w", err)
+	}
+	return coverage.MeasureKover(ctx, root, c.Dir, reports)
 }
 
 // Score is the component's CRAP report, from the per-line hits the coverage
