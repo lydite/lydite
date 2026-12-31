@@ -472,12 +472,19 @@ var kotlinKnownAnnotations = map[string]kotlinRole{
 // KotlinScope is what a Kotlin file's package, imports and type aliases make of
 // the names written in it. The zero value knows only qualified names.
 type KotlinScope struct {
-	// explicit is the qualified names each imported or aliased name can stand for.
-	// It holds several because a function and a class can share a name.
-	explicit map[string][]string
+	// imports is the qualified names each imported name can stand for. It holds
+	// several because a function and a class can share a name.
+	imports map[string][]string
+	// aliases is the target of every `typealias` of a name, as the source writes
+	// it. Declaration order means nothing in Kotlin, so a target is resolved only
+	// when a name is looked up.
+	aliases map[string][]string
 	// packages are the packages every name is visible from: the file's own and
 	// each one it imports with a `*`.
 	packages []string
+	// visible is what each known annotation one of packages holds does to a test,
+	// by the last segment of its name.
+	visible map[string]kotlinRole
 	// unread is the source of every import and package line the parser lost, and
 	// is empty when it lost none.
 	unread string
@@ -490,13 +497,15 @@ type KotlinScope struct {
 // an import the parser lost can be any. Where the file does not settle the name,
 // it can be a disabling annotation, and is less surely a test.
 func (s KotlinScope) Standing(name string) KotlinStanding {
-	explicit := s.explicit[name]
-	if strings.Contains(name, ".") {
-		explicit = []string{name}
-	}
+	ends, through := s.resolve(name)
+	named := slices.Concat(ends, through)
 	harmless := ""
-	for _, q := range explicit {
-		switch kotlinKnownAnnotations[q] {
+	for i, q := range named {
+		role := kotlinKnownAnnotations[q]
+		if i >= len(ends) {
+			role = s.visible[q]
+		}
+		switch role {
 		case declaresTest:
 			return KotlinStanding{Name: lastSegment(q), Test: KotlinSureTest}
 		case disablesTest:
@@ -509,8 +518,8 @@ func (s KotlinScope) Standing(name string) KotlinStanding {
 		return KotlinStanding{Name: harmless}
 	}
 
-	named := explicit
-	if len(named) == 0 {
+	explicit := len(named) > 0
+	if !explicit {
 		named = []string{name}
 	}
 	out := KotlinStanding{Name: lastSegment(named[0])}
@@ -519,16 +528,13 @@ func (s KotlinScope) Standing(name string) KotlinStanding {
 			out.Name, out.Test = lastSegment(q), KotlinNamedLikeTest
 		}
 	}
-	for _, p := range s.packages {
-		q := p + "." + name
-		switch kotlinKnownAnnotations[q] {
-		case disablesTest:
-			out.Name, out.Disables = lastSegment(q), true
-		case declaresTest:
-			out.Name, out.Test = lastSegment(q), KotlinPackageTest
-			if len(explicit) > 0 {
-				out.Test = KotlinNamedLikeTest
-			}
+	switch s.visible[name] {
+	case disablesTest:
+		out.Name, out.Disables = name, true
+	case declaresTest:
+		out.Name, out.Test = name, KotlinPackageTest
+		if explicit {
+			out.Test = KotlinNamedLikeTest
 		}
 	}
 	if s.unread != "" {
@@ -542,12 +548,46 @@ func (s KotlinScope) Standing(name string) KotlinStanding {
 		}
 	}
 	if out.Test == KotlinNamedLikeTest {
-		out.Unsure = strings.Join(slices.Concat(explicit, []string{"*"}, s.packages), " ")
+		out.Unsure = strings.Join(slices.Concat(ends, []string{"*"}, s.packages), " ")
 	}
 	if out.Disables || out.Test != KotlinNoTest {
 		out.Unsure += s.unread
 	}
 	return out
+}
+
+// resolve follows name through the file's imports and aliases. ends is what it
+// can stand for: qualified names, and any bare one the file neither imports nor
+// aliases. through is every bare name an alias led to, each of which one of the
+// packages can supply too.
+//
+// Each name is followed once, so a cycle ends and an alias declared many times
+// adds nothing.
+func (s KotlinScope) resolve(name string) (ends, through []string) {
+	if strings.Contains(name, ".") {
+		return []string{name}, nil
+	}
+	ends = slices.Clone(s.imports[name])
+	seen := map[string]bool{name: true}
+	names := []string{name}
+	for i := 0; i < len(names); i++ {
+		for _, target := range s.aliases[names[i]] {
+			if seen[target] {
+				continue
+			}
+			seen[target] = true
+			if strings.Contains(target, ".") {
+				ends = append(ends, target)
+				continue
+			}
+			names = append(names, target)
+			ends = append(ends, s.imports[target]...)
+			if len(s.imports[target]) == 0 && len(s.aliases[target]) == 0 {
+				ends = append(ends, target)
+			}
+		}
+	}
+	return ends, names[1:]
 }
 
 // disablesByName reports whether a disabling annotation has this last segment.
@@ -599,13 +639,13 @@ func refusedKotlinScope(src []byte) KotlinScope {
 var kotlinHeaderWord = regexp.MustCompile(`\b(?:import|package)\b.*`)
 
 func (w *testWalk) kotlinScope(root *gotreesitter.Node) KotlinScope {
-	s := KotlinScope{explicit: map[string][]string{}}
+	s := KotlinScope{imports: map[string][]string{}, aliases: map[string][]string{}, visible: map[string]kotlinRole{}}
 	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
 		kind := n.Type(w.language)
 		if kind == "type_alias" {
 			name, target := w.kotlinAlias(n)
 			if target != "" {
-				s.explicit[name] = append(s.explicit[name], s.names(target)...)
+				s.aliases[name] = append(s.aliases[name], target)
 			}
 			return gotreesitter.WalkSkipChildren
 		}
@@ -627,9 +667,15 @@ func (w *testWalk) kotlinScope(root *gotreesitter.Node) KotlinScope {
 		if alias := childOfType(n, "import_alias", w.language); alias != nil {
 			as = w.kotlinDotted(alias, "type_identifier")
 		}
-		s.explicit[as] = append(s.explicit[as], name)
+		s.imports[as] = append(s.imports[as], name)
 		return gotreesitter.WalkSkipChildren
 	})
+	for q, role := range kotlinKnownAnnotations {
+		name := lastSegment(q)
+		if role != notOfTests && slices.Contains(s.packages, strings.TrimSuffix(q, "."+name)) {
+			s.visible[name] = role
+		}
+	}
 	return s
 }
 
@@ -640,18 +686,6 @@ func (w *testWalk) kotlinAlias(n *gotreesitter.Node) (name, target string) {
 		return w.kotlinDotted(n, "type_identifier"), w.kotlinWrittenName(target)
 	}
 	return w.kotlinDotted(n, "type_identifier"), ""
-}
-
-// names is every qualified name that name can stand for.
-func (s KotlinScope) names(name string) []string {
-	if strings.Contains(name, ".") {
-		return []string{name}
-	}
-	names := slices.Clone(s.explicit[name])
-	for _, p := range s.packages {
-		names = append(names, p+"."+name)
-	}
-	return names
 }
 
 // kotlinAnnotations counts into found the annotations under n, scopes being

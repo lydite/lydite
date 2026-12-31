@@ -2,9 +2,11 @@ package treesitter
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/fixture"
@@ -462,6 +464,11 @@ func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
 		{"typealias Slow = org.junit.jupiter.api.Disabled", "Slow", true},
 		{"import org.junit.*\ntypealias Slow = Ignore\ntypealias Slower = Slow", "Slower", true},
 		{"import androidx.room.*\nimport org.junit.*\ntypealias Slow = Ignore", "Slow", true},
+		{"import org.junit.*\ntypealias Slower = Slow\ntypealias Slow = Ignore", "Slower", true},
+		{"typealias Slowest = Slower\ntypealias Slower = Slow\ntypealias Slow = org.junit.Ignore", "Slowest", true},
+		{"package a\ntypealias A = B\ntypealias B = A\ntypealias B = org.junit.Ignore", "A", true},
+		{"package a\ntypealias A = B\ntypealias B = A", "A", false},
+		{"import org.junit.*\ntypealias Slow = Test\ntypealias Test = org.junit.Ignore", "Slow", true},
 		{"typealias Slow = a.Tag", "Slow", false},
 		{"// import org.junit.Ignore", "Ignore", false},
 		{"", "Ignore", false},
@@ -471,6 +478,26 @@ func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
 			_, scope, _ := KotlinAnnotations("A.kt", src)
 			if got := scope.Standing(c.name).Disables; got != c.want {
 				t.Errorf("%q: %q disables = %v, want %v", src, c.name, got, c.want)
+			}
+		}
+	}
+}
+
+// Resolving a name costs no more for an alias declared again and again. Following
+// one through every declaration doubles the work at each, and never finishes here.
+func TestAKotlinAliasDeclaredManyTimesResolvesOnce(t *testing.T) {
+	var chain strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&chain, "typealias A%d = A%d\ntypealias A%d = A%d\n", i, i+1, i, i+1)
+	}
+	for _, c := range []struct{ src, name string }{
+		{"package a\ntypealias A = org.junit.Ignore\n" + strings.Repeat("typealias A = A\n", 40), "A"},
+		{"package a\n" + chain.String() + "typealias A40 = org.junit.Ignore\n", "A0"},
+	} {
+		for _, body := range []string{"class A\n", "class A { val x = 1 }\nfun f( {\n"} {
+			_, scope, _ := KotlinAnnotations("A.kt", []byte(c.src+"\n"+body))
+			if got := scope.Standing(c.name); !got.Disables || got.Name != "Ignore" {
+				t.Errorf("%q in %q = %+v, want Ignore, which disables", c.name, c.src, got)
 			}
 		}
 	}
@@ -522,6 +549,9 @@ func TestAKotlinNameDeclaresATestAsSurelyAsItsImportsSay(t *testing.T) {
 		{"import a.Case\nimport org.junit.Test as Case", "Case", KotlinSureTest},
 		{"", "org.testng.annotations.Test", KotlinSureTest},
 		{"typealias Case = kotlin.test.Test", "Case", KotlinSureTest},
+		{"typealias Case = Check\ntypealias Check = kotlin.test.Test", "Case", KotlinSureTest},
+		{"import org.junit.*\ntypealias Case = Check\ntypealias Check = Test", "Case", KotlinSureTest},
+		{"typealias Case = Check\ntypealias Check = a.Test", "Case", KotlinNamedLikeTest},
 		{"package a\nimport org.junit.jupiter.api.*", "TestFactory", KotlinPackageTest},
 		{"import a.Test\nimport org.junit.*", "Test", KotlinNamedLikeTest},
 		{"import a.Test", "Test", KotlinNamedLikeTest},

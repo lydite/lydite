@@ -95,7 +95,9 @@ These properties are load-bearing and easy to weaken by accident:
     `org.junit.jupiter.api.Disabled`. Only an import of a class the table knows hides a `*` import's
     name. `androidx.room.Ignore` and `io.realm.annotations.Ignore` are known, so an entity in a test
     file that imports one beside `org.junit.*` is left alone. Any other import can be a function's,
-    which hides no class, so `import helpers.Ignore` beside `org.junit.*` refers.
+    which hides no class, so `import helpers.Ignore` beside `org.junit.*` refers. An alias of an alias
+    is followed whatever order the file declares them in, and each name once, so a cycle or an alias
+    declared again and again ends.
   - `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` and `@TestTemplate` declare a test
     with one of three degrees of certainty: an explicit import or a qualified name of a
     framework's, then a `*` import that can supply it, then the bare name with nothing tying it to a
