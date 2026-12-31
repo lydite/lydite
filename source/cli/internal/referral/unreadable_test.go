@@ -104,6 +104,54 @@ func TestKotlinTestSourceSetsAreTestPaths(t *testing.T) {
 	}
 }
 
+// A Kotlin test replaced by a submodule is unreadable and its tests removed,
+// though git reports a type change and no deletion.
+func TestAKotlinTestReplacedByASubmoduleIsReferred(t *testing.T) {
+	const p = "src/test/kotlin/A.kt"
+	ctx := context.Background()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(ctx, dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	git("init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	src := "class A {\n    @Test\n    fun f() {\n        g()\n    }\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, p), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+	base := git("rev-parse", "HEAD")
+	git("update-index", "--cacheinfo", "160000,"+base+","+p)
+	git("commit", "-qm", "c")
+
+	ch, err := Changes(ctx, dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{p}; !slices.Equal(ch.Unreadable, want) {
+		t.Errorf("Unreadable = %v, want %v", ch.Unreadable, want)
+	}
+	var kinds []string
+	for _, dq := range Disqualifications(ch, Disqualifiers{}) {
+		kinds = append(kinds, dq.Kind)
+	}
+	slices.Sort(kinds)
+	if want := []string{"source became unreadable", "tests removed"}; !slices.Equal(kinds, want) {
+		t.Errorf("disqualifications = %q, want %q", kinds, want)
+	}
+}
+
 // A submodule named like a Kotlin file is not one. A blob git cannot read is an
 // error, never an empty or a readable file.
 func TestReadingKotlinBlobs(t *testing.T) {

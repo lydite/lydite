@@ -1,11 +1,15 @@
 package referral
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/executil"
 )
 
 func parseOrFail(t *testing.T, yaml string) File {
@@ -693,6 +697,49 @@ func TestRenamingATestAwayDisqualifies(t *testing.T) {
 	}, Disqualifiers{})
 	if len(moved) != 0 {
 		t.Errorf("moving a test between test paths must not veto, got %+v", moved)
+	}
+}
+
+// A test replaced by a symlink is a type change, which git lists as no
+// deletion: the patch's removed lines are what show the tests going.
+func TestReplacingATestWithASymlinkDisqualifies(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(ctx, dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	git("init", "-q")
+	test := filepath.Join(dir, "a_test.go")
+	if err := os.WriteFile(test, []byte("package a\n\nfunc TestA(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+	base := git("rev-parse", "HEAD")
+	if err := os.Remove(test); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("elsewhere", test); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+
+	ch, err := Changes(ctx, dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Disqualifications(ch, Disqualifiers{})
+	if len(d) != 1 || d[0].Kind != "tests removed" || d[0].Path != "a_test.go" {
+		t.Errorf("got %+v, want a tests-removed veto on a_test.go", d)
 	}
 }
 

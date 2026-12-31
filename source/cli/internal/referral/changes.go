@@ -120,8 +120,10 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 // base and not at HEAD, and with what changed in the annotations of the rest.
 //
 // A file unreadable at both, or new and unreadable, is not in the first: the
-// change took nothing out of the gates that was in them. A file unreadable at
-// either is not in the second, and a new one is compared with an empty file.
+// change took nothing out of the gates that was in them. A submodule is not a
+// Kotlin file, whatever it is named, so one at HEAD is unreadable there. A file
+// unreadable at either is not in the second, and a new one is compared with an
+// empty file.
 func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (unreadable []string, deltas []AnnotationDelta, err error) {
 	gone := map[string]bool{}
 	for _, p := range touched.Deleted {
@@ -161,17 +163,14 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		now, held := head[p]
-		// A submodule is not a Kotlin file, whatever it is named.
-		if held && !now.blob {
-			continue
-		}
+		now := head[p]
 		old := atBase[was[p]]
 		annotated, unread := treesitter.KotlinAnnotations(p, now.content)
 		annotatedBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
 		switch {
-		// A path HEAD does not hold is not readable there.
-		case !held || unread != nil:
+		// A path HEAD does not hold, or holds as a submodule, is not readable
+		// there.
+		case !now.blob || unread != nil:
 			if old.blob && unreadBefore == nil {
 				unreadable = append(unreadable, p)
 			}
@@ -303,8 +302,14 @@ func readFiles(ctx context.Context, dir, rev string, paths []string) (map[string
 // before one, so the hunk flag makes the two unambiguous — and it also lets
 // an added line beginning with "++" be read as content, which a bare "+++"
 // prefix test discards.
+//
+// A removed line belongs to the file the "+++" header names, and to the one the
+// "---" header names where the new side is /dev/null. A file replaced by a
+// submodule or a symlink reaches the patch as a deletion at a path that is in no
+// list of deleted files, so its removed lines are the only evidence of what it
+// held.
 func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
-	var file string
+	var file, old string
 	inHunk := false
 	scanner := bufio.NewScanner(strings.NewReader(patch))
 	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
@@ -312,17 +317,22 @@ func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			file, inHunk = "", false
+			file, old, inHunk = "", "", false
 		case strings.HasPrefix(line, "@@ "):
 			inHunk = true
+		case !inHunk && strings.HasPrefix(line, "--- "):
+			if old, err = headerPath(strings.TrimPrefix(line, "--- ")); err != nil {
+				return nil, nil, err
+			}
+			old = strings.TrimPrefix(old, "a/")
 		case !inHunk && strings.HasPrefix(line, "+++ "):
 			if file, err = headerPath(strings.TrimPrefix(line, "+++ ")); err != nil {
 				return nil, nil, err
 			}
 		case inHunk && file != "" && strings.HasPrefix(line, "+"):
 			added = append(added, DiffLine{Path: file, Text: strings.TrimPrefix(line, "+")})
-		case inHunk && file != "" && strings.HasPrefix(line, "-"):
-			removed = append(removed, DiffLine{Path: file, Text: strings.TrimPrefix(line, "-")})
+		case inHunk && cmp.Or(file, old) != "" && strings.HasPrefix(line, "-"):
+			removed = append(removed, DiffLine{Path: cmp.Or(file, old), Text: strings.TrimPrefix(line, "-")})
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -331,7 +341,8 @@ func parseDiffLines(patch string) (added, removed []DiffLine, err error) {
 	return added, removed, nil
 }
 
-// headerPath is the path a "+++ " header names, "" for /dev/null.
+// headerPath is the path a "--- " or "+++ " header names, "" for /dev/null. It
+// strips the new side's "b/"; the caller strips the old side's "a/".
 //
 // git pads the header with a tab when the path contains a space, and C-quotes
 // the whole "b/…" name when it holds a double quote, a backslash or a control
