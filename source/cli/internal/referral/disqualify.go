@@ -219,6 +219,7 @@ var testDeclarations = []string{
 	"func Benchmark",
 	"func Fuzz",
 	"#[test]",
+	"def test",
 	"it(",
 	"test(",
 	"describe(",

@@ -630,6 +630,23 @@ func TestRemovedTestsDisqualify(t *testing.T) {
 	}
 }
 
+func TestARemovedPytestFunctionDisqualifies(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"def test_charge():", true},
+		{"    async def test_charge(self):", true},
+		{"def helper():", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Removed: []DiffLine{{Path: "pkg/test_pay.py", Text: c.line}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%q: got %+v, want removed %v", c.line, d, c.want)
+		}
+	}
+}
+
 // Patterns are repository-root-relative, so a repo scanned with --dir source
 // declares "source/README.md". Matching them against the scan-root-relative
 // form would leave every exemption silently dead in a monorepo.
