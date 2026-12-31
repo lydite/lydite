@@ -3,11 +3,14 @@ package referral
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/pathmatch"
+	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/treesitter"
 )
 
 // Disqualification is one reason a change may not take the unattended path,
@@ -153,6 +156,21 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
+// kotlinSkips and kotlinTestDeclarations are skipTokens' and testDeclarations'
+// counterparts for Kotlin annotations, read from Kotlin files alone.
+var (
+	kotlinSkips            = kotlinAnnotation("Disabled|Ignore")
+	kotlinTestDeclarations = kotlinAnnotation("Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate")
+)
+
+// kotlinAnnotation matches the named annotations as one line can spell them:
+// plain or fully qualified, behind a use-site target, or grouped in `@[...]`.
+// A name anywhere after a group's `[` matches, because an argument can hold a
+// `]` and reading past the group costs only a referral.
+func kotlinAnnotation(names string) *regexp.Regexp {
+	return regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:(?:\w+\.)*|\[.*?\b)(` + names + `)\b`)
+}
+
 // workflowDir is the tree whose contents decide what CI runs at all. A change
 // that edits it can turn off the checks that would have judged it, so every
 // changed path under it is vetoed as disqualificationWorkflowEdited — except
@@ -248,6 +266,9 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, skipTokens); ok {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		}
+		if name, ok := containsKotlinAnnotation(line, kotlinSkips); ok {
+			add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+		}
 	}
 	for _, p := range ch.Deleted {
 		if IsTestPath(p) {
@@ -269,6 +290,9 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		}
 		if tok, ok := containsAny(line.Text, testDeclarations); ok {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
+		}
+		if name, ok := containsKotlinAnnotation(line, kotlinTestDeclarations); ok {
+			add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
 		}
 	}
 	// A gate that parses a file scores nothing in one it cannot read, so a line
@@ -320,6 +344,19 @@ func containsAny(text string, tokens []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// containsKotlinAnnotation returns the name of the annotation re finds in a
+// line of a Kotlin file.
+func containsKotlinAnnotation(line DiffLine, re *regexp.Regexp) (string, bool) {
+	if _, ok := treesitter.GrammarFor(runner.Kotlin, line.Path); !ok {
+		return "", false
+	}
+	m := re.FindStringSubmatch(line.Text)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // containsSubstring finds the first token present in text anywhere, with no

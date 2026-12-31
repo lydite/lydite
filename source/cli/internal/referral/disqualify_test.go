@@ -43,3 +43,53 @@ func TestTextWithNoCommentDirectiveNamesNone(t *testing.T) {
 		}
 	}
 }
+
+// Every single-line spelling of a disabling annotation refers a Kotlin file,
+// and no other language's file or look-alike name.
+func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
+	cases := []struct {
+		path, text string
+		want       bool
+	}{
+		{"A.kt", "@Disabled", true},
+		{"A.kt", `    @Ignore("flaky")`, true},
+		{"A.kt", `@org.junit.jupiter.api.Disabled("x") class ShipsTest {`, true},
+		{"A.kt", "@org.junit.Ignore", true},
+		{"A.kt", "@file:Ignore", true},
+		{"A.kt", "@[Ignore Test]", true},
+		{"A.kt", `@[Tags(["a"]) org.junit.Ignore]`, true},
+		{"A.kt", "@DisabledOnOs(OS.LINUX)", false},
+		{"A.kt", "val Disabled = 1", false},
+		{"A.java", "@Disabled", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "test disabled"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s %q: got %+v, want disabled %v", c.path, c.text, d, c.want)
+		}
+	}
+}
+
+func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
+	cases := []struct {
+		path, text string
+		want       bool
+	}{
+		{"src/test/kotlin/A.kt", "    @Test", true},
+		{"src/test/kotlin/A.kt", "@org.junit.jupiter.api.Test fun ships() {", true},
+		{"src/test/kotlin/A.kt", "@[JvmStatic Test]", true},
+		{"src/test/kotlin/A.kt", "@ParameterizedTest", true},
+		{"src/test/kotlin/A.kt", "@RepeatedTest(3)", true},
+		{"src/test/kotlin/A.kt", "@TestFactory", true},
+		{"src/test/kotlin/A.kt", "@org.junit.jupiter.api.TestTemplate", true},
+		{"src/test/kotlin/A.kt", "@TestOnly", false},
+		{"src/main/kotlin/A.kt", "@Test", false},
+		{"src/test/java/A.java", "@Test", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Removed: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s %q: got %+v, want removed %v", c.path, c.text, d, c.want)
+		}
+	}
+}
