@@ -117,6 +117,24 @@ func TestAKotlinTestRenamedOutOfKotlinIsATestRemoved(t *testing.T) {
 	}
 }
 
+// A package directory named `test` does not keep a file in the suite once it
+// has left every test source set.
+func TestAKotlinTestMovedOutOfItsTestSourceSetIsATestRemoved(t *testing.T) {
+	cases := []struct {
+		to   string
+		want bool
+	}{
+		{"src/testFixtures/kotlin/com/acme/test/PayTest.kt", true},
+		{"src/integrationTest/kotlin/com/acme/test/PayTest.kt", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Renamed: []Rename{{From: "src/test/kotlin/com/acme/test/PayTest.kt", To: c.to}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s: got %+v, want removed %v", c.to, d, c.want)
+		}
+	}
+}
+
 func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 	cases := []struct {
 		path, text string

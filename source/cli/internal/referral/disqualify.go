@@ -292,11 +292,14 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	// view exactly as a deletion does, and leaves nothing in Deleted or in
 	// Removed to notice: `git mv foo_test.go foo_disabled.go` produces a
 	// rename record and a patch with no hunks at all. A Kotlin test renamed
-	// to a non-Kotlin name is not compiled, even under a test directory.
+	// to a non-Kotlin name is not compiled, even under a test directory, and one
+	// moved out of a test source set leaves the suite even where a directory
+	// named `test` keeps its path a test path.
 	for _, r := range ch.Renamed {
-		_, fromKotlin := treesitter.GrammarFor(runner.Kotlin, r.From)
-		_, toKotlin := treesitter.GrammarFor(runner.Kotlin, r.To)
-		if IsTestPath(r.From) && (!IsTestPath(r.To) || fromKotlin && !toKotlin) {
+		from, fromKotlin := treesitter.GrammarFor(runner.Kotlin, r.From)
+		to, toKotlin := treesitter.GrammarFor(runner.Kotlin, r.To)
+		leftKotlinSuite := fromKotlin && (!toKotlin || from.TestFile(r.From) && !to.TestFile(r.To))
+		if IsTestPath(r.From) && (!IsTestPath(r.To) || leftKotlinSuite) {
 			add("tests removed", r.From, r.From+" renamed to "+r.To)
 		}
 	}
