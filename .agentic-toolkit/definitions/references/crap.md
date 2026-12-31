@@ -43,7 +43,9 @@ already follows. `carriedScore` is the one implementation of which entry a compo
 both the row a run renders and the document it hands the fold; two copies would have one tree
 report one figure sharded and another unsharded.
 
-**All four languages, and none of them by a pinned tool.** Go walks `go/ast` in-process; Rust,
+**Go, Rust, TypeScript and Python are scored, and none of them by a pinned tool.** Kotlin is not:
+it has no runner to produce coverage and no counting rule, and `complexityOf` refuses its grammar
+(see [Components](components.md#what-a-kotlin-component-gets)). Go walks `go/ast` in-process; Rust,
 TypeScript and Python walk the same function-span and construct tables `internal/treesitter`
 already builds for exclusion resolution
 ([ADR 0034](../../docs/adr/0034-an-exclusion-declaration-is-scoped-by-a-parser-in-every-language.md)).

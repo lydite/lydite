@@ -137,15 +137,16 @@ statically-linked `CGO_ENABLED=0` binary for four platforms — which every C-ba
 binding rules out. `github.com/odvcencio/gotreesitter` is a pure-Go tree-sitter runtime, so the
 grammar tables are the only input.
 
-**The shipped build is a `grammar_subset`.** `gotreesitter` embeds all 206 of its grammars
-unless the `grammar_subset` build tag turns the wildcard embed off, and each
-`grammar_subset_<lang>` tag turns one blob back on — 15MB against 33MB for the same binary. Five
-tags ship today: `grammar_subset_rust`, `_typescript` and `_tsx` for mutation's own grammars, and
-`_python` for both mutation's and crap.md's Python walk (a ~60KB blob) — a single tag serves both
-gates, since neither owns the tables. A build without them is correct and larger; a build with
-`grammar_subset` and a language's own tag missing panics at that language's first parse, which is
-why the `cli` component runs the suite under the exact tag list `go build` uses (see the root
-[`AGENTS.md`](../../AGENTS.md) Commands section).
+**The shipped build is a `grammar_subset`.** `gotreesitter` embeds all 206 of its grammars unless
+the `grammar_subset` build tag turns the wildcard embed off, and each `grammar_subset_<lang>` tag
+turns one blob back on — 15MB against 33MB for the same binary. The tags are `grammar_subset`
+itself, `grammar_subset_rust`, `_typescript` and `_tsx` for mutation's own grammars, `_python` for
+both mutation's and crap.md's Python walk (a ~60KB blob) — a single tag serves both gates, since
+neither owns the tables — and `_kotlin`, which mutation has no catalogue for and
+[referral](referral-and-clearance.md) parses with. A build without them is correct and larger; a
+build with `grammar_subset` and a language's own tag missing panics at that language's first parse,
+which is why the `cli` component runs the suite under the exact tag list `go build` uses (see the
+root [`AGENTS.md`](../../AGENTS.md) Commands section).
 
 **The node types are the whole of what lydite knows per language**, held in one `grammar` table
 each: `binary` is a small table of node type, field name and arity — Rust and TypeScript each write

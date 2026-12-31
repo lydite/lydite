@@ -129,6 +129,13 @@ Components run concurrently. `--concurrency` bounds how many at once (4 by defau
 one slot per selected component), and two components that publish the same host port — or that are
 rooted at the same directory — run one after the other, because those conflicts are physical.
 
+A Kotlin component declares `lang: kotlin`, beside a `command:` or alone. There is no Kotlin runner
+and no Kotlin scanner: a `command:` runs as the component's test row, and its coverage, complexity,
+flaky, mutation, scan, licence and findings rows are `unmeasured`. Only `.kt` files are Kotlin source;
+`.kts` scripts are not. The orphan gate counts `.kt` files, and `lydite review` refers a change that
+disables or removes a Kotlin test or leaves a readable Kotlin file unreadable. See
+[Components](.agentic-toolkit/definitions/references/components.md#what-a-kotlin-component-gets).
+
 Components are declared rather than discovered, because the declaration is the reviewable
 statement of what gets tested and its history is the record of every change to that. See
 [ADR 0016](docs/adr/0016-components-and-lydite-run-tests.md).
