@@ -222,6 +222,20 @@ var golangciConfigs = []string{
 	".golangci.json",
 }
 
+// isGradleBuild reports whether p is part of a Gradle build or its wrapper. A
+// build script or the wrapper decides what the test and coverage tasks run, so
+// an edit can turn a gate off in ways no single line can be checked for. A
+// version catalog is not one.
+func isGradleBuild(p string) bool {
+	switch base := path.Base(p); {
+	case base == "gradle.properties", base == "gradlew", base == "gradlew.bat",
+		strings.HasSuffix(base, ".gradle"), strings.HasSuffix(base, ".gradle.kts"):
+		return true
+	}
+	rooted := "/" + p
+	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/gradle/wrapper/")
+}
+
 // testDeclarations open a test. Removing one is how a check stops failing
 // without anything being fixed, which is the same "made a verdict go away"
 // evidence a suppression is — so it is read from removed lines, and only in
@@ -415,6 +429,8 @@ func (v *vetoes) path(p string, extra Disqualifiers) {
 		v.add("secret-scan config edited", p, p)
 	case slices.Contains(golangciConfigs, path.Base(p)):
 		v.add("lint config edited", p, p)
+	case isGradleBuild(p):
+		v.add("gradle build edited", p, p)
 	case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
 		v.add(disqualificationWorkflowEdited, p, p)
 	}

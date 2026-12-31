@@ -485,3 +485,23 @@ func TestAFileNameDrawsNoLineOfItsOwnInEvidence(t *testing.T) {
 		t.Errorf("disqualifications = %q, want the raw path and evidence with no line break", got)
 	}
 }
+
+func TestAGradleBuildOrWrapperChangeDisqualifiesAtAnyDepth(t *testing.T) {
+	for _, p := range []string{
+		"build.gradle", "app/build.gradle.kts", "settings.gradle.kts",
+		"gradle.properties", "a/b/gradle.properties",
+		"buildSrc/src/main/kotlin/Deps.kt", "a/buildSrc/notes.txt",
+		"gradle/wrapper/gradle-wrapper.jar", "a/gradle/wrapper/gradle-wrapper.properties",
+		"gradlew", "a/gradlew.bat",
+	} {
+		d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{})
+		if len(d) != 1 || d[0].Kind != "gradle build edited" || d[0].Path != p {
+			t.Errorf("%s: got %+v, want one gradle build veto", p, d)
+		}
+	}
+	for _, p := range []string{"gradle/libs.versions.toml", "docs/buildSrc.md", "mygradle/wrapper/x", "src/gradle.kt"} {
+		if d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{}); len(d) != 0 {
+			t.Errorf("%s tripped %+v", p, d)
+		}
+	}
+}
