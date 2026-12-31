@@ -95,10 +95,8 @@ func parseUnifiedDiff(diff string) (map[string][]int, error) {
 	changed := map[string][]int{}
 	var file string
 	var nextLine, remaining int
-	scanner := bufio.NewScanner(strings.NewReader(diff))
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
+	for line := range strings.Lines(diff) {
+		line = strings.TrimSuffix(line, "\n")
 		switch {
 		case remaining > 0 && strings.HasPrefix(line, "+"):
 			if file != "" {
@@ -123,9 +121,6 @@ func parseUnifiedDiff(diff string) (map[string][]int, error) {
 			}
 			nextLine, remaining = start, length
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("reading git diff: %w", err)
 	}
 	return changed, nil
 }

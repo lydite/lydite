@@ -1,9 +1,7 @@
 package coverage
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,19 +80,23 @@ func TestParseUnifiedDiffNewFile(t *testing.T) {
 	}
 }
 
-// A line over the scanner's buffer stops the read, and a partial map would
-// gate only the files ahead of it.
-func TestParseUnifiedDiffRefusesALineOverTheBuffer(t *testing.T) {
+// A line length limit would cut the read short and leave the files after a long
+// line ungated.
+func TestParseUnifiedDiffReadsPastAVeryLongLine(t *testing.T) {
 	diff := "+++ b/big.go\n" +
 		"@@ -0,0 +1 @@\n" +
-		"+" + strings.Repeat("x", 10*1024*1024) + "\n" +
+		"+" + strings.Repeat("x", 10*1024*1024+1) + "\n" +
 		"+++ b/next.go\n" +
 		"@@ -0,0 +1 @@\n" +
 		"+package next\n"
 
 	got, err := parseUnifiedDiff(diff)
-	if !errors.Is(err, bufio.ErrTooLong) || got != nil {
-		t.Fatalf("parseUnifiedDiff = %+v, %v, want nil and bufio.ErrTooLong", got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]int{"big.go": {1}, "next.go": {1}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseUnifiedDiff = %+v, want %+v", got, want)
 	}
 }
 
