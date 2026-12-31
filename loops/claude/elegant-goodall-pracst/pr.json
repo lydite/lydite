@@ -2720,16 +2720,517 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:review-gate-bypass",
+      "commit": "fb98875f551fd943f9f316516de9771170bb69a7",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:review-gate-bypass",
+        "failure_scenario": "The merge-base has a submodule `vendor/lib` whose `.gitmodules` entry sets `ignore = all`, a common setting to quiet `git status`, and an exemption for `README.md`. A PR edits README.md and moves the `vendor/lib` gitlink to a commit the author controls. `git diff --name-status -z -M base..HEAD` lists only README.md, and so does the patch diff at source/cli/internal/referral/changes.go:105. Uncovered finds nothing outside the exemption, no disqualifier fires, and `lydite/referral` succeeds. The new submodule code merges unread. The input is the PR's gitlink entry.",
+        "fingerprint": "f7791dbd25de",
+        "issue": "Config says it pins every git setting that decides what a diff says, but nothing pins submodule visibility. git applies `submodule.<name>.ignore` from the tree's own `.gitmodules` to `git diff A..B`, so with `ignore = all` a changed or added gitlink is left out of the output. referral then never sees the submodule path, and a change that points a submodule at any commit can merge without a person reading it. That lets a PR author bring unreviewed code into the tree. The git behaviour is from its documentation and source as I know them. I could not run git here to confirm it.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/gitdiff/gitdiff.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951490,
+        "roots": [
+          5110951490
+        ],
+        "severity": "RED",
+        "start_line": 91
+      },
+      "fingerprint": "f7791dbd25de",
+      "fix_files": [
+        "source/cli/internal/gitdiff/gitdiff.go",
+        "source/cli/internal/referral/changes.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 91,
+      "loses": "A submodule moves and merges unread",
+      "needs": [
+        {
+          "condition": "a submodule already sets ignore = all",
+          "line": "source/cli/internal/gitdiff/gitdiff.go:91"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/gitdiff/gitdiff.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "",
+      "risk": null,
+      "severity": "RED",
+      "test": "TestChangedReportsAGitlinkItsGitmodulesIgnores",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "src/test/kotlin/PayTest.kt contains `class B { val x = 1 }`, which the change's own tests list as unreadable, so the file is ErrUnparsed at both revisions. A pull request author adds a line `/*` above `@Test fun pays() {...}` and a line `*/` below it, changing nothing else, and an exemption covers the path. ch.Removed is empty, ch.Added is `/*` and `*/`, kotlinNamesIn returns nothing for either, and writtenAnnotations yields the same map at base and HEAD, so there are no deltas. Unreadable is not set because the file was already unreadable at the base. Disqualifications returns nothing and the change is exempt with the test gone. In a readable file the tree comparison would catch the same edit.",
+        "fingerprint": "0177ab1ffcb0",
+        "issue": "In a Kotlin file the grammar cannot read, wrapping a test in a block comment removes it without a referral. The fallback comparison (writtenAnnotations) matches annotation names in the raw text, comments included, and records each once. A test inside /* */ therefore still counts as present, and the added lines `/*` and `*/` carry no token any line check knows. The test silently stops running and the change can merge unread under an exemption. The 'Five cases are not followed' list in referral-and-clearance.md does not mention this gap.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/changes.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951497,
+        "roots": [
+          5110951497
+        ],
+        "severity": "AMBER",
+        "start_line": 193
+      },
+      "fingerprint": "0177ab1ffcb0",
+      "fix_files": [
+        ".agentic-toolkit/definitions/references/referral-and-clearance.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 193,
+      "loses": "A commented-out test merges unread and the reference does not warn",
+      "needs": [
+        {
+          "condition": "the file is already unreadable at the merge-base",
+          "line": "source/cli/internal/referral/changes.go:189"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 3,
+      "path": "source/cli/internal/referral/changes.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:189",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "5f5303ea4410e918e8f5b0069690ef2c1655ea11",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "`git mv src/test/kotlin/com/acme/test/PayTest.kt src/testFixtures/kotlin/com/acme/test/PayTest.kt`, with no edit. kotlinTestFile is false for the destination, but strings.Contains(p, \"/test/\") makes IsTestPath(r.To) true, and both names are Kotlin, so the condition is false. The patch has no hunks, and the annotations are identical on both sides. If an exemption covers the paths, the change merges unread and Gradle's test task no longer runs PayTest.",
+        "fingerprint": "64da08ae6e48",
+        "issue": "A Kotlin test renamed out of its Gradle test source set is not reported when any directory on the new path is called `test` or `tests`. IsTestPath tries the source-set rule first, then falls back to the generic `/test/` directory match. A package directory named `test` therefore keeps the destination a test path even under src/main or src/testFixtures, which the new Kotlin rule says are not test code. The tests stop being run and nothing refers.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951501,
+        "roots": [
+          5110951501
+        ],
+        "severity": "AMBER",
+        "start_line": 299
+      },
+      "fingerprint": "64da08ae6e48",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 299,
+      "loses": "A moved test stops running with no referral",
+      "needs": [
+        {
+          "condition": "the destination has a directory named test",
+          "line": "source/cli/internal/referral/changes.go:423"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/disqualify.go:299",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinTestMovedOutOfItsTestSourceSetIsATestRemoved",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:review-gate-bypass",
+      "commit": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:review-gate-bypass",
+        "failure_scenario": "The merge-base has an exemption covering `src/test/**`. A PR runs `git mv src/test/kotlin/PayTest.kt src/test/resources/PayTest.kt`. Gradle copies resources and does not compile them, so the tests no longer run. IsTestPath is true for both names because kotlinTestFile only looks at `src/test/`, and both names are Kotlin, so the condition is false. compareKotlin compares the file across the rename, finds identical annotations and produces no delta. git lists the change as a rename, so Deleted is empty. No veto is raised. The input is the PR's rename, read by gitdiff.Changed at source/cli/internal/referral/changes.go:91.",
+        "fingerprint": "2dbd93b39544",
+        "issue": "A Kotlin test renamed to a `.kt` path that no test source root compiles is not reported as a removed test. The rename check only asks whether the destination still satisfies IsTestPath and is still Kotlin. IsTestPath accepts any path under `src/<test set>/`, `test/` or `tests/`, including `src/test/resources/`. The test leaves the suite as it would with a deletion, and nobody is asked to look.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951505,
+        "roots": [
+          5110951505
+        ],
+        "severity": "AMBER",
+        "start_line": 299
+      },
+      "fingerprint": "2dbd93b39544",
+      "fix_files": [
+        ".agentic-toolkit/definitions/references/referral-and-clearance.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 299,
+      "loses": "The reference does not warn of a test moved where it is not compiled",
+      "needs": [
+        {
+          "condition": "a test moves into resources under its test set",
+          "line": "source/cli/internal/treesitter/testcode.go:995"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/disqualify.go:299",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: documentation only",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:review-gate-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:review-gate-bypass",
+        "failure_scenario": "The merge-base has an exemption covering `src/test/**`. A PR adds `import org.junit.jupiter.api.condition.DisabledIfSystemProperty` and puts `@DisabledIfSystemProperty(named = \"java.version\", matches = \".*\")` above an existing `@Test`. The test never runs again. KotlinScope.Standing finds no kotlinKnownAnnotations entry for the qualified name and returns Disables=false, Test=KotlinNoTest. The line check at disqualify.go:273 and the tree check at disqualify.go:328 both stay silent, and the `@Test` annotation is unchanged. No referral is raised. The input is the PR's file content, read at source/cli/internal/referral/changes.go:171.",
+        "fingerprint": "86eac9b5a8d8",
+        "issue": "The table of disabling annotations holds only the unconditional ones. JUnit 5's conditional annotations (`@DisabledIf`, `@EnabledIf`, `@DisabledIfSystemProperty`, `@EnabledIfEnvironmentVariable`, `@DisabledOnOs` and others in `org.junit.jupiter.api.condition`) can disable a test on every run, and they resolve to a harmless standing. A PR author can switch a test off this way without tripping the 'test disabled' veto, and the change can merge unread under an exemption. referral-and-clearance.md lists the cases that are not followed, and this one is not among them.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951510,
+        "roots": [
+          5110951510
+        ],
+        "severity": "AMBER",
+        "start_line": 466
+      },
+      "fingerprint": "86eac9b5a8d8",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 466,
+      "loses": "A conditionally disabled test merges unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 3,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:171",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:601",
+        "source/cli/internal/treesitter/testcode.go:646",
+        "source/cli/internal/treesitter/testcode_test.go:439"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Kotlin test file at the base holds `typealias Slower = Slow` followed by `typealias Slow = org.junit.Ignore`. When the walk reaches Slower, s.names(\"Slow\") finds no explicit entry and no `*` package, so explicit[\"Slower\"] is empty. A pull request adds `@Slower` on its own line above a test. Standing(\"Slower\") returns Disables=false for both the line check and the tree comparison, so no 'test disabled' is raised. With the two alias lines swapped, which is the only order TestAKotlinNameDisablesATestByWhatItResolvesTo covers, the same edit refers. The same ordering for an alias of org.junit.Test hides the removal of an aliased test annotation.",
+        "fingerprint": "a65254fa2d42",
+        "issue": "Type aliases are resolved in one pass in source order, so an alias that refers to another alias declared later in the file resolves to nothing. Kotlin allows top-level declarations in any order. Using such an alias to disable a test, or removing it from a test, produces no referral, so a disabled or removed test can merge unread.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951516,
+        "roots": [
+          5110951516
+        ],
+        "severity": "AMBER",
+        "start_line": 611
+      },
+      "fingerprint": "a65254fa2d42",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 611,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "a second-level alias",
+          "line": "source/cli/internal/treesitter/testcode.go:608"
+        },
+        {
+          "condition": "declared in reverse order",
+          "line": "source/cli/internal/treesitter/testcode.go:603"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Two unlikely conditions at once; adding a direct alias of a disabling annotation refers on its own.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": null,
+      "reason": "Needs an alias of an alias declared above the one it names; a single alias and the usual order resolve.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:755",
+        "source/cli/internal/referral/disqualify.go:325"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A readable test file whose tree holds a top-level `annotation` node for `@Test` or `@Ignore` (the shape ADR 0093 describes) has an unrelated function body edited below it. carrier is source_file, and kotlinHead returns all text from the annotation to the end of the file. The base and HEAD declarations differ, so annotationDeltas emits one loss and one gain, and Disqualifications reports 'tests removed' or 'test disabled'. I did not run the parser to find a source text that yields this node for a test annotation.",
+        "fingerprint": "03f794ece3ea",
+        "issue": "When an annotation is a direct child of the file's root node, its declaration text becomes the rest of the file. kotlinHead stops only at a direct child whose type ends in `_body`, and the root has none. Any later edit anywhere below that annotation then changes the recorded declaration, so the change is referred as a disabled or removed test although no test changed. This contradicts the documented promise that editing a body does not refer. ADR 0093 and the misreadKotlin comment both say trees that lost nothing can have an `annotation` at the top level, and such files are accepted as readable.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951521,
+        "roots": [
+          5110951521
+        ],
+        "severity": "AMBER",
+        "start_line": 672
+      },
+      "fingerprint": "03f794ece3ea",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 672,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The worst case is that a person reads a change an exemption would have cleared, which is how this veto fails by design.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": null,
+      "reason": "The only effect is an extra referral, never a missed one.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:review-gate-bypass",
+      "commit": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:review-gate-bypass",
+        "failure_scenario": "The merge-base has an exemption covering `src/test/**`. A PR author changes `class PayTest {` to `abstract class PayTest {` in src/test/kotlin/PayTest.kt, leaving every `@Test` line alone. JUnit and TestNG do not instantiate abstract classes, so every test in the class stops running. In Disqualifications, the added and removed lines hold no `@` annotation and no skip or test token. In kotlinAnnotations, the scope is still `source_file > class_declaration PayTest > class_body` and each Declaration is unchanged, so annotationDeltas is empty. The file still parses, so Unreadable is empty too. No veto is raised and the exemption clears the change. The input enters as the PR's file content, read by compareKotlin at source/cli/internal/referral/changes.go:171.",
+        "fingerprint": "2e9d7e80284e",
+        "issue": "The Kotlin comparison that decides whether a change disabled a test records an enclosing class by node type and name only, and a declaration by the text after its modifiers. Modifiers are therefore in neither key. Adding `abstract` to a test class, or `private` to a JUnit 5 test function, stops the tests from running and yields no annotation delta and no referral. The change can then merge unread if an exemption covers the path. The author needs only the ability to open a pull request. What is lost is the guarantee that a disabled test reaches a person.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951525,
+        "roots": [
+          5110951525
+        ],
+        "severity": "AMBER",
+        "start_line": 692
+      },
+      "fingerprint": "2e9d7e80284e",
+      "fix_files": [
+        ".agentic-toolkit/definitions/references/referral-and-clearance.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 692,
+      "loses": "The reference does not warn that abstract or private stops a test",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/treesitter/testcode.go:672",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "none: documentation only",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "7208348fd23481c67ec585155e3395297914e848",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request deletes `def test_charge():` and its body from pkg/test_pay.py and leaves the imports in place. IsTestPath now returns true, so the removed lines reach containsAny(line.Text, testDeclarations), but none of `func Test`, `#[test]`, `it(`, `test(` or `describe(` matches `def test_charge():`. No 'tests removed' is raised, and an exemption covering the path lets the change through unread.",
+        "fingerprint": "338821856dce",
+        "issue": "The change makes pytest file names test paths and documents removed pytest tests as referring, but the tokens that recognise a removed test have none for Python. Deleting or renaming away test_pay.py refers, while deleting every test function inside it does not. The same coverage is lost silently, against the documented property that a test file 'gutted' refers.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "abe1546749b237969720e46a7883a3ecb3aa3356",
+        "root": 5110951777,
+        "roots": [
+          5110951777
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "338821856dce",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "Tests deleted from a pytest file merge unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/disqualify.go:307",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestARemovedPytestFunctionDisqualifies",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "abe1546749b237969720e46a7883a3ecb3aa3356",
-    "pass": 3,
-    "review_base": "f372502165a2e9d64e41cac8bac3e092b49c7dac",
-    "started": "2026-12-31T16:41:10Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "steps": [
@@ -2785,6 +3286,32 @@
       ],
       "pass": 2,
       "recorded": "2026-12-31T16:36:24Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "fb98875f551fd943f9f316516de9771170bb69a7",
+        "5f5303ea4410e918e8f5b0069690ef2c1655ea11",
+        "7208348fd23481c67ec585155e3395297914e848",
+        "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad"
+      ],
+      "fingerprints": [
+        "0177ab1ffcb0",
+        "03f794ece3ea",
+        "2dbd93b39544",
+        "2e9d7e80284e",
+        "338821856dce",
+        "64da08ae6e48",
+        "86eac9b5a8d8",
+        "a65254fa2d42",
+        "f7791dbd25de"
+      ],
+      "head_after": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+      "head_before": "abe1546749b237969720e46a7883a3ecb3aa3356",
+      "pass": 3,
+      "recorded": "2026-12-31T16:48:02Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
