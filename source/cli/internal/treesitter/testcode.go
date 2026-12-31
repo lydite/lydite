@@ -465,6 +465,27 @@ var kotlinKnownAnnotations = map[string]kotlinRole{
 	"org.junit.jupiter.api.Disabled": disablesTest,
 	"org.testng.annotations.Ignore":  disablesTest,
 
+	// A condition can hold on every run or on none, so each of these can stop its
+	// test for good.
+	"org.junit.jupiter.api.condition.DisabledForJreRange":            disablesTest,
+	"org.junit.jupiter.api.condition.DisabledIf":                     disablesTest,
+	"org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable":  disablesTest,
+	"org.junit.jupiter.api.condition.DisabledIfEnvironmentVariables": disablesTest,
+	"org.junit.jupiter.api.condition.DisabledIfSystemProperties":     disablesTest,
+	"org.junit.jupiter.api.condition.DisabledIfSystemProperty":       disablesTest,
+	"org.junit.jupiter.api.condition.DisabledInNativeImage":          disablesTest,
+	"org.junit.jupiter.api.condition.DisabledOnJre":                  disablesTest,
+	"org.junit.jupiter.api.condition.DisabledOnOs":                   disablesTest,
+	"org.junit.jupiter.api.condition.EnabledForJreRange":             disablesTest,
+	"org.junit.jupiter.api.condition.EnabledIf":                      disablesTest,
+	"org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable":   disablesTest,
+	"org.junit.jupiter.api.condition.EnabledIfEnvironmentVariables":  disablesTest,
+	"org.junit.jupiter.api.condition.EnabledIfSystemProperties":      disablesTest,
+	"org.junit.jupiter.api.condition.EnabledIfSystemProperty":        disablesTest,
+	"org.junit.jupiter.api.condition.EnabledInNativeImage":           disablesTest,
+	"org.junit.jupiter.api.condition.EnabledOnJre":                   disablesTest,
+	"org.junit.jupiter.api.condition.EnabledOnOs":                    disablesTest,
+
 	"androidx.room.Ignore":        notOfTests,
 	"io.realm.annotations.Ignore": notOfTests,
 }

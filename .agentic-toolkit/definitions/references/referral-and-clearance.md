@@ -91,8 +91,10 @@ These properties are load-bearing and easy to weaken by accident:
   annotation the name `Ignore`, and a source set can have any name. A name the file does not settle
   counts as the answer that refers:
   - An added annotation refers as a disabled test when the file's package, imports and type aliases
-    can make its name `org.junit.Ignore`, `kotlin.test.Ignore`, `org.testng.annotations.Ignore` or
-    `org.junit.jupiter.api.Disabled`. Only an import of a class the table knows hides a `*` import's
+    can make its name `org.junit.Ignore`, `kotlin.test.Ignore`, `org.testng.annotations.Ignore`,
+    `org.junit.jupiter.api.Disabled` or any condition of `org.junit.jupiter.api.condition`
+    (`@DisabledIf`, `@EnabledOnOs` and the rest). A condition is not evaluated: it can stop its test
+    on every run, so adding one refers. Only an import of a class the table knows hides a `*` import's
     name. `androidx.room.Ignore` and `io.realm.annotations.Ignore` are known, so an entity in a test
     file that imports one beside `org.junit.*` is left alone. Any other import can be a function's,
     which hides no class, so `import helpers.Ignore` beside `org.junit.*` refers. An alias of an alias
@@ -113,8 +115,8 @@ These properties are load-bearing and easy to weaken by accident:
     added annotation class or `typealias` that takes one of the five test names, and is not a
     framework's, is a removed test.
   - In a file the grammar refuses, an `import` or `package` line the parser lost is kept as unread
-    text (`KotlinScope.unread`) and never read as absent. A bare `@Ignore` or `@Disabled` there, or a
-    name such a line binds with `as`, refers unless a known class settles it.
+    text (`KotlinScope.unread`) and never read as absent. A bare `@Ignore`, `@Disabled` or
+    JUnit condition there, or a name such a line binds with `as`, refers unless a known class settles it.
 
   A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
   `IsTestPath` counts in every language. An annotation is matched twice. The diff's
@@ -141,7 +143,7 @@ These properties are load-bearing and easy to weaken by accident:
   there too. Among the cases that are not followed: `@Slow` in one file when
   `typealias Slow = Disabled` was
   already in another, an annotation nested in a supertype declared in another file that hides an
-  imported one, and, in a file the grammar cannot read, a name or group split over lines or by a
+  imported one, an edit to a JUnit condition's argument on a line of its own, and, in a file the grammar cannot read, a name or group split over lines or by a
   comment, and an `enabled` argument.
 
   The veto reads annotations, declaration tokens and paths, not whether a runner still collects a

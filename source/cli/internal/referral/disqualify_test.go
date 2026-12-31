@@ -81,6 +81,8 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 		{"A.kt", junit, "internal typealias Slow = Ignore", true},
 		{"A.kt", room, "typealias Slow = Ignore", false},
 		{"A.kt", junit, "@DisabledOnOs(OS.LINUX)", false},
+		{"A.kt", "import org.junit.jupiter.api.condition.*\n", "@DisabledOnOs(OS.LINUX)", true},
+		{"A.kt", junit, `@org.junit.jupiter.api.condition.EnabledIf("never")`, true},
 		{"A.kt", junit, "val Disabled = 1", false},
 		{"A.kt", junit, "@`Ignore`", true},
 		{"A.kt", junit, "@org . `junit` . Ignore", true},

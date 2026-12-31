@@ -483,6 +483,35 @@ func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
 	}
 }
 
+// A JUnit condition can stop its test on every run, however the file names it.
+func TestAKotlinTestUnderAJUnitConditionIsDisabled(t *testing.T) {
+	const pkg = "org.junit.jupiter.api.condition."
+	for _, on := range []string{
+		"ForJreRange", "If", "IfEnvironmentVariable", "IfEnvironmentVariables", "IfSystemProperties", "IfSystemProperty",
+		"InNativeImage", "OnJre", "OnOs",
+	} {
+		for _, name := range []string{"Disabled" + on, "Enabled" + on} {
+			for _, c := range []struct {
+				header, written string
+				want            bool
+			}{
+				{"import " + pkg + name, name, true},
+				{"import " + pkg + "*", name, true},
+				{"", pkg + name, true},
+				{"import a." + name, name, false},
+			} {
+				_, scope, err := KotlinAnnotations("A.kt", []byte(c.header+"\n\nclass A\n"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := scope.Standing(c.written).Disables; got != c.want {
+					t.Errorf("%q: %q disables = %v, want %v", c.header, c.written, got, c.want)
+				}
+			}
+		}
+	}
+}
+
 // Resolving a name costs no more for an alias declared again and again. Following
 // one through every declaration doubles the work at each, and never finishes here.
 func TestAKotlinAliasDeclaredManyTimesResolvesOnce(t *testing.T) {
