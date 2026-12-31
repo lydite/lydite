@@ -76,6 +76,24 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 	}
 }
 
+// A test directory does not keep a file in the suite once its name is not
+// Kotlin's.
+func TestAKotlinTestRenamedOutOfKotlinIsATestRemoved(t *testing.T) {
+	cases := []struct {
+		to   string
+		want bool
+	}{
+		{"src/test/kotlin/PayTest.kt.txt", true},
+		{"src/test/kotlin/PaymentTest.kt", false},
+	}
+	for _, c := range cases {
+		d := Disqualifications(Change{Renamed: []Rename{{From: "src/test/kotlin/PayTest.kt", To: c.to}}}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "tests removed"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s: got %+v, want removed %v", c.to, d, c.want)
+		}
+	}
+}
+
 func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 	cases := []struct {
 		path, text string
