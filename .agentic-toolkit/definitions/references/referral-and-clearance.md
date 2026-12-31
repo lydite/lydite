@@ -48,12 +48,17 @@ These properties are load-bearing and easy to weaken by accident:
 - **Disqualifiers veto any match, and the built-in set cannot be removed.** A net-new
   suppression annotation, a newly skipped or `.only`-focused test, a removed test — deleted,
   gutted, replaced by a symlink or a submodule (git's `T` status, `gitdiff.Paths.TypeChanged`,
-  which `Deleted` does not list), or renamed out of a test path or (Python and Go) out of its test file name, since `git mv foo_test.go foo_disabled.go` takes it
-  out of the runner's view leaving nothing deleted and no hunk to read — an edit to
+  which `Deleted` does not list), or renamed out of what a test runner collects, since `git mv foo_test.go foo_disabled.go`
+  leaves nothing deleted and no hunk to read — an edit to
   any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
   edit to `.gitattributes`. A removed test is one in a test path, which `IsTestPath` answers by
-  name, pytest's `test_*.py` and `*_test.py` included. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
+  name, pytest's `test_*.py` and `*_test.py` included. A rename is judged by `leavesSuite`
+  instead, from one table of what each runner collects by default: Go, pytest and vitest by file
+  name, jest by name or `__tests__/`, Cargo by `tests/`, Gradle by source set. Losing any runner
+  that collected the file refers. A test path none of them collects refers when it stops being a
+  test path or stops being source, and a data file named like a test (`pay.test.json`) is not
+  one. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
   matched by base name rather than a repository-root path since the scan root referral runs
   over is not always the repository root: neither file is a token any one line can be checked
   against, so the file itself is the veto. A `.gitleaks.toml` that itself extends another file
