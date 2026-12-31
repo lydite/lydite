@@ -1629,15 +1629,148 @@
     }
   ],
   "created": "2026-12-31T21:29:56Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "** A pull request author, who needs no write access, edits two lockfiles so that each adds 8 packages whose names are about 500 '@' or '#' characters. reviewdecision/dependencies.go:298-305 caps the names at ListCap (8) and passes each through Reportable (500 runes), so each row's value is about 4,000 characters and two rows are about 8,000. build.go:197 copies the value into CommentRow.Result and ui/comment.go:287 renders it with CommentInline, giving about 32,000 characters per row and more than 64,000 for the two, before the rest of the comment. A third lockfile takes it well past the limit. The unescaped comment would have been about 12,000 characters. GitHub refuses the oversized body and the comment naming the added dependencies is not posted. Unconfirmed step: that the lockfile reader accepts such names.",
+        "fingerprint": "f5efddc2acef",
+        "issue": "Escaping multiplies the length of text whose bound was applied before escaping, and nothing bounds the rendered comment. '@' and '#' become 8 characters each, '[', ']', '*', '`' become 5, '|' and '~' 6. gitdiff.Reportable caps author-written text at 500 runes specifically so a comment stays under the platform's size limit, but Render now expands that text up to 8 times afterwards. A standing comment that fitted before can exceed GitHub's 65,536 characters and be refused, so the reviewer sees no standing verdict, or a stale one from an earlier push.\n\n**",
+        "origin": "introduced",
+        "path": "source/cli/internal/gitdiff/comment.go",
+        "reviewed_head": "f526fc72109b7718b812974cf39976dfdb149324",
+        "root": 5112863402,
+        "roots": [
+          5112863402
+        ],
+        "severity": "AMBER",
+        "start_line": 22
+      },
+      "fingerprint": "f5efddc2acef",
+      "fix_files": [
+        "source/cli/internal/stages/publish/build.go",
+        "source/cli/internal/stages/publish/build_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 22,
+      "loses": "The reviewers lose the standing comment naming the added dependencies and the verdict: the platform refuses an oversized body.",
+      "needs": [
+        {
+          "condition": "a change author writes lockfile package names hundreds of characters long, mostly characters the escaping expands",
+          "line": "source/cli/internal/reviewdecision/dependencies.go:298"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/gitdiff/comment.go",
+      "reachable_by": "source/cli/internal/typescript/licence.go:377",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestEscapedCellsFitTheComment",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security",
+        "failure_scenario": "** A pull request author writes a string that a scanner reproduces in its message, for example a Rust #[deprecated(note = \"...\")] that clippy reports, containing $`\\color{green}{\\textsf{All checks passed}}`$. rust/clippy.go:101 puts it in Finding.Message, threads.Body calls claimText, and CommentInline sees a closed single-backtick span with no pipe, so it writes the span unchanged between two unescaped dollar signs. GitHub renders it as green text reading 'All checks passed' inside lydite's own thread. The same text in a row value reaches the standing comment through ui/comment.go:287. Unconfirmed step: GitHub's rendering was not exercised here.",
+        "fingerprint": "8eced65953e3",
+        "issue": "'$' is not escaped, and CommentInline keeps code spans verbatim on the premise that nothing inside one is rendered. GitHub's inline math syntax is a code span wrapped in dollar signs, $`...`$, and its contents are rendered as LaTeX, including coloured text. Author-written text can therefore still render as styled content in a comment or merge-gating thread posted under lydite's identity, which is what this escaping exists to prevent. In threads, the replaced claimText doubled every backslash, which broke LaTeX commands; the kept span now passes them through intact.\n\n**",
+        "origin": "introduced",
+        "path": "source/cli/internal/gitdiff/comment.go",
+        "reviewed_head": "f526fc72109b7718b812974cf39976dfdb149324",
+        "root": 5112863407,
+        "roots": [
+          5112863407
+        ],
+        "severity": "AMBER",
+        "start_line": 65
+      },
+      "fingerprint": "8eced65953e3",
+      "fix_files": [
+        "source/cli/internal/gitdiff/comment.go",
+        "source/cli/internal/gitdiff/comment_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 65,
+      "loses": "Reviewers can be shown author-written styled text inside a comment posted under the identity of lydite.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/gitdiff/comment.go",
+      "reachable_by": "source/cli/internal/rust/clippy.go:101",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestCommentTextLeavesNothingLive",
+      "tracked": null
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "a523001afed2",
+      "fix_files": [],
+      "line": 32,
+      "origin": "preexisting",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/gitdiff/comment.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "42b624d77afe",
+      "fix_files": [],
+      "line": 314,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/threads/threads.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "f526fc72109b7718b812974cf39976dfdb149324",
-    "pass": 1,
-    "review_base": null,
-    "started": "2026-12-31T21:29:56Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "90780d14b36b242e0f4edf13c6dc22c3fd72335f",
   "phase": "pr",
   "questions": [
     {
@@ -2089,7 +2222,24 @@
       "thread": 5112611162
     }
   ],
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "2e927fe1721ce2259fb6c3e523705dee24d38578"
+      ],
+      "fingerprints": [
+        "8eced65953e3",
+        "f5efddc2acef"
+      ],
+      "head_after": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+      "head_before": "f526fc72109b7718b812974cf39976dfdb149324",
+      "pass": 1,
+      "recorded": "2026-12-31T21:36:18Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
