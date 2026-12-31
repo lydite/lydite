@@ -6913,16 +6913,820 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:markdown-injection",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/gitdiff/gitdiff.go:227"
+      ],
+      "finding": {
+        "category": "security:markdown-injection",
+        "failure_scenario": "A pull request author, who may be on a fork, adds a file `src/[cleared, see report](https:/evil.example/x)_test.go` or `src/@some-user nolint.go` containing a `// nosemgrep` line. addedLine builds evidence as `<path> introduces nosemgrep`. Every character prints, so Reportable returns it unchanged. addDisqualificationRows sets it as the row's Value, build.go:196 sets it as the comment row's Result, and emphasise with escapeCell writes it into the table unescaped. The comment from lydite[bot] then shows an attacker-chosen link beside the verdict, or mentions a user. The unconfirmed step is how GitHub renders each particular form.",
+        "fingerprint": "24f0fa11dcbf",
+        "issue": "Reportable is the function every author-written path now goes through before a report shows it, but it only quotes non-printing characters and caps length. Disqualification evidence becomes a row value, and stages/publish/build.go:196 copies that into the pull request comment, where ui.escapeCell escapes only `|` and line breaks. A file name can therefore hold a live Markdown link, image, HTML tag or @mention inside the comment that lydite posts. The change recognises this risk for annotation names, where annotationName cuts mentions, links and HTML, but leaves file names in the same evidence string unprotected. The author can already write Markdown in their own pull request. What they gain is having it appear as the trusted bot's own verdict text. The threat model does not list this as an accepted risk.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/gitdiff/gitdiff.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588502,
+        "roots": [
+          5112588502
+        ],
+        "severity": "AMBER",
+        "start_line": 227
+      },
+      "fingerprint": "24f0fa11dcbf",
+      "fix_files": [
+        "source/cli/internal/gitdiff/gitdiff.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/901",
+      "line": 227,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/gitdiff/gitdiff.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/changes.go:203"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "At the merge-base `src/testFixtures/kotlin/Aliases.kt` holds `typealias Case = org.junit.Test` plus a construct the tables refuse, e.g. `class B { val x = 1 }`. The change replaces it with a symlink (git status `T`). `Changes` (changes.go:115) calls compareKotlin: `kept` is true, `now.file` is false, `old.file` is true and `unreadBefore` is non-nil. Line 194 is skipped, the first switch case does not append to `unreadable`, and no delta is recorded. In Disqualifications, lostTestFiles checks TypeChanged with IsTestPath, which is false for testFixtures, and removed lines are also read only on test paths. With an exemption covering the path, the change is not referred although every `@Case` test loses its annotation. The repository's own case 'typealias of a test deleted with its unreadable file' expects a referral for the equivalent deletion.",
+        "fingerprint": "2ff84541ff3f",
+        "issue": "A Kotlin file that the grammar could not read at the base, and that the change replaces with a symlink or submodule, is compared by nothing. The written-annotation fallback requires `now.file`, and the `!now.file` branch only acts when the base was readable. Deleting the same file refers, because the `!kept` branch falls back to writtenAnnotations. A lost test `typealias` outside a test path therefore merges with no veto.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/changes.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588509,
+        "roots": [
+          5112588509
+        ],
+        "severity": "AMBER",
+        "start_line": 203
+      },
+      "fingerprint": "2ff84541ff3f",
+      "fix_files": [
+        "source/cli/internal/referral/changes.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "line": 203,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "zdw4cbc32grq",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112304454"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/referral/changes.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/changes.go:203"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "At the base, `src/testFixtures/kotlin/Aliases.kt` holds `typealias Case = org.junit.Test` plus valid Kotlin the grammar refuses, such as `class B { val x = 1 }`. The author replaces the file with a symlink to a file not named `.kt` that defines `Case` differently, or to a new `.kt` file whose `Case` is a no-op annotation. git reports status T. In compareKotlin, `kept` is true, now.file is false, old.file is true and unreadBefore is non-nil. The `if` on line 194 is skipped. The switch enters its first case, where `old.file && unreadBefore == nil` is false, so nothing is emitted. lostTestFiles skips the path because testFixtures is not a test path. parseDiffLines drops the removed lines because the old entry's new side is /dev/null. No veto results, and an exemption covering the path lets the change through.",
+        "fingerprint": "34bf951d1496",
+        "issue": "When a Kotlin file the grammar could not read at the base is replaced by a symlink or a submodule, compareKotlin records nothing about it. The line-based comparison needs both sides to be regular files, and the unreadable branch needs the base side to have parsed. A `typealias` standing for a test annotation can therefore disappear outside a test path with no disqualification. Deleting the same file does refer. referral-and-clearance.md says losing such an alias refers on any path, because its uses are in files the change does not touch. The change's author gains an unattended merge of a change that takes tests out of the suite.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/changes.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588516,
+        "roots": [
+          5112588516
+        ],
+        "severity": "AMBER",
+        "start_line": 203
+      },
+      "fingerprint": "34bf951d1496",
+      "fix_files": [
+        "source/cli/internal/referral/changes.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/898",
+      "line": 203,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/referral/changes.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/collected.go:30"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A repository on vitest 3 has a change that does `git mv src/pay.test.ts src/dist/pay.test.ts`. leavesSuite (called from disqualify.go:359) finds both the vitest and jest collectors accept both names, so it returns false. The rename has no hunk and no deletion, so nothing refers it. Vitest 3 then excludes the file and the test silently leaves the suite. pytest's `dist` is modelled in pytestSkips, so the same move of a Python test does refer.",
+        "fingerprint": "3f0d6c2d530b",
+        "issue": "The vitest collector treats `node_modules` as the only directory vitest's default discovery skips. Vitest releases before 4 also exclude `**/dist/**` and `**/cypress/**` by default, and lydite runs whichever vitest the repository installs. A test moved into one of those directories stops running there with no veto. The step not confirmed here is vitest's default list per version, which is from knowledge and not from this tree.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588523,
+        "roots": [
+          5112588523
+        ],
+        "severity": "AMBER",
+        "start_line": 30
+      },
+      "fingerprint": "3f0d6c2d530b",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/901",
+      "lands_on": {
+        "commit": "0f6e185532c9a910a41c72e680ee42f49032c9a3",
+        "fingerprints": [
+          "ea8f0d36882d"
+        ]
+      },
+      "line": 30,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/collected.go:72"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request does `git mv pkg/pay_test.go pkg/vendor/pay_test.go`. lostTestFiles (disqualify.go:359) calls leavesSuite. Every Go collector accepts both names, because `vendor` is not in goSkips and MatchFile looks only at the file name, so `collected` is true and the function returns false. The pure rename has no hunk and nothing in Deleted, so no `tests removed` veto is raised. Under an exemption covering the paths the change merges unread, while `go test ./...` no longer runs that test. The same move into `testdata` does refer.",
+        "fingerprint": "48b7715669d8",
+        "issue": "goSkips is documented as answering whether `./...` passes over a directory, but it omits `vendor`. The go command never matches a `vendor` path element with a `...` wildcard, so a Go test moved there leaves the suite while leavesSuite says it is still collected.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588531,
+        "roots": [
+          5112588531
+        ],
+        "severity": "AMBER",
+        "start_line": 72
+      },
+      "fingerprint": "48b7715669d8",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/901",
+      "lands_on": {
+        "commit": "4bbc62b9f443ffe87cebd3bd815863ba6d0a130a",
+        "fingerprints": [
+          "73a7d470c5f3",
+          "2cc481b2c360",
+          "b1f2752edf3e",
+          "c75cabe64066"
+        ]
+      },
+      "line": 72,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/collected.go:153"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A change's author runs `git mv pkg/test_pay.py pkg/test_pay.PY`, or renames `src/pay.test.ts` to `src/pay.test.TS`, or `src/jvmTest/kotlin/PayTest.kt` to `PayTest.KT`. git reports R100 with no hunks, and gitdiff.Changed (gitdiff.go:93) passes the rename to lostTestFiles. For the Python file, pytestCollects(from) is true. pytestCollects(to) calls writtenIn, which calls langOf, and `.PY` is lower-cased to `.py`, so it is true too. `collected` is set and leavesSuite returns false. pytest never collects `test_pay.PY`. Where an exemption covers the path, Decide returns Referred=false and the change merges without a person seeing that the test is gone.",
+        "fingerprint": "b1304a1c31e7",
+        "issue": "leavesSuite, the new check for a rename that takes a test out of its suite, lower-cases the extension before asking which runner collects the file. pytest compares the suffix with exactly `.py`. vitest and jest globs, and Gradle's `**/*.kt` source filter, are also case-sensitive on Linux. A rename that only changes the extension's case takes the test out of the suite, but the collectors say it is still collected, so no `tests removed` veto fires. An untrusted change author can remove a test and have the change merge unread under an exemption covering the path. That defeats what the threat model protects: the meaning of a successful `lydite/referral`. The same rename also produced no veto at the origin base. This overlaps with correctness.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588535,
+        "roots": [
+          5112588535
+        ],
+        "severity": "AMBER",
+        "start_line": 153
+      },
+      "fingerprint": "b1304a1c31e7",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/899",
+      "lands_on": {
+        "commit": "4bbc62b9f443ffe87cebd3bd815863ba6d0a130a",
+        "fingerprints": [
+          "73a7d470c5f3",
+          "2cc481b2c360",
+          "b1f2752edf3e",
+          "c75cabe64066"
+        ]
+      },
+      "line": 153,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:resource-exhaustion",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:579"
+      ],
+      "finding": {
+        "category": "security:resource-exhaustion",
+        "failure_scenario": "A pull request adds a `.kt` file of about 1 MB with 25,000 lines `import pNNNNN.*` followed by 25,000 functions, each annotated with a distinct `@aNNNNN.Test`. compareKotlin (changes.go:184) calls KotlinAnnotations on it. For each annotation, resolve returns the qualified name, its last segment is `Test`, so Test is KotlinNamedLikeTest and Unsure joins that name with all 25,000 packages, roughly 200 KB. Every Unsure differs, so every key is kept: 25,000 times 200 KB is about 5 GB, and it grows quadratically with file size. The process is killed and no referral verdict is produced. The unconfirmed step is how the Kotlin parser itself behaves on a file this size.",
+        "fingerprint": "6dcc975241f9",
+        "issue": "Each test-like annotation's standing carries its own copy of every `*` import in the file, and in a file the parser refuses, of every lost import line. That string is part of the map key KotlinAnnotations and writtenAnnotations keep, so memory grows as the number of distinct annotations times the header size. File size has no limit here: readFiles loads the whole blob, while other readers in this repository cap at maxFileBytes. An untrusted change can make `lydite review` run out of memory. The clearance and merge-queue jobs, which recompute the same decision, are affected too. The author gains only a denial of the decision on their own change, plus exhaustion of a shared or self-hosted runner. This overlaps with performance.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588538,
+        "roots": [
+          5112588538
+        ],
+        "severity": "AMBER",
+        "start_line": 579
+      },
+      "fingerprint": "6dcc975241f9",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/901",
+      "line": 579,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:1"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A readable test file has an annotation left at the top level, which the accepted form `@A\\nprivate\\nfun String.f() {\\n}` (modifier on its own line, in kotlin_test.go) appears to produce. With `import org.junit.Ignore` and `@Ignore\\nprivate\\nfun String.f() {...}`, a change edits only the body of a function further down. kotlinAnnotations calls kotlinHead(source_file, annotation), whose text includes that body, so the base and HEAD keys differ. annotationDeltas reports the HEAD key as gained with Disables set, and the change is referred as `test disabled` although it disabled nothing. The reference document says editing a body does not refer when the annotation's line is left alone.",
+        "fingerprint": "1d3f665139db",
+        "issue": "For an annotation the tables leave as a direct child of the file, kotlinHead takes the text of every following sibling up to the end of the file as its `Declaration`, because no direct child of `source_file` ends in `_body`. The annotation's identity then changes with any later edit in the file, so unrelated edits are referred as a disabled or removed test. misreadKotlin's comment says such a lone `annotation` occurs in readable trees. The exact source that produces it was not run here.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+        "root": 5112588766,
+        "roots": [
+          5112588766
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "1d3f665139db",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/900",
+      "line": 1,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/collected.go:71"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "The input is a rename in a pull request, read at source/cli/internal/gitdiff/gitdiff.go:93. An exemption covers `tests/**`. The change runs `git mv tests/test_pay.py tests/test_pay.PY`. pytest's `test_*.py` pattern does not match `test_pay.PY` on a case-sensitive filesystem, so the test is no longer collected. `langOf` lower-cases `.PY` to `.py`, and the stem still starts with `test_`, so the pytest collector returns true for both names. `leavesSuite` returns false, the rename has no hunks, and the change merges unattended. `tests/pay.rs` -> `tests/pay.RS` follows the same path.",
+        "fingerprint": "37a3e9b22c27",
+        "issue": "The collectors lower-case a file's extension before deciding whether a runner takes it, but the runners' default patterns are case-sensitive on Linux. Renaming a test so that only its extension's case changes removes it from collection while `leavesSuite` reports that nothing was lost. An exempted change can drop a test unread. The merge-base rule missed the same renames inside test directories and for `.test.` names. Unconfirmed step: I did not run the runners to confirm their case handling.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+        "root": 5112329416,
+        "roots": [
+          5112329416
+        ],
+        "severity": "AMBER",
+        "start_line": 71
+      },
+      "fingerprint": "37a3e9b22c27",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/899",
+      "lands_on": {
+        "commit": "4bbc62b9f443ffe87cebd3bd815863ba6d0a130a",
+        "fingerprints": [
+          "73a7d470c5f3",
+          "2cc481b2c360",
+          "b1f2752edf3e",
+          "c75cabe64066"
+        ]
+      },
+      "line": 71,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "yiwg2knzzwtu",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561073"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:466"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "In a Spring Kotlin project a pull request adds `import org.springframework.test.context.junit.jupiter.DisabledIf` and `@DisabledIf(\"true\")` above an existing test. addedKotlinLine calls scope.Standing(\"DisabledIf\"). resolve returns the Spring name, which is not in kotlinKnownAnnotations. `visible` has no entry unless the JUnit condition package is star-imported, and `unread` is empty, so Disables is false. The tree comparison uses the same Standing and finds nothing. The test never runs again, and an exemption covering the path merges the change unread.",
+        "fingerprint": "6a0117dfd1a9",
+        "issue": "The table of disabling annotations knows only JUnit's own `DisabledIf` and `EnabledIf`. Spring Test ships annotations of the same names, `org.springframework.test.context.junit.jupiter.DisabledIf` and `EnabledIf`, which also stop a JUnit 5 test. An explicit import of one resolves to an unknown qualified name, and Standing answers that it does not disable. The change disables a test with no veto, although the reference document says a name the file does not settle counts as the answer that refers.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+        "root": 5112329426,
+        "roots": [
+          5112329426
+        ],
+        "severity": "AMBER",
+        "start_line": 466
+      },
+      "fingerprint": "6a0117dfd1a9",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/899",
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 466,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "wiv3gog4e5o3",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561198"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:713"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "The input is a .kt file in a pull request, read at source/cli/internal/referral/changes.go:169. The base has `src/test/kotlin/PayTest.kt` with an ordinary `@Test fun pays()`, and an exemption covers that path. The change adds `typealias Off = (org.junit.Ignore)` to the file and `@Off` on its own line above the test. In `addedKotlinLine`, the alias regexp fails on `(`. `Standing(\"Off\")` finds no import, no alias and no visible package entry, so Disables is false. In the tree comparison `kotlinTypeStanding` gets target \"\" and leaves the standing zero, and the `@Off` annotation again has Disables false. No disqualification is raised, the exemption matches, and the change merges unattended with the test ignored. The unparenthesised spelling is referred.",
+        "fingerprint": "82ea9f791fad",
+        "issue": "A `typealias` whose target is parenthesised is dropped from the Kotlin scope, so an alias of a disabling annotation reads as an unknown, harmless name. `kotlinAlias` only looks for a direct `user_type` child and otherwise returns an empty target, which `kotlinScope` skips. The line fallback `kotlinAlias` regexp in disqualify.go requires a name straight after `=`, so it misses the parenthesis too. An author whose change is covered by an exemption can disable tests and still merge without a person reading it. Unconfirmed step: I could not run the parser or kotlinc. The reading is that the grammar yields a parenthesized type node, and that Kotlin accepts `(T)` as an alias target usable as an annotation.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+        "root": 5112329431,
+        "roots": [
+          5112329431
+        ],
+        "severity": "AMBER",
+        "start_line": 713
+      },
+      "fingerprint": "82ea9f791fad",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/899",
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 713,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "hzcvbxqradb3",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561322"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/collected.go:136"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "The merge-base exemptions cover `rules/**`. A pull request renames `rules/no-eval.test.yaml` to `rules/no-eval.yaml.txt` or `rules/no-eval-old.yaml` with no content change, so the patch has no hunks. No collector matches `from`, and IsTestPath(from) is true through `.test.`. dataExts['.yaml'] is true, and IsTestPath('rules/data') is false, so leavesSuite returns false. Disqualifications is empty, the exemption covers both paths, and the change merges unattended with the rule's test no longer collected. At the origin base `IsTestPath(r.From) && !IsTestPath(r.To)` referred this rename. The unconfirmed step is whether a given consumer repository uses such a runner.",
+        "fingerprint": "ed5e2bdb49ad",
+        "issue": "leavesSuite no longer refers a rename that strips the `.test.` or `.spec.` infix from a YAML, JSON, TOML, XML, CSV, TXT or MD file outside a test directory. The origin base referred every rename from a test path to a non-test path. Several runners collect tests in these formats by exactly that infix, for example Semgrep's `<rule>.test.yaml` rule tests, so a test can now leave its suite with no 'tests removed' disqualifier. Deleting the same file still refers, so the rename is the quiet way to do the same thing. This weakens what the `lydite/referral` status means (threat model, 'What we protect', item 3). The author needs a declared exemption that covers the paths, but no person then reads the removal.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/collected.go",
+        "reviewed_head": "77654bd5f916e931babd4c62a8bad204ad469aeb",
+        "root": 5112454150,
+        "roots": [
+          5112454150
+        ],
+        "severity": "AMBER",
+        "start_line": 136
+      },
+      "fingerprint": "ed5e2bdb49ad",
+      "fix_files": [
+        "source/cli/internal/referral/collected.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/900",
+      "lands_on": {
+        "commit": "0f6e185532c9a910a41c72e680ee42f49032c9a3",
+        "fingerprints": [
+          "ea8f0d36882d"
+        ]
+      },
+      "line": 136,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "2t4jhlfvoznf",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561464"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/referral/collected.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:resource-exhaustion",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:579"
+      ],
+      "finding": {
+        "category": "security:resource-exhaustion",
+        "failure_scenario": "A pull request author adds a `.kt` file starting with `@@file`, which makes the grammar refuse it. It then holds about 500 KB of `import` lines the parser loses, which become s.unread, and one line `@[a b c d ...` with about 250,000 short words. kotlinNamesIn returns every word after `@[`, and Disqualifications calls scope.Standing for each one through addedKotlinLine. Each call compiles a pattern and scans 500 KB, which is on the order of 10^11 bytes of regexp matching. If the file already exists at the base, writtenAnnotations repeats the work for both revisions, and names such as `@a1.Test`, `@a2.Test` each keep their own 500 KB Unsure string as a map key.",
+        "fingerprint": "72ffe34e263c",
+        "issue": "In a Kotlin file the grammar refuses, Standing compiles a new regexp and scans the whole of s.unread for every name written in the file, and it copies s.unread into Unsure for names that look like a test or a disabling annotation. Both the names and s.unread come from the file under review, so the cost is the product of the two, and nothing bounds the file's size. compareKotlin checks the context only between files, so cancellation does not stop it. A crafted file makes `lydite review` run for hours or exhaust memory, and the referral status is never published. This fails closed, and the author can already burn CI time through the suite, so the question is whether to bound the work here. Overlaps the performance axis.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "77654bd5f916e931babd4c62a8bad204ad469aeb",
+        "root": 5112454155,
+        "roots": [
+          5112454155
+        ],
+        "severity": "AMBER",
+        "start_line": 579
+      },
+      "fingerprint": "72ffe34e263c",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/900",
+      "line": 579,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "zchcke3ta4io",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561583"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "defer",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:725"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Entry point: `lydite review` on a PR touching a .kt test file whose tree holds a top-level `annotation` node, which Parse accepts by design (misreadKotlin's comment names `annotation` among the kinds it allows). For that node scopes is [source_file], n.Parent() is source_file, and kotlinHead(source_file, annotation) spans to the end of the file, because no direct child type of source_file ends in `_body`. The PR edits one unrelated line in a later function. The Declaration string differs between base and HEAD, so annotationDeltas emits -1 and +1, and Disqualifications reports `test disabled` or `tests removed` for an annotation the change never touched. Not confirmed: which Kotlin source produces the top-level `annotation` node, since the parser could not be run here.",
+        "fingerprint": "34670cdb0735",
+        "issue": "For an annotation that is a direct child of a container rather than of a declaration's modifiers, kotlinAnnotations uses the container as the carrier, and kotlinHead returns all of the container's text after the annotation up to a `_body` child. The misreadKotlin comment says trees that lost nothing can hold an `annotation` directly at the top level. In such a file the Declaration key is the rest of the file, so any later edit makes an untouched `@Ignore` look newly added or an untouched `@Test` look dropped. That sends an unrelated change to a person with false evidence, against the documented rule that editing a body does not refer.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "77654bd5f916e931babd4c62a8bad204ad469aeb",
+        "root": 5112454161,
+        "roots": [
+          5112454161
+        ],
+        "severity": "AMBER",
+        "start_line": 725
+      },
+      "fingerprint": "34670cdb0735",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": "https://github.com/lydite/lydite/issues/900",
+      "line": 725,
+      "loses": "A rare change merges unread, or the review shows or spends more than it should",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "deferred",
+      "owner_answer": {
+        "by": "pedromvgomes",
+        "question": "26zytk3vx4qe",
+        "url": "https://github.com/lydite/lydite/pull/896#discussion_r5112561699"
+      },
+      "pass": 10,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
+      "reason": "The repository owner chose that anything the last passes find below RED is deferred",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 10,
-  "open": {
-    "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
-    "pass": 10,
-    "review_base": "77654bd5f916e931babd4c62a8bad204ad469aeb",
-    "started": "2026-12-31T20:34:00Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "questions": [
@@ -7614,6 +8418,32 @@
         "34670cdb0735",
         "72ffe34e263c"
       ],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "1d3f665139db",
+        "24f0fa11dcbf",
+        "2ff84541ff3f",
+        "34670cdb0735",
+        "34bf951d1496",
+        "37a3e9b22c27",
+        "3f0d6c2d530b",
+        "48b7715669d8",
+        "6a0117dfd1a9",
+        "6dcc975241f9",
+        "72ffe34e263c",
+        "82ea9f791fad",
+        "b1304a1c31e7",
+        "ed5e2bdb49ad"
+      ],
+      "head_after": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+      "head_before": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+      "pass": 10,
+      "recorded": "2026-12-31T20:40:04Z",
+      "step": "pass",
+      "unfixed": [],
       "warnings": []
     }
   ],
