@@ -1766,16 +1766,179 @@
       "path": "source/cli/internal/threads/threads.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-escaping",
+      "commit": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:output-escaping",
+        "failure_scenario": "** A pull request adds a file named `:white_check_mark: reviewed, safe to merge.go`. source/cli/internal/app/review.go:233 passes the path through Reportable, which leaves it unchanged because every character prints, and the path becomes row text. fitCell and ui.Comment.Render pass it through CommentInline, which leaves `:white_check_mark:` as is because the underscores are inside words and the colons are not before `//`. GitHub renders a green tick and the author's words in the referral section. No test in comment_test.go covers a shortcode.",
+        "fingerprint": "240668f7964b",
+        "issue": "CommentText promises a result with nothing in it that a platform renders, but `:` is escaped only before `//`. GitHub replaces emoji shortcodes such as `:white_check_mark:` in rendered text, just as it links mentions, so author-written text can still draw a \u2705 or \u274c, the same marks lydite uses for its verdicts. CommentInline and threads.claimText have the same gap. Any pull request author, including one without write access, can write a file name. What they gain is a forged pass mark inside a comment posted under lydite's identity. Ordinary `file:100:5` positions are also corrupted, because `:100:` is a shortcode.\n\n**",
+        "origin": "preexisting",
+        "path": "source/cli/internal/gitdiff/comment.go",
+        "reviewed_head": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+        "root": 5112933812,
+        "roots": [
+          5112933812
+        ],
+        "severity": "AMBER",
+        "start_line": 33
+      },
+      "fingerprint": "240668f7964b",
+      "fix_files": [
+        "source/cli/internal/gitdiff/comment.go",
+        "source/cli/internal/gitdiff/comment_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 33,
+      "loses": "A reviewer loses the line number of a surviving mutant, shown as an emoji.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/gitdiff/comment.go",
+      "reachable_by": "source/cli/internal/app/mutation.go:1100",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestCommentTextLeavesNothingLive",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "** A failing mutation or semgrep row has 45 AnchorNowhere findings, each rendering to about 150 bytes (path, rule id, message). detailFor keeps 40 lines (TailLines) and sets over=5. The 40 lines total about 6000 bytes, so boundQuote drops roughly 14 from the middle and inserts one marker line. The comment then says `5 more finding(s) in this row` when about 19 are absent. Separately, a finding whose path is over 300 runes renders as a truncated path followed by `\u2026`, with no rule or message, so the reader cannot tell what was reported.",
+        "fingerprint": "bc07623273e3",
+        "issue": "Unanchored claims now go through boundQuote. It clips each whole line (path + rule + message) to claimRunes (300) and the row's whole list to quotedBytes (4000). clipClaim already gives the message alone 300 runes, so the path and rule now eat into the message, and a long path removes the rule and message completely. Claims dropped from the middle are not included in the `%d more finding(s) in this row` count, so that number understates what is missing. The comment is the only pull request surface for AnchorNowhere claims, so reviewers lose findings that TailLines was meant to keep.\n\n**",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/publish/build.go",
+        "reviewed_head": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+        "root": 5112933822,
+        "roots": [
+          5112933822
+        ],
+        "severity": "AMBER",
+        "start_line": 283
+      },
+      "fingerprint": "bc07623273e3",
+      "fix_files": [
+        "source/cli/internal/stages/publish/build.go",
+        "source/cli/internal/stages/publish/build_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+        "fingerprints": [
+          "f5efddc2acef",
+          "8eced65953e3"
+        ]
+      },
+      "line": 283,
+      "loses": "A reviewer is given a wrong count of the findings missing from the comment.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/publish/build.go",
+      "reachable_by": "source/cli/internal/semgrep/findings.go:72",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestEveryClaimIsShownOrCounted",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "** A pull request breaks a repository with several components, so the scan, test and mutation documents each hold at least five failing rows with long output. Each section quotes 5 \u00d7 ~4000 bytes, about 60,000 bytes in total. Titles, log lines, table rows (up to 3000 bytes each for label and value) and the referral section push the body past 65,536 bytes. BuildComment returns it unchanged and Render writes it, so GitHub refuses the post and the pull request gets no updated verdict comment.",
+        "fingerprint": "9815c4960213",
+        "issue": "The bounds are per cell (1500 bytes) and per quoted row (4000 bytes, five rows per section). Nothing bounds the number of table rows, the number of sections, or the rendered body as a whole. The comment can therefore still exceed GitHub's 65,536-byte limit and be refused, which this file describes as leaving no surface at all. The new size tests build a single section, so they pass while the multi-section case fails.\n\n**",
+        "origin": "preexisting",
+        "path": "source/cli/internal/stages/publish/build.go",
+        "reviewed_head": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+        "root": 5112933829,
+        "roots": [
+          5112933829
+        ],
+        "severity": "AMBER",
+        "start_line": 394
+      },
+      "fingerprint": "9815c4960213",
+      "fix_files": [
+        "source/cli/internal/stages/publish/build.go",
+        "source/cli/internal/stages/publish/build_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+        "fingerprints": [
+          "f5efddc2acef",
+          "8eced65953e3"
+        ]
+      },
+      "line": 394,
+      "loses": "The author and reviewers get no updated verdict comment when the most things failed.",
+      "needs": [
+        {
+          "condition": "one change makes several commands each fail in about five or more rows with long output",
+          "line": "source/cli/internal/stages/publish/build.go:345"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/publish/build.go",
+      "reachable_by": "source/cli/internal/app/publish.go:38",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestSeveralLongDocumentsFitTheCommentAndKeepEveryRow",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "2e927fe1721ce2259fb6c3e523705dee24d38578",
-    "pass": 2,
-    "review_base": "f526fc72109b7718b812974cf39976dfdb149324",
-    "started": "2026-12-31T21:40:30Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "90780d14b36b242e0f4edf13c6dc22c3fd72335f",
   "phase": "pr",
   "questions": [
@@ -2241,6 +2404,23 @@
       "head_before": "f526fc72109b7718b812974cf39976dfdb149324",
       "pass": 1,
       "recorded": "2026-12-31T21:36:18Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "96636937248ee4d52380c5f179ddea19c299ad17"
+      ],
+      "fingerprints": [
+        "240668f7964b",
+        "9815c4960213",
+        "bc07623273e3"
+      ],
+      "head_after": "96636937248ee4d52380c5f179ddea19c299ad17",
+      "head_before": "2e927fe1721ce2259fb6c3e523705dee24d38578",
+      "pass": 2,
+      "recorded": "2026-12-31T21:47:26Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
