@@ -20,6 +20,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 )
 
 // LineHits maps a repo-relative file path (forward-slash, matching git's own
@@ -62,12 +63,9 @@ func ChangedLines(ctx context.Context, dir, mergeBase string, exts ...string) (m
 	// vanished from the patch gate's denominator. It also scopes the diff to
 	// dir, which is exactly the gate's remit — changes outside --dir aren't
 	// measured, so they can't be gated.
-	// core.quotePath=false as well as the prefix pin, and for the same class
-	// of reason internal/gitdiff pins it: with git's default a changed file
-	// whose name is not ASCII is emitted quoted and octal-escaped
-	// (`+++ "b/caf\303\251.go"`), the `b/` strip does not match the leading
-	// quote, and the key matches nothing in the report — so those changed
-	// lines drop silently out of the patch denominator.
+	// core.quotePath=false keeps a non-ASCII name verbatim in the header, as
+	// internal/gitdiff.Config does. A name git quotes regardless is unquoted by
+	// gitdiff.HeaderPath.
 	args := []string{
 		"-c", "core.quotePath=false",
 		"-c", "diff.mnemonicPrefix=false",
@@ -86,10 +84,14 @@ func ChangedLines(ctx context.Context, dir, mergeBase string, exts ...string) (m
 	if !r.Ok() {
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), r.Err)
 	}
-	return parseUnifiedDiff(r.Output), nil
+	return parseUnifiedDiff(r.Output)
 }
 
-func parseUnifiedDiff(diff string) map[string][]int {
+// parseUnifiedDiff reads the added line numbers out of a --unified=0 patch. A
+// line starting "+" while the hunk still has new-side lines to give is content,
+// whatever follows: an added source line "++ x" reads as "+++ x", and taking it
+// for a header would attribute the rest of the hunk to another file.
+func parseUnifiedDiff(diff string) (map[string][]int, error) {
 	changed := map[string][]int{}
 	var file string
 	var nextLine, remaining int
@@ -98,14 +100,17 @@ func parseUnifiedDiff(diff string) map[string][]int {
 	for scanner.Scan() {
 		line := scanner.Text()
 		switch {
-		case strings.HasPrefix(line, "+++ "):
-			path := strings.TrimPrefix(line, "+++ ")
-			path = strings.TrimPrefix(path, "b/")
-			if path == "/dev/null" {
-				file = ""
-				continue
+		case remaining > 0 && strings.HasPrefix(line, "+"):
+			if file != "" {
+				changed[file] = append(changed[file], nextLine)
 			}
-			file = filepath.ToSlash(path)
+			nextLine++
+			remaining--
+		case strings.HasPrefix(line, "+++ "):
+			var err error
+			if file, err = gitdiff.HeaderPath(strings.TrimPrefix(line, "+++ ")); err != nil {
+				return nil, err
+			}
 		case strings.HasPrefix(line, "@@ "):
 			m := hunkHeader.FindStringSubmatch(line)
 			if m == nil {
@@ -117,15 +122,9 @@ func parseUnifiedDiff(diff string) map[string][]int {
 				length, _ = strconv.Atoi(m[2])
 			}
 			nextLine, remaining = start, length
-		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-			if file != "" && remaining > 0 {
-				changed[file] = append(changed[file], nextLine)
-				nextLine++
-				remaining--
-			}
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // ParseLCOV extracts an lcov trace file's two quantities in one pass: the

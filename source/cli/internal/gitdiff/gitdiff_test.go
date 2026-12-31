@@ -264,3 +264,21 @@ func TestATruncatedNameStatusRecordIsAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderPath(t *testing.T) {
+	for name, want := range map[string]string{
+		"b/a.go":         "a.go",
+		"b/my file.ts\t": "my file.ts",
+		`"b/a\"b.ts"`:    `a"b.ts`,
+		"/dev/null":      "",
+		"a/old.go":       "a/old.go",
+	} {
+		got, err := HeaderPath(name)
+		if err != nil || got != want {
+			t.Errorf("HeaderPath(%q) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := HeaderPath(`"b/x`); err == nil {
+		t.Error("a name that cannot be unquoted must be an error")
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"context"
@@ -119,6 +120,29 @@ func Rel(prefix, p string) (string, bool) {
 		return p, false
 	}
 	return path.Clean(strings.TrimPrefix(p, prefix)), true
+}
+
+// HeaderPath is the path a "--- " or "+++ " patch header names, given what
+// follows that marker, "" for /dev/null. It strips the new side's "b/"; a caller
+// reading the old side strips "a/" itself.
+//
+// git pads the header with a tab when the path contains a space, and C-quotes
+// the whole "b/…" name when it holds a double quote, a backslash or a control
+// character. Read raw, either one leaves a name that matches no file and ends in
+// no extension, so a reader keyed on it silently skips the file.
+func HeaderPath(name string) (string, error) {
+	name = strings.TrimRight(name, "\t")
+	if strings.HasPrefix(name, `"`) {
+		unquoted, err := strconv.Unquote(name)
+		if err != nil {
+			return "", fmt.Errorf("reading git diff: unquoting path %s: %w", name, err)
+		}
+		name = unquoted
+	}
+	if name == "/dev/null" {
+		return "", nil
+	}
+	return strings.TrimPrefix(name, "b/"), nil
 }
 
 // parseNameStatus turns `git diff --name-status -z -M` into the paths a change
