@@ -67,11 +67,12 @@ type Change struct {
 	// Unreadable is every Kotlin file the grammar could read at the base and
 	// cannot at HEAD, by its path at HEAD.
 	Unreadable []string
-	// Annotations is every annotation whose count changed on a declaration of a
-	// Kotlin file the grammar can read at both revisions.
+	// Annotations is every annotation whose count, or whose standing, changed on a
+	// declaration of a Kotlin file. In a file the grammar cannot read at one of the
+	// revisions no declaration is known, and it is the file's names that changed.
 	Annotations []AnnotationDelta
-	// KotlinScopes is the scope at HEAD of every touched Kotlin file that holds a
-	// kotlinSkips candidate, by path, whether or not the grammar can read it.
+	// KotlinScopes is the scope at HEAD of every touched Kotlin file, by path,
+	// whether or not the grammar can read it.
 	KotlinScopes map[string]treesitter.KotlinScope
 }
 
@@ -138,7 +139,8 @@ type kotlinComparison struct {
 // change took nothing out of the gates that was in them. A submodule or a
 // symlink is not a Kotlin file, whatever it is named, so one at HEAD is
 // unreadable there and one at the base is no file at all. A file unreadable at
-// either is not in the second, and a new one is compared with an empty file.
+// either is compared by writtenAnnotations at both, and a new one with an empty
+// file.
 func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (kotlinComparison, error) {
 	out := kotlinComparison{scopes: map[string]treesitter.KotlinScope{}}
 	gone := map[string]bool{}
@@ -180,12 +182,15 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 			return kotlinComparison{}, err
 		}
 		now := head[p]
-		if kotlinSkips.Match(now.content) {
-			out.scopes[p] = treesitter.KotlinScopeOf(now.content)
-		}
 		old := atBase[was[p]]
-		annotated, unread := treesitter.KotlinAnnotations(p, now.content)
-		annotatedBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
+		annotated, scope, unread := treesitter.KotlinAnnotations(p, now.content)
+		annotatedBefore, scopeBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
+		out.scopes[p] = scope
+		if now.file && old.file && (unread != nil || unreadBefore != nil) {
+			annotated = writtenAnnotations(now.content, scope)
+			annotatedBefore = writtenAnnotations(old.content, scopeBefore)
+			out.annotations = append(out.annotations, annotationDeltas(p, annotatedBefore, annotated)...)
+		}
 		switch {
 		case !now.file || unread != nil:
 			if old.file && unreadBefore == nil {
@@ -196,6 +201,19 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 		}
 	}
 	return out, nil
+}
+
+// writtenAnnotations is what each annotation name on a line of src stands for in
+// scope, once however often it is written. It is how two revisions are compared
+// when one has no tree, and shows an import that gives a name another meaning.
+func writtenAnnotations(src []byte, scope treesitter.KotlinScope) map[treesitter.KotlinAnnotation]int {
+	found := map[treesitter.KotlinAnnotation]int{}
+	for text := range strings.Lines(string(src)) {
+		for _, name := range kotlinNamesIn(text) {
+			found[treesitter.KotlinAnnotation{KotlinStanding: scope.Standing(name)}] = 1
+		}
+	}
+	return found
 }
 
 // annotationDeltas is every annotation the counts of p differ over, in a fixed
@@ -215,7 +233,8 @@ func annotationDeltas(p string, before, after map[treesitter.KotlinAnnotation]in
 		}
 	}
 	slices.SortFunc(out, func(a, b AnnotationDelta) int {
-		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Delta, b.Delta))
+		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name),
+			cmp.Compare(a.Test, b.Test), cmp.Compare(a.Unsure, b.Unsure), cmp.Compare(a.Delta, b.Delta))
 	})
 	return out
 }

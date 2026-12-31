@@ -329,35 +329,41 @@ class A {
     }
 }
 `
-	got, err := KotlinAnnotations("src/test/kotlin/A.kt", []byte(src))
+	got, _, err := KotlinAnnotations("src/test/kotlin/A.kt", []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const inA = "source_file > class_declaration A > class_body"
+	disabled := KotlinStanding{Name: "Disabled", Disables: true}
+	test := KotlinStanding{Name: "Test", Test: KotlinSureTest}
+	on := func(scope, declaration string, standing KotlinStanding) KotlinAnnotation {
+		return KotlinAnnotation{Scope: scope, Declaration: declaration, KotlinStanding: standing}
+	}
 	want := map[KotlinAnnotation]int{
-		{"", "", "Disabled", true}:                                               1,
-		{"source_file", "class A", "Disabled", true}:                             1,
-		{inA, "fun f()", "Test", false}:                                          1,
-		{inA, "fun f()", "Ignore", true}:                                         1,
-		{inA, "fun `g h`()", "Test", false}:                                      1,
-		{inA, "fun `g h`()", "Slow", false}:                                      1,
-		{inA, "val x = 1", "Disabled", true}:                                     1,
-		{inA, "val y = 1", "Disabled", true}:                                     1,
-		{inA + " > object_declaration B > class_body", "fun f()", "Test", false}: 1,
+		on("", "", disabled):                   1,
+		on("source_file", "class A", disabled): 1,
+		on(inA, "fun f()", test):               1,
+		on(inA, "fun f()", KotlinStanding{Name: "Ignore", Disables: true}): 1,
+		on(inA, "fun `g h`()", test):                                       1,
+		on(inA, "fun `g h`()", KotlinStanding{Name: "Slow"}):               1,
+		on(inA, "val x = 1", disabled):                                     1,
+		on(inA, "val y = 1", disabled):                                     1,
+		on(inA+" > object_declaration B > class_body", "fun f()", test):    1,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("KotlinAnnotations = %v, want %v", got, want)
 	}
 
 	var unparsed ErrUnparsed
-	if _, err := KotlinAnnotations("A.kt", []byte("fun f( {\n")); !errors.As(err, &unparsed) {
+	if _, _, err := KotlinAnnotations("A.kt", []byte("fun f( {\n")); !errors.As(err, &unparsed) {
 		t.Errorf("error %v, want ErrUnparsed", err)
 	}
 }
 
-// An annotation stops a test only when the file's package and imports can make
-// its name a test framework's, and an explicit import hides a package's name.
-// An error in a declaration leaves the imports readable.
+// An annotation stops a test when the file's package, imports and aliases can
+// make its name a test framework's. Only an import of a known class hides a
+// package's name, since any other can be a function's. An error in a declaration
+// leaves the imports readable.
 func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
 	for _, c := range []struct {
 		header, name string
@@ -380,14 +386,79 @@ func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
 		{"import androidx.room.*", "Ignore", false},
 		{"import io.realm.annotations.Ignore", "Ignore", false},
 		{"import a.Disabled", "Disabled", false},
+		{"import a.Ignore\nimport org.junit.*", "Ignore", true},
+		{"import androidx.room.Ignore\nimport a.Ignore\nimport org.junit.*", "Ignore", false},
+		{"import io.realm.annotations.Ignore\nimport org.junit.*", "Ignore", false},
+		{"typealias Slow = org.junit.jupiter.api.Disabled", "Slow", true},
+		{"import org.junit.*\ntypealias Slow = Ignore\ntypealias Slower = Slow", "Slower", true},
+		{"import androidx.room.*\nimport org.junit.*\ntypealias Slow = Ignore", "Slow", true},
+		{"typealias Slow = a.Tag", "Slow", false},
 		{"// import org.junit.Ignore", "Ignore", false},
 		{"", "Ignore", false},
 	} {
 		for _, body := range []string{"class A\n", "class A { val x = 1 }\nfun f( {\n"} {
 			src := []byte(c.header + "\n\n" + body)
-			if got := KotlinScopeOf(src).Disables(c.name); got != c.want {
-				t.Errorf("%q: Disables(%q) = %v, want %v", src, c.name, got, c.want)
+			_, scope, _ := KotlinAnnotations("A.kt", src)
+			if got := scope.Standing(c.name).Disables; got != c.want {
+				t.Errorf("%q: %q disables = %v, want %v", src, c.name, got, c.want)
 			}
+		}
+	}
+}
+
+// A file whose header the parser lost does not read as one with no imports: a
+// name that can be a lost import's disables, unless a known class settles it.
+func TestAKotlinImportTheParserLostIsNotAnAbsentOne(t *testing.T) {
+	for _, c := range []struct {
+		header, name string
+		want         bool
+	}{
+		{"@file:Foo(\nimport org.junit.Ignore", "Ignore", true},
+		{"@@file\npackage a\nimport org.junit.Ignore", "Ignore", true},
+		{"package a.\nimport org.junit.Ignore as\nimport org.junit.Test", "Ignore", true},
+		{"@file:Foo(\nimport org.junit.Ignore as Skip", "Skip", true},
+		{"@file:Foo(\nimport org.junit.Ignore as `Skip`", "Skip", true},
+		{"import org.junit.1x\nimport a.B", "Disabled", true},
+		{"@file:Foo(\nimport org.junit.Ignore as Skip", "BeforeEach", false},
+		{"import org.junit.1x\nimport androidx.room.Ignore", "Ignore", false},
+		{"@@file\n// import org.junit.Ignore\n/* import org.junit.Ignore */", "Ignore", false},
+	} {
+		src := []byte(c.header + "\n\nclass A\n")
+		_, scope, err := KotlinAnnotations("A.kt", src)
+		if err == nil {
+			t.Fatalf("%q was read, want a file the parser refuses", src)
+		}
+		if got := scope.Standing(c.name).Disables; got != c.want {
+			t.Errorf("%q: %q disables = %v, want %v", src, c.name, got, c.want)
+		}
+	}
+}
+
+// How surely a name declares a test falls as the file ties it less to a known
+// framework, and a name nothing ties to one is still named like a test.
+func TestAKotlinNameDeclaresATestAsSurelyAsItsImportsSay(t *testing.T) {
+	for _, c := range []struct {
+		header, name string
+		want         KotlinTest
+	}{
+		{"import org.junit.Test", "Test", KotlinSureTest},
+		{"import org.junit.jupiter.api.Test", "Test", KotlinSureTest},
+		{"import org.junit.jupiter.params.ParameterizedTest", "ParameterizedTest", KotlinSureTest},
+		{"import a.Case\nimport org.junit.Test as Case", "Case", KotlinSureTest},
+		{"", "org.testng.annotations.Test", KotlinSureTest},
+		{"typealias Case = kotlin.test.Test", "Case", KotlinSureTest},
+		{"package a\nimport org.junit.jupiter.api.*", "TestFactory", KotlinPackageTest},
+		{"import a.Test\nimport org.junit.*", "Test", KotlinNamedLikeTest},
+		{"import a.Test", "Test", KotlinNamedLikeTest},
+		{"", "Test", KotlinNamedLikeTest},
+		{"@file:Foo(\nimport org.junit.Test as Case", "Case", KotlinNamedLikeTest},
+		{"import org.junit.Test as Case\nimport a.Tag as Test", "Test", KotlinNoTest},
+		{"import org.junit.*", "BeforeEach", KotlinNoTest},
+	} {
+		_, scope, _ := KotlinAnnotations("A.kt", []byte(c.header+"\n\nclass A\n"))
+		got := scope.Standing(c.name)
+		if got.Test != c.want || got.Disables && c.name != "Case" {
+			t.Errorf("%q: %q = %+v, want test %v", c.header, c.name, got, c.want)
 		}
 	}
 }

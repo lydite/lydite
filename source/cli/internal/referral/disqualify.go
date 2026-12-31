@@ -158,26 +158,16 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
-// kotlinSkips and kotlinTestDeclarations are skipTokens' and testDeclarations'
-// counterparts for Kotlin annotations, read from Kotlin files alone. A match of
-// kotlinSkips is only a candidate: Room's `@Ignore` is an ordinary annotation on
-// a production entity, and the file's scope says which of the two it is.
-var (
-	kotlinSkips            = kotlinAnnotation("Disabled|Ignore")
-	kotlinTestDeclarations = kotlinAnnotation(strings.Join(kotlinTestNames, "|"))
-)
+// kotlinAnnotation matches any annotation as one line can spell it: plain or fully
+// qualified, behind a use-site target, or grouped in `@[...]`. It captures the
+// name with its qualifier, and says nothing of what the name stands for, which is
+// the file's scope's to answer. A name anywhere after a group's `[` matches,
+// because an argument can hold a `]` and reading past the group costs only a
+// referral.
+var kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[.*?\b)?((?:\w+\.)*\w+)\b`)
 
-// kotlinTestNames are the annotations that declare a Kotlin test.
-var kotlinTestNames = []string{"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
-
-// kotlinAnnotation matches the named annotations as one line can spell them:
-// plain or fully qualified, behind a use-site target, or grouped in `@[...]`.
-// It captures the name with its qualifier.
-// A name anywhere after a group's `[` matches, because an argument can hold a
-// `]` and reading past the group costs only a referral.
-func kotlinAnnotation(names string) *regexp.Regexp {
-	return regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[.*?\b)?((?:\w+\.)*(?:` + names + `))\b`)
-}
+// kotlinAlias matches a `typealias` on one line, and captures what it names.
+var kotlinAlias = regexp.MustCompile(`\btypealias\s[^=]*=\s*((?:\w+\.)*\w+)`)
 
 // workflowDir is the tree whose contents decide what CI runs at all. A change
 // that edits it can turn off the checks that would have judged it, so every
@@ -274,9 +264,15 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, skipTokens); ok {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		}
-		for _, name := range kotlinAnnotationsIn(line, kotlinSkips) {
-			if ch.KotlinScopes[line.Path].Disables(name) {
-				add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+		if isKotlin(line.Path) {
+			names := kotlinNamesIn(line.Text)
+			if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
+				names = append(names, m[1])
+			}
+			for _, name := range names {
+				if ch.KotlinScopes[line.Path].Standing(name).Disables {
+					add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+				}
 			}
 		}
 	}
@@ -311,19 +307,32 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, testDeclarations); ok {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
 		}
-		for _, name := range kotlinAnnotationsIn(line, kotlinTestDeclarations) {
-			add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
+		if isKotlin(line.Path) {
+			for _, name := range kotlinNamesIn(line.Text) {
+				// No scope is asked: a test annotation's name is enough here.
+				if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest {
+					add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
+				}
+			}
 		}
 	}
 	// The tree reads an annotation however it is spelled: aliased, split over
-	// lines, in backticks. The line checks above cover a file it cannot read.
+	// lines, in backticks. An annotation whose name comes to stand for another is a
+	// delta too. The line checks above cover a file it cannot read.
 	for _, a := range ch.Annotations {
 		on := cmp.Or(a.Declaration, "the file")
 		switch {
 		case a.Delta > 0 && a.Disables:
 			add("test disabled", a.Path, fmt.Sprintf("%s introduces @%s on %s", a.Path, a.Name, on))
-		case a.Delta < 0 && IsTestPath(a.Path) && slices.Contains(kotlinTestNames, a.Name):
-			add("tests removed", a.Path, fmt.Sprintf("%s drops @%s on %s", a.Path, a.Name, on))
+		case a.Delta > 0 && a.Hides:
+			add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
+		case a.Delta < 0 && a.Test != treesitter.KotlinNoTest && IsTestPath(a.Path):
+			switch now, kept := standsFor(ch.Annotations, a); {
+			case !kept:
+				add("tests removed", a.Path, fmt.Sprintf("%s drops @%s on %s", a.Path, a.Name, on))
+			case now <= a.Test:
+				add("tests removed", a.Path, fmt.Sprintf("%s changes what @%s on %s stands for", a.Path, a.Name, on))
+			}
 		}
 	}
 	// A gate that parses a file scores nothing in one it cannot read, so a line
@@ -377,15 +386,24 @@ func containsAny(text string, tokens []string) (string, bool) {
 	return "", false
 }
 
-// kotlinAnnotationsIn returns the name of every annotation re finds in a line of
-// a Kotlin file, as the line qualifies it.
-func kotlinAnnotationsIn(line DiffLine, re *regexp.Regexp) []string {
-	if !isKotlin(line.Path) {
-		return nil
+// standsFor is how surely the annotation lost declares a test at HEAD, and whether
+// it is still written there under the same name on the same declaration. One that
+// becomes surer took no test away.
+func standsFor(changed []AnnotationDelta, lost AnnotationDelta) (now treesitter.KotlinTest, kept bool) {
+	for _, a := range changed {
+		if a.Delta > 0 && a.Path == lost.Path && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
+			now, kept = max(now, a.Test), true
+		}
 	}
+	return now, kept
+}
+
+// kotlinNamesIn returns the name of every annotation in a line of Kotlin, as the
+// line qualifies it.
+func kotlinNamesIn(text string) []string {
 	var names []string
-	for rest := line.Text; ; {
-		m := re.FindStringSubmatchIndex(rest)
+	for rest := text; ; {
+		m := kotlinAnnotation.FindStringSubmatchIndex(rest)
 		if m == nil {
 			return names
 		}

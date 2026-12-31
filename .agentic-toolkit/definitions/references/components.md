@@ -535,8 +535,8 @@ to `x { … } fun f() { … }`, and `f` is absent. See
 camel-case words, has the word `test` (`test`, `jvmTest`, `androidTest`, `testDebug`,
 `androidUnitTestRelease`). `testFixtures` and its variants (`testFixturesDebug`) are not. A custom
 set such as `testUtils` is spelled as a variant of `test` is, so it counts as test code. The name
-decides only that; whether an annotation disables a test is read from the file's imports, in
-[Referral and clearance](referral-and-clearance.md).
+decides only that; what an annotation does to a test is read from the file's package, imports and
+type aliases, in [Referral and clearance](referral-and-clearance.md).
 
 **The one Kotlin unit in the function tables is a `function_declaration` with a body.** Getters,
 setters, `init` blocks, secondary constructors, lambda literals and anonymous `fun`s are not units,

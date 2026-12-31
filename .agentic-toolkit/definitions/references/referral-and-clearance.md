@@ -79,18 +79,34 @@ These properties are load-bearing and easy to weaken by accident:
   replaces a hunk body with `Binary files ... differ`, and git reads that attribute from the
   branch — the diff is passed `--text` so the trick does not work, and the edit is referred
   anyway.
-- **Kotlin is read by its own rules.** In a `.kt` file, an added annotation refers as a disabled test
-  when the file's package and imports can make its name `org.junit.Ignore`, `kotlin.test.Ignore`,
-  `org.testng.annotations.Ignore` or `org.junit.jupiter.api.Disabled`. The path plays no part: Room
-  and Realm give a production annotation the name `Ignore`, and a source set can have any name, so
-  neither the bare name nor the directory says which annotation a line carries. An explicit import
-  hides a `*` import's name, as it does for the compiler, so an entity in a test file that imports
-  `androidx.room.Ignore` beside `org.junit.*` is left alone. The imports are read even in a file the
-  grammar refuses, because they come before the declaration that breaks it. A removed `@Test`,
-  `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or `@TestTemplate` refers as a removed test
-  when the file is on a test path, which is a
-  [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path `IsTestPath`
-  counts in every language. An annotation is matched twice. The diff's
+- **Kotlin is read by its own rules.** What an annotation in a `.kt` file does to a test is answered
+  by one resolver, `treesitter.KotlinScope.Standing`, from one table of qualified names
+  (`kotlinKnownAnnotations`). The path plays no part in it: Room and Realm give a production
+  annotation the name `Ignore`, and a source set can have any name. A name the file does not settle
+  counts as the answer that refers:
+  - An added annotation refers as a disabled test when the file's package, imports and type aliases
+    can make its name `org.junit.Ignore`, `kotlin.test.Ignore`, `org.testng.annotations.Ignore` or
+    `org.junit.jupiter.api.Disabled`. Only an import of a class the table knows hides a `*` import's
+    name. `androidx.room.Ignore` and `io.realm.annotations.Ignore` are known, so an entity in a test
+    file that imports one beside `org.junit.*` is left alone. Any other import can be a function's,
+    which hides no class, so `import helpers.Ignore` beside `org.junit.*` refers.
+  - `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` and `@TestTemplate` declare a test
+    with one of three degrees of certainty: an explicit import or a qualified name of a
+    framework's, then a `*` import that can supply it, then the bare name with nothing tying it to a
+    framework. On a test path, losing the annotation refers as a removed test, and so does an edit that leaves it written
+    but less certain, or uncertain in another way: `import org.junit.Test` replaced by
+    `import com.acme.Test`, or by `import org.junit.*`, since a type in the file's own package hides a
+    `*` import's. Moving from JUnit 4 to JUnit 5, or from a `*` import to an explicit one, does not.
+  - A type declaration that changes what a name means refers itself, because its uses can be in files
+    the change does not touch. An added `typealias` for a disabling annotation is a disabled test. An
+    added annotation class or `typealias` that takes one of the five test names, and is not a
+    framework's, is a removed test.
+  - In a file the grammar refuses, an `import` or `package` line the parser lost is kept as unread
+    text (`KotlinScope.unread`) and never read as absent. A bare `@Ignore` or `@Disabled` there, or a
+    name such a line binds with `as`, refers unless a known class settles it.
+
+  A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
+  `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
   `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
   which annotations each declaration carries. The trees also catch an `import ... as`
@@ -103,8 +119,11 @@ These properties are load-bearing and easy to weaken by accident:
   test, and doing the same to a disabled one refers as a disabled test. Editing the body, or the
   other modifiers and annotations, does not. The trees are compared rather than the annotation's
   diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
-  the grammar cannot read at one of the revisions is matched by line alone. A `typealias` for one
-  of these annotations is not followed, so `@Slow` after `typealias Slow = Disabled` refers nothing.
+  the grammar cannot read at one of the revisions is matched by line, and by what
+  each annotation name written on a line stands for at the two revisions, so an import swap refers
+  there too. Three cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
+  already in another, an annotation nested in a supertype declared in another file that hides an
+  imported one, and a name or group split over lines in a file the grammar cannot read.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as

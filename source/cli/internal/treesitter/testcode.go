@@ -192,6 +192,7 @@ func DeclaredTests(lang runner.Lang, p string, src []byte) ([]DeclaredTest, erro
 	case TypeScript:
 		w.typeScript(root, "", false)
 	case Kotlin:
+		w.scope = w.kotlinScope(root)
 		w.kotlin(root, nil)
 	default:
 		// A grammar with tables but no enumeration of its own is refused, not
@@ -211,7 +212,7 @@ type testWalk struct {
 	language *gotreesitter.Language
 	src      []byte
 	out      []DeclaredTest
-	// scope is what a Kotlin file's package and imports bring into it.
+	// scope is what the names in a Kotlin file stand for.
 	scope KotlinScope
 }
 
@@ -327,11 +328,11 @@ func (w *testWalk) kotlinFunction(n *gotreesitter.Node, scopes []string, name st
 		}
 		// `@[A B]` is one annotation node holding several.
 		for j := range annotation.ChildCount() {
-			named, ok := kotlinTestAnnotations[w.kotlinAnnotationName(annotation.Child(j))]
-			if !ok {
+			on := w.scope.Standing(w.kotlinWrittenName(annotation.Child(j)))
+			if on.Test == KotlinNoTest {
 				continue
 			}
-			if named {
+			if kotlinTestAnnotations[on.Name] {
 				w.out = append(w.out, DeclaredTest{Name: qualify(scopes, name, "."), Line: line(n)})
 			} else {
 				w.out = append(w.out, DeclaredTest{Line: line(n), Unreadable: true})
@@ -341,20 +342,10 @@ func (w *testWalk) kotlinFunction(n *gotreesitter.Node, scopes []string, name st
 	}
 }
 
-// kotlinAnnotationName is the last segment of the type n names, n being a
-// `user_type` or the `constructor_invocation` of an annotation with arguments,
-// and empty for any other node. One an import renames is answered as what it
-// stands for.
-func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
-	name := w.kotlinWrittenName(n)
-	if imported := w.scope.imported[name]; len(imported) > 0 {
-		name = imported[0]
-	}
-	return name[strings.LastIndexByte(name, '.')+1:]
-}
-
-// kotlinWrittenName is the whole name kotlinAnnotationName reads n's last
-// segment of, as the source qualifies it, without backticks or spaces.
+// kotlinWrittenName is the whole name of the type n names, as the source
+// qualifies it, without backticks or spaces. n is a `user_type` or the
+// `constructor_invocation` of an annotation with arguments, and any other node
+// has no name.
 func (w *testWalk) kotlinWrittenName(n *gotreesitter.Node) string {
 	if n.Type(w.language) == "constructor_invocation" {
 		n = childOfType(n, "user_type", w.language)
@@ -376,96 +367,250 @@ func (w *testWalk) kotlinDotted(n *gotreesitter.Node, kind string) string {
 	return strings.Join(segments, ".")
 }
 
+// KotlinTest is how sure it is that an annotation declares a test. A greater one
+// is surer.
+type KotlinTest int
+
+const (
+	// KotlinNoTest is an annotation that declares none.
+	KotlinNoTest KotlinTest = iota
+	// KotlinNamedLikeTest is one with a test annotation's name that nothing in the
+	// file ties to a test framework.
+	KotlinNamedLikeTest
+	// KotlinPackageTest is one a `*` import can take from a framework. A type of
+	// the same name in the file's own package hides it.
+	KotlinPackageTest
+	// KotlinSureTest is one the file names a framework's by an explicit import or
+	// a qualified name.
+	KotlinSureTest
+)
+
+// KotlinStanding is what a name written in a Kotlin file stands for, as an
+// annotation.
+type KotlinStanding struct {
+	// Name is the last segment of the annotation's name, which for a name an
+	// `import ... as` binds is the last segment of what it imports.
+	Name string
+	// Disables says the annotation can be a test framework's that stops a test
+	// from running.
+	Disables bool
+	// Test is how sure it is that the annotation declares a test.
+	Test KotlinTest
+	// Unsure is what the answer hangs on where the file does not settle it, and is
+	// empty where it does. Two that differ can be two annotations.
+	Unsure string
+}
+
 // KotlinAnnotation is an annotation, and the declaration that carries it as the
 // source writes it. Two declarations a compiler accepts in one scope differ
 // somewhere in what they write before their body, so no two share a value.
+//
+// A type declaration that changes what an annotation's name stands for has one
+// too: a `typealias` that names a test or a disabling annotation carries what it
+// stands for, and a type that takes a test annotation's name carries Hides.
 type KotlinAnnotation struct {
 	// Scope is where the declaration sits: the type of every node around it,
 	// outermost first, with the name of each that is a class, object or function.
 	Scope string
 	// Declaration is the declaration's text between its modifiers and its body,
-	// verbatim. It is empty for a file annotation.
+	// verbatim. It is empty for a file annotation, and holds the new name alone
+	// for a `typealias`.
 	Declaration string
-	// Name is the last segment of the annotation's name, which for a name an
-	// `import ... as` binds is the last segment of what it imports.
-	Name string
-	// Disables says the annotation is a test framework's that stops a test from
-	// running, by KotlinScope.Disables.
-	Disables bool
+	KotlinStanding
+	// Hides says the declaration gives a type of the file's own a test
+	// annotation's name, so `@Test` in its scope or package can stand for it.
+	Hides bool
 }
 
-// KotlinAnnotations counts every annotation in a Kotlin file. A file the
-// grammar could not read is ErrUnparsed.
-//
-// A `typealias` is not resolved: one can be declared in any file of the module.
-func KotlinAnnotations(p string, src []byte) (map[KotlinAnnotation]int, error) {
+// KotlinAnnotations counts every annotation in a Kotlin file, and answers with
+// the scope they were read in. A file the grammar could not read is ErrUnparsed,
+// and its scope is still answered.
+func KotlinAnnotations(p string, src []byte) (map[KotlinAnnotation]int, KotlinScope, error) {
 	root, language, err := Kotlin.Parse(p, src)
 	if err != nil {
-		return nil, err
+		return nil, refusedKotlinScope(src), err
 	}
 	w := &testWalk{g: Kotlin, language: language, src: src}
 	w.scope = w.kotlinScope(root)
 	found := map[KotlinAnnotation]int{}
 	w.kotlinAnnotations(root, nil, found)
-	return found, nil
+	return found, w.scope, nil
 }
 
-// kotlinDisablingAnnotations are the annotations that stop a test from running,
-// by their qualified names. Room, Realm and others give production annotations
-// the same last segment, so that segment alone says nothing.
-var kotlinDisablingAnnotations = map[string]bool{
-	"kotlin.test.Ignore":             true,
-	"org.junit.Ignore":               true,
-	"org.junit.jupiter.api.Disabled": true,
-	"org.testng.annotations.Ignore":  true,
+// kotlinRole is what a known annotation does to a test.
+type kotlinRole int
+
+const (
+	declaresTest kotlinRole = iota + 1
+	disablesTest
+	// notOfTests is a production annotation sharing a disabling one's name. It is
+	// known to be a class, so importing it settles the name.
+	notOfTests
+)
+
+// kotlinKnownAnnotations are the annotations whose qualified name settles what
+// they do. Any other is unknown, and never evidence that a name is harmless.
+var kotlinKnownAnnotations = map[string]kotlinRole{
+	"kotlin.test.Test":                           declaresTest,
+	"org.junit.Test":                             declaresTest,
+	"org.junit.jupiter.api.Test":                 declaresTest,
+	"org.junit.jupiter.api.RepeatedTest":         declaresTest,
+	"org.junit.jupiter.api.TestFactory":          declaresTest,
+	"org.junit.jupiter.api.TestTemplate":         declaresTest,
+	"org.junit.jupiter.params.ParameterizedTest": declaresTest,
+	"org.testng.annotations.Test":                declaresTest,
+
+	"kotlin.test.Ignore":             disablesTest,
+	"org.junit.Ignore":               disablesTest,
+	"org.junit.jupiter.api.Disabled": disablesTest,
+	"org.testng.annotations.Ignore":  disablesTest,
+
+	"androidx.room.Ignore":        notOfTests,
+	"io.realm.annotations.Ignore": notOfTests,
 }
 
-// KotlinScope is what a Kotlin file's package and imports make of the names
-// written in it. The zero value resolves only a qualified name.
+// KotlinScope is what a Kotlin file's package, imports and type aliases make of
+// the names written in it. The zero value knows only qualified names.
 type KotlinScope struct {
-	// imported is the qualified names each explicitly imported name stands for.
+	// explicit is the qualified names each imported or aliased name can stand for.
 	// It holds several because a function and a class can share a name.
-	imported map[string][]string
+	explicit map[string][]string
 	// packages are the packages every name is visible from: the file's own and
 	// each one it imports with a `*`.
 	packages []string
+	// unread is the source of every import and package line the parser lost, and
+	// is empty when it lost none.
+	unread string
 }
 
-// Disables reports whether an annotation written as name can be one that stops
-// a test from running. An explicit import hides every package's name, as it
-// does for the compiler.
-func (s KotlinScope) Disables(name string) bool {
-	if kotlinDisablingAnnotations[name] {
-		return true
+// Standing answers what name can stand for as an annotation.
+//
+// Only a known class settles a name. An explicit import of anything else can be
+// a function, which hides no class, so the packages still answer beside it; and
+// an import the parser lost can be any. Where the file does not settle the name,
+// it can be a disabling annotation, and is less surely a test.
+func (s KotlinScope) Standing(name string) KotlinStanding {
+	explicit := s.explicit[name]
+	if strings.Contains(name, ".") {
+		explicit = []string{name}
 	}
-	if imported, ok := s.imported[name]; ok {
-		return slices.ContainsFunc(imported, func(q string) bool { return kotlinDisablingAnnotations[q] })
+	harmless := ""
+	for _, q := range explicit {
+		switch kotlinKnownAnnotations[q] {
+		case declaresTest:
+			return KotlinStanding{Name: lastSegment(q), Test: KotlinSureTest}
+		case disablesTest:
+			return KotlinStanding{Name: lastSegment(q), Disables: true}
+		case notOfTests:
+			harmless = lastSegment(q)
+		}
 	}
-	return slices.ContainsFunc(s.packages, func(p string) bool { return kotlinDisablingAnnotations[p+"."+name] })
+	if harmless != "" {
+		return KotlinStanding{Name: harmless}
+	}
+
+	named := explicit
+	if len(named) == 0 {
+		named = []string{name}
+	}
+	out := KotlinStanding{Name: lastSegment(named[0])}
+	for _, q := range named {
+		if _, ok := kotlinTestAnnotations[lastSegment(q)]; ok {
+			out.Name, out.Test = lastSegment(q), KotlinNamedLikeTest
+		}
+	}
+	for _, p := range s.packages {
+		q := p + "." + name
+		switch kotlinKnownAnnotations[q] {
+		case disablesTest:
+			out.Name, out.Disables = lastSegment(q), true
+		case declaresTest:
+			out.Name, out.Test = lastSegment(q), KotlinPackageTest
+			if len(explicit) > 0 {
+				out.Test = KotlinNamedLikeTest
+			}
+		}
+	}
+	if s.unread != "" {
+		alias := regexp.MustCompile("\\bas\\s+`?" + regexp.QuoteMeta(name) + "\\b").MatchString(s.unread)
+		out.Disables = out.Disables || alias || disablesByName(lastSegment(name))
+		if alias {
+			out.Test = max(out.Test, KotlinNamedLikeTest)
+		}
+	}
+	if out.Test == KotlinNamedLikeTest {
+		out.Unsure = strings.Join(slices.Concat(explicit, []string{"*"}, s.packages), " ")
+	}
+	if out.Disables || out.Test != KotlinNoTest {
+		out.Unsure += s.unread
+	}
+	return out
 }
 
-// KotlinScopeOf reads the scope of a Kotlin file, one Parse refuses included:
-// the package and the imports come before every declaration, so an error in a
-// declaration leaves them whole. It is empty when there is no tree at all.
-func KotlinScopeOf(src []byte) KotlinScope {
-	language := Kotlin.Language()
-	if language == nil {
-		return KotlinScope{}
+// disablesByName reports whether a disabling annotation has this last segment.
+func disablesByName(name string) bool {
+	for q, role := range kotlinKnownAnnotations {
+		if role == disablesTest && lastSegment(q) == name {
+			return true
+		}
 	}
-	tree, err := gotreesitter.NewParser(language).Parse(src)
-	if err != nil || tree.RootNode() == nil {
-		return KotlinScope{}
-	}
-	w := &testWalk{g: Kotlin, language: language, src: src}
-	return w.kotlinScope(tree.RootNode())
+	return false
 }
+
+func lastSegment(name string) string {
+	return name[strings.LastIndexByte(name, '.')+1:]
+}
+
+// refusedKotlinScope reads the scope of a file Parse refuses. The tree of one can
+// have lost imports, and what it lost is in the scope's unread: a header node with
+// an error in it is not believed, and an `import` or `package` outside every
+// believed header and comment is one the parser did not read as such.
+func refusedKotlinScope(src []byte) KotlinScope {
+	s := KotlinScope{}
+	var read [][2]int
+	if language := Kotlin.Language(); language != nil {
+		if tree, err := gotreesitter.NewParser(language).Parse(src); err == nil && tree.RootNode() != nil {
+			w := &testWalk{g: Kotlin, language: language, src: src}
+			s = w.kotlinScope(tree.RootNode())
+			gotreesitter.Walk(tree.RootNode(), func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
+				switch n.Type(language) {
+				case "import_header", "package_header", "line_comment", "multiline_comment":
+					if !n.HasErrorOrMissing() {
+						read = append(read, [2]int{int(n.StartByte()), int(n.EndByte())})
+						return gotreesitter.WalkSkipChildren
+					}
+				}
+				return gotreesitter.WalkContinue
+			})
+		}
+	}
+	for _, m := range kotlinHeaderWord.FindAllIndex(src, -1) {
+		if !slices.ContainsFunc(read, func(r [2]int) bool { return r[0] <= m[0] && m[0] < r[1] }) {
+			s.unread += string(src[m[0]:m[1]]) + "\n"
+		}
+	}
+	return s
+}
+
+// kotlinHeaderWord is an `import` or a `package` to the end of its line.
+var kotlinHeaderWord = regexp.MustCompile(`\b(?:import|package)\b.*`)
 
 func (w *testWalk) kotlinScope(root *gotreesitter.Node) KotlinScope {
-	s := KotlinScope{imported: map[string][]string{}}
+	s := KotlinScope{explicit: map[string][]string{}}
 	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
 		kind := n.Type(w.language)
+		if kind == "type_alias" {
+			name, target := w.kotlinAlias(n)
+			if target != "" {
+				s.explicit[name] = append(s.explicit[name], s.names(target)...)
+			}
+			return gotreesitter.WalkSkipChildren
+		}
 		if kind != "package_header" && kind != "import_header" {
 			return gotreesitter.WalkContinue
+		}
+		if n.HasErrorOrMissing() {
+			return gotreesitter.WalkSkipChildren
 		}
 		name := ""
 		if identifier := childOfType(n, "identifier", w.language); identifier != nil {
@@ -475,14 +620,35 @@ func (w *testWalk) kotlinScope(root *gotreesitter.Node) KotlinScope {
 			s.packages = append(s.packages, name)
 			return gotreesitter.WalkSkipChildren
 		}
-		as := name[strings.LastIndexByte(name, '.')+1:]
+		as := lastSegment(name)
 		if alias := childOfType(n, "import_alias", w.language); alias != nil {
 			as = w.kotlinDotted(alias, "type_identifier")
 		}
-		s.imported[as] = append(s.imported[as], name)
+		s.explicit[as] = append(s.explicit[as], name)
 		return gotreesitter.WalkSkipChildren
 	})
 	return s
+}
+
+// kotlinAlias is the name a `type_alias` declares and the name it stands for,
+// which is empty when that is no plain type.
+func (w *testWalk) kotlinAlias(n *gotreesitter.Node) (name, target string) {
+	if target := childOfType(n, "user_type", w.language); target != nil {
+		return w.kotlinDotted(n, "type_identifier"), w.kotlinWrittenName(target)
+	}
+	return w.kotlinDotted(n, "type_identifier"), ""
+}
+
+// names is every qualified name that name can stand for.
+func (s KotlinScope) names(name string) []string {
+	if strings.Contains(name, ".") {
+		return []string{name}
+	}
+	names := slices.Clone(s.explicit[name])
+	for _, p := range s.packages {
+		names = append(names, p+"."+name)
+	}
+	return names
 }
 
 // kotlinAnnotations counts into found the annotations under n, scopes being
@@ -503,11 +669,15 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 			on.Declaration = w.kotlinHead(carrier, after)
 		}
 		for i := range n.ChildCount() {
-			if on.Name = w.kotlinAnnotationName(n.Child(i)); on.Name != "" {
-				on.Disables = w.scope.Disables(w.kotlinWrittenName(n.Child(i)))
+			if name := w.kotlinWrittenName(n.Child(i)); name != "" {
+				on.KotlinStanding = w.scope.Standing(name)
 				found[on]++
 			}
 		}
+	}
+	if on := w.kotlinTypeStanding(n); on.Disables || on.Test != KotlinNoTest || on.Hides {
+		on.Scope = strings.Join(scopes, " > ")
+		found[on]++
 	}
 	scope := kind
 	if named, ok := unfieldedNames[Kotlin][kind]; ok {
@@ -517,6 +687,41 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 	for i := range n.ChildCount() {
 		w.kotlinAnnotations(n.Child(i), scopes, found)
 	}
+}
+
+// kotlinTypeStanding is what n does to the names of annotations, n being a
+// `typealias` or an annotation class. It is zero for any other node.
+func (w *testWalk) kotlinTypeStanding(n *gotreesitter.Node) KotlinAnnotation {
+	var on KotlinAnnotation
+	var name string
+	switch n.Type(w.language) {
+	case "type_alias":
+		var target string
+		if name, target = w.kotlinAlias(n); target != "" {
+			on.KotlinStanding = w.scope.Standing(target)
+		}
+		on.Declaration = "typealias " + name
+	case "class_declaration":
+		modifiers := childOfType(n, "modifiers", w.language)
+		if modifiers == nil || !w.kotlinModified(modifiers, "annotation") {
+			return on
+		}
+		name = w.kotlinDotted(n, "type_identifier")
+		on.Name, on.Declaration = name, "annotation class "+name
+	}
+	_, taken := kotlinTestAnnotations[name]
+	on.Hides = taken && on.Test != KotlinSureTest
+	return on
+}
+
+// kotlinModified reports whether modifiers holds the given class modifier.
+func (w *testWalk) kotlinModified(modifiers *gotreesitter.Node, modifier string) bool {
+	for i := range modifiers.ChildCount() {
+		if c := modifiers.Child(i); c.Type(w.language) == "class_modifier" && c.Text(w.src) == modifier {
+			return true
+		}
+	}
+	return false
 }
 
 // kotlinHead is the text of n that follows its child after, up to n's body.

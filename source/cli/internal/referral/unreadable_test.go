@@ -243,6 +243,20 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		return "import androidx.room.Ignore\nimport org.junit.*\n\nclass User {\n    " + annotations + "val isSelected: Boolean = false\n}\n"
 	}
 	const broken = "class B { val x = 1 }\n"
+	// under is a test file with the given header, and lost one whose header the
+	// parser cannot read.
+	under := func(header string) string {
+		return header + "\n\nclass A {\n    @Test\n    fun f() {\n        g()\n    }\n}\n"
+	}
+	lost := func(header string) string { return "@@file\n" + header }
+	const (
+		junit4, junit5, acme = "import org.junit.Test", "import org.junit.jupiter.api.Test", "import com.acme.Test"
+		star4, star5         = "import org.junit.*", "import org.junit.jupiter.api.*"
+	)
+	// aliased is a test under @Slow, in a file with the given lines above it.
+	aliased := func(above, annotations string) string {
+		return above + "\nclass A {\n" + annotations + "    fun f() {}\n}\n"
+	}
 	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
 	disabled, removed := "test disabled", "tests removed"
@@ -303,6 +317,41 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 			pair(oneLine, "    @Case\n    fun h() = g()\n"), pair(oneLine+"    @Case\n    fun i() = g()\n", "    @Case\n    fun h() = g()\n"), nil},
 		{"enabled", tests, tests, file("    @Slow\n"), bare, nil},
 		{"test added", tests, tests, bare, group("Test"), nil},
+		{"test import moved to another annotation", tests, tests, under(junit5), under(acme), []string{removed}},
+		{"test import moved to another annotation by alias", tests, tests, under(junit5), under("import com.acme.Nop as Test"), []string{removed}},
+		{"test import moved between unknown annotations", tests, tests, under(acme), under("import com.evil.Test"), []string{removed}},
+		{"test import dropped", tests, tests, under("package a\n" + junit5), under("package a"), []string{removed}},
+		{"test package moved to another", tests, tests, under(star5), under("import com.acme.*"), []string{removed}},
+		{"unknown import added over a test package", tests, tests, under(star5), under(star5 + "\n" + acme), []string{removed}},
+		{"test import widened to its package", tests, tests, under(junit5), under(star5), []string{removed}},
+		{"test import moved in an unreadable file", tests, tests, under(junit5) + broken, under(acme) + broken, []string{removed}},
+		{"test import moved under a lost header", tests, tests, under(lost(junit5)), under(lost(acme)), []string{removed}},
+		{"test import moved off a test path", "src/main/kotlin/", "src/main/kotlin/", under(junit5), under(acme), nil},
+		{"junit 4 import moved to 5", tests, tests, under(junit4), under(junit5), nil},
+		{"junit 4 package moved to 5", tests, tests, under(star4), under(star5), nil},
+		{"junit 4 import moved to 5 in an unreadable file", tests, tests, under(junit4) + broken, under(junit5) + broken, nil},
+		{"test package narrowed to an import", tests, tests, under(star5), under(junit5), nil},
+		{"unknown test import moved to junit", tests, tests, under(acme), under(junit5), nil},
+		{"unrelated import added", tests, tests, under(junit5), under("import java.util.*\n" + junit5), nil},
+		{"annotation class nested under a test's name", tests, tests, under(junit5),
+			strings.Replace(under(junit5), "class A {\n", "class A {\n    annotation class Test\n", 1), []string{removed}},
+		{"ignore beside an imported function of its name", tests, tests, "import helpers.Ignore\n" + bare,
+			"import helpers.Ignore\n" + file("    @Ignore\n"), []string{disabled}},
+		{"ignore under a lost header", tests, tests, lost("import org.junit.Ignore\n") + aliased("", ""),
+			lost("import org.junit.Ignore\n") + aliased("", "    @Ignore\n"), []string{disabled}},
+		{"import moved from room to junit under a lost header", tests, tests, lost("import androidx.room.Ignore\n") + aliased("", "    @Ignore\n"),
+			lost("import org.junit.Ignore\n") + aliased("", "    @Ignore\n"), []string{disabled}},
+		{"typealias for a disabling annotation", tests, tests, aliased("", ""),
+			aliased("typealias Slow = org.junit.jupiter.api.Disabled\n", "    @Slow\n"), []string{disabled}},
+		{"typealias for a disabling annotation, unused", "src/main/kotlin/", "src/main/kotlin/", aliased("", ""),
+			aliased("import org.junit.jupiter.api.Disabled as Off\ntypealias Slow =\n    Off\n", ""), []string{disabled}},
+		{"typealias in place before it is used", tests, tests, aliased("import org.junit.*\ntypealias Slow = Ignore\n", ""),
+			aliased("import org.junit.*\ntypealias Slow = Ignore\n", "    @Slow\n"), []string{disabled}},
+		{"typealias for another annotation", tests, tests, aliased("", ""), aliased("typealias Slow = a.Tag\n", "    @Slow\n"), nil},
+		{"typealias of a test moved to another annotation", tests, tests, aliased("typealias Case = org.junit.Test\n", ""),
+			aliased("typealias Case = com.acme.Nop\n", ""), []string{removed}},
+		{"typealias of a test moved to junit 5", tests, tests, aliased("typealias Case = org.junit.Test\n", "    @Case\n"),
+			aliased("typealias Case = org.junit.jupiter.api.Test\n", "    @Case\n"), nil},
 		{"unreadable at the base", tests, tests, file("    @Slow\n") + "class B { val x = 1 }\n", file("    @Slow\n"), nil},
 	}
 

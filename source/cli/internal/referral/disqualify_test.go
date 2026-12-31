@@ -77,14 +77,21 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 		{"A.kt", junit, "@androidx.room.Ignore @Ignore", true},
 		{"A.kt", junit, "@[androidx.room.Ignore Ignore]", true},
 		{"src/main/kotlin/A.kt", junit, "@Ignore @Disabled", true},
+		{"A.kt", room, "typealias Slow = org.junit.jupiter.api.Disabled", true},
+		{"A.kt", junit, "internal typealias Slow = Ignore", true},
+		{"A.kt", room, "typealias Slow = Ignore", false},
 		{"A.kt", junit, "@DisabledOnOs(OS.LINUX)", false},
 		{"A.kt", junit, "val Disabled = 1", false},
 		{"A.java", junit, "@Disabled", false},
 	}
 	for _, c := range cases {
+		_, scope, err := treesitter.KotlinAnnotations("A.kt", []byte(c.imports))
+		if err != nil {
+			t.Fatal(err)
+		}
 		d := Disqualifications(Change{
 			Added:        []DiffLine{{Path: c.path, Text: c.text}},
-			KotlinScopes: map[string]treesitter.KotlinScope{c.path: treesitter.KotlinScopeOf([]byte(c.imports))},
+			KotlinScopes: map[string]treesitter.KotlinScope{c.path: scope},
 		}, Disqualifiers{})
 		if got := len(d) == 1 && d[0].Kind == "test disabled"; got != c.want || (!c.want && len(d) != 0) {
 			t.Errorf("%s %q: got %+v, want disabled %v", c.path, c.text, d, c.want)
