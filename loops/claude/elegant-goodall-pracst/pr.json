@@ -1956,9 +1956,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "No caller in the tree supplies enough failing report directories to reach the limit; publish calls pass one or two, one per job.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/app/publish.go:38",
@@ -2031,13 +2032,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "039552498da28428e486f0720bece74ad32db7b1",
-    "pass": 4,
-    "review_base": null,
-    "started": "2026-12-31T22:12:17Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "90780d14b36b242e0f4edf13c6dc22c3fd72335f",
   "phase": "pr",
   "questions": [
@@ -2545,6 +2540,19 @@
       "pass": 4,
       "recorded": "2026-12-31T22:12:14Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "8785c35f2ae3"
+      ],
+      "head_after": "039552498da28428e486f0720bece74ad32db7b1",
+      "head_before": "039552498da28428e486f0720bece74ad32db7b1",
+      "pass": 4,
+      "recorded": "2026-12-31T22:13:07Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
