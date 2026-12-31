@@ -6831,10 +6831,56 @@
   "max": 9,
   "open": {
     "head": "77654bd5f916e931babd4c62a8bad204ad469aeb",
+    "locks": {
+      "04cde132ee0a": {
+        "verdict": "agree"
+      },
+      "1fcf05480537": {
+        "verdict": "agree"
+      },
+      "34670cdb0735": {
+        "verdict": "overturn"
+      },
+      "37a3e9b22c27": {
+        "verdict": "overturn"
+      },
+      "6a0117dfd1a9": {
+        "verdict": "overturn"
+      },
+      "72ffe34e263c": {
+        "verdict": "overturn"
+      },
+      "82ea9f791fad": {
+        "verdict": "overturn"
+      },
+      "8b3f6b31f4a5": {
+        "verdict": "agree"
+      },
+      "c95e81e841f7": {
+        "verdict": "agree"
+      },
+      "ed5e2bdb49ad": {
+        "verdict": "overturn"
+      }
+    },
     "pass": 9,
     "review_base": null,
     "started": "2026-12-31T20:17:44Z",
-    "step": "check"
+    "step": "check",
+    "violations": [
+      {
+        "at": "2026-12-31T20:18:54Z",
+        "errors": [
+          "'2ff84541ff3f': a verdict on no dismissal awaiting the check",
+          "'2ff84541ff3f': a fix reported for a dismissal the check did not overturn",
+          "37a3e9b22c27: lands on 0f6e185532c9, in a chain already redesigned: no further fix is tried on it, and it ends asked",
+          "6a0117dfd1a9: lands on 9e68fea18792, in a chain already redesigned: no further fix is tried on it, and it ends asked",
+          "82ea9f791fad: lands on 9e68fea18792, in a chain already redesigned: no further fix is tried on it, and it ends asked",
+          "ed5e2bdb49ad: lands on 0f6e185532c9, in a chain already redesigned: no further fix is tried on it, and it ends asked"
+        ],
+        "head": "77654bd5f916e931babd4c62a8bad204ad469aeb"
+      }
+    ]
   },
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
