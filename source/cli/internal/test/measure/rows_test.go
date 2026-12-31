@@ -300,3 +300,31 @@ func TestEachKindOfGapTakesItsOwnUnmeasuredRow(t *testing.T) {
 		t.Errorf("detail = %q", d)
 	}
 }
+
+func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
+	m := measured("app", runner.Kotlin, 1, 1)
+	m.Hits = coverage.LineHits{"app/src/main/Seen.kt": {1: 1}}
+	m.Gaps = coverage.Gaps{
+		Unreadable:   []string{"app/src/main/Broken.kt"},
+		Unattributed: []string{"p/Twin.kt: 2 files have that name and package: a, b"},
+		Modules:      []string{"app/lib"},
+	}
+	changed := map[string][]int{}
+	for _, file := range []string{"app/src/main/Seen.kt", "app/src/main/Broken.kt", "app/src/main/Twin.kt",
+		"app/lib/src/main/Silent.kt", "app/lib/src/test/SilentTest.kt", "app/src/main/Interface.kt"} {
+		changed[file] = []int{1}
+	}
+	skipped := GapChanges(m, changed)
+	if got, want := strings.Join(skipped, " "), "app/lib/src/main/Silent.kt app/src/main/Broken.kt app/src/main/Twin.kt"; got != want {
+		t.Fatalf("GapChanges = %s, want %s", got, want)
+	}
+	for _, row := range []ui.Row{{}, PatchRow("patch(app)", 1, 1, lines(1, 1), 0)} {
+		if got := PatchGapRow("patch(app)", row, skipped); got.Status != contract.StatusUnmeasured || got.Label != "patch(app)" {
+			t.Errorf("row = %+v, want unmeasured", got)
+		}
+	}
+	failed := PatchGapRow("patch(app)", PatchRow("patch(app)", 0, 1, lines(1, 1), 0), skipped)
+	if failed.Status != contract.StatusFail || len(failed.Detail) != len(skipped)+1 {
+		t.Errorf("row = %+v, want the failure to stand and name what it left out", failed)
+	}
+}

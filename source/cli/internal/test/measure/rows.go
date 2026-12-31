@@ -15,6 +15,7 @@ import (
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/treesitter"
 	"lydite/lydite/internal/ui"
 )
 
@@ -862,15 +863,67 @@ func GapRows(m Measurement) []ui.Row {
 			continue
 		}
 		row := UnmeasuredRow("coverage-"+gap.label+"("+m.Name+")", fmt.Sprintf(gap.why, len(gap.sites)))
-		for _, site := range gap.sites[:min(len(gap.sites), gapNames)] {
-			row.Detail = append(row.Detail, gitdiff.Reportable(site))
-		}
-		if rest := len(gap.sites) - gapNames; rest > 0 {
-			row.Detail = append(row.Detail, fmt.Sprintf("and %d more", rest))
-		}
+		row.Detail = gapDetail(gap.sites)
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// gapDetail names up to gapNames of a gap's sites, and counts the rest.
+func gapDetail(sites []string) []string {
+	var detail []string
+	for _, site := range sites[:min(len(sites), gapNames)] {
+		detail = append(detail, gitdiff.Reportable(site))
+	}
+	if rest := len(sites) - gapNames; rest > 0 {
+		detail = append(detail, fmt.Sprintf("and %d more", rest))
+	}
+	return detail
+}
+
+// GapChanges is the changed files whose lines a gap keeps out of the
+// component's per-line data, sorted. coverage.PatchPercent passes over them, so
+// a patch figure says nothing about them.
+//
+// An unattributed source is known by its file name alone, so every changed file
+// of that name the data lacks counts as in the gap.
+func GapChanges(m Measurement, scoped map[string][]int) []string {
+	unattributed := map[string]bool{}
+	for _, entry := range m.Gaps.Unattributed {
+		source, _, _ := strings.Cut(entry, ": ")
+		unattributed[path.Base(source)] = true
+	}
+	var out []string
+	for file := range scoped {
+		if _, ok := m.Hits[file]; ok || !strings.HasSuffix(file, ".kt") || treesitter.Kotlin.TestFile(file) {
+			continue
+		}
+		silent := slices.ContainsFunc(m.Gaps.Modules, func(module string) bool {
+			return module == "." || strings.HasPrefix(file, module+"/")
+		})
+		if silent || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file) {
+			out = append(out, file)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// PatchGapRow is a component's patch row when GapChanges names a file. A pass,
+// or the zero row of a change with no other coverable line, becomes unmeasured;
+// any other verdict stands and names what it leaves out.
+func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
+	why := fmt.Sprintf("%d changed Kotlin file(s) are in a coverage gap", len(skipped))
+	switch row.Status {
+	case "":
+		row = UnmeasuredRow(label, why)
+	case contract.StatusPass:
+		row = UnmeasuredRow(label, why+"; the other changed lines read "+row.Value)
+	default:
+		row.Detail = append(row.Detail, why+", so their lines are not in this figure")
+	}
+	row.Detail = append(row.Detail, gapDetail(skipped)...)
+	return row
 }
 
 // UnmeasuredRow is the shape every "this did not run" row takes: amber, never

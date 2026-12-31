@@ -384,6 +384,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 		runner.Go:         cfg.Coverage.Patch.Go.Enabled,
 		runner.Rust:       cfg.Coverage.Patch.Rust.Enabled,
 		runner.TypeScript: cfg.Coverage.Patch.TypeScript.Enabled,
+		runner.Kotlin:     cfg.Coverage.Patch.Kotlin.Enabled,
 	}
 	var exts []string
 	for _, m := range ms {
@@ -426,10 +427,18 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and its patch coverage could not be measured — %s\n", m.Name, m.Why)
 			continue
 		}
+		skipped := testmeasure.GapChanges(m, scoped)
+		if len(skipped) > 0 {
+			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and %d of its changed file(s) are in a coverage gap, so their patch coverage could not be measured\n", m.Name, len(skipped))
+		}
 		hit, total := coverage.PatchPercent(scoped, m.Hits)
 		if total == 0 {
 			// Every changed line is a comment, a blank, or something the
-			// report has no entry for. There is no coverable line to gate.
+			// report has no entry for. There is no coverable line to gate,
+			// unless a gap is why the report has no entry.
+			if len(skipped) > 0 {
+				byComponent[m.Name] = testmeasure.PatchGapRow(label, ui.Row{}, skipped)
+			}
 			continue
 		}
 		// The same comparability rule the aggregate applies. Patch gates
@@ -438,6 +447,9 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 		// is there, and an unmeasured base already renders as new.
 		base, _ := testmeasure.ComparableBase(m, baseline)
 		row := testmeasure.PatchRow(label, hit, total, base.LineCount, cfg.Coverage.Patch.Tolerance)
+		if len(skipped) > 0 {
+			row = testmeasure.PatchGapRow(label, row, skipped)
+		}
 		byComponent[m.Name] = row
 		findings = append(findings, testmeasure.PatchFindings(row, dir, m, scoped)...)
 		parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Hit: hit, Total: total, Base: base.LineCount})

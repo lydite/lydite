@@ -2,6 +2,7 @@ package teststages
 
 import (
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
@@ -237,5 +239,23 @@ func TestCoverageMeasuresAnUncachedBaseTreeInAWorktree(t *testing.T) {
 	}
 	if c := out.Candidate; c == nil || c.Reason != "no component produced a measurement" || c.Tree == "" || !strings.HasPrefix(c.Value, "nothing to record — ") {
 		t.Errorf("candidate = %+v, want one that establishes nothing and names its tree", c)
+	}
+}
+
+func TestAKotlinPatchRowNamesAChangeInAGapAsUnmeasured(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"app/A.kt": "class A\n", "app/B.kt": "class B\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	commit(t, root, "app/B.kt", "class B2\n")
+	m := testmeasure.Measurement{Name: "app", Dir: "app", Lang: runner.Kotlin,
+		Lines: contract.LineCount{Covered: 1, Total: 1}, Hits: coverage.LineHits{"app/A.kt": {1: 1}},
+		Gaps: coverage.Gaps{Unreadable: []string{"app/B.kt"}}}
+
+	rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+		[]testmeasure.Measurement{m}, gitstate.Baseline{}, config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["app"].Status != contract.StatusUnmeasured || len(parts) != 0 {
+		t.Fatalf("rows = %+v parts = %+v, want one unmeasured row and no part", rows, parts)
 	}
 }

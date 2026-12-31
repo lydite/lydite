@@ -124,6 +124,7 @@ type PatchCoverage struct {
 	Rust       PatchLanguage `yaml:"rust"`
 	TypeScript PatchLanguage `yaml:"typescript"`
 	Go         PatchLanguage `yaml:"go"`
+	Kotlin     PatchLanguage `yaml:"kotlin"`
 	// Tolerance is the patch gate's own dip allowance in percentage points,
 	// deliberately independent of Coverage.Tolerance: patch% is an exact
 	// hit/total ratio with no measurement noise, but the baseline it gates
@@ -260,6 +261,7 @@ func Default() Config {
 				Rust:       PatchLanguage{Enabled: true},
 				TypeScript: PatchLanguage{Enabled: true},
 				Go:         PatchLanguage{Enabled: true},
+				Kotlin:     PatchLanguage{Enabled: true},
 				Tolerance:  0.1,
 			},
 		},
