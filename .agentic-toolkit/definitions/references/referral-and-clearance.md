@@ -119,11 +119,11 @@ These properties are load-bearing and easy to weaken by accident:
   A test path is a [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path
   `IsTestPath` counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
-  `@[...]`. An added or removed name is also read through the file's imports and aliases at HEAD, so
-  removing one of several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
+  `@[...]`, with names in backticks, in letters of any script and with spaces around the dots. An added
+  or removed name is also read through the file's imports and aliases at HEAD, so removing one of
+  several `@Case` tests refers when `Case` is an alias of `Test`. The syntax
   trees at the merge-base and at HEAD are then compared, across a rename, by which annotations each
-  declaration carries. The trees also catch a name or group split over lines, a backticked name and
-  spaces around the dots, and they only ever add a
+  declaration carries. The trees also catch a name or group split over lines, and they only ever add a
   referral. The evidence keeps only the leading words that name the declaration, up to the
   first character that is not a letter, digit, underscore, space, dot or backtick, because a comment,
   an argument, an initialiser or a string can hold a credential. A declaration is compared as its verbatim text between its modifiers and
@@ -142,7 +142,7 @@ These properties are load-bearing and easy to weaken by accident:
   `typealias Slow = Disabled` was
   already in another, an annotation nested in a supertype declared in another file that hides an
   imported one, and, in a file the grammar cannot read, a name or group split over lines or by a
-  comment, a backticked, spaced or non-ASCII annotation name, and an `enabled` argument.
+  comment, and an `enabled` argument.
 
   The veto reads annotations, declaration tokens and paths, not whether a runner still collects a
   test. These do not refer: a block comment around a test, in an unreadable Kotlin file and in every

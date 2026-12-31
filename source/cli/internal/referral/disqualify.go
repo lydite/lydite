@@ -158,15 +158,26 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
+// The spellings of a Kotlin name on one line. A segment is a run in backticks, or
+// letters and digits of any script, and a dot can have spaces around it. The
+// bound on the segments keeps reading a line linear in its length.
+const (
+	kotlinWord    = `[\p{L}\p{N}_]+`
+	kotlinQuoted  = "`[^`]+`"
+	kotlinSegment = `(?:` + kotlinQuoted + `|` + kotlinWord + `)`
+	kotlinName    = kotlinSegment + `(?:\s*\.\s*` + kotlinSegment + `){0,30}`
+)
+
 var (
-	// kotlinAnnotation matches the start of an annotation, plain or fully
-	// qualified, behind a use-site target or not. It captures the name with its
-	// qualifier, or nothing for the `[` of a group.
-	kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[|((?:\w+\.)*\w+))`)
+	// kotlinAnnotation matches the start of an annotation, behind a use-site target
+	// or not. It captures the name as written, or nothing for the `[` of a group.
+	kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[|(` + kotlinName + `))`)
 	// kotlinGrouped captures a name written anywhere.
-	kotlinGrouped = regexp.MustCompile(`((?:\w+\.)*\w+)`)
+	kotlinGrouped = regexp.MustCompile(`(` + kotlinName + `)`)
 	// kotlinAlias matches a `typealias` on one line, and captures what it names.
-	kotlinAlias = regexp.MustCompile(`\btypealias\s[^=]*=\s*((?:\w+\.)*\w+)`)
+	kotlinAlias = regexp.MustCompile(`\btypealias(?:\s+` + kotlinWord + `|\s*` + kotlinQuoted + `)[^=]*=\s*(` + kotlinName + `)`)
+
+	kotlinSegments = regexp.MustCompile(kotlinSegment)
 )
 
 // workflowDir is the tree whose contents decide what CI runs at all. A change
@@ -312,7 +323,7 @@ func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
 func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
 	names := kotlinNamesIn(line.Text)
 	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
-		names = append(names, m[1])
+		names = append(names, kotlinPlain(m[1]))
 	}
 	for _, name := range names {
 		if scope.Standing(name).Disables {
@@ -449,11 +460,13 @@ func standsFor(changed []AnnotationDelta, lost AnnotationDelta) (now treesitter.
 }
 
 // kotlinNamesIn returns the name of every annotation in a line of Kotlin, as the
-// line qualifies it. It says nothing of what a name stands for, which is the
-// file's scope's to answer.
+// line qualifies it, without backticks or spaces around its dots. It says nothing
+// of what a name stands for, which is the file's scope's to answer.
 //
 // Every name after a group's `[` is returned, because an argument can hold a `]`.
-// That can return a name that annotates nothing, which costs only a referral.
+// A backtick can be a string's and not a name's, and then the run it opens can
+// hold an annotation, so reading resumes inside a run and not after it. Either
+// one can return a name that annotates nothing, which costs only a referral.
 func kotlinNamesIn(text string) []string {
 	var names []string
 	pattern := kotlinAnnotation
@@ -467,9 +480,24 @@ func kotlinNamesIn(text string) []string {
 			at += m[1]
 			continue
 		}
-		names = append(names, text[at+m[2]:at+m[3]])
-		at += m[3]
+		written := text[at+m[2] : at+m[3]]
+		names = append(names, kotlinPlain(written))
+		if quote := strings.IndexByte(written, '`'); quote >= 0 {
+			at += m[2] + quote + 1
+		} else {
+			at += m[3]
+		}
 	}
+}
+
+// kotlinPlain is a name as the syntax tree spells it: its segments joined by dots,
+// without backticks or spaces between them.
+func kotlinPlain(written string) string {
+	segments := kotlinSegments.FindAllString(written, -1)
+	for i, segment := range segments {
+		segments[i] = strings.Trim(segment, "`")
+	}
+	return strings.Join(segments, ".")
 }
 
 // carrier names the declaration an annotation is on for a report. It keeps only
