@@ -54,11 +54,25 @@ These properties are load-bearing and easy to weaken by accident:
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
   edit to `.gitattributes`. A removed test is one in a test path, which `IsTestPath` answers by
   name, pytest's `test_*.py` and `*_test.py` included. A rename is judged by `leavesSuite`
-  instead, from one table of what each runner collects by default: Go, pytest and vitest by file
-  name, jest by name or `__tests__/`, Cargo by `tests/`, Gradle by source set. Losing any runner
-  that collected the file refers. A test path none of them collects refers when it stops being a
-  test path or stops being source, and a data file named like a test (`pay.test.json`) is not
-  one. gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
+  instead, from one table of what each runner collects by default, and losing any entry that
+  collected the file refers:
+  - Go by file name, outside `testdata` and any `_` or `.` directory, once for each of linux, darwin
+    and windows on amd64 and arm64: `pay_windows_test.go` is a build constraint, so a rename to it
+    refers.
+  - pytest by file name, outside its default `norecursedirs` (`build`, `dist`, `venv`, `.*` and the
+    rest), and once more for such a file under `test/` or `tests/`, which `testpaths` commonly names.
+  - vitest by file name, and jest by name or `__tests__/`, both outside `node_modules`.
+  - Cargo by `tests/*.rs` and `tests/*/main.rs`, and once more for any Rust file under `tests/`,
+    which can be a module of a target.
+  - Gradle by source set.
+
+  A test path none of them collects refers when it stops being a test path, or takes another
+  extension that is no language lydite knows. An extension lydite does not know can be a test's
+  (`pay.spec.rb`). Only `.json`, `.yaml`, `.yml`, `.toml`, `.xml`, `.csv`, `.txt`, `.md` and `.snap`
+  are data: a data file named like a test (`pay.test.json`) is not one, and refers only when it
+  leaves a test directory.
+
+  gitleaks' own `.gitleaks.toml` and `.gitleaksignore` join that list too,
   matched by base name rather than a repository-root path since the scan root referral runs
   over is not always the repository root: neither file is a token any one line can be checked
   against, so the file itself is the veto. A `.gitleaks.toml` that itself extends another file
