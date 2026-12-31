@@ -84,7 +84,9 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 	var missing []string
 	for _, g := range in.Gathered {
 		if len(g.Documents) == 0 {
-			missing = append(missing, fmt.Sprintf("`%s` — %s", g.Dir, g.Missing))
+			// A read error can quote the document it could not decode.
+			item := fmt.Sprintf("`%s` — %s", g.Dir, g.Missing)
+			missing = append(missing, fitCell(item, gitdiff.CommentInline))
 			continue
 		}
 		for _, doc := range g.Documents {
@@ -180,7 +182,7 @@ type section struct {
 // command lydite grows later needs nothing here. It is also why `review` has
 // no comment-rendering code of its own.
 func (s section) render(title string, readLog ReadLog, tailLines int) ui.CommentSection {
-	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
+	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: fitCell(title, gitdiff.CommentText), Summary: counts(s.doc.Rows)}
 	// A document that says it did not finish (a mutation run stopped by its
 	// deadline) is not a pass however many of its rows passed. A failure or a
 	// referral keeps its own status, which outranks incomplete; a section whose

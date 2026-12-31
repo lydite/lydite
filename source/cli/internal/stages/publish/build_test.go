@@ -925,3 +925,21 @@ func TestADocumentsOwnTextIsNeverLiveInTheComment(t *testing.T) {
 		}
 	}
 }
+
+// A document's command is bounded by nothing, and it reaches the section title
+// and the headline both.
+func TestALongCommandFitsTheComment(t *testing.T) {
+	doc := ui.Document{Command: strings.Repeat("$", 6000), Rows: failingRows(1)}
+	body := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}}).Render()
+	if len(body) > commentBytes {
+		t.Errorf("the comment is %d bytes, over %d", len(body), commentBytes)
+	}
+}
+
+// A directory's missing reason can quote the document that would not decode.
+func TestALongMissingReasonFitsTheComment(t *testing.T) {
+	body := buildComment(t, ReportDir{Dir: "reports", Missing: strings.Repeat("$", 20000)}).Render()
+	if len(body) > commentBytes {
+		t.Errorf("the comment is %d bytes, over %d", len(body), commentBytes)
+	}
+}
