@@ -5709,9 +5709,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Closed at HEAD",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:76",
@@ -5765,9 +5766,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Closed at HEAD",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:92"
@@ -5820,9 +5822,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "Closed at HEAD",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:92"
@@ -5875,9 +5878,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Closed at HEAD",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:134",
@@ -5986,9 +5990,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:71"
@@ -6029,7 +6034,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 8,
       "path": "source/cli/internal/referral/collected.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6043,9 +6048,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:466"
@@ -6091,7 +6097,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "preexisting",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 8,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6105,9 +6111,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:713"
@@ -6153,7 +6160,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 8,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6683,9 +6690,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/collected.go:136"
@@ -6726,7 +6734,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 9,
       "path": "source/cli/internal/referral/collected.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6740,9 +6748,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:resource-exhaustion",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:579"
@@ -6777,7 +6786,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 9,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6791,9 +6800,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The gap is real at HEAD, in code the change touches, with no scope reason to defer and no owner_answer recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:725"
@@ -6828,7 +6838,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 9,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -6840,61 +6850,7 @@
     }
   ],
   "max": 9,
-  "open": {
-    "head": "77654bd5f916e931babd4c62a8bad204ad469aeb",
-    "locks": {
-      "04cde132ee0a": {
-        "verdict": "agree"
-      },
-      "1fcf05480537": {
-        "verdict": "agree"
-      },
-      "34670cdb0735": {
-        "verdict": "overturn"
-      },
-      "37a3e9b22c27": {
-        "verdict": "overturn"
-      },
-      "6a0117dfd1a9": {
-        "verdict": "overturn"
-      },
-      "72ffe34e263c": {
-        "verdict": "overturn"
-      },
-      "82ea9f791fad": {
-        "verdict": "overturn"
-      },
-      "8b3f6b31f4a5": {
-        "verdict": "agree"
-      },
-      "c95e81e841f7": {
-        "verdict": "agree"
-      },
-      "ed5e2bdb49ad": {
-        "verdict": "overturn"
-      }
-    },
-    "pass": 9,
-    "review_base": null,
-    "started": "2026-12-31T20:17:44Z",
-    "step": "check",
-    "violations": [
-      {
-        "at": "2026-12-31T20:30:39Z",
-        "errors": [
-          "commit a9d9fcd6a443 is in this step's range and neither a reported fix nor other_commits names it"
-        ],
-        "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
-      },
-      {
-        "at": "2026-12-31T20:30:47Z",
-        "errors": [
-          "other_commits 0 is a str, not an object"
-        ],
-        "head": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
-      }
-    ]
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "questions": [
@@ -7469,6 +7425,39 @@
       "recorded": "2026-12-31T20:17:36Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c"
+      ],
+      "fingerprints": [
+        "04cde132ee0a",
+        "1fcf05480537",
+        "34670cdb0735",
+        "37a3e9b22c27",
+        "6a0117dfd1a9",
+        "72ffe34e263c",
+        "82ea9f791fad",
+        "8b3f6b31f4a5",
+        "c95e81e841f7",
+        "ed5e2bdb49ad"
+      ],
+      "head_after": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+      "head_before": "77654bd5f916e931babd4c62a8bad204ad469aeb",
+      "other_commits": [
+        {
+          "commit": "a9d9fcd6a4433a71a45d2ece8f66ca46e88f5a5c",
+          "reason": "tests that kill two mutants the CI mutation gate reported"
+        }
+      ],
+      "pass": 9,
+      "recorded": "2026-12-31T20:31:01Z",
+      "step": "check",
+      "unfixed": [
+        "34670cdb0735",
+        "72ffe34e263c"
+      ],
       "warnings": []
     }
   ],
