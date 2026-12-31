@@ -532,9 +532,10 @@ to `x { … } fun f() { … }`, and `f` is absent. See
 [ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).
 
 **Test code is the Gradle test source sets**: a file under `src/<set>/` where the set's name, read as
-camel-case words, has the word `test` (`test`, `jvmTest`, `androidTest`, `testDebug`,
-`androidUnitTestRelease`). `testFixtures` and its variants (`testFixturesDebug`) are not. A custom
-set such as `testUtils` is spelled as a variant of `test` is, so it counts as test code. The name
+words split at capitals, `-` and `_`, has the word `test` or `tests` in any case (`test`, `jvmTest`,
+`androidTest`, `testDebug`, `androidUnitTestRelease`, `integrationTests`, `integration-test`).
+`testFixtures` and its variants (`testFixturesDebug`, `test-fixtures`) are not. A custom set such as
+`testUtils` is spelled as a variant of `test` is, so it counts as test code. The name
 decides only that; what an annotation does to a test is read from the file's package, imports and
 type aliases, in [Referral and clearance](referral-and-clearance.md).
 

@@ -999,22 +999,24 @@ func kotlinTestFile(p string) bool {
 	return false
 }
 
-// isKotlinTestSet reads a source set's name as its camel-case words, which is
-// how Gradle's plugins compose one from a target, a kind and a variant. A test
-// set has the word `test`: `test`, `jvmTest`, `testDebug`,
-// `androidUnitTestRelease`. In `testFixtures` and its variants the kind is the
-// two words together, and it is not test code.
+// isKotlinTestSet reads a source set's name as its words, split at capitals,
+// `-` and `_`, which is how Gradle's plugins and a build script compose one from
+// a target, a kind and a variant. A test set has the word `test` or `tests`, in
+// any case: `test`, `jvmTest`, `testDebug`, `integrationTests`,
+// `integration-test`. In `testFixtures` and its variants the kind is the two
+// words together, and it is not test code.
 func isKotlinTestSet(set string) bool {
 	words := kotlinSetWord.FindAllString(set, -1)
 	for i, word := range words {
-		if (word == "Test" || i == 0 && word == "test") && (i+1 == len(words) || words[i+1] != "Fixtures") {
+		if (strings.EqualFold(word, "test") || strings.EqualFold(word, "tests")) &&
+			(i+1 == len(words) || !strings.EqualFold(words[i+1], "fixtures")) {
 			return true
 		}
 	}
 	return false
 }
 
-var kotlinSetWord = regexp.MustCompile(`^[^A-Z]+|[A-Z][^A-Z]*`)
+var kotlinSetWord = regexp.MustCompile(`[^A-Z_-]+|[A-Z][^A-Z_-]*`)
 
 // compact removes every space from an attribute, so one form is recognised
 // however it is spaced.
