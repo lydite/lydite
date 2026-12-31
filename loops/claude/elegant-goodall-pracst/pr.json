@@ -4132,6 +4132,118 @@
   "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "335560076400",
+      "id": "vy3yuidttbkv",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 2
+    },
+    {
+      "closed": false,
+      "finding": "176d97438021",
+      "id": "3gkzybh5ytbg",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 2
+    },
+    {
+      "closed": false,
+      "finding": "0177ab1ffcb0",
+      "id": "ilyi7uk5z26x",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 3
+    },
+    {
+      "closed": false,
+      "finding": "86eac9b5a8d8",
+      "id": "gbwzposxs36z",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 3
+    },
+    {
+      "closed": false,
+      "finding": "a65254fa2d42",
+      "id": "oh7w5vnwmrra",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 3
+    },
+    {
+      "closed": false,
+      "finding": "b3967b1d04e3",
+      "id": "mntmnu2rx4yy",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "b2f9b7df2392",
+      "id": "62o6wwzlgjk3",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "6dbab0545c4c",
+      "id": "2j3pebp7zqmz",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "209e538e6d78",
+      "id": "tslvqgo3a4jr",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    },
+    {
+      "closed": false,
+      "finding": "4311c9a68e91",
+      "id": "62t3os63wvay",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    }
+  ],
   "steps": [
     {
       "commits": [
