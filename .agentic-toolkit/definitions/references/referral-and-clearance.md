@@ -130,10 +130,16 @@ These properties are load-bearing and easy to weaken by accident:
   diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
   the grammar cannot read at one of the revisions is matched by line, and by what
   each annotation name written on a line stands for at the two revisions, so an import swap refers
-  there too. Five cases are not followed: `@Slow` in one file when `typealias Slow = Disabled` was
+  there too. Among the cases that are not followed: `@Slow` in one file when
+  `typealias Slow = Disabled` was
   already in another, an annotation nested in a supertype declared in another file that hides an
   imported one, and, in a file the grammar cannot read, a name or group split over lines or by a
   comment, a backticked, spaced or non-ASCII annotation name, and an `enabled` argument.
+
+  The veto reads annotations, declaration tokens and paths, not whether a runner still collects a
+  test. These do not refer: a block comment around a test, in an unreadable Kotlin file and in every
+  line-matched language; a test moved where the build does not compile it, such as
+  `src/test/resources`; and a class made abstract or a function made private.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
