@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/treesitter"
 )
 
 // The mutation-equivalence marker is a suppression token whatever language it
@@ -51,28 +52,40 @@ func TestTextWithNoCommentDirectiveNamesNone(t *testing.T) {
 }
 
 // Every single-line spelling of a disabling annotation refers a Kotlin file,
-// and no other language's file or look-alike name. `@Ignore` refers only on a
-// test path, since Room spells a production annotation the same way.
+// and no other language's file or look-alike name. The imports decide it and the
+// path does not, since Room spells a production annotation the same way.
 func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
+	const (
+		junit = "import org.junit.*\nimport org.junit.jupiter.api.*\n"
+		room  = "import androidx.room.*\n"
+	)
 	cases := []struct {
-		path, text string
-		want       bool
+		path, imports, text string
+		want                bool
 	}{
-		{"A.kt", "@Disabled", true},
-		{"src/test/kotlin/A.kt", `    @Ignore("flaky")`, true},
-		{"A.kt", `@org.junit.jupiter.api.Disabled("x") class ShipsTest {`, true},
-		{"src/test/kotlin/A.kt", "@org.junit.Ignore", true},
-		{"src/test/kotlin/A.kt", "@file:Ignore", true},
-		{"src/test/kotlin/A.kt", "@[Ignore Test]", true},
-		{"src/test/kotlin/A.kt", `@[Tags(["a"]) org.junit.Ignore]`, true},
-		{"src/main/kotlin/User.kt", "@Ignore val avatar: Bitmap? = null", false},
-		{"src/main/kotlin/A.kt", "@Ignore @Disabled", true},
-		{"A.kt", "@DisabledOnOs(OS.LINUX)", false},
-		{"A.kt", "val Disabled = 1", false},
-		{"A.java", "@Disabled", false},
+		{"A.kt", junit, "@Disabled", true},
+		{"src/test/kotlin/A.kt", junit, `    @Ignore("flaky")`, true},
+		{"A.kt", junit, `@org.junit.jupiter.api.Disabled("x") class ShipsTest {`, true},
+		{"src/test/kotlin/A.kt", junit, "@org.junit.Ignore", true},
+		{"src/test/kotlin/A.kt", junit, "@file:Ignore", true},
+		{"src/test/kotlin/A.kt", junit, "@[Ignore Test]", true},
+		{"src/test/kotlin/A.kt", junit, `@[Tags(["a"]) org.junit.Ignore]`, true},
+		{"src/main/kotlin/User.kt", room, "@Ignore val avatar: Bitmap? = null", false},
+		{"src/test/kotlin/User.kt", room, "@Ignore val avatar: Bitmap? = null", false},
+		{"src/test/kotlin/User.kt", junit, "@androidx.room.Ignore val avatar: Bitmap? = null", false},
+		{"src/smoke/kotlin/A.kt", junit, "@Ignore", true},
+		{"A.kt", junit, "@androidx.room.Ignore @Ignore", true},
+		{"A.kt", junit, "@[androidx.room.Ignore Ignore]", true},
+		{"src/main/kotlin/A.kt", junit, "@Ignore @Disabled", true},
+		{"A.kt", junit, "@DisabledOnOs(OS.LINUX)", false},
+		{"A.kt", junit, "val Disabled = 1", false},
+		{"A.java", junit, "@Disabled", false},
 	}
 	for _, c := range cases {
-		d := Disqualifications(Change{Added: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
+		d := Disqualifications(Change{
+			Added:        []DiffLine{{Path: c.path, Text: c.text}},
+			KotlinScopes: map[string]treesitter.KotlinScope{c.path: treesitter.KotlinScopeOf([]byte(c.imports))},
+		}, Disqualifiers{})
 		if got := len(d) == 1 && d[0].Kind == "test disabled"; got != c.want || (!c.want && len(d) != 0) {
 			t.Errorf("%s %q: got %+v, want disabled %v", c.path, c.text, d, c.want)
 		}
@@ -124,7 +137,7 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 // A Kotlin file whose name git quotes is still Kotlin to every content veto,
 // whether it is edited or renamed to that name.
 func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
-	const body = "package a\n\nclass T {\n    @Test\n    fun a() {\n        g()\n    }\n\n    fun b() {\n        g()\n    }\n}\n"
+	const body = "package a\n\nimport org.junit.jupiter.api.Disabled\n\nclass T {\n    @Test\n    fun a() {\n        g()\n    }\n\n    fun b() {\n        g()\n    }\n}\n"
 	dir := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()

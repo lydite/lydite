@@ -1,6 +1,7 @@
 package referral
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -213,7 +214,7 @@ func TestReadingKotlinBlobs(t *testing.T) {
 func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	const (
 		tests   = "src/test/kotlin/"
-		imports = "import org.junit.Ignore as Skip\nimport org.junit.jupiter.api.Disabled as Slow\nimport org.junit.jupiter.api.Test as Case\n\n"
+		imports = "import org.junit.*\nimport org.junit.Ignore as Skip\nimport org.junit.jupiter.api.Disabled as Slow\nimport org.junit.jupiter.api.Test as Case\n\n"
 	)
 	// file is a class whose one function carries annotations.
 	file := func(annotations string) string {
@@ -236,6 +237,12 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 	nested := func(outer, inner string) string {
 		return pair(outer+"    fun f() {}\n", "    companion object {\n"+inner+"    fun f() {}\n    }\n")
 	}
+	// entity is a Room entity whose one property carries annotations, in a file
+	// that imports a test framework too.
+	entity := func(annotations string) string {
+		return "import androidx.room.Ignore\nimport org.junit.*\n\nclass User {\n    " + annotations + "val isSelected: Boolean = false\n}\n"
+	}
+	const broken = "class B { val x = 1 }\n"
 	const oneLine = "    @Case\n    fun f() = g()\n"
 	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
 	disabled, removed := "test disabled", "tests removed"
@@ -255,9 +262,21 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		{"renamed file", tests + "old/", tests, group("Test"), bare, []string{removed}},
 		{"renamed file unchanged", tests + "old/", tests, group("Test"), group("Test"), nil},
 		{"new file", "", tests, "", file("    @Slow\n"), []string{disabled}},
+		{"ignore in an instrumented variant test set", "src/androidTestDebug/kotlin/", "src/androidTestDebug/kotlin/", bare, file("    @Ignore\n"), []string{disabled}},
 		{"ignore in a variant test set", "src/testDebug/kotlin/", "src/testDebug/kotlin/", bare, file("    @Ignore\n"), []string{disabled}},
 		{"disabled off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Slow\n"), []string{disabled}},
-		{"ignore off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Skip\n"), nil},
+		{"ignore off a test path", "src/smoke/kotlin/", "src/smoke/kotlin/", bare, file("    @Skip\n"), []string{disabled}},
+		{"room ignore in a production set", "app/src/main/java/", "app/src/main/java/", entity(""), entity("@Ignore "), nil},
+		{"room ignore in a fixture variant", "src/testFixturesDebug/kotlin/", "src/testFixturesDebug/kotlin/", entity(""), entity("@Ignore "), nil},
+		{"room ignore in a test set", tests, tests, entity(""), entity("@Ignore "), nil},
+		{"room ignore in an unreadable file", tests, tests, entity("") + broken, entity("@Ignore ") + broken, nil},
+		{"ignore in an unreadable file", tests, tests, bare + broken, file("    @Ignore\n") + broken, []string{disabled}},
+		{"import moved from room to junit", tests, tests, entity("@Ignore "),
+			strings.Replace(entity("@Ignore "), "androidx.room.Ignore", "org.junit.Ignore", 1), []string{disabled}},
+		{"import moved from junit to room", tests, tests,
+			strings.Replace(entity("@Ignore "), "androidx.room.Ignore", "org.junit.Ignore", 1), entity("@Ignore "), nil},
+		{"fixture variant deleted", "src/testFixturesDebug/kotlin/", "", entity(""), "", nil},
+		{"variant test deleted", "src/testDebug/kotlin/", "", bare, "", []string{removed}},
 		{"test off a test path", "src/main/kotlin/", "src/main/kotlin/", group("Test"), bare, nil},
 		{"alias moved between overloads", tests, tests,
 			overloads("    @Slow\n", ""), overloads("", "    @Slow\n"), []string{disabled}},
@@ -326,7 +345,9 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		if c.from != "" && c.from != c.to {
 			git("rm", "-q", at(i, c.from))
 		}
-		write(i, c.to, c.name, c.after)
+		if c.to != "" {
+			write(i, c.to, c.name, c.after)
+		}
 	}
 	git("add", "-A")
 	git("commit", "-qm", "c")
@@ -340,7 +361,7 @@ func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
 		got[dq.Path] = append(got[dq.Path], dq.Kind)
 	}
 	for i, c := range cases {
-		kinds := got[at(i, c.to)]
+		kinds := got[at(i, cmp.Or(c.to, c.from))]
 		slices.Sort(kinds)
 		if !slices.Equal(kinds, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, kinds, c.want)

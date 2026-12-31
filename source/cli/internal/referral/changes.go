@@ -70,6 +70,9 @@ type Change struct {
 	// Annotations is every annotation whose count changed on a declaration of a
 	// Kotlin file the grammar can read at both revisions.
 	Annotations []AnnotationDelta
+	// KotlinScopes is the scope at HEAD of every touched Kotlin file that holds a
+	// kotlinSkips candidate, by path, whether or not the grammar can read it.
+	KotlinScopes map[string]treesitter.KotlinScope
 }
 
 // Changes reads the diff between base and HEAD.
@@ -108,26 +111,36 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	unreadable, annotations, err := compareKotlin(ctx, dir, base, touched)
+	kotlin, err := compareKotlin(ctx, dir, base, touched)
 	if err != nil {
 		return Change{}, err
 	}
 	return Change{
 		Paths: touched.All, Deleted: touched.Deleted, TypeChanged: touched.TypeChanged, Renamed: touched.Renamed,
-		Added: added, Removed: removed, Unreadable: unreadable, Annotations: annotations,
+		Added: added, Removed: removed,
+		Unreadable: kotlin.unreadable, Annotations: kotlin.annotations, KotlinScopes: kotlin.scopes,
 	}, nil
+}
+
+// kotlinComparison is what compareKotlin answers, each field as Change holds it.
+type kotlinComparison struct {
+	unreadable  []string
+	annotations []AnnotationDelta
+	scopes      map[string]treesitter.KotlinScope
 }
 
 // compareKotlin reads every touched Kotlin file at base and at HEAD, a renamed
 // one at the path it was renamed from, and answers with the paths that parse at
-// base and not at HEAD, and with what changed in the annotations of the rest.
+// base and not at HEAD, with what changed in the annotations of the rest, and
+// with the scopes the added lines are read in.
 //
 // A file unreadable at both, or new and unreadable, is not in the first: the
 // change took nothing out of the gates that was in them. A submodule or a
 // symlink is not a Kotlin file, whatever it is named, so one at HEAD is
 // unreadable there and one at the base is no file at all. A file unreadable at
 // either is not in the second, and a new one is compared with an empty file.
-func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (unreadable []string, deltas []AnnotationDelta, err error) {
+func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (kotlinComparison, error) {
+	out := kotlinComparison{scopes: map[string]treesitter.KotlinScope{}}
 	gone := map[string]bool{}
 	for _, p := range touched.Deleted {
 		gone[p] = true
@@ -155,31 +168,34 @@ func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths)
 	}
 	head, err := readFiles(ctx, dir, "HEAD", kotlin)
 	if err != nil {
-		return nil, nil, err
+		return kotlinComparison{}, err
 	}
 	atBase, err := readFiles(ctx, dir, base, before)
 	if err != nil {
-		return nil, nil, err
+		return kotlinComparison{}, err
 	}
 	for _, p := range kotlin {
 		// A parse takes no context, so it is asked between files.
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return kotlinComparison{}, err
 		}
 		now := head[p]
+		if kotlinSkips.Match(now.content) {
+			out.scopes[p] = treesitter.KotlinScopeOf(now.content)
+		}
 		old := atBase[was[p]]
 		annotated, unread := treesitter.KotlinAnnotations(p, now.content)
 		annotatedBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
 		switch {
 		case !now.file || unread != nil:
 			if old.file && unreadBefore == nil {
-				unreadable = append(unreadable, p)
+				out.unreadable = append(out.unreadable, p)
 			}
 		case unreadBefore == nil:
-			deltas = append(deltas, annotationDeltas(p, annotatedBefore, annotated)...)
+			out.annotations = append(out.annotations, annotationDeltas(p, annotatedBefore, annotated)...)
 		}
 	}
-	return unreadable, deltas, nil
+	return out, nil
 }
 
 // annotationDeltas is every annotation the counts of p differ over, in a fixed
@@ -199,7 +215,7 @@ func annotationDeltas(p string, before, after map[treesitter.KotlinAnnotation]in
 		}
 	}
 	slices.SortFunc(out, func(a, b AnnotationDelta) int {
-		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Delta, b.Delta))
 	})
 	return out
 }

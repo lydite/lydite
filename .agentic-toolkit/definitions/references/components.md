@@ -531,9 +531,12 @@ refused at any depth: `class C : I by x { … }` followed by `fun f() { … }` i
 to `x { … } fun f() { … }`, and `f` is absent. See
 [ADR 0093](../../docs/adr/0093-an-unreadable-kotlin-file-is-named-per-file-and-fails-no-gate.md).
 
-**Test code is the Gradle test source sets**: a file under `src/test/`, `src/<name>Test/`
-(`jvmTest`, `commonTest`, `androidTest`) or a variant of `test` or `androidTest` (`testDebug`,
-`androidTestRelease`). `testFixtures` is not one.
+**Test code is the Gradle test source sets**: a file under `src/<set>/` where the set's name, read as
+camel-case words, has the word `test` (`test`, `jvmTest`, `androidTest`, `testDebug`,
+`androidUnitTestRelease`). `testFixtures` and its variants (`testFixturesDebug`) are not. A custom
+set such as `testUtils` is spelled as a variant of `test` is, so it counts as test code. The name
+decides only that; whether an annotation disables a test is read from the file's imports, in
+[Referral and clearance](referral-and-clearance.md).
 
 **The one Kotlin unit in the function tables is a `function_declaration` with a body.** Getters,
 setters, `init` blocks, secondary constructors, lambda literals and anonymous `fun`s are not units,

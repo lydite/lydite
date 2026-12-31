@@ -79,13 +79,18 @@ These properties are load-bearing and easy to weaken by accident:
   replaces a hunk body with `Binary files ... differ`, and git reads that attribute from the
   branch — the diff is passed `--text` so the trick does not work, and the edit is referred
   anyway.
-- **Kotlin is read by its own rules.** In a `.kt` file, an added `@Disabled` refers as a disabled
-  test, and so does an added `@Ignore` when the file is on a test path. Off a test path `@Ignore` is
-  left alone, because Room uses that name on production entities. A removed `@Test`,
+- **Kotlin is read by its own rules.** In a `.kt` file, an added annotation refers as a disabled test
+  when the file's package and imports can make its name `org.junit.Ignore`, `kotlin.test.Ignore`,
+  `org.testng.annotations.Ignore` or `org.junit.jupiter.api.Disabled`. The path plays no part: Room
+  and Realm give a production annotation the name `Ignore`, and a source set can have any name, so
+  neither the bare name nor the directory says which annotation a line carries. An explicit import
+  hides a `*` import's name, as it does for the compiler, so an entity in a test file that imports
+  `androidx.room.Ignore` beside `org.junit.*` is left alone. The imports are read even in a file the
+  grammar refuses, because they come before the declaration that breaks it. A removed `@Test`,
   `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or `@TestTemplate` refers as a removed test
-  when the file is on a test path. A test path is the source sets `src/test/`, `src/<name>Test/` and the
-  variants of `test` or `androidTest`, such as `src/testDebug/` (`src/testFixtures/` is not one),
-  or any path `IsTestPath` counts in every language. An annotation is matched twice. The diff's
+  when the file is on a test path, which is a
+  [Gradle test source set](components.md#what-a-kotlin-component-gets) or any path `IsTestPath`
+  counts in every language. An annotation is matched twice. The diff's
   lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
   `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
   which annotations each declaration carries. The trees also catch an `import ... as`

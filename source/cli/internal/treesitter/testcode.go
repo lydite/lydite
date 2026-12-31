@@ -2,6 +2,8 @@ package treesitter
 
 import (
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
@@ -209,8 +211,8 @@ type testWalk struct {
 	language *gotreesitter.Language
 	src      []byte
 	out      []DeclaredTest
-	// aliases is what each `import ... as` name of a Kotlin file stands for.
-	aliases map[string]string
+	// scope is what a Kotlin file's package and imports bring into it.
+	scope KotlinScope
 }
 
 // rust enumerates the tests under n, qualified by mods — every enclosing
@@ -341,27 +343,37 @@ func (w *testWalk) kotlinFunction(n *gotreesitter.Node, scopes []string, name st
 
 // kotlinAnnotationName is the last segment of the type n names, n being a
 // `user_type` or the `constructor_invocation` of an annotation with arguments,
-// and empty for any other node. Backticks are not part of a name, and one
-// w.aliases holds is answered as what it stands for.
+// and empty for any other node. One an import renames is answered as what it
+// stands for.
 func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
+	name := w.kotlinWrittenName(n)
+	if imported := w.scope.imported[name]; len(imported) > 0 {
+		name = imported[0]
+	}
+	return name[strings.LastIndexByte(name, '.')+1:]
+}
+
+// kotlinWrittenName is the whole name kotlinAnnotationName reads n's last
+// segment of, as the source qualifies it, without backticks or spaces.
+func (w *testWalk) kotlinWrittenName(n *gotreesitter.Node) string {
 	if n.Type(w.language) == "constructor_invocation" {
 		n = childOfType(n, "user_type", w.language)
 	}
 	if n == nil || n.Type(w.language) != "user_type" {
 		return ""
 	}
-	name, segments := "", 0
+	return w.kotlinDotted(n, "type_identifier")
+}
+
+// kotlinDotted joins the children of n that are of the given kind with dots.
+func (w *testWalk) kotlinDotted(n *gotreesitter.Node, kind string) string {
+	var segments []string
 	for i := range n.ChildCount() {
-		if c := n.Child(i); c.Type(w.language) == "type_identifier" {
-			name = strings.Trim(c.Text(w.src), "`")
-			segments++
+		if c := n.Child(i); c.Type(w.language) == kind {
+			segments = append(segments, strings.Trim(c.Text(w.src), "`"))
 		}
 	}
-	// An alias is a whole name, so the last segment of a qualified one is not.
-	if imported, ok := w.aliases[name]; ok && segments == 1 {
-		return imported
-	}
-	return name
+	return strings.Join(segments, ".")
 }
 
 // KotlinAnnotation is an annotation, and the declaration that carries it as the
@@ -377,6 +389,9 @@ type KotlinAnnotation struct {
 	// Name is the last segment of the annotation's name, which for a name an
 	// `import ... as` binds is the last segment of what it imports.
 	Name string
+	// Disables says the annotation is a test framework's that stops a test from
+	// running, by KotlinScope.Disables.
+	Disables bool
 }
 
 // KotlinAnnotations counts every annotation in a Kotlin file. A file the
@@ -389,34 +404,85 @@ func KotlinAnnotations(p string, src []byte) (map[KotlinAnnotation]int, error) {
 		return nil, err
 	}
 	w := &testWalk{g: Kotlin, language: language, src: src}
-	w.aliases = w.kotlinImportAliases(root)
+	w.scope = w.kotlinScope(root)
 	found := map[KotlinAnnotation]int{}
 	w.kotlinAnnotations(root, nil, found)
 	return found, nil
 }
 
-// kotlinImportAliases maps each name an `import ... as` binds to the last
-// segment of what it imports.
-func (w *testWalk) kotlinImportAliases(root *gotreesitter.Node) map[string]string {
-	aliases := map[string]string{}
-	for i := range root.ChildCount() {
-		list := root.Child(i)
-		if list.Type(w.language) != "import_list" {
-			continue
-		}
-		for j := range list.ChildCount() {
-			header := list.Child(j)
-			alias := childOfType(header, "import_alias", w.language)
-			imported := childOfType(header, "identifier", w.language)
-			if alias == nil || imported == nil {
-				continue
-			}
-			last := imported.Child(imported.ChildCount() - 1)
-			name := w.text(childOfType(alias, "type_identifier", w.language))
-			aliases[strings.Trim(name, "`")] = strings.Trim(w.text(last), "`")
-		}
+// kotlinDisablingAnnotations are the annotations that stop a test from running,
+// by their qualified names. Room, Realm and others give production annotations
+// the same last segment, so that segment alone says nothing.
+var kotlinDisablingAnnotations = map[string]bool{
+	"kotlin.test.Ignore":             true,
+	"org.junit.Ignore":               true,
+	"org.junit.jupiter.api.Disabled": true,
+	"org.testng.annotations.Ignore":  true,
+}
+
+// KotlinScope is what a Kotlin file's package and imports make of the names
+// written in it. The zero value resolves only a qualified name.
+type KotlinScope struct {
+	// imported is the qualified names each explicitly imported name stands for.
+	// It holds several because a function and a class can share a name.
+	imported map[string][]string
+	// packages are the packages every name is visible from: the file's own and
+	// each one it imports with a `*`.
+	packages []string
+}
+
+// Disables reports whether an annotation written as name can be one that stops
+// a test from running. An explicit import hides every package's name, as it
+// does for the compiler.
+func (s KotlinScope) Disables(name string) bool {
+	if kotlinDisablingAnnotations[name] {
+		return true
 	}
-	return aliases
+	if imported, ok := s.imported[name]; ok {
+		return slices.ContainsFunc(imported, func(q string) bool { return kotlinDisablingAnnotations[q] })
+	}
+	return slices.ContainsFunc(s.packages, func(p string) bool { return kotlinDisablingAnnotations[p+"."+name] })
+}
+
+// KotlinScopeOf reads the scope of a Kotlin file, one Parse refuses included:
+// the package and the imports come before every declaration, so an error in a
+// declaration leaves them whole. It is empty when there is no tree at all.
+func KotlinScopeOf(src []byte) KotlinScope {
+	language := Kotlin.Language()
+	if language == nil {
+		return KotlinScope{}
+	}
+	tree, err := gotreesitter.NewParser(language).Parse(src)
+	if err != nil || tree.RootNode() == nil {
+		return KotlinScope{}
+	}
+	w := &testWalk{g: Kotlin, language: language, src: src}
+	return w.kotlinScope(tree.RootNode())
+}
+
+func (w *testWalk) kotlinScope(root *gotreesitter.Node) KotlinScope {
+	s := KotlinScope{imported: map[string][]string{}}
+	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
+		kind := n.Type(w.language)
+		if kind != "package_header" && kind != "import_header" {
+			return gotreesitter.WalkContinue
+		}
+		name := ""
+		if identifier := childOfType(n, "identifier", w.language); identifier != nil {
+			name = w.kotlinDotted(identifier, "simple_identifier")
+		}
+		if kind == "package_header" || childOfType(n, "wildcard_import", w.language) != nil {
+			s.packages = append(s.packages, name)
+			return gotreesitter.WalkSkipChildren
+		}
+		as := name[strings.LastIndexByte(name, '.')+1:]
+		if alias := childOfType(n, "import_alias", w.language); alias != nil {
+			as = w.kotlinDotted(alias, "type_identifier")
+		}
+		s.imported[as] = append(s.imported[as], name)
+		return gotreesitter.WalkSkipChildren
+	})
+	return s
 }
 
 // kotlinAnnotations counts into found the annotations under n, scopes being
@@ -438,6 +504,7 @@ func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, foun
 		}
 		for i := range n.ChildCount() {
 			if on.Name = w.kotlinAnnotationName(n.Child(i)); on.Name != "" {
+				on.Disables = w.scope.Disables(w.kotlinWrittenName(n.Child(i)))
 				found[on]++
 			}
 		}
@@ -687,34 +754,35 @@ func pythonTestFile(p string) bool {
 	return strings.HasPrefix(p, "tests/") || strings.Contains(p, "/tests/")
 }
 
-// kotlinTestFile reports whether a file sits in a Gradle test source set:
-// `src/test/`, `src/<name>Test/` as in `jvmTest`, `commonTest` and
-// `androidTest`, or a variant of `test` or `androidTest` as in `testDebug` and
-// `androidTestRelease`. `testFixtures` is not one.
+// kotlinTestFile reports whether a file sits in a Gradle test source set, a
+// directory `src/<set>/` whose name isKotlinTestSet accepts.
 func kotlinTestFile(p string) bool {
 	segments := strings.Split(p, "/")
 	// The last segment is the file, so a source set has one after it.
 	for i := 0; i+2 < len(segments); i++ {
-		if set := segments[i+1]; segments[i] == "src" && isKotlinTestSet(set) {
+		if segments[i] == "src" && isKotlinTestSet(segments[i+1]) {
 			return true
 		}
 	}
 	return false
 }
 
+// isKotlinTestSet reads a source set's name as its camel-case words, which is
+// how Gradle's plugins compose one from a target, a kind and a variant. A test
+// set has the word `test`: `test`, `jvmTest`, `testDebug`,
+// `androidUnitTestRelease`. In `testFixtures` and its variants the kind is the
+// two words together, and it is not test code.
 func isKotlinTestSet(set string) bool {
-	if set == "test" || strings.HasSuffix(set, "Test") {
-		return true
+	words := kotlinSetWord.FindAllString(set, -1)
+	for i, word := range words {
+		if (word == "Test" || i == 0 && word == "test") && (i+1 == len(words) || words[i+1] != "Fixtures") {
+			return true
+		}
 	}
-	if set == "testFixtures" {
-		return false
-	}
-	variant, ok := strings.CutPrefix(set, "androidTest")
-	if !ok {
-		variant, ok = strings.CutPrefix(set, "test")
-	}
-	return ok && variant != "" && variant[0] >= 'A' && variant[0] <= 'Z'
+	return false
 }
+
+var kotlinSetWord = regexp.MustCompile(`^[^A-Z]+|[A-Z][^A-Z]*`)
 
 // compact removes every space from an attribute, so one form is recognised
 // however it is spaced.

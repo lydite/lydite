@@ -335,15 +335,15 @@ class A {
 	}
 	const inA = "source_file > class_declaration A > class_body"
 	want := map[KotlinAnnotation]int{
-		{"", "", "Disabled"}:                                              1,
-		{"source_file", "class A", "Disabled"}:                            1,
-		{inA, "fun f()", "Test"}:                                          1,
-		{inA, "fun f()", "Ignore"}:                                        1,
-		{inA, "fun `g h`()", "Test"}:                                      1,
-		{inA, "fun `g h`()", "Slow"}:                                      1,
-		{inA, "val x = 1", "Disabled"}:                                    1,
-		{inA, "val y = 1", "Disabled"}:                                    1,
-		{inA + " > object_declaration B > class_body", "fun f()", "Test"}: 1,
+		{"", "", "Disabled", true}:                                               1,
+		{"source_file", "class A", "Disabled", true}:                             1,
+		{inA, "fun f()", "Test", false}:                                          1,
+		{inA, "fun f()", "Ignore", true}:                                         1,
+		{inA, "fun `g h`()", "Test", false}:                                      1,
+		{inA, "fun `g h`()", "Slow", false}:                                      1,
+		{inA, "val x = 1", "Disabled", true}:                                     1,
+		{inA, "val y = 1", "Disabled", true}:                                     1,
+		{inA + " > object_declaration B > class_body", "fun f()", "Test", false}: 1,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("KotlinAnnotations = %v, want %v", got, want)
@@ -352,6 +352,43 @@ class A {
 	var unparsed ErrUnparsed
 	if _, err := KotlinAnnotations("A.kt", []byte("fun f( {\n")); !errors.As(err, &unparsed) {
 		t.Errorf("error %v, want ErrUnparsed", err)
+	}
+}
+
+// An annotation stops a test only when the file's package and imports can make
+// its name a test framework's, and an explicit import hides a package's name.
+// An error in a declaration leaves the imports readable.
+func TestAKotlinNameDisablesATestByWhatItResolvesTo(t *testing.T) {
+	for _, c := range []struct {
+		header, name string
+		want         bool
+	}{
+		{"import org.junit.Ignore", "Ignore", true},
+		{"import kotlin.test.Ignore", "Ignore", true},
+		{"import org.testng.annotations.Ignore", "Ignore", true},
+		{"import org.junit.jupiter.api.Disabled", "Disabled", true},
+		{"import kotlin.test.*", "Ignore", true},
+		{"package org.junit", "Ignore", true},
+		{"import org.junit.Ignore as Skip", "Skip", true},
+		{"import org.junit.Ignore as Skip", "Ignore", false},
+		{"import org . `junit` . Ignore", "Ignore", true},
+		{"import org.junit.Ignore\nimport a.Ignore", "Ignore", true},
+		{"import androidx.room.*\nimport org.junit.*", "Ignore", true},
+		{"import androidx.room.Ignore\nimport org.junit.*", "Ignore", false},
+		{"import androidx.room.Ignore", "org.junit.Ignore", true},
+		{"import org.junit.Ignore", "androidx.room.Ignore", false},
+		{"import androidx.room.*", "Ignore", false},
+		{"import io.realm.annotations.Ignore", "Ignore", false},
+		{"import a.Disabled", "Disabled", false},
+		{"// import org.junit.Ignore", "Ignore", false},
+		{"", "Ignore", false},
+	} {
+		for _, body := range []string{"class A\n", "class A { val x = 1 }\nfun f( {\n"} {
+			src := []byte(c.header + "\n\n" + body)
+			if got := KotlinScopeOf(src).Disables(c.name); got != c.want {
+				t.Errorf("%q: Disables(%q) = %v, want %v", src, c.name, got, c.want)
+			}
+		}
 	}
 }
 
@@ -366,18 +403,22 @@ func TestAnUnreadableKotlinFileIsAnError(t *testing.T) {
 
 func TestKotlinTestCodeIsAGradleTestSourceSet(t *testing.T) {
 	for p, want := range map[string]bool{
-		"src/test/kotlin/A.kt":            true,
-		"app/src/androidTest/kotlin/A.kt": true,
-		"src/jvmTest/kotlin/A.kt":         true,
-		"src/commonTest/kotlin/A.kt":      true,
-		"src/testDebug/kotlin/A.kt":       true,
-		"src/testRelease/kotlin/A.kt":     true,
-		"src/androidTestDebug/A.kt":       true,
-		"src/main/kotlin/A.kt":            false,
-		"src/testFixtures/kotlin/A.kt":    false,
-		"src/main/kotlin/test/A.kt":       false,
-		"jvmTest/A.kt":                    false,
-		"src/SmokeTest.kt":                false,
+		"src/test/kotlin/A.kt":             true,
+		"app/src/androidTest/kotlin/A.kt":  true,
+		"src/jvmTest/kotlin/A.kt":          true,
+		"src/commonTest/kotlin/A.kt":       true,
+		"src/testDebug/kotlin/A.kt":        true,
+		"src/testRelease/kotlin/A.kt":      true,
+		"src/androidTestDebug/A.kt":        true,
+		"src/androidUnitTestDebug/A.kt":    true,
+		"src/main/kotlin/A.kt":             false,
+		"src/latestDebug/kotlin/A.kt":      false,
+		"src/testFixtures/kotlin/A.kt":     false,
+		"src/testFixturesDebug/A.kt":       false,
+		"src/testFixturesFreeRelease/A.kt": false,
+		"src/main/kotlin/test/A.kt":        false,
+		"jvmTest/A.kt":                     false,
+		"src/SmokeTest.kt":                 false,
 	} {
 		if got := Kotlin.TestFile(p); got != want {
 			t.Errorf("TestFile(%q) = %v, want %v", p, got, want)

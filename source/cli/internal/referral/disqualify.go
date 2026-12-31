@@ -158,13 +158,12 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
-// kotlinDisabled and kotlinIgnore are skipTokens' counterparts for Kotlin
-// annotations, and kotlinTestDeclarations is testDeclarations', all read from
-// Kotlin files alone. kotlinIgnore counts only on a test path: Room's
-// `@Ignore` is an ordinary annotation on a production entity.
+// kotlinSkips and kotlinTestDeclarations are skipTokens' and testDeclarations'
+// counterparts for Kotlin annotations, read from Kotlin files alone. A match of
+// kotlinSkips is only a candidate: Room's `@Ignore` is an ordinary annotation on
+// a production entity, and the file's scope says which of the two it is.
 var (
-	kotlinDisabled         = kotlinAnnotation("Disabled")
-	kotlinIgnore           = kotlinAnnotation("Ignore")
+	kotlinSkips            = kotlinAnnotation("Disabled|Ignore")
 	kotlinTestDeclarations = kotlinAnnotation(strings.Join(kotlinTestNames, "|"))
 )
 
@@ -173,10 +172,11 @@ var kotlinTestNames = []string{"Test", "ParameterizedTest", "RepeatedTest", "Tes
 
 // kotlinAnnotation matches the named annotations as one line can spell them:
 // plain or fully qualified, behind a use-site target, or grouped in `@[...]`.
+// It captures the name with its qualifier.
 // A name anywhere after a group's `[` matches, because an argument can hold a
 // `]` and reading past the group costs only a referral.
 func kotlinAnnotation(names string) *regexp.Regexp {
-	return regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:(?:\w+\.)*|\[.*?\b)(` + names + `)\b`)
+	return regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[.*?\b)?((?:\w+\.)*(?:` + names + `))\b`)
 }
 
 // workflowDir is the tree whose contents decide what CI runs at all. A change
@@ -274,11 +274,10 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, skipTokens); ok {
 			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 		}
-		if name, ok := containsKotlinAnnotation(line, kotlinDisabled); ok {
-			add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
-		}
-		if name, ok := containsKotlinAnnotation(line, kotlinIgnore); ok && IsTestPath(line.Path) {
-			add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+		for _, name := range kotlinAnnotationsIn(line, kotlinSkips) {
+			if ch.KotlinScopes[line.Path].Disables(name) {
+				add("test disabled", line.Path, fmt.Sprintf("%s introduces @%s", line.Path, name))
+			}
 		}
 	}
 	for _, p := range ch.Deleted {
@@ -312,19 +311,18 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		if tok, ok := containsAny(line.Text, testDeclarations); ok {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
 		}
-		if name, ok := containsKotlinAnnotation(line, kotlinTestDeclarations); ok {
+		for _, name := range kotlinAnnotationsIn(line, kotlinTestDeclarations) {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
 		}
 	}
 	// The tree reads an annotation however it is spelled: aliased, split over
 	// lines, in backticks. The line checks above cover a file it cannot read.
 	for _, a := range ch.Annotations {
-		test := IsTestPath(a.Path)
 		on := cmp.Or(a.Declaration, "the file")
 		switch {
-		case a.Delta > 0 && (a.Name == "Disabled" || a.Name == "Ignore" && test):
+		case a.Delta > 0 && a.Disables:
 			add("test disabled", a.Path, fmt.Sprintf("%s introduces @%s on %s", a.Path, a.Name, on))
-		case a.Delta < 0 && test && slices.Contains(kotlinTestNames, a.Name):
+		case a.Delta < 0 && IsTestPath(a.Path) && slices.Contains(kotlinTestNames, a.Name):
 			add("tests removed", a.Path, fmt.Sprintf("%s drops @%s on %s", a.Path, a.Name, on))
 		}
 	}
@@ -379,17 +377,26 @@ func containsAny(text string, tokens []string) (string, bool) {
 	return "", false
 }
 
-// containsKotlinAnnotation returns the name of the annotation re finds in a
-// line of a Kotlin file.
-func containsKotlinAnnotation(line DiffLine, re *regexp.Regexp) (string, bool) {
-	if _, ok := treesitter.GrammarFor(runner.Kotlin, line.Path); !ok {
-		return "", false
+// kotlinAnnotationsIn returns the name of every annotation re finds in a line of
+// a Kotlin file, as the line qualifies it.
+func kotlinAnnotationsIn(line DiffLine, re *regexp.Regexp) []string {
+	if !isKotlin(line.Path) {
+		return nil
 	}
-	m := re.FindStringSubmatch(line.Text)
-	if m == nil {
-		return "", false
+	var names []string
+	for rest := line.Text; ; {
+		m := re.FindStringSubmatchIndex(rest)
+		if m == nil {
+			return names
+		}
+		names = append(names, rest[m[2]:m[3]])
+		// A group can hold another name after this one, so it is reopened.
+		reopen := ""
+		if strings.Contains(rest[m[0]:m[2]], "[") {
+			reopen = "@["
+		}
+		rest = reopen + rest[m[3]:]
 	}
-	return m[1], true
 }
 
 // containsSubstring finds the first token present in text anywhere, with no
