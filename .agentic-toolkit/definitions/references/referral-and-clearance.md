@@ -48,7 +48,7 @@ These properties are load-bearing and easy to weaken by accident:
 - **Disqualifiers veto any match, and the built-in set cannot be removed.** A net-new
   suppression annotation, a newly skipped or `.only`-focused test, a removed test — deleted,
   gutted, replaced by a symlink or a submodule (git's `T` status, `gitdiff.Paths.TypeChanged`,
-  which `Deleted` does not list), or renamed out of a test path, since `git mv foo_test.go foo_disabled.go` takes it
+  which `Deleted` does not list), or renamed out of a test path or (Python and Go) out of its test file name, since `git mv foo_test.go foo_disabled.go` takes it
   out of the runner's view leaving nothing deleted and no hunk to read — an edit to
   any file under `.lydite/`, an edit to `.github/workflows/` (per path, unless every changed
   line of that workflow is a measured patch or minor `uses:` move, `Evidence.UsesOnly`), and an
