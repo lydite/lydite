@@ -4190,7 +4190,8 @@
         "direct",
         "stop"
       ],
-      "pass": 3
+      "pass": 3,
+      "relay_run": 53007175631
     },
     {
       "closed": false,
@@ -4201,7 +4202,8 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "relay_run": 53007175631
     },
     {
       "closed": false,
@@ -4212,7 +4214,8 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "relay_run": 53007175631
     },
     {
       "closed": false,
@@ -4223,7 +4226,8 @@
         "direct",
         "stop"
       ],
-      "pass": 4
+      "pass": 4,
+      "relay_run": 53007175631
     },
     {
       "closed": false,
