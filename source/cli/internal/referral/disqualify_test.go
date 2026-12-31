@@ -332,6 +332,30 @@ func TestTheEvidenceKeepsMarkdownOutOfAnAnnotationName(t *testing.T) {
 	}
 }
 
+// A lost test annotation is kept only by the same one in its own file, and the
+// vetoes follow the order of the change's deltas, with those of two files mixed.
+func TestALostAnnotationIsKeptOnlyByItsOwnFile(t *testing.T) {
+	const a, b, c = "src/test/kotlin/A.kt", "src/test/kotlin/B.kt", "src/test/kotlin/C.kt"
+	delta := func(p string, by int, test treesitter.KotlinTest) AnnotationDelta {
+		return AnnotationDelta{Path: p, Delta: by, KotlinAnnotation: treesitter.KotlinAnnotation{
+			Declaration: "fun f", KotlinStanding: treesitter.KotlinStanding{Name: "Test", Test: test},
+		}}
+	}
+	d := Disqualifications(Change{Annotations: []AnnotationDelta{
+		delta(c, -1, treesitter.KotlinSureTest),
+		delta(a, -1, treesitter.KotlinSureTest),
+		delta(b, 1, treesitter.KotlinSureTest),
+		delta(a, 1, treesitter.KotlinNoTest),
+	}}, Disqualifiers{})
+	want := []Disqualification{
+		{Kind: "tests removed", Path: c, Evidence: c + " drops the annotation Test on fun f"},
+		{Kind: "tests removed", Path: a, Evidence: a + " changes what the annotation Test on fun f stands for"},
+	}
+	if !slices.Equal(d, want) {
+		t.Errorf("got %+v, want %+v", d, want)
+	}
+}
+
 // kotlinRepo is an empty git repository in a temporary directory, with the ways
 // a test runs git in it, writes a file and commits everything.
 func kotlinRepo(t *testing.T) (dir string, git func(...string) string, write func(name, src string), commit func()) {

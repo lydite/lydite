@@ -267,8 +267,12 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	// lines, in backticks. An annotation whose name comes to stand for another is a
 	// delta too. The line checks above run over every file, and are all that
 	// covers one it cannot read.
+	inFile := map[string][]AnnotationDelta{}
 	for _, a := range ch.Annotations {
-		v.annotation(a, ch.Annotations)
+		inFile[a.Path] = append(inFile[a.Path], a)
+	}
+	for _, a := range ch.Annotations {
+		v.annotation(a, inFile[a.Path])
 	}
 	// A gate that parses a file scores nothing in one it cannot read, so a line
 	// that breaks the parse takes every function in the file out of the gates.
@@ -378,11 +382,11 @@ func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
 }
 
 // annotation vetoes an annotation that came to disable or hide a test, or that
-// declared one and is lost. changed is every delta of the change, a among them.
+// declared one and is lost. inFile is every delta of its file, a among them.
 //
 // A lost annotation is a test's only on a test path. An alias is used in files the
 // change need not touch, so where it is declared says nothing of what it declares.
-func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
+func (v *vetoes) annotation(a AnnotationDelta, inFile []AnnotationDelta) {
 	name, on := annotationName(a.Name), carrier(a.Declaration)
 	switch {
 	case a.gained() && a.Disables:
@@ -390,7 +394,7 @@ func (v *vetoes) annotation(a AnnotationDelta, changed []AnnotationDelta) {
 	case a.gained() && a.Hides:
 		v.add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
 	case !a.gained() && a.Test != treesitter.KotlinNoTest && (a.Aliases || IsTestPath(a.Path)):
-		switch now, kept := standsFor(changed, a); {
+		switch now, kept := standsFor(inFile, a); {
 		case !kept:
 			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, name, on))
 		case now <= a.Test:
@@ -453,10 +457,10 @@ func (a AnnotationDelta) gained() bool {
 
 // standsFor is how surely the annotation lost declares a test at HEAD, and whether
 // it is still written there under the same name on the same declaration. One that
-// becomes surer took no test away.
-func standsFor(changed []AnnotationDelta, lost AnnotationDelta) (now treesitter.KotlinTest, kept bool) {
-	for _, a := range changed {
-		if a.gained() && a.Path == lost.Path && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
+// becomes surer took no test away. inFile is every delta of the lost one's file.
+func standsFor(inFile []AnnotationDelta, lost AnnotationDelta) (now treesitter.KotlinTest, kept bool) {
+	for _, a := range inFile {
+		if a.gained() && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
 			now, kept = max(now, a.Test), true
 		}
 	}
