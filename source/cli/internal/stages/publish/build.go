@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/ui"
 )
 
@@ -530,18 +531,21 @@ func verdictOf(sections []ui.CommentSection) contract.Verdict {
 func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 	var failed, referred, unmeasured, unfinished []string
 	for _, s := range sections {
+		// A title is a command's name out of a document, which this run did not
+		// necessarily write, and the headline is rendered as Markdown.
+		title := gitdiff.CommentInline(s.Title)
 		if s.Incomplete {
-			unfinished = append(unfinished, s.Title)
+			unfinished = append(unfinished, title)
 		}
 		switch s.Status {
 		case contract.StatusFail:
-			failed = append(failed, s.Title)
+			failed = append(failed, title)
 		case contract.StatusRefer:
-			referred = append(referred, s.Title)
+			referred = append(referred, title)
 		case contract.StatusUnmeasured:
 			// An incomplete section is already named as unfinished.
 			if !s.Incomplete {
-				unmeasured = append(unmeasured, s.Title)
+				unmeasured = append(unmeasured, title)
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"strings"
 )
 
@@ -98,7 +99,9 @@ type Comment struct {
 	// Verdict decides the badge, and is the worst of the sections'.
 	Verdict contract.Verdict
 	// Headline is the one sentence under the badge. It says what is true
-	// now, not what to do about it; the sections carry that.
+	// now, not what to do about it; the sections carry that. It is Markdown,
+	// so a caller putting text it did not write into it escapes that text with
+	// gitdiff.CommentInline. Render escapes every other field.
 	Headline string
 	Sections []CommentSection
 	// ReportURL is where the run's full report is published. The comment
@@ -175,7 +178,7 @@ func (c Comment) Render() string {
 	if c.Base != "" {
 		footer += " · base " + c.Base
 	}
-	fmt.Fprintf(&b, "<sub><code>%s</code></sub>\n", escapeCell(footer))
+	fmt.Fprintf(&b, "<sub><code>%s</code></sub>\n", gitdiff.CommentText(footer))
 	return b.String()
 }
 
@@ -207,6 +210,9 @@ func mark(s contract.Status) string {
 }
 
 // render writes one section, opened when it is the one the reader came for.
+//
+// The title and summary are in an HTML block, where a code span is not one, so
+// they are escaped whole; the rows and items are Markdown and keep theirs.
 func (s CommentSection) render(b *strings.Builder) {
 	open := ""
 	if s.Status == contract.StatusFail || s.Status == contract.StatusRefer {
@@ -216,9 +222,9 @@ func (s CommentSection) render(b *strings.Builder) {
 	if s.Incomplete {
 		glyph = contract.StatusUnmeasured
 	}
-	summary := mark(glyph) + " <b>" + escapeCell(s.Title) + "</b>"
+	summary := mark(glyph) + " <b>" + gitdiff.CommentText(s.Title) + "</b>"
 	if s.Summary != "" {
-		summary += " — " + escapeCell(s.Summary)
+		summary += " — " + gitdiff.CommentText(s.Summary)
 	}
 	// The blank lines inside <details> are load-bearing: GitHub stops
 	// rendering markdown inside an HTML block that runs on without one, so a
@@ -233,7 +239,7 @@ func (s CommentSection) render(b *strings.Builder) {
 		b.WriteString("\n")
 	}
 	for _, item := range s.Items {
-		fmt.Fprintf(b, "- %s\n", item)
+		fmt.Fprintf(b, "- %s\n", gitdiff.CommentInline(item))
 	}
 	if len(s.Items) > 0 {
 		b.WriteString("\n")
@@ -247,7 +253,7 @@ func (s CommentSection) render(b *strings.Builder) {
 // render writes one block of captured output.
 func (d CommentDetail) render(b *strings.Builder) {
 	if d.Title != "" {
-		fmt.Fprintf(b, "**%s**\n\n", escapeCell(d.Title))
+		fmt.Fprintf(b, "**%s**\n\n", gitdiff.CommentInline(d.Title))
 	}
 	if len(d.Lines) > 0 {
 		// Fenced with no language, and the fence is what makes this safe to
@@ -261,7 +267,7 @@ func (d CommentDetail) render(b *strings.Builder) {
 		b.WriteString("```\n")
 	}
 	if d.Log != "" {
-		fmt.Fprintf(b, "\n<sub>full output: <code>%s</code></sub>\n", escapeCell(d.Log))
+		fmt.Fprintf(b, "\n<sub>full output: <code>%s</code></sub>\n", gitdiff.CommentText(d.Log))
 	}
 	b.WriteString("\n")
 }
@@ -278,9 +284,9 @@ func emphasise(status contract.Status, value string) string {
 	}
 	switch status {
 	case contract.StatusFail, contract.StatusRefer:
-		return "**" + escapeCell(value) + "**"
+		return "**" + gitdiff.CommentInline(value) + "**"
 	default:
-		return escapeCell(value)
+		return gitdiff.CommentInline(value)
 	}
 }
 
@@ -290,7 +296,7 @@ func cell(s string) string {
 	if s == "" {
 		return "—"
 	}
-	return escapeCell(s)
+	return gitdiff.CommentInline(s)
 }
 
 // linkDestination encodes what ends or reinterprets a Markdown link
@@ -305,15 +311,3 @@ var linkDestination = strings.NewReplacer(
 	"(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E", "\r", "%0D", "\n", "%0A",
 	"\t", "%09", "&", "&amp;", "\\", "\\\\",
 )
-
-// escapeCell keeps a value from breaking out of its cell.
-//
-// A value here can be a path, a rule name or a line quoted out of a diff, so
-// it can contain anything the source contains — a pipe ends the cell early
-// and shifts every column after it, and a newline ends the table. This is
-// the same hazard indenting detail lines answers in the terminal grammar.
-func escapeCell(s string) string {
-	s = strings.ReplaceAll(s, "|", "\\|")
-	s = strings.ReplaceAll(s, "\r", " ")
-	return strings.ReplaceAll(s, "\n", " ")
-}

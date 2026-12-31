@@ -648,3 +648,16 @@ func TestACommentOfOnlyUnmeasuredSectionsIsIncomplete(t *testing.T) {
 		t.Errorf("an all-declined comment is %q, want pass", declined.Verdict)
 	}
 }
+
+// A document's command and rows can hold text the change's author chose, and
+// the command reaches the headline as well as its own section.
+func TestADocumentsOwnTextIsNeverLiveInTheComment(t *testing.T) {
+	body := buildComment(t, reportDirWith("@octocat", ui.Row{
+		Status: contract.StatusFail, Label: "[x](http://e)", Value: "<img src=x>.go introduces nosec",
+	})).Render()
+	for _, live := range []string{"@o", "[x", "://", "<img"} {
+		if strings.Contains(body, live) {
+			t.Errorf("%q is live in:\n%s", live, body)
+		}
+	}
+}

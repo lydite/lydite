@@ -285,3 +285,52 @@ func TestAReportURLEncodesATabAmpersandAndBackslash(t *testing.T) {
 		})
 	}
 }
+
+// Every text field of a comment can hold a file name the change's author chose.
+func TestNoFieldOfACommentRendersAnAuthorsMarkup(t *testing.T) {
+	for _, name := range []string{
+		"@octocat.go", "[x](http://e)", "![x](http://e)", "<img src=x>", "a`<img src=x>", "a``@octocat``",
+		"a|@octocat", "`a|<img src=x>`", "#1", "**x**", "_x_", "\\[x](http://e)", "www.e.com", "a\n# x",
+	} {
+		body := Comment{
+			Verdict: contract.VerdictFail,
+			Version: name,
+			Sections: []CommentSection{{
+				Status: contract.StatusFail, Title: name, Summary: name,
+				Rows: []CommentRow{
+					{Status: contract.StatusFail, Check: name, Result: name},
+					{Status: contract.StatusPass, Check: name, Result: name},
+				},
+				Items:   []string{name},
+				Details: []CommentDetail{{Title: name, Log: name}},
+			}},
+		}.Render()
+		// A character reference holds a number sign that starts no issue reference.
+		body = strings.ReplaceAll(body, "&#", "&")
+		for _, live := range []string{"@o", "[x", "<img", "`", "a|", "#1", "**x", "_x", "://", "www.", "\n# "} {
+			if strings.Contains(body, live) {
+				t.Errorf("%q left %q live in:\n%s", name, live, body)
+			}
+		}
+	}
+}
+
+func TestACodeSpanLyditeWritesSurvivesInARowAndAnItem(t *testing.T) {
+	body := Comment{Sections: []CommentSection{{
+		Rows:  []CommentRow{{Check: "test", Result: "`lydite test record` lands it"}},
+		Items: []string{"`reports/a` — missing"},
+	}}}.Render()
+	for _, want := range []string{"| test | `lydite test record` lands it |", "- `reports/a` — missing\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("want %q in:\n%s", want, body)
+		}
+	}
+}
+
+// A code span is not one inside an HTML block, so what it holds is live there.
+func TestASummaryEscapesWhatACodeSpanHolds(t *testing.T) {
+	body := Comment{Sections: []CommentSection{{Title: "`<img src=x>`", Summary: "`@octocat`"}}}.Render()
+	if strings.Contains(body, "<img") || strings.Contains(body, "@o") {
+		t.Errorf("the summary holds live markup:\n%s", body)
+	}
+}

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 )
 
 // Version is the ops document's own. It is lydite's private wire between the
@@ -302,42 +303,15 @@ const messageRunes = 500
 // writes HTML or Markdown into a merge-gating thread — an image beacon, a link,
 // or a fabricated line claiming the run passed.
 //
-// Four things are taken away and nothing else. HTML is escaped, because a
-// hosting platform renders it and that is what an image beacon needs. Markdown's
-// link and image syntax is escaped, because it reaches the network with no HTML
-// at all. Newlines collapse to spaces, because Markdown's block constructs — a
-// heading, a list, a table, a rule — all need the start of a line, and a claim
-// is one line by construction. The result is bounded. Inline emphasis survives
-// and is left alone: it renders as decoration inside a sentence a reader can
-// see, and it cannot forge structure or reach the network.
-//
-// The standing comment needs none of this because it already fences what it
-// renders — CommentDetail.render quotes every claim line — so this is the same
-// rule reaching the same content on the other surface.
+// gitdiff.CommentInline takes that away, by the rule the standing comment
+// follows for the same text. The bound is applied before it, because a cut
+// through a code span or a character reference would leave half of one behind.
 func claimText(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	// The backslash first, and the order is the whole of why this works: the
-	// escape below is a backslash, so text arriving with one already in it
-	// would otherwise turn `\[` into `\\[` — which CommonMark reads as an
-	// escaped backslash followed by a live bracket, handing back the syntax
-	// this is removing. A scanned repository does not get to pre-escape
-	// lydite's escape.
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	// Markdown's link and image syntax reaches the network without any HTML:
-	// `[text](url)` is a live hyperlink and `![alt](url)` fetches a remote
-	// image the moment the comment renders. Escaping the three characters that
-	// open them is enough, and leaves the text readable.
-	for _, c := range []string{"[", "]", "!"} {
-		s = strings.ReplaceAll(s, c, "\\"+c)
+	if runes := []rune(s); len(runes) > messageRunes {
+		s = string(runes[:messageRunes]) + "…"
 	}
-	runes := []rune(s)
-	if len(runes) > messageRunes {
-		return string(runes[:messageRunes]) + "…"
-	}
-	return s
+	return gitdiff.CommentInline(s)
 }
 
 // detailLines and detailBytes bound what a repository lydite does not own can

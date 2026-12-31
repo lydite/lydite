@@ -10,6 +10,7 @@ import (
 
 	"lydite/lydite/internal/clearance"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/ui"
 )
@@ -89,7 +90,13 @@ func ComposeReply(_ context.Context, in ComposeReplyIn) (ComposeReplyOut, error)
 	default:
 		return ComposeReplyOut{}, fmt.Errorf("a decision of kind %d is not answered by a reply alone", in.Action.Kind)
 	}
-	return ComposeReplyOut{Body: comment.Render(), Headline: comment.Headline}, nil
+	headline := comment.Headline
+	if in.Action.Kind == clearance.KindExplain {
+		// It restates a status's description, which any token that can write a
+		// status chooses. The job log gets the text itself.
+		comment.Headline = gitdiff.CommentInline(headline)
+	}
+	return ComposeReplyOut{Body: comment.Render(), Headline: headline}, nil
 }
 
 // explanation restates the standing verdict without changing it.
