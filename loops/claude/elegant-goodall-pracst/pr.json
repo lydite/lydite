@@ -4588,9 +4588,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "One written target per declaration and a lookup follows each name once, so no list can double",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:595",
@@ -5264,9 +5265,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The gap is real at HEAD, introduced, fixable in compareKotlin, harm security; no owner_answer is recorded for the deferral",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/changes.go:203"
@@ -5301,7 +5303,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 7,
       "path": "source/cli/internal/referral/changes.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -5315,9 +5317,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The gap is real at HEAD, introduced, fixable in the finding's own file, harm security; no owner_answer is recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/referral/changes.go:228"
@@ -5363,7 +5366,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 7,
       "path": "source/cli/internal/referral/changes.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -5481,9 +5484,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "Nested is in neither annotation table; introduced, a small fix, harm security; no owner_answer is recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:464"
@@ -5529,7 +5533,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "asked",
       "pass": 7,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -5543,9 +5547,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "A lone carriage return is not normalised before imports are read; introduced, harm security; no owner_answer is recorded",
       "commit": null,
       "decision": "defer",
-      "dismissal_check": null,
+      "dismissal_check": "overturn",
       "escalation": null,
       "evidence": [
         "source/cli/internal/treesitter/testcode.go:668"
@@ -5580,7 +5585,7 @@
       "not_worth_because": null,
       "not_worth_fixing": false,
       "origin": "introduced",
-      "outcome": "deferred",
+      "outcome": "unfixed",
       "pass": 7,
       "path": "source/cli/internal/treesitter/testcode.go",
       "reachable_by": "source/cli/internal/reviewdecision/decide.go:174",
@@ -5592,13 +5597,7 @@
     }
   ],
   "max": 7,
-  "open": {
-    "head": "97304d664f30a4ec2b6d00d8eec78485d925a734",
-    "pass": 7,
-    "review_base": null,
-    "started": "2026-12-31T19:49:27Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "questions": [
@@ -6031,6 +6030,26 @@
       "recorded": "2026-12-31T19:49:14Z",
       "step": "pass",
       "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "02bde344d926",
+        "2ff84541ff3f",
+        "523335ce1da1",
+        "d824d37d9ba4",
+        "f8f779369dba"
+      ],
+      "head_after": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+      "head_before": "97304d664f30a4ec2b6d00d8eec78485d925a734",
+      "pass": 7,
+      "recorded": "2026-12-31T19:52:06Z",
+      "step": "check",
+      "unfixed": [
+        "2ff84541ff3f",
+        "f8f779369dba"
+      ],
       "warnings": []
     }
   ],
