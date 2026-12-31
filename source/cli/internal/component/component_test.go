@@ -834,3 +834,35 @@ func TestLoadHistoricalIgnoresAnUnknownKeyAndNothingElse(t *testing.T) {
 		})
 	}
 }
+
+func TestGradleKeys(t *testing.T) {
+	declare := func(runner, key string) error {
+		_, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: "+runner+"\n    gradle:\n      "+key+"\n"), "c.yml")
+		return err
+	}
+	f, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: gradle-kotlin\n    gradle:\n      test_tasks: [':app:test']\n      coverage_tasks: [k]\n      build_tasks: [b]\n      junit_reports: ['**/TEST-*.xml']\n      coverage_reports: [app/r.xml]\n"), "c.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := f.Components[0]; c.Lang() != runner.Kotlin || c.Gradle.TestTasks[0] != ":app:test" || c.Gradle.CoverageReports[0] != "app/r.xml" {
+		t.Errorf("component = %+v", c)
+	}
+	for _, key := range []string{
+		"junit_reports: [/tmp/a.xml]",
+		"junit_reports: [../a.xml]",
+		"coverage_reports: ['a/../../b.xml']",
+		"coverage_reports: ['~/b.xml']",
+		"coverage_reports: ['[']",
+		"coverage_reports: ['']",
+		"test_tasks: [--offline]",
+		"build_tasks: ['']",
+		"tasks: [test]",
+	} {
+		if err := declare("gradle-kotlin", key); err == nil {
+			t.Errorf("%s was accepted", key)
+		}
+	}
+	if err := declare("go-test", "test_tasks: [test]"); err == nil {
+		t.Error("gradle keys beside another runner were accepted")
+	}
+}

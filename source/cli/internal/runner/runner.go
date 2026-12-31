@@ -71,6 +71,8 @@ const (
 	Jest Name = "jest"
 	// PythonPytest is `python3 -m pytest`.
 	PythonPytest Name = "python-pytest"
+	// GradleKotlin is a Kotlin project's tests through its Gradle wrapper.
+	GradleKotlin Name = "gradle-kotlin"
 )
 
 // Lang is the language a source file is written in. A runner implies one and
@@ -88,6 +90,9 @@ const (
 	TypeScript Lang = "typescript"
 	// Python is the interpreter and the packages a repository installs for it.
 	Python Lang = "python"
+	// Kotlin is .kt source, built and tested by Gradle. A .kts script is not
+	// Kotlin source.
+	Kotlin Lang = "kotlin"
 )
 
 // The languages lydite recognises as source and has no runner for. No runner
@@ -99,9 +104,6 @@ const (
 	// Shell is a shell script, which lydite reads as source and runs no tool
 	// over.
 	Shell Lang = "shell"
-	// Kotlin is a .kt file, which lydite parses and runs no suite or scanner
-	// over. A .kts script is not Kotlin source.
-	Kotlin Lang = "kotlin"
 )
 
 // sourceExts is the file extensions each language's source is written in.
@@ -219,6 +221,14 @@ type Invocation struct {
 	// and for a runner whose report path is a fixed convention the reader
 	// already knows.
 	CoverageReport string
+	// CoverageReports and JUnitReports are patterns, relative to the component
+	// directory, for a runner that writes one report per module or test class
+	// and so has no single path to name.
+	CoverageReports []string
+	JUnitReports    []string
+	// OwnProcessGroup asks the caller to run the command as the leader of a
+	// process group of its own, so that stopping it stops what it started.
+	OwnProcessGroup bool
 	// JUnitReport is where the run writes a JUnit XML file, relative to the
 	// component directory, or empty when this runner emits none. The
 	// quality-history ledger records test counts, which is a number no
@@ -290,6 +300,7 @@ var registry = map[Name]Runner{
 	Vitest:              {Name: Vitest, Lang: TypeScript, Build: buildVitest, Prepare: installNodeDeps},
 	Jest:                {Name: Jest, Lang: TypeScript, Build: buildJest, Prepare: installNodeDeps},
 	PythonPytest:        {Name: PythonPytest, Lang: Python, Build: buildPytest, Prepare: installPythonDeps},
+	GradleKotlin:        {Name: GradleKotlin, Lang: Kotlin, Build: buildGradleDefaults, Prepare: checkGradleWrapper},
 }
 
 // Lookup returns the runner a component declared.
@@ -1667,6 +1678,8 @@ func (r Runner) Producer(dir, root, override, lang string, args ...string) strin
 		// pytest runs the suite and coverage.py records the lines, and the
 		// two are versioned independently — so the pair is the instrument.
 		return pythonProducer(dir)
+	case GradleKotlin:
+		return gradleProducer(dir)
 	default:
 		return ""
 	}
