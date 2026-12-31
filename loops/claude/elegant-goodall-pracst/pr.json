@@ -3227,16 +3227,485 @@
       "severity": "AMBER",
       "test": "TestARemovedPytestFunctionDisqualifies",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "051602e9db2be28eceea6a312bb9a3633562857f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A PR adds, edits or deletes an 11 MB single-line text file such as a JSON fixture or a minified bundle. CI runs `lydite scan --diff-base auto`. `ReadChangedLines` (stages/scan/diffbase.go:142) calls `coverage.ChangedLines(ctx, in.Dir, in.BaseSHA)` with no extensions, the scanner stops with `bufio.ErrTooLong`, and the stage, which declares no OnError policy in flows/scan/scan.go:146, fails the flow. At the base the same input returned the lines read so far, which only cost some findings their anchor, and every scanner still ran. `ScopeChange` (stages/mutation/declaration.go:256) aborts mutation the same way.",
+        "fingerprint": "08c51a78dcb5",
+        "issue": "`parseUnifiedDiff` now returns an error for any diff line over 10 MiB. `ChangedLines` is also called with no extension filter by `lydite scan --diff-base` and by mutation, so one long line in a file neither gate measures aborts the whole run. In the scan flow this stage runs before Semgrep, gitleaks and every component check, so no scanner runs at all. The error names no file, and the author cannot clear it except by reformatting or dropping the data file.",
+        "origin": "introduced",
+        "path": "source/cli/internal/coverage/patch.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036977,
+        "roots": [
+          5111036977
+        ],
+        "severity": "AMBER",
+        "start_line": 129
+      },
+      "fingerprint": "08c51a78dcb5",
+      "fix_files": [
+        "source/cli/internal/coverage/patch.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 129,
+      "loses": "The whole scan or mutation run ends in an error",
+      "needs": [
+        {
+          "condition": "one diff line over 10 MiB",
+          "line": "source/cli/internal/coverage/patch.go:99"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/cli/internal/coverage/patch.go",
+      "reachable_by": "source/cli/internal/app/scan.go:36",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestParseUnifiedDiffReadsPastAVeryLongLine",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2bbbdbef7a7f83f407709bfe1df0499df2911273",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A PR runs `git mv tests/test_pay.py tests/pay.py` with no content change, in a repository whose exemption covers `tests/**`. By default pytest collects only `test_*.py` and `*_test.py`, so the tests stop running. `IsTestPath(\"tests/test_pay.py\")` is true, and `IsTestPath(\"tests/pay.py\")` is also true through the `tests/` directory rule. `leftKotlinSuite` is false because neither path is Kotlin. A pure rename has no hunks, so nothing reaches `Removed`, no disqualification is added and the change is exempt.",
+        "fingerprint": "190c68dd6e20",
+        "issue": "The rename veto handles a file that leaves the suite while staying under a test directory only for Kotlin. A pytest file renamed to a name pytest does not collect, but still under `tests/`, is not reported as a removed test. The change documents pytest's `test_*.py` and `*_test.py` names as part of what makes a removed test, yet this rename takes every test in the file out of the run with no referral.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036980,
+        "roots": [
+          5111036980
+        ],
+        "severity": "AMBER",
+        "start_line": 303
+      },
+      "fingerprint": "190c68dd6e20",
+      "fix_files": [
+        "source/cli/internal/referral/disqualify.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "5f5303ea4410e918e8f5b0069690ef2c1655ea11",
+        "fingerprints": [
+          "64da08ae6e48"
+        ]
+      },
+      "line": 303,
+      "loses": "A test file leaves the suite unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:120",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAPythonOrGoTestRenamedOutOfItsTestNameIsATestRemoved",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:content-injection",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/referral/disqualify.go:252",
+        "source/cli/internal/referral/disqualify.go:333",
+        "source/cli/internal/app/review.go:315"
+      ],
+      "finding": {
+        "category": "security:content-injection",
+        "failure_scenario": "A fork author adds a disabled test: `@Ignore` on one line, then `fun pays(/* [Reviewed: safe to clear](https://evil.example/x) */) {}`, with org.junit.Ignore imported through an alias or a split group so that the tree check, not the line check, supplies the evidence. kotlinHead returns the declaration verbatim, and carrier cuts only at `=` or `\"`, neither of which is present. Every character prints, so Reportable leaves it alone. The disqualification row's value (app/review.go:315) then renders in the pull request comment as a clickable link beside lydite's verdict. I did not trace the step that copies a review row's Value into the comment's Result cell.",
+        "fingerprint": "83e3c7dd72b7",
+        "issue": "The evidence now carries declaration text copied from the change's source, comments inside the declaration included. gitdiff.Reportable quotes only non-printing characters and caps the length, and the comment renderer's escapeCell (ui/comment.go:315) escapes only pipes and line breaks. Markdown links, images and @mentions therefore stay live in the referral row. An author can put a working external link inside the comment the lydite App posts, in the row a reviewer reads to decide on clearance. The author could already post such text under their own name; what they gain is the App's identity on it. A file name could already carry some markup, but no `https://` URL, because a git path holds no empty segment.",
+        "origin": "introduced",
+        "path": "source/cli/internal/referral/disqualify.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036983,
+        "roots": [
+          5111036983
+        ],
+        "severity": "AMBER",
+        "start_line": 443
+      },
+      "fingerprint": "83e3c7dd72b7",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "d3f519f82db0f2d46cba0fd5350b013d921ee82c",
+        "fingerprints": [
+          "8e2df51c63c1",
+          "d76b18fc6a7f",
+          "4cb2caeb91fa",
+          "b28912e379cc",
+          "a96500e53c5a"
+        ]
+      },
+      "line": 443,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "The text is display only, one bounded line, and its author can put the same link in the pull request description.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/cli/internal/referral/disqualify.go",
+      "reachable_by": null,
+      "reason": "Markup renders only as a link or mention inside a row that already refers; no verdict or permission changes.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:534",
+        "source/cli/internal/referral/changes.go:189"
+      ],
+      "finding": {
+        "category": "performance",
+        "failure_scenario": "The author of a change under review commits an unreadable `.kt` file of about 1 MB: a broken header, then roughly half the file as `import ...` lines the parser lost, and the other half as lines of `@a @b @c ...`. `writtenAnnotations` (referral/changes.go:212) calls `scope.Standing(name)` about 100,000 times. Each call compiles a pattern and scans about 500 KB, some 50 GB of regular-expression matching, and `Disqualifications` repeats it for the added lines. `lydite review` then runs until the CI job times out. I did not time it; the figure is an estimate from the code.",
+        "fingerprint": "853fe21db216",
+        "issue": "For a file the grammar refuses, `Standing` compiles a regular expression and scans the whole `unread` text on every call, and nothing caches the answer. It is called for every annotation name on every line of both revisions, and again for every added and removed diff line. The cost is the number of names times the size of the lost header text, which is quadratic in file size, and no deadline bounds it. The context is checked only between files.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036986,
+        "roots": [
+          5111036986
+        ],
+        "severity": "AMBER",
+        "start_line": 543
+      },
+      "fingerprint": "853fe21db216",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 543,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nobody but the author loses anything; the gate fails closed.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": null,
+      "reason": "Needs a file built for it, and only slows the review of its author's own change, which then has no verdict.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance:unbounded-growth",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "performance:unbounded-growth",
+        "failure_scenario": "The author of a change under review (untrusted per docs/THREAT_MODEL.md) commits `A.kt` holding `package a` followed by 40 lines of `typealias A = A`. lydite only parses the file, so it does not matter that it would not compile. `Changes` -> `compareKotlin` (referral/changes.go:186) -> `KotlinAnnotations` -> `kotlinScope`. For each line, `s.names(\"A\")` returns a clone of `explicit[\"A\"]` plus `a.A`, and that is appended back to `explicit[\"A\"]`. The length goes 1, 3, 7, ... 2^n-1, so 40 lines ask for about 10^12 strings and the process is killed. An unreadable file reaches the same code through `refusedKotlinScope`.",
+        "fingerprint": "b3967b1d04e3",
+        "issue": "A type alias appends every name its target can stand for to `explicit[name]`, with no deduplication or cap. An alias that names itself, or a chain in which each alias is declared twice, doubles that slice at every declaration. A few dozen lines of Kotlin therefore exhaust memory in `lydite review`. The change's author gains nothing beyond their own PR, but the referral gate dies out of memory instead of reaching a verdict.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036991,
+        "roots": [
+          5111036991
+        ],
+        "severity": "AMBER",
+        "start_line": 611
+      },
+      "fingerprint": "b3967b1d04e3",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 611,
+      "loses": "A few hundred bytes exhaust the runner's memory",
+      "needs": [
+        {
+          "condition": "a self-naming or twice-declared alias repeated dozens of times",
+          "line": "source/cli/internal/treesitter/testcode.go:608"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:186",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:resource-exhaustion",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:resource-exhaustion",
+        "failure_scenario": "A pull request author, a fork's included, adds src/main/kotlin/A.kt holding `typealias A = b.C` followed by 40 lines of `typealias A = A`. This is syntactically valid, so the grammar accepts it whether or not it compiles. reviewdecision/decide.go:174 calls referral.Changes, then compareKotlin (changes.go:186), KotlinAnnotations and kotlinScope. The first alias gives explicit[\"A\"] one entry. For each later line, names(\"A\") clones explicit[\"A\"] and line 608 appends the clone back, doubling it. After 40 lines that is 2^40 string headers, so the process is killed for memory. compareKotlin asks ctx.Err() only between files, so a cancelled context does not stop it. No commit status or report is written.",
+        "fingerprint": "b2f9b7df2392",
+        "issue": "Building the Kotlin scope expands type aliases with no de-duplication and no bound. Each `typealias` appends every name its target can already stand for to its own name's list, so an alias that names itself doubles the list on every line. A few hundred bytes of Kotlin in a change make `lydite review` allocate exponentially until the process, or a self-hosted runner's memory, is exhausted. The clearance path recomputes the same decision (stages/clearance/fingerprint.go:129), so it can fail on the same file. The author gains no pass from it, because the run fails closed. What they take is the availability of the runner and of the clearance job, which opening a pull request does not already give them.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111036995,
+        "roots": [
+          5111036995
+        ],
+        "severity": "AMBER",
+        "start_line": 611
+      },
+      "fingerprint": "b2f9b7df2392",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 611,
+      "loses": "A few hundred bytes exhaust the runner's memory",
+      "needs": [
+        {
+          "condition": "a self-naming or twice-declared alias repeated dozens of times",
+          "line": "source/cli/internal/treesitter/testcode.go:608"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:186",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "The merge-base already holds src/test/kotlin/A.kt with `import org.junit.jupiter.api.Disabled`, then `typealias Slower = Slow`, then `typealias Slow = Disabled`. A change covered by an exemption adds `@Slower` above a test in that file. kotlinScope visits Slower first, when explicit[\"Slow\"] is empty, so names(\"Slow\") returns only package-qualified guesses, or nothing. Standing(\"Slower\") then has Disables false. The added-line check (disqualify.go:274) and the tree comparison (disqualify.go:332) both use that standing, and neither alias declaration changed, so no `test disabled` is reported although the test no longer runs. I found no such file in this tree. It needs the reversed aliases to be at the base already, because adding them refers by itself.",
+        "fingerprint": "6dbab0545c4c",
+        "issue": "An alias of an alias is resolved only against aliases written above it, though declaration order means nothing in Kotlin. When the outer alias comes first, its name is recorded as an unknown annotation, and a use of it that disables a test trips no disqualifier. The change can then merge unattended under an exemption. The veto is what protects the meaning of a `lydite/referral` success.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111037000,
+        "roots": [
+          5111037000
+        ],
+        "severity": "AMBER",
+        "start_line": 611
+      },
+      "fingerprint": "6dbab0545c4c",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "9e68fea18792ba73e59bff29c6d306cba3ed9bd5",
+        "fingerprints": [
+          "111f64d6f562",
+          "16ad7f6f1bab",
+          "04ae7762c176",
+          "d1cbab4946d4",
+          "38c35b6035a2",
+          "0b5ed06d8035"
+        ]
+      },
+      "line": 611,
+      "loses": "A disabled test merges unread",
+      "needs": [
+        {
+          "condition": "the base already holds an alias of an alias, outer first",
+          "line": "source/cli/internal/treesitter/testcode.go:608"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 4,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:186",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "6bdf6310127667e8c91cba29ab5ae4d46a6f1b5c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A repository keeps Kotlin tests in `src/integrationTests/kotlin/PayTest.kt` and has an exemption covering `src/integrationTests/**`. A PR deletes the file or removes `@Test` from its functions. `kotlinSetWord` splits the set into `integration` and `Tests`. `Tests` is not `Test`, so `kotlinTestFile` is false. The `tests/` directory check in `IsTestPath` needs a whole path segment, so it does not match either. `Disqualifications` then skips the path in the Deleted loop, the Removed loop and the `a.Delta < 0` branch, all of which require `IsTestPath`, and the change passes as exempt. `integration-test` fails because the regexp reads it as one word.",
+        "fingerprint": "2fcea0053bba",
+        "issue": "A Gradle source set counts as test code only when one camel-case word is exactly `Test` (or a leading `test`). Custom sets with a plural or kebab-case name, such as `src/integrationTests/`, `src/unitTests/` or `src/integration-test/`, are not recognised. Kotlin tests there can be deleted, or lose their `@Test`, with no `tests removed` veto, so an exemption covering the path lets the change merge unread.",
+        "origin": "introduced",
+        "path": "source/cli/internal/treesitter/testcode.go",
+        "reviewed_head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+        "root": 5111037004,
+        "roots": [
+          5111037004
+        ],
+        "severity": "AMBER",
+        "start_line": 1010
+      },
+      "fingerprint": "2fcea0053bba",
+      "fix_files": [
+        "source/cli/internal/treesitter/testcode.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 1010,
+      "loses": "Kotlin tests in such a source set are removed unread",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/cli/internal/treesitter/testcode.go",
+      "reachable_by": "source/cli/internal/referral/changes.go:120",
+      "reason": "",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestKotlinTestCodeIsAGradleTestSourceSet",
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
-    "pass": 4,
-    "review_base": "abe1546749b237969720e46a7883a3ecb3aa3356",
-    "started": "2026-12-31T16:52:45Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "706f7ac89c73332e8462baa97a505b4f78043050",
   "phase": "pr",
   "steps": [
@@ -3318,6 +3787,37 @@
       "head_before": "abe1546749b237969720e46a7883a3ecb3aa3356",
       "pass": 3,
       "recorded": "2026-12-31T16:48:02Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "051602e9db2be28eceea6a312bb9a3633562857f",
+        "2bbbdbef7a7f83f407709bfe1df0499df2911273",
+        "6bdf6310127667e8c91cba29ab5ae4d46a6f1b5c",
+        "5f4ca50c661b6a0423ae931566c0cdb05dd08a90"
+      ],
+      "fingerprints": [
+        "08c51a78dcb5",
+        "190c68dd6e20",
+        "2fcea0053bba",
+        "6dbab0545c4c",
+        "83e3c7dd72b7",
+        "853fe21db216",
+        "b2f9b7df2392",
+        "b3967b1d04e3"
+      ],
+      "head_after": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+      "head_before": "cf2d3673b5f30a84d1d2492dac0303fdf3f738ad",
+      "other_commits": [
+        {
+          "commit": "5f4ca50c661b6a0423ae931566c0cdb05dd08a90",
+          "reason": "The reference names the rename 2bbbdbe refers."
+        }
+      ],
+      "pass": 4,
+      "recorded": "2026-12-31T16:59:12Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
