@@ -270,6 +270,7 @@ func TestHeaderPath(t *testing.T) {
 		"b/a.go":         "a.go",
 		"b/my file.ts\t": "my file.ts",
 		`"b/a\"b.ts"`:    `a"b.ts`,
+		`"b/A\"\377.kt"`: "A\"\xff.kt",
 		"/dev/null":      "",
 		"a/old.go":       "a/old.go",
 	} {

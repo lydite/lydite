@@ -141,12 +141,12 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 	}
 }
 
-// A Kotlin file whose name git quotes is still Kotlin to every content veto,
-// whether it is edited or renamed to that name.
-func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
-	const body = "package a\n\nimport org.junit.jupiter.api.Disabled\n\nclass T {\n    @Test\n    fun a() {\n        g()\n    }\n\n    fun b() {\n        g()\n    }\n}\n"
-	dir := t.TempDir()
-	git := func(args ...string) string {
+// kotlinRepo is an empty git repository in a temporary directory, with the ways
+// a test runs git in it, writes a file and commits everything.
+func kotlinRepo(t *testing.T) (dir string, git func(...string) string, write func(name, src string), commit func()) {
+	t.Helper()
+	dir = t.TempDir()
+	git = func(args ...string) string {
 		t.Helper()
 		r := executil.RunQuietEnv(context.Background(), dir, []string{
 			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
@@ -157,7 +157,7 @@ func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
 		}
 		return strings.TrimSpace(r.Output)
 	}
-	write := func(name, src string) {
+	write = func(name, src string) {
 		t.Helper()
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
@@ -167,14 +167,22 @@ func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	commit := func() {
+	commit = func() {
 		t.Helper()
 		git("add", "-A")
 		git("commit", "-qm", "c")
 	}
+	git("init", "-q")
+	return dir, git, write, commit
+}
+
+// A Kotlin file whose name git quotes is still Kotlin to every content veto,
+// whether it is edited or renamed to that name.
+func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
+	const body = "package a\n\nimport org.junit.jupiter.api.Disabled\n\nclass T {\n    @Test\n    fun a() {\n        g()\n    }\n\n    fun b() {\n        g()\n    }\n}\n"
+	dir, git, write, commit := kotlinRepo(t)
 	edited, renamed := `src/test/kotlin/A"b.kt`, `src/test/kotlin/C "d.kt`
 
-	git("init", "-q")
 	write(edited, body)
 	write("src/test/kotlin/Old.kt", body+"// old\n")
 	commit()
@@ -202,6 +210,55 @@ func TestAQuotedFileNameDoesNotEscapeTheContentVetoes(t *testing.T) {
 				t.Errorf("no %q veto for %s, got %v", kind, p, got)
 			}
 		}
+	}
+}
+
+// A name holding a byte that is not UTF-8, inside the quotes git puts around it,
+// is read back byte for byte, so its lines are matched and its evidence names it.
+func TestAFileNameThatIsNotUTF8DoesNotEscapeTheContentVetoes(t *testing.T) {
+	const p = "src/test/kotlin/A\"\xff.kt"
+	dir, git, write, commit := kotlinRepo(t)
+	if err := os.MkdirAll(filepath.Join(dir, "src/test/kotlin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, p), []byte("class T\n"), 0o600); err != nil {
+		t.Skipf("the filesystem refuses a name that is not UTF-8: %v", err)
+	}
+	commit()
+	base := git("rev-parse", "HEAD")
+	write(p, "class T\n// nolint\n")
+	commit()
+
+	ch, err := Changes(context.Background(), dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []DiffLine{{Path: p, Text: "// nolint"}}; !slices.Equal(ch.Added, want) {
+		t.Errorf("Added = %q, want %q", ch.Added, want)
+	}
+}
+
+// Rewriting a line that carries a test annotation refers, an edit to the body
+// written on that line included.
+func TestEditingTheBodyOfAOneLineKotlinTestIsReferred(t *testing.T) {
+	const p = "src/test/kotlin/A.kt"
+	body := func(n string) string {
+		return "import org.junit.jupiter.api.Test\n\nclass T {\n    @Test fun pays() = check(" + n + ")\n}\n"
+	}
+	dir, git, write, commit := kotlinRepo(t)
+	write(p, body("1"))
+	commit()
+	base := git("rev-parse", "HEAD")
+	write(p, body("2"))
+	commit()
+
+	ch, err := Changes(context.Background(), dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Disqualifications(ch, Disqualifiers{})
+	if len(got) != 1 || got[0].Kind != "tests removed" || got[0].Path != p {
+		t.Errorf("disqualifications = %q, want one tests removed for %s", got, p)
 	}
 }
 

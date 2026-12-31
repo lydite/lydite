@@ -31,11 +31,12 @@ import (
 // settable in a user or global gitconfig lydite does not control and each one
 // silently changes what a caller sees.
 //
-//   - core.quotePath: without it a patch header naming
-//     ".github/workflows/déploy.yml" arrives wrapped in quotes with escaped
-//     bytes. It covers non-ASCII bytes only: git quotes a path holding a
-//     double quote, a backslash or a control character either way, so a
-//     reader of patch headers unquotes and a reader of path lists passes -z.
+//   - core.quotePath: pinned true, so a patch header writes every byte of
+//     0x80 and above as an octal escape, which HeaderPath restores exactly.
+//     Set false, git leaves such a byte raw inside a name it quotes for a
+//     double quote, backslash or control character, and unquoting turns a
+//     byte that is not UTF-8 into U+FFFD. A reader of path lists passes -z,
+//     which quotes nothing.
 //   - diff.relative: the command runs with cmd.Dir set to the scan root, so
 //     this would scope the diff to that subtree and strip the prefix from what
 //     survives. In a monorepo scanned with --dir source it drops
@@ -49,7 +50,7 @@ import (
 // lets one caller's append land in another's arguments.
 func Config() []string {
 	return []string{
-		"-c", "core.quotePath=false",
+		"-c", "core.quotePath=true",
 		"-c", "diff.relative=false",
 		"-c", "diff.mnemonicPrefix=false",
 	}
@@ -130,9 +131,11 @@ func Rel(prefix, p string) (string, bool) {
 // follows that marker, "" for /dev/null.
 //
 // git pads the header with a tab when the path contains a space, and C-quotes
-// the whole "b/…" name when it holds a double quote, a backslash or a control
-// character. Read raw, either one leaves a name that matches no file and ends in
-// no extension, so a reader keyed on it silently skips the file.
+// the whole "b/…" name when it holds a double quote, a backslash, a control
+// character or, under core.quotePath=true, a byte of 0x80 and above. Read raw,
+// either one leaves a name that matches no file, so a reader keyed on it
+// silently skips the file. The patch must be taken under core.quotePath=true:
+// a raw byte that is not UTF-8 inside a quoted name does not survive unquoting.
 func HeaderPath(name string) (string, error) {
 	name = strings.TrimRight(name, "\t")
 	if strings.HasPrefix(name, `"`) {

@@ -118,7 +118,9 @@ These properties are load-bearing and easy to weaken by accident:
   So moving a test annotation to another declaration, changing anything a test writes between its
   modifiers and its body, line breaks included, or renaming the class around it, refers as a removed
   test, and doing the same to a disabled one refers as a disabled test. Editing the body, or the
-  other modifiers and annotations, does not. The trees are compared rather than the annotation's
+  other modifiers and annotations, does not refer when the annotation is on a line the change leaves
+  alone. A change that rewrites the annotated line, such as an edit to the body of a one-line
+  `@Test fun pays() = ...`, refers through the line match. The trees are compared rather than the annotation's
   diff line, because git may pair an unchanged `@Test` line with a test added beside it. A file
   the grammar cannot read at one of the revisions is matched by line, and by what
   each annotation name written on a line stands for at the two revisions, so an import swap refers

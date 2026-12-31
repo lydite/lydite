@@ -63,11 +63,11 @@ func ChangedLines(ctx context.Context, dir, mergeBase string, exts ...string) (m
 	// vanished from the patch gate's denominator. It also scopes the diff to
 	// dir, which is exactly the gate's remit — changes outside --dir aren't
 	// measured, so they can't be gated.
-	// core.quotePath=false keeps a non-ASCII name verbatim in the header, as
-	// internal/gitdiff.Config does. A name git quotes regardless is unquoted by
-	// gitdiff.HeaderPath.
+	// core.quotePath=true, as internal/gitdiff.Config pins it, writes every
+	// high byte of a header name as an octal escape, so gitdiff.HeaderPath
+	// restores the name byte for byte, UTF-8 or not.
 	args := []string{
-		"-c", "core.quotePath=false",
+		"-c", "core.quotePath=true",
 		"-c", "diff.mnemonicPrefix=false",
 		"diff", "--relative", "--unified=0", mergeBase + "..HEAD",
 	}

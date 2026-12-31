@@ -318,7 +318,8 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	}
 	// The tree reads an annotation however it is spelled: aliased, split over
 	// lines, in backticks. An annotation whose name comes to stand for another is a
-	// delta too. The line checks above cover a file it cannot read.
+	// delta too. The line checks above run over every file, and are all that
+	// covers one it cannot read.
 	for _, a := range ch.Annotations {
 		on := cmp.Or(a.Declaration, "the file")
 		switch {
