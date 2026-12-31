@@ -1,6 +1,7 @@
 package referral
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -163,8 +164,11 @@ var skipTokens = []string{
 var (
 	kotlinDisabled         = kotlinAnnotation("Disabled")
 	kotlinIgnore           = kotlinAnnotation("Ignore")
-	kotlinTestDeclarations = kotlinAnnotation("Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate")
+	kotlinTestDeclarations = kotlinAnnotation(strings.Join(kotlinTestNames, "|"))
 )
+
+// kotlinTestNames are the annotations that declare a Kotlin test.
+var kotlinTestNames = []string{"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
 
 // kotlinAnnotation matches the named annotations as one line can spell them:
 // plain or fully qualified, behind a use-site target, or grouped in `@[...]`.
@@ -302,6 +306,18 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 		}
 		if name, ok := containsKotlinAnnotation(line, kotlinTestDeclarations); ok {
 			add("tests removed", line.Path, fmt.Sprintf("%s drops @%s", line.Path, name))
+		}
+	}
+	// The tree reads an annotation however it is spelled: aliased, split over
+	// lines, in backticks. The line checks above cover a file it cannot read.
+	for _, a := range ch.Annotations {
+		test := IsTestPath(a.Path)
+		on := cmp.Or(a.Declaration, "the file")
+		switch {
+		case a.Delta > 0 && (a.Name == "Disabled" || a.Name == "Ignore" && test):
+			add("test disabled", a.Path, fmt.Sprintf("%s introduces @%s on %s", a.Path, a.Name, on))
+		case a.Delta < 0 && test && slices.Contains(kotlinTestNames, a.Name):
+			add("tests removed", a.Path, fmt.Sprintf("%s drops @%s on %s", a.Path, a.Name, on))
 		}
 	}
 	// A gate that parses a file scores nothing in one it cannot read, so a line

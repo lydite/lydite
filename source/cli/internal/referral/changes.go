@@ -2,9 +2,11 @@ package referral
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +24,16 @@ type Rename = gitdiff.Rename
 type DiffLine struct {
 	Path string
 	Text string
+}
+
+// AnnotationDelta is an annotation one declaration of a Kotlin file carries more
+// or fewer times at HEAD than at the base.
+type AnnotationDelta struct {
+	// Path is the file's path at HEAD.
+	Path string
+	treesitter.KotlinAnnotation
+	// Delta is the count at HEAD less the count at the base, and is never zero.
+	Delta int
 }
 
 // Change is everything about a diff that the referral decision reads.
@@ -52,6 +64,9 @@ type Change struct {
 	// Unreadable is every Kotlin file the grammar could read at the base and
 	// cannot at HEAD, by its path at HEAD.
 	Unreadable []string
+	// Annotations is every annotation whose count changed on a declaration of a
+	// Kotlin file the grammar can read at both revisions.
+	Annotations []AnnotationDelta
 }
 
 // Changes reads the diff between base and HEAD.
@@ -90,22 +105,24 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	unreadable, err := becameUnreadable(ctx, dir, base, touched)
+	unreadable, annotations, err := compareKotlin(ctx, dir, base, touched)
 	if err != nil {
 		return Change{}, err
 	}
 	return Change{
 		Paths: touched.All, Deleted: touched.Deleted, Renamed: touched.Renamed,
-		Added: added, Removed: removed, Unreadable: unreadable,
+		Added: added, Removed: removed, Unreadable: unreadable, Annotations: annotations,
 	}, nil
 }
 
-// becameUnreadable is every touched Kotlin file that parses at base and does
-// not at HEAD. A renamed file is compared with the path it was renamed from.
+// compareKotlin reads every touched Kotlin file at base and at HEAD, a renamed
+// one at the path it was renamed from, and answers with the paths that parse at
+// base and not at HEAD, and with what changed in the annotations of the rest.
 //
-// A file unreadable at both, or new and unreadable, is not one: the change took
-// nothing out of the gates that was in them.
-func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Paths) ([]string, error) {
+// A file unreadable at both, or new and unreadable, is not in the first: the
+// change took nothing out of the gates that was in them. A file unreadable at
+// either is not in the second, and a new one is compared with an empty file.
+func compareKotlin(ctx context.Context, dir, base string, touched gitdiff.Paths) (unreadable []string, deltas []AnnotationDelta, err error) {
 	gone := map[string]bool{}
 	for _, p := range touched.Deleted {
 		gone[p] = true
@@ -115,33 +132,13 @@ func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Pat
 		gone[r.From] = true
 		from[r.To] = r.From
 	}
-	var kotlin []string
-	for _, p := range touched.All {
-		if !gone[p] && isKotlin(p) {
-			kotlin = append(kotlin, p)
-		}
-	}
-	head, err := readFiles(ctx, dir, "HEAD", kotlin)
-	if err != nil {
-		return nil, err
-	}
-	var unread, before []string
+	var kotlin, before []string
 	was := map[string]string{}
-	for _, p := range kotlin {
-		f, held := head[p]
-		// A submodule is not a Kotlin file, whatever it is named.
-		if held && !f.blob {
+	for _, p := range touched.All {
+		if gone[p] || !isKotlin(p) {
 			continue
 		}
-		// A path HEAD does not hold is not readable there.
-		if held {
-			if readable, err := parsesKotlin(ctx, p, f.content); err != nil {
-				return nil, err
-			} else if readable {
-				continue
-			}
-		}
-		unread = append(unread, p)
+		kotlin = append(kotlin, p)
 		old, renamed := from[p]
 		if !renamed {
 			old = p
@@ -151,39 +148,65 @@ func becameUnreadable(ctx context.Context, dir, base string, touched gitdiff.Pat
 			before = append(before, old)
 		}
 	}
-	// The base is read only for the files that are unreadable at HEAD.
+	head, err := readFiles(ctx, dir, "HEAD", kotlin)
+	if err != nil {
+		return nil, nil, err
+	}
 	atBase, err := readFiles(ctx, dir, base, before)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
-	for _, p := range unread {
-		f := atBase[was[p]]
-		if !f.blob {
+	for _, p := range kotlin {
+		// A parse takes no context, so it is asked between files.
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		now, held := head[p]
+		// A submodule is not a Kotlin file, whatever it is named.
+		if held && !now.blob {
 			continue
 		}
-		if readable, err := parsesKotlin(ctx, was[p], f.content); err != nil {
-			return nil, err
-		} else if readable {
-			out = append(out, p)
+		old := atBase[was[p]]
+		annotated, unread := treesitter.KotlinAnnotations(p, now.content)
+		annotatedBefore, unreadBefore := treesitter.KotlinAnnotations(was[p], old.content)
+		switch {
+		// A path HEAD does not hold is not readable there.
+		case !held || unread != nil:
+			if old.blob && unreadBefore == nil {
+				unreadable = append(unreadable, p)
+			}
+		case unreadBefore == nil:
+			deltas = append(deltas, annotationDeltas(p, annotatedBefore, annotated)...)
 		}
 	}
-	return out, nil
+	return unreadable, deltas, nil
+}
+
+// annotationDeltas is every annotation the counts of p differ over, in a fixed
+// order.
+func annotationDeltas(p string, before, after map[treesitter.KotlinAnnotation]int) []AnnotationDelta {
+	changed := map[treesitter.KotlinAnnotation]int{}
+	for a, n := range after {
+		changed[a] += n
+	}
+	for a, n := range before {
+		changed[a] -= n
+	}
+	var out []AnnotationDelta
+	for a, n := range changed {
+		if n != 0 {
+			out = append(out, AnnotationDelta{Path: p, KotlinAnnotation: a, Delta: n})
+		}
+	}
+	slices.SortFunc(out, func(a, b AnnotationDelta) int {
+		return cmp.Or(cmp.Compare(a.Declaration, b.Declaration), cmp.Compare(a.Name, b.Name))
+	})
+	return out
 }
 
 func isKotlin(p string) bool {
 	_, ok := treesitter.GrammarFor(runner.Kotlin, p)
 	return ok
-}
-
-// parsesKotlin reports whether the grammar can read src. The only error is
-// ctx's: a parse takes no context, so it is asked between files.
-func parsesKotlin(ctx context.Context, p string, src []byte) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	_, _, unread := treesitter.Kotlin.Parse(p, src)
-	return unread == nil, nil
 }
 
 // heldFile is what a revision holds at a path. blob is false for an entry with

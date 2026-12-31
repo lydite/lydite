@@ -2,6 +2,7 @@ package referral
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,5 +144,104 @@ func TestReadingKotlinBlobs(t *testing.T) {
 	}
 	if _, err := readFiles(ctx, dir, "HEAD", []string{"A.kt"}); err == nil {
 		t.Error("readFiles over a missing blob succeeded, want an error")
+	}
+}
+
+// The tree refers a disabled or removed Kotlin test in the spellings no single
+// diff line shows, and leaves alone what is on no test path or did not change.
+func TestAKotlinAnnotationIsComparedThroughTheTree(t *testing.T) {
+	const (
+		tests   = "src/test/kotlin/"
+		imports = "import org.junit.Ignore as Skip\nimport org.junit.jupiter.api.Disabled as Slow\nimport org.junit.jupiter.api.Test as Case\n\n"
+	)
+	// file is a class whose one function carries annotations.
+	file := func(annotations string) string {
+		return imports + "class A {\n" + annotations + "    fun f() {\n        g()\n    }\n}\n"
+	}
+	bare := file("")
+	group := func(name string) string { return file("    @[\n        " + name + "\n    ]\n") }
+	disabled, removed := "test disabled", "tests removed"
+	cases := []struct {
+		name, from, to, before, after string
+		want                          []string
+	}{
+		{"alias", tests, tests, bare, file("    @Slow\n"), []string{disabled}},
+		{"alias removed", tests, tests, file("    @Case\n"), bare, []string{removed}},
+		{"import turned into an alias", tests, tests,
+			strings.Replace(file("    @Slow\n"), "api.Disabled", "api.Tag", 1), file("    @Slow\n"), []string{disabled}},
+		{"group added", tests, tests, bare, group("Ignore"), []string{disabled}},
+		{"group removed", tests, tests, group("Test"), bare, []string{removed}},
+		{"test replaced in a group", tests, tests, group("Test"), group("Ignore"), []string{disabled, removed}},
+		{"backticks", tests, tests, bare, file("    @`Ignore`\n"), []string{disabled}},
+		{"spaced dots", tests, tests, bare, file("    @org . junit . Ignore\n"), []string{disabled}},
+		{"renamed file", tests + "old/", tests, group("Test"), bare, []string{removed}},
+		{"renamed file unchanged", tests + "old/", tests, group("Test"), group("Test"), nil},
+		{"new file", "", tests, "", file("    @Slow\n"), []string{disabled}},
+		{"disabled off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Slow\n"), []string{disabled}},
+		{"ignore off a test path", "src/main/kotlin/", "src/main/kotlin/", bare, file("    @Skip\n"), nil},
+		{"test off a test path", "src/main/kotlin/", "src/main/kotlin/", group("Test"), bare, nil},
+		{"enabled", tests, tests, file("    @Slow\n"), bare, nil},
+		{"test added", tests, tests, bare, group("Test"), nil},
+		{"unreadable at the base", tests, tests, file("    @Slow\n") + "class B { val x = 1 }\n", file("    @Slow\n"), nil},
+	}
+
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		r := executil.RunQuietEnv(context.Background(), dir, []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}, "git", args...)
+		if !r.Ok() {
+			t.Fatalf("git %v: %v: %s", args, r.Err, r.Stderr)
+		}
+		return strings.TrimSpace(r.Output)
+	}
+	// Each case keeps a tree of its own, and its name in the file so that a
+	// rename is paired with the right one.
+	at := func(i int, sub string) string { return fmt.Sprintf("c%d/%sA.kt", i, sub) }
+	write := func(i int, sub, name, src string) {
+		t.Helper()
+		p := filepath.Join(dir, at(i, sub))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src+strings.Repeat("// "+name+"\n", 20)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "c")
+	for i, c := range cases {
+		if c.from != "" {
+			write(i, c.from, c.name, c.before)
+		}
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+	base := git("rev-parse", "HEAD")
+	for i, c := range cases {
+		if c.from != "" && c.from != c.to {
+			git("rm", "-q", at(i, c.from))
+		}
+		write(i, c.to, c.name, c.after)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "c")
+
+	ch, err := Changes(context.Background(), dir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, dq := range Disqualifications(ch, Disqualifiers{}) {
+		got[dq.Path] = append(got[dq.Path], dq.Kind)
+	}
+	for i, c := range cases {
+		kinds := got[at(i, c.to)]
+		slices.Sort(kinds)
+		if !slices.Equal(kinds, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, kinds, c.want)
+		}
 	}
 }

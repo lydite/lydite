@@ -83,8 +83,16 @@ Five properties are load-bearing and easy to weaken by accident:
   left alone, because Room uses that name on production entities. A removed `@Test`,
   `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or `@TestTemplate` refers as a removed test
   when the file is on a test path. A test path is the source sets `src/test/` and `src/<name>Test/`,
-  or any path `IsTestPath` counts in every language. An annotation is matched plain, fully qualified,
-  behind a use-site target or inside `@[...]`.
+  or any path `IsTestPath` counts in every language. An annotation is matched twice. The diff's
+  lines are matched one at a time, plain, fully qualified, behind a use-site target or inside
+  `@[...]`. The syntax trees at the merge-base and at HEAD are then compared, across a rename, by
+  how many of each annotation each declaration carries. The trees also catch an `import ... as`
+  alias, a name or group split over lines, a backticked name and spaces around the dots, and they
+  only ever add a referral. Because the count is kept per declaration, moving a test annotation to
+  another declaration, or renaming a test or the class around it, refers as a removed test, and
+  doing the same to a disabled one refers as a disabled test. A file
+  the grammar cannot read at one of the revisions is matched by line alone. A `typealias` for one
+  of these annotations is not followed, so `@Slow` after `typealias Slow = Disabled` refers nothing.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A file unreadable at both revisions, or added unreadable, is not

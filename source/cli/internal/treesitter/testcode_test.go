@@ -2,6 +2,7 @@ package treesitter
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -288,6 +289,67 @@ fun topLevel() {
 		{Name: "ShipsTest.shared", Line: 40},
 		{Name: "topLevel", Line: 46},
 	})
+}
+
+// Every annotation is counted on the declaration carrying it, under the name it
+// stands for, however it is spelled.
+func TestKotlinAnnotationsAreCountedPerDeclaration(t *testing.T) {
+	src := `@file:Slow
+
+package a
+
+import org.junit.jupiter.api.Disabled as Slow
+import org.junit.` + "`Ignore` as `not now`" + `
+import org.junit.Test
+
+@Slow
+class A {
+    @[
+        Test
+        ` + "`not now`" + `("x")
+    ]
+    fun f() {
+    }
+
+    @org . junit . Test
+    @org.Slow
+    fun ` + "`g h`" + `() {
+    }
+
+    @get:Slow
+    val x = 1
+
+    @get:Slow
+    val y = 1
+
+    object B {
+        @` + "`Test`" + `
+        fun f() {
+        }
+    }
+}
+`
+	got, err := KotlinAnnotations("src/test/kotlin/A.kt", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[KotlinAnnotation]int{
+		{"", "Disabled"}:  1,
+		{"A", "Disabled"}: 3,
+		{"A.f", "Test"}:   1,
+		{"A.f", "Ignore"}: 1,
+		{"A.g h", "Test"}: 1,
+		{"A.g h", "Slow"}: 1,
+		{"A.B.f", "Test"}: 1,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("KotlinAnnotations = %v, want %v", got, want)
+	}
+
+	var unparsed ErrUnparsed
+	if _, err := KotlinAnnotations("A.kt", []byte("fun f( {\n")); !errors.As(err, &unparsed) {
+		t.Errorf("error %v, want ErrUnparsed", err)
+	}
 }
 
 func TestAnUnreadableKotlinFileIsAnError(t *testing.T) {

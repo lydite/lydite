@@ -209,6 +209,8 @@ type testWalk struct {
 	language *gotreesitter.Language
 	src      []byte
 	out      []DeclaredTest
+	// aliases is what each `import ... as` name of a Kotlin file stands for.
+	aliases map[string]string
 }
 
 // rust enumerates the tests under n, qualified by mods — every enclosing
@@ -339,7 +341,8 @@ func (w *testWalk) kotlinFunction(n *gotreesitter.Node, scopes []string, name st
 
 // kotlinAnnotationName is the last segment of the type n names, n being a
 // `user_type` or the `constructor_invocation` of an annotation with arguments,
-// and empty for any other node.
+// and empty for any other node. Backticks are not part of a name, and one
+// w.aliases holds is answered as what it stands for.
 func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
 	if n.Type(w.language) == "constructor_invocation" {
 		n = childOfType(n, "user_type", w.language)
@@ -347,13 +350,88 @@ func (w *testWalk) kotlinAnnotationName(n *gotreesitter.Node) string {
 	if n == nil || n.Type(w.language) != "user_type" {
 		return ""
 	}
-	name := ""
+	name, segments := "", 0
 	for i := range n.ChildCount() {
 		if c := n.Child(i); c.Type(w.language) == "type_identifier" {
-			name = c.Text(w.src)
+			name = strings.Trim(c.Text(w.src), "`")
+			segments++
 		}
 	}
+	// An alias is a whole name, so the last segment of a qualified one is not.
+	if imported, ok := w.aliases[name]; ok && segments == 1 {
+		return imported
+	}
 	return name
+}
+
+// KotlinAnnotation is an annotation and the declaration that carries it.
+type KotlinAnnotation struct {
+	// Declaration is the innermost named class, object or function around the
+	// annotation, the annotated one included, qualified by those around it. It
+	// is empty for a file annotation.
+	Declaration string
+	// Name is the last segment of the annotation's name, which for a name an
+	// `import ... as` binds is the last segment of what it imports.
+	Name string
+}
+
+// KotlinAnnotations counts every annotation in a Kotlin file. A file the
+// grammar could not read is ErrUnparsed.
+//
+// A `typealias` is not resolved: one can be declared in any file of the module.
+func KotlinAnnotations(p string, src []byte) (map[KotlinAnnotation]int, error) {
+	root, language, err := Kotlin.Parse(p, src)
+	if err != nil {
+		return nil, err
+	}
+	w := &testWalk{g: Kotlin, language: language, src: src}
+	w.aliases = w.kotlinImportAliases(root)
+	found := map[KotlinAnnotation]int{}
+	w.kotlinAnnotations(root, nil, found)
+	return found, nil
+}
+
+// kotlinImportAliases maps each name an `import ... as` binds to the last
+// segment of what it imports.
+func (w *testWalk) kotlinImportAliases(root *gotreesitter.Node) map[string]string {
+	aliases := map[string]string{}
+	for i := range root.ChildCount() {
+		list := root.Child(i)
+		if list.Type(w.language) != "import_list" {
+			continue
+		}
+		for j := range list.ChildCount() {
+			header := list.Child(j)
+			alias := childOfType(header, "import_alias", w.language)
+			imported := childOfType(header, "identifier", w.language)
+			if alias == nil || imported == nil {
+				continue
+			}
+			last := imported.Child(imported.ChildCount() - 1)
+			name := w.text(childOfType(alias, "type_identifier", w.language))
+			aliases[strings.Trim(name, "`")] = strings.Trim(w.text(last), "`")
+		}
+	}
+	return aliases
+}
+
+// kotlinAnnotations counts into found the annotations under n, scopes being
+// every named declaration around it, outermost first.
+func (w *testWalk) kotlinAnnotations(n *gotreesitter.Node, scopes []string, found map[KotlinAnnotation]int) {
+	kind := n.Type(w.language)
+	if named, ok := unfieldedNames[Kotlin][kind]; ok {
+		name := strings.Trim(w.text(childOfType(n, named, w.language)), "`")
+		scopes = append(scopes[:len(scopes):len(scopes)], name)
+	}
+	for i := range n.ChildCount() {
+		c := n.Child(i)
+		if kind == "annotation" || kind == "file_annotation" {
+			if name := w.kotlinAnnotationName(c); name != "" {
+				found[KotlinAnnotation{Declaration: strings.Join(scopes, "."), Name: name}]++
+			}
+		}
+		w.kotlinAnnotations(c, scopes, found)
+	}
 }
 
 // typeScript enumerates the tests under n, prefixed by every enclosing
