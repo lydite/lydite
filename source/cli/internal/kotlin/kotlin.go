@@ -1,5 +1,6 @@
 // Package kotlin checks a Kotlin component's locked dependencies against the
-// OSV advisory database. It reads Gradle's lockfiles and queries the OSV API
+// OSV advisory database, and their licences against the repository's policy. It
+// reads Gradle's lockfiles and queries the OSV API and the Maven repositories
 // itself: no scanner is installed and Gradle is not run.
 package kotlin
 

@@ -48,8 +48,8 @@ func TestScanOfAKotlinComponentWithNoLockfileIsUnmeasured(t *testing.T) {
 					t.Errorf("osv row = %+v, want unmeasured, naming the lockfile and what is not covered", r)
 				}
 			case "licence(app)":
-				if r.Status != string(contract.StatusUnmeasured) || !strings.Contains(r.Value, "no licences for Kotlin") {
-					t.Errorf("licence row = %+v, want unmeasured for Kotlin's own reason", r)
+				if r.Status != string(contract.StatusContext) || !strings.Contains(r.Value, "licence.policy.allow") {
+					t.Errorf("licence row = %+v, want context naming the policy nobody stated", r)
 				}
 			case "scan":
 				if strings.HasPrefix(r.Value, "nothing ran — no declared") {

@@ -91,9 +91,14 @@ type Comparison struct {
 	// VerdictUnmeasured, and nothing under the two verdicts that have nothing
 	// to name.
 	Pairs []Dependency
-	// Reason is what stopped the base being built, empty under every other
-	// verdict.
+	// Reason is what the gate could not decide, and empty when it decided
+	// everything. Under VerdictUnmeasured it is why, which for most languages is
+	// what stopped the base being built. Beside VerdictFail it is what else was
+	// left undecided, so the pairs are not the whole answer.
 	Reason string
+	// Notes is what a reader of the verdict needs beside it, one line each, and
+	// decides nothing.
+	Notes []string
 }
 
 // Compare is the gate's answer for one component: the current non-conforming
