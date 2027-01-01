@@ -33,7 +33,8 @@ func (m module) lockfile() string { return path.Join(m.dir, gradle.LockfileName)
 // every module that needs a lockfile has one naming a checked configuration. It
 // reads the tree alone and queries nothing. A count of advisories taken over a
 // tree that is not fully locked is not a count of the component's advisories.
-// An excused root does not stop a tree being fully locked.
+// An excused root does not stop a tree being fully locked, and a count taken
+// over such a tree excludes the root's dependencies.
 func FullyLocked(ctx context.Context, dir string) (bool, error) {
 	found, err := modules(ctx, dir)
 	return len(found) > 0 && len(unlocked(found)) == 0, err

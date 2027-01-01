@@ -83,8 +83,9 @@ func CountFindings(ctx context.Context, in CountFindingsIn) (CountFindingsOut, e
 // happened.
 //
 // Nor is Kotlin's advisory gate seeded, or its claims counted, for a component
-// whose modules are not all locked: what was found there is not a count of the
-// component's advisories.
+// with a module that needs a lockfile and is not locked: what was found there is
+// not a count of the component's advisories. An excused root does not stop the
+// count, which then excludes the root's dependencies.
 //
 // Two limits, both stated rather than worked around. A scanner that crashed —
 // a component that would not build — found no claims, so it records 0 like a
@@ -173,8 +174,9 @@ func findingCounts(ctx context.Context, dir string, decl component.File, cfg con
 	return perComponent, root
 }
 
-// fullyLocked reports whether every Gradle module of the component in cdir is
-// locked. A tree that cannot be read is not one that is.
+// fullyLocked reports whether every Gradle module of the component in cdir that
+// needs a lockfile is locked. An excused root needs none, so the count excludes
+// its dependencies. A tree that cannot be read is not locked.
 func fullyLocked(ctx context.Context, cdir string) bool {
 	locked, err := kotlin.FullyLocked(ctx, cdir)
 	return err == nil && locked
