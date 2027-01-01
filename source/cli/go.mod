@@ -11,7 +11,7 @@ require (
 	go.vipengele.org/cli/spec v0.4.3
 	go.vipengele.org/filelock v0.1.2
 	go.vipengele.org/jsonschema v0.2.1
-	go.vipengele.org/update v0.2.4
+	go.vipengele.org/update v0.2.5
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
