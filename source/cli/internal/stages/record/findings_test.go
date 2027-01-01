@@ -3,6 +3,7 @@ package recordstages
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -417,5 +418,34 @@ func TestLicenceGatedFollowsEachLanguagesPolicySource(t *testing.T) {
 				t.Errorf("licenceGated = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// Advisories counted over part of a Kotlin component are not its advisories, so
+// neither a zero nor what was found is recorded until every module is locked.
+func TestFindingCountsRecordOSVOnlyForAFullyLockedKotlinComponent(t *testing.T) {
+	decl := component.File{Components: []component.Component{{Name: "app", Dir: ".", Runner: "gradle-kotlin"}}}
+	gates := func(runner.Lang) []string { return []string{"osv"} }
+	found := []contract.Finding{{Gate: "osv", Component: "app"}}
+	for _, locked := range []bool{true, false} {
+		dir := t.TempDir()
+		if out, err := exec.Command("git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, out)
+		}
+		files := map[string]string{"build.gradle.kts": "plugins {}\n"}
+		if locked {
+			files["gradle.lockfile"] = "com.example:lib:1.0=runtimeClasspath\nempty=\n"
+		}
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		perComponent, _ := FindingCounts(dir, decl, config.Default(), found, true,
+			func(runner.Lang, config.Config) bool { return true }, gates)
+		count, recorded := perComponent["app"]["osv"]
+		if recorded != locked || locked && count != 1 {
+			t.Errorf("locked=%v: counts = %v", locked, perComponent)
+		}
 	}
 }

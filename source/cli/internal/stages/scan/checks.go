@@ -1,6 +1,7 @@
 package scanstages
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/shell"
@@ -201,6 +203,8 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return typescript.Check(ctx, p.Dir, p.Env)
 		}, nil
+	case runner.Kotlin:
+		return kotlinAdvisories, nil
 	case runner.Shell:
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return shell.Check(ctx, p.Dir, p.Env)
@@ -224,11 +228,20 @@ func advisoriesFor(lang runner.Lang) (languageChecks, error) {
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return rust.CheckAdvisories(ctx, p.Dir, p.Env)
 		}, nil
+	case runner.Kotlin:
+		return kotlinAdvisories, nil
 	case runner.TypeScript, runner.Shell:
 		return func(context.Context, Planned) []executil.Result { return nil }, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no advisory check stated for it", lang)
 	}
+}
+
+// kotlinAdvisories is Kotlin's one check, which reads lockfiles and runs
+// nothing of the component's, so a full scan and a dependencies-only one run
+// the same.
+func kotlinAdvisories(ctx context.Context, p Planned) []executil.Result {
+	return []executil.Result{kotlin.Advisories(ctx, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
 }
 
 // warnDeclaredEnv names the environment a component's checks are composed
@@ -345,7 +358,9 @@ func declaredEnvNames(dirs, vars, composed []string) []string {
 func crashesOf(results []executil.Result, component string) []contract.Crash {
 	var out []contract.Crash
 	for _, r := range results {
-		if r.Crashed {
+		// A check that left part of its input unread has claims for the rest
+		// alone, whether or not it crashed.
+		if r.Crashed || r.Unmeasured != "" {
 			out = append(out, contract.Crash{Gate: r.Name, Component: component})
 		}
 	}

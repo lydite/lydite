@@ -28,6 +28,9 @@ const (
 	linterNote = "no linter or SAST check covers Kotlin"
 )
 
+// FindingGates is the gates Kotlin's checks report their findings under.
+func FindingGates() []string { return []string{GateOSV} }
+
 // Advisories checks every dependency the lockfiles of the component at dir pin
 // in a compile or runtime classpath against the OSV API at baseURL.
 //

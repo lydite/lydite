@@ -72,6 +72,7 @@ const (
 	goDeclared   = "components:\n  - name: cli\n    dir: cli\n    runner: go-test\n"
 	rustDeclared = "components:\n  - name: api\n    dir: api\n    runner: cargo-nextest\n"
 	tsDeclared   = "components:\n  - name: web\n    dir: web\n    runner: vitest\n"
+	ktDeclared   = "components:\n  - name: app\n    dir: app\n    runner: gradle-kotlin\n"
 )
 
 // Each shape a scan document's rows can take against each declaration: the
@@ -107,6 +108,8 @@ func TestScanEvidenceOverEveryRowShape(t *testing.T) {
 		{"declared Go, licence and govulncheck", goDeclared, []string{"cli"}, passing("licence(cli)", "govulncheck(cli)"), true},
 		{"declared Rust, licence alone", rustDeclared, []string{"api"}, passing("licence(api)"), false},
 		{"declared Rust, licence and cargo-audit", rustDeclared, []string{"api"}, passing("licence(api)", "cargo-audit(api)"), true},
+		{"declared Kotlin, licence alone", ktDeclared, []string{"app"}, passing("licence(app)"), false},
+		{"declared Kotlin, licence and osv", ktDeclared, []string{"app"}, passing("licence(app)", "osv(app)"), true},
 		{"declared TypeScript runs no advisory check", tsDeclared, []string{"web"}, passing("licence(web)"), true},
 		{"a declared component the document never names", goDeclared, []string{"cli"},
 			passing("licence(other)"), false},

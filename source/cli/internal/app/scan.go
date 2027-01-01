@@ -18,6 +18,7 @@ import (
 	"lydite/lydite/internal/flow"
 	scanflow "lydite/lydite/internal/flows/scan"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
@@ -123,7 +124,14 @@ func newScanCmd() *spec.Command {
 			// it would be lydite refusing a configuration it was handed. What
 			// must not happen is silence, and the row and its `--json` status
 			// are what remove it.
-			if !ranAnyCheck(rep) && len(scanned.results) == 0 {
+			checked, err := flow.Output[scanstages.RunChecksOut](r, scanflow.StageRunChecks)
+			if err != nil {
+				return err
+			}
+			// A check can run and leave only an unmeasured row, which says why
+			// for itself.
+			answered := slices.ContainsFunc(checked.Checks, func(c scanstages.Checked) bool { return len(c.Results) > 0 })
+			if !answered && !ranAnyCheck(rep) && len(scanned.results) == 0 {
 				rep.Add(ui.Row{
 					Status: contract.StatusUnmeasured,
 					Label:  "scan",
@@ -159,7 +167,7 @@ func gatesLeftOut(component string, lang runner.Lang) []contract.Crash {
 	var out []contract.Crash
 	for _, gate := range scannerGates(lang) {
 		switch gate {
-		case golang.GateGovulncheck, rust.GateAudit, licence.Gate:
+		case golang.GateGovulncheck, rust.GateAudit, kotlin.GateOSV, licence.Gate:
 		default:
 			out = append(out, contract.Crash{Gate: gate, Component: component})
 		}
@@ -348,8 +356,11 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 	if !v.Gated {
 		// A row rather than nothing: a licence row absent from a scanned
 		// component reads as a gate that ran and found nothing.
-		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label,
-			Value: "not measured — " + string(lang) + " declares no dependency set to read licences from"})
+		why := string(lang) + " declares no dependency set to read licences from"
+		if lang == runner.Kotlin {
+			why = "lydite reads no licences for Kotlin, and a Gradle lockfile names none"
+		}
+		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not measured — " + why})
 		return
 	}
 	// Asked before the comparison is read: where the dependencies could not
@@ -507,6 +518,8 @@ func scannerGates(lang runner.Lang) []string {
 		return typescript.FindingGates()
 	case runner.Go:
 		return golang.FindingGates()
+	case runner.Kotlin:
+		return kotlin.FindingGates()
 	case runner.Shell:
 		return shell.FindingGates()
 	}
@@ -593,19 +606,26 @@ func ranAnyCheck(rep *ui.Report) bool {
 // is what lets a pull-request comment reach past the tail in Detail. A passing
 // check's output is kept too: it is what a reader consults to find out what a
 // clean run actually looked at.
+//
+// A result that passed over only part of its input is unmeasured, never pass.
+// Its notes are on the row whatever the outcome.
 func resultRows(root string, results []executil.Result) []ui.Row {
 	rows := make([]ui.Row, 0, len(results))
 	for _, r := range results {
 		status := contract.StatusPass
 		value := "passed"
 		var detail []string
-		if !r.Ok() {
+		switch {
+		case !r.Ok():
 			status, value = contract.StatusFail, "failed"
 			detail = strings.Split(strings.TrimRight(r.Detail, "\n"), "\n")
 			if len(detail) == 1 && strings.TrimSpace(detail[0]) == "" {
 				detail = nil
 			}
+		case r.Unmeasured != "":
+			status, value = contract.StatusUnmeasured, "not measured — "+r.Unmeasured
 		}
+		detail = append(detail, r.Notes...)
 		rows = append(rows, ui.Row{
 			Status: status, Label: r.Name, Value: value, Detail: detail,
 			Log: checkLog(root, r.Name, r.Output),

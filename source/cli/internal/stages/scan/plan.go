@@ -66,6 +66,14 @@ type Planned struct {
 	// Tags is the build tags a Go component's tests are run with, which its
 	// lint builds with too. Set only for Scan.
 	Tags []string
+	// Ignore is the advisories .lydite/config.yml accepts for a Kotlin
+	// component. Set only for a Kotlin Scan.
+	Ignore []config.IgnoredAdvisory
+	// OSVBaseURL is the OSV API a Kotlin component is checked against, and
+	// empty for the public one. PlanComponents leaves it empty: a server the
+	// repository named could answer that nothing is vulnerable, so only a test
+	// sets it.
+	OSVBaseURL string
 	// CoveredBy names the earlier component whose checks already cover every
 	// one of this entry's but the lint, the only one build tags reach: this
 	// entry runs the lint alone, and no licence gate. Set only for Scan, and
@@ -177,6 +185,9 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 		entry.ToolchainKey = tc.Key()
 		entry.Root = in.Dir
 		entry.Tags = tags
+		if lang == runner.Kotlin {
+			entry.Ignore = in.Config.Kotlin.Advisories.Ignore
+		}
 		plan = append(plan, entry)
 	}
 	return PlanComponentsOut{Plan: plan}, nil

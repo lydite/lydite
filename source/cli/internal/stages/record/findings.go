@@ -7,6 +7,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
@@ -52,8 +53,8 @@ type CountFindingsOut struct {
 
 // CountFindings is FindingCounts as a stage: the one scalar in a recording
 // that comes from `lydite scan` rather than from `lydite test`.
-func CountFindings(_ context.Context, in CountFindingsIn) (CountFindingsOut, error) {
-	perComponent, root := FindingCounts(in.Dir, in.Declaration, in.Config, in.Found, in.Scanned, in.LangEnabled, in.ScannerGates)
+func CountFindings(ctx context.Context, in CountFindingsIn) (CountFindingsOut, error) {
+	perComponent, root := findingCounts(ctx, in.Dir, in.Declaration, in.Config, in.Found, in.Scanned, in.LangEnabled, in.ScannerGates)
 	return CountFindingsOut{PerComponent: perComponent, Root: root}, nil
 }
 
@@ -81,6 +82,10 @@ func CountFindings(_ context.Context, in CountFindingsIn) (CountFindingsOut, err
 // nothing — the one thing a recording must not invent about a scan that never
 // happened.
 //
+// Nor is Kotlin's advisory gate seeded, or its claims counted, for a component
+// whose modules are not all locked: what was found there is not a count of the
+// component's advisories.
+//
 // Two limits, both stated rather than worked around. A scanner that crashed —
 // a component that would not build — found no claims, so it records 0 like a
 // clean one; the red scan is in the document's rows and its verdict, and the
@@ -91,6 +96,11 @@ func CountFindings(_ context.Context, in CountFindingsIn) (CountFindingsOut, err
 // this channel exists for: the rows are prose, and `gosec(cli)` parsed back
 // into a gate and a component is the text-scraping findings-as-data removed.
 func FindingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool,
+	langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
+	return findingCounts(context.Background(), dir, decl, cfg, found, scanned, langEnabled, scannerGates)
+}
+
+func findingCounts(ctx context.Context, dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool,
 	langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
 	if !scanned {
 		return nil, nil
@@ -107,10 +117,14 @@ func FindingCounts(dir string, decl component.File, cfg config.Config, found []c
 			continue
 		}
 		gates := scannerGates(lang)
-		gated := licenceGated(filepath.Join(dir, c.Dir), lang, policy)
+		cdir := filepath.Join(dir, c.Dir)
+		gated := licenceGated(cdir, lang, policy)
 		counts := make(map[string]int, len(gates))
 		for _, gate := range gates {
 			if gate == licence.Gate && !gated {
+				continue
+			}
+			if gate == kotlin.GateOSV && !fullyLocked(ctx, cdir) {
 				continue
 			}
 			counts[gate] = 0
@@ -157,6 +171,13 @@ func FindingCounts(dir string, decl component.File, cfg config.Config, found []c
 		}
 	}
 	return perComponent, root
+}
+
+// fullyLocked reports whether every Gradle module of the component in cdir is
+// locked. A tree that cannot be read is not one that is.
+func fullyLocked(ctx context.Context, cdir string) bool {
+	locked, err := kotlin.FullyLocked(ctx, cdir)
+	return err == nil && locked
 }
 
 // licenceGated reports whether the licence gate runs over the component in
