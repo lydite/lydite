@@ -51,8 +51,8 @@ func TestTextWithNoCommentDirectiveNamesNone(t *testing.T) {
 	}
 }
 
-// Every single-line spelling of a disabling annotation refers a Kotlin file,
-// and no other language's file or look-alike name. The imports decide it and the
+// Every single-line spelling of a disabling annotation refers a Kotlin file, and
+// no look-alike name does. The imports decide it and the
 // path does not, since Room spells a production annotation the same way.
 func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 	const (
@@ -100,7 +100,6 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 		{"A.kt", room, "typealias `Slow = r` = org . junit . `Ignore`", true},
 		{"A.kt", room, "typealias`Slow`=org.junit.Ignore", true},
 		{"A.kt", room, "typealias Lángsam = org.junit.Ignore", true},
-		{"A.java", junit, "@Disabled", false},
 	}
 	for _, c := range cases {
 		_, scope, err := treesitter.KotlinAnnotations("A.kt", []byte(c.imports))
@@ -111,6 +110,31 @@ func TestAnAddedKotlinDisablingAnnotationIsATestDisabled(t *testing.T) {
 			Added:        []DiffLine{{Path: c.path, Text: c.text}},
 			KotlinScopes: map[string]treesitter.KotlinScope{c.path: scope},
 		}, Disqualifiers{})
+		if got := len(d) == 1 && d[0].Kind == "test disabled"; got != c.want || (!c.want && len(d) != 0) {
+			t.Errorf("%s %q: got %+v, want disabled %v", c.path, c.text, d, c.want)
+		}
+	}
+}
+
+// No import is read for Java, so a test path is what makes a disabling name a
+// test's, and a qualified name known to be a production annotation's is none.
+func TestAnAddedJavaDisablingAnnotationOnATestPathIsATestDisabled(t *testing.T) {
+	for _, c := range []struct {
+		path, text string
+		want       bool
+	}{
+		{"src/test/java/A.java", "    @Disabled", true},
+		{"src/test/java/A.java", `@Ignore("flaky") @Test public void pays() {`, true},
+		{"src/test/java/A.java", "@org.junit.jupiter.api.Disabled", true},
+		{"src/test/java/A.java", "@DisabledOnOs(OS.LINUX)", true},
+		{"src/test/java/A.java", "@androidx.room.Ignore", false},
+		{"src/test/java/A.java", "@Test", false},
+		{"src/test/java/A.java", "import org.junit.Ignore;", false},
+		{"src/main/java/User.java", "@Ignore", false},
+		{"src/main/java/User.java", "@Disabled", false},
+		{"src/test/resources/a.txt", "@Disabled", false},
+	} {
+		d := Disqualifications(Change{Added: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
 		if got := len(d) == 1 && d[0].Kind == "test disabled"; got != c.want || (!c.want && len(d) != 0) {
 			t.Errorf("%s %q: got %+v, want disabled %v", c.path, c.text, d, c.want)
 		}
@@ -216,7 +240,7 @@ func TestLosingATestTypealiasRefersWhereverItsFileIs(t *testing.T) {
 	}
 }
 
-func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
+func TestARemovedTestAnnotationIsATestRemoved(t *testing.T) {
 	cases := []struct {
 		path, text string
 		want       bool
@@ -230,7 +254,10 @@ func TestARemovedKotlinTestAnnotationIsATestRemoved(t *testing.T) {
 		{"src/test/kotlin/A.kt", "@org.junit.jupiter.api.TestTemplate", true},
 		{"src/test/kotlin/A.kt", "@TestOnly", false},
 		{"src/main/kotlin/A.kt", "@Test", false},
-		{"src/test/java/A.java", "@Test", false},
+		{"src/test/java/A.java", "@Test", true},
+		{"src/test/java/A.java", "@org.junit.jupiter.api.Test", true},
+		{"src/test/java/A.java", "@Override", false},
+		{"src/main/java/A.java", "@Test", false},
 	}
 	for _, c := range cases {
 		d := Disqualifications(Change{Removed: []DiffLine{{Path: c.path, Text: c.text}}}, Disqualifiers{})
@@ -495,14 +522,19 @@ func TestAGradleBuildOrWrapperChangeDisqualifiesAtAnyDepth(t *testing.T) {
 		"gradlew", "a/gradlew.bat",
 		"build-logic/convention/src/main/kotlin/TestPlugin.kt", "a/build-logic/notes.txt",
 		"gradle/verification-metadata.xml", "a/gradle/verification-metadata.xml",
+		"gradle/libs.versions.toml", "a/gradle/tools.versions.toml",
+		"gradle/gradle-daemon-jvm.properties", "a/gradle/gradle-daemon-jvm.properties",
+		"local.properties", "a/local.properties",
+		"gradle/verification-keyring.keys", "a/gradle/verification-keyring.keys",
+		"gradle/verification-keyring.gpg", "a/gradle/verification-keyring.gpg",
 	} {
 		d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{})
 		if len(d) != 1 || d[0].Kind != "gradle build edited" || d[0].Path != p {
 			t.Errorf("%s: got %+v, want one gradle build veto", p, d)
 		}
 	}
-	for _, p := range []string{"gradle/libs.versions.toml", "docs/buildSrc.md", "mygradle/wrapper/x", "src/gradle.kt",
-		"my-build-logic/src/Plugin.kt", "docs/verification-metadata.xml"} {
+	for _, p := range []string{"docs/versions.toml", "docs/buildSrc.md", "mygradle/wrapper/x", "src/gradle.kt",
+		"my-build-logic/src/Plugin.kt", "docs/verification-metadata.xml", "docs/verification-keyring.keys"} {
 		if d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{}); len(d) != 0 {
 			t.Errorf("%s tripped %+v", p, d)
 		}

@@ -566,7 +566,7 @@ func (s KotlinScope) Standing(name string) KotlinStanding {
 		// that is not as the same replacement character the conversion gives.
 		literal := regexp.QuoteMeta(string([]rune(name)))
 		alias := regexp.MustCompile("\\bas(?:\\s+|\\s*`)" + literal + `(?:[^\p{L}\p{N}_]|$)`).MatchString(s.unread)
-		out.Disables = out.Disables || alias || disablesByName(lastSegment(name))
+		out.Disables = out.Disables || alias || DisablesByName(name)
 		if alias {
 			out.Test = max(out.Test, KotlinNamedLikeTest)
 		}
@@ -614,10 +614,14 @@ func (s KotlinScope) resolve(name string) (ends, through []string) {
 	return ends, names[1:]
 }
 
-// disablesByName reports whether a disabling annotation has this last segment.
-func disablesByName(name string) bool {
+// DisablesByName reports whether a disabling annotation has the last segment of
+// name, and name is not one known to be a production annotation's in full.
+func DisablesByName(name string) bool {
+	if kotlinKnownAnnotations[name] == notOfTests {
+		return false
+	}
 	for q, role := range kotlinKnownAnnotations {
-		if role == disablesTest && lastSegment(q) == name {
+		if role == disablesTest && lastSegment(q) == lastSegment(name) {
 			return true
 		}
 	}

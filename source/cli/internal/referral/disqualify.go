@@ -224,18 +224,23 @@ var golangciConfigs = []string{
 
 // isGradleBuild reports whether p is part of a Gradle build or its wrapper. A
 // build script or the wrapper decides what the test and coverage tasks run, so
-// an edit can turn a gate off in ways no single line can be checked for, and so
-// can the checksums dependencies are verified against. A version catalog is not
-// one, and an included build is matched only under the name build-logic.
+// an edit can turn a gate off in ways no single line can be checked for. So can a
+// version catalog, which maps an alias to a plugin, the checksums and keys
+// dependencies are verified against, and the files that choose the JVM and the
+// Android SDK a build runs on. An included build is matched only under the name
+// build-logic.
 func isGradleBuild(p string) bool {
 	switch base := path.Base(p); {
 	case base == "gradle.properties", base == "gradlew", base == "gradlew.bat",
-		strings.HasSuffix(base, ".gradle"), strings.HasSuffix(base, ".gradle.kts"):
+		base == "gradle-daemon-jvm.properties", base == "local.properties",
+		strings.HasSuffix(base, ".gradle"), strings.HasSuffix(base, ".gradle.kts"),
+		strings.HasSuffix(base, ".versions.toml"):
 		return true
 	}
 	rooted := "/" + p
 	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/build-logic/") ||
-		strings.Contains(rooted, "/gradle/wrapper/") || strings.HasSuffix(rooted, "/gradle/verification-metadata.xml")
+		strings.Contains(rooted, "/gradle/wrapper/") || strings.HasSuffix(rooted, "/gradle/verification-metadata.xml") ||
+		strings.HasSuffix(rooted, "/gradle/verification-keyring.keys") || strings.HasSuffix(rooted, "/gradle/verification-keyring.gpg")
 }
 
 // testDeclarations open a test. Removing one is how a check stops failing
@@ -332,22 +337,39 @@ func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
 	if tok, ok := containsAny(line.Text, skipTokens); ok {
 		v.add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
 	}
-	if isKotlin(line.Path) {
+	switch {
+	case isKotlin(line.Path):
 		v.addedKotlinLine(line, scope)
+	case isJava(line.Path) && IsTestPath(line.Path):
+		// No scope is read for Java, so the path is what keeps a production
+		// annotation of the same name, such as Room's, from counting.
+		v.disablingAnnotations(line, kotlinNamesIn(line.Text), treesitter.DisablesByName)
 	}
 }
 
+// isJava reports whether p is a Java source file. Java has no grammar here, so
+// its annotations are matched by line alone.
+func isJava(p string) bool {
+	return path.Ext(p) == ".java"
+}
+
 // addedKotlinLine vetoes a disabling annotation the line writes or aliases.
-//
-// Kotlin evidence writes an annotation's name without its `@`, which a pull
-// request comment renders as a mention of a user, and through annotationName.
 func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
 	names := kotlinNamesIn(line.Text)
 	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
 		names = append(names, kotlinPlain(m[2]))
 	}
+	v.disablingAnnotations(line, names, func(name string) bool { return scope.Standing(name).Disables })
+}
+
+// disablingAnnotations vetoes each of names, annotations the line adds, that
+// disables says stops a test.
+//
+// The evidence writes an annotation's name without its `@`, which a pull request
+// comment renders as a mention of a user, and through annotationName.
+func (v *vetoes) disablingAnnotations(line DiffLine, names []string, disables func(string) bool) {
 	for _, name := range names {
-		if scope.Standing(name).Disables {
+		if disables(name) {
 			v.add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, annotationName(name)))
 		}
 	}
@@ -384,7 +406,7 @@ func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
 	if tok, ok := containsAny(line.Text, testDeclarations); ok {
 		v.add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
 	}
-	if !isKotlin(line.Path) {
+	if !isKotlin(line.Path) && !isJava(line.Path) {
 		return
 	}
 	for _, name := range kotlinNamesIn(line.Text) {

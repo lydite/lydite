@@ -82,9 +82,11 @@ These properties are load-bearing and easy to weaken by accident:
   same way, since it can switch linters off or exclude findings wholesale. So is the Gradle build
   and wrapper, at any depth: `*.gradle`, `*.gradle.kts`, `gradle.properties`, `buildSrc/`,
   `build-logic/`, `gradle/wrapper/`, `gradlew` and `gradlew.bat` decide what a test or coverage task
-  runs, and `gradle/verification-metadata.xml` what its dependencies are checked against. A version
-  catalog (`gradle/libs.versions.toml`) is not on the list, so a dependency or plugin version moved
-  there is not referred by this veto. An included build under another name than `build-logic` is not
+  runs, and so does a version catalog (`*.versions.toml`), which maps an alias to a plugin.
+  `gradle/verification-metadata.xml`, `gradle/verification-keyring.keys` and
+  `gradle/verification-keyring.gpg` decide what its dependencies are checked against,
+  `gradle-daemon-jvm.properties` the JVM Gradle runs on, and `local.properties` the Android SDK. An
+  included build under another name than `build-logic` is not
   matched either, since `includeBuild` is not read, so a repository using one names it in its own
   `disqualifiers.paths`. The
   suppression list carries the whole-file and whole-crate forms
@@ -173,6 +175,15 @@ These properties are load-bearing and easy to weaken by accident:
   test. These do not refer: a block comment around a test, in an unreadable Kotlin file and in every
   line-matched language; a test moved where the build does not compile it, such as
   `src/test/resources`; and a class made abstract or a function made private.
+- **Java is matched by line only.** There is no Java grammar here, so a `.java` file's imports are not
+  read and its revisions are not compared. On a path `IsTestPath` counts by directory (`src/test/java`,
+  not `src/integrationTest/java`), an added line refers as a disabled test when it writes an
+  annotation, bare or qualified, whose last segment is one of the disabling names above. A bare
+  `@Ignore` there refers even when it is Room's; `@androidx.room.Ignore` and
+  `@io.realm.annotations.Ignore` do not. A removed line that writes one of the five test annotations
+  refers as a removed test. An annotation in production Java never refers. These are not seen: a name
+  split over lines or spaced from its `@`, `@Test(enabled = false)`, and an import swapped under an
+  unchanged annotation.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
