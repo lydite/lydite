@@ -104,8 +104,10 @@ introduced it. A module with no lockfile naming a checked configuration makes th
 row `unmeasured`, naming the directory, and so does a component with no Gradle module. Advisories
 found in the other modules still fail the row, and its detail names the gap. An OSV answer that is
 missing or incomplete, or a lockfile that does not parse, is `Crashed` and fails the row.
-All the OSV requests of one scan, across every Kotlin component, share a 5-minute budget that only
-time spent on those requests consumes. A slow OSV ends the row that spends it, and every later
+Every Kotlin component of one scan shares one OSV session (`kotlin.Session`, which `RunChecks`
+creates). It asks for each advisory once, however many components it is against, and one that could
+not be read crashes the row of each. It also holds a 5-minute budget that only time spent on OSV
+requests consumes. A slow OSV ends the row that spends it, and every later
 Kotlin row that sends a request, `Crashed`, naming the budget, and does not hold the scan until its
 job times out and loses the whole report.
 

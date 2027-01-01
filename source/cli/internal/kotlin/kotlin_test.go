@@ -84,7 +84,7 @@ func run(t *testing.T, f *fakeOSV, dir string, ignore []config.IgnoredAdvisory, 
 	for _, fn := range tune {
 		fn(&c)
 	}
-	return check(t.Context(), NewBudget(), c, dir, ignore)
+	return check(t.Context(), NewSession(), c, dir, ignore)
 }
 
 func record(id, more string) string {
@@ -357,7 +357,7 @@ func TestAQueryThatNeverConnectsClaimsNothingWasSent(t *testing.T) {
 	server.Close()
 	c := newClient(server.URL)
 	c.retryDelay = time.Millisecond
-	r := check(t.Context(), NewBudget(), c, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+	r := check(t.Context(), NewSession(), c, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
 	if !r.Crashed || slices.Contains(r.Notes, sentNote) {
 		t.Errorf("result = %+v", r)
 	}
@@ -510,9 +510,26 @@ func TestAdvisoryTextIsReportable(t *testing.T) {
 
 func TestTheDefaultAPIIsOSV(t *testing.T) {
 	// A tree with no lockfile sends nothing, so this reaches no network.
-	r := Advisories(t.Context(), NewBudget(), DefaultBaseURL, tree(t, map[string]string{"build.gradle": ""}), nil)
+	r := Advisories(t.Context(), NewSession(), DefaultBaseURL, tree(t, map[string]string{"build.gradle": ""}), nil)
 	if DefaultBaseURL != "https://api.osv.dev" || r.Unmeasured == "" {
 		t.Errorf("result = %+v", r)
+	}
+}
+
+func TestAnAdvisoryThatCannotBeReadCrashesEveryCheckOfTheSession(t *testing.T) {
+	f := &fakeOSV{vulns: map[string][]string{"com.example:lib 1.0": {"GHSA-1"}}}
+	server := httptest.NewServer(f)
+	defer server.Close()
+	dir := tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked})
+	session := NewSession()
+	for range 2 {
+		r := check(t.Context(), session, newClient(server.URL), dir, nil)
+		if r.Ok() || !r.Crashed || !strings.Contains(r.Detail, "GHSA-1 answered 404") {
+			t.Errorf("result = %+v, want it crashed on the unread advisory", r)
+		}
+	}
+	if !slices.Equal(f.asked, []string{"GHSA-1"}) {
+		t.Errorf("read %q, want the advisory asked for once", f.asked)
 	}
 }
 

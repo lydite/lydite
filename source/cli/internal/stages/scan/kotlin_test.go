@@ -119,6 +119,37 @@ func TestKotlinComponentsShareOneOSVTimeBudget(t *testing.T) {
 	}
 }
 
+func TestKotlinComponentsReadASharedAdvisoryOnce(t *testing.T) {
+	var reads atomic.Int32
+	osv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			reads.Add(1)
+			_, _ = io.WriteString(w, `{"id":"GHSA-test","summary":"bad"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"results":[{"vulns":[{"id":"GHSA-test"}]}]}`)
+	}))
+	t.Cleanup(osv.Close)
+	var plan []Planned
+	for _, name := range []string{"a", "b"} {
+		plan = append(plan, Planned{Component: component.Component{Name: name}, Lang: runner.Kotlin,
+			Disposition: Scan, Dir: kotlinTree(t, map[string]bool{".": true}), OSVBaseURL: osv.URL})
+	}
+
+	out, err := RunChecks(context.Background(), RunChecksIn{Plan: plan, Environment: testEnvironment{}, Diagnostics: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range out.Checks {
+		if r := got.Results[0]; r.Crashed || len(r.Findings) != 1 || r.Findings[0].Rule != "GHSA-test" {
+			t.Errorf("result = %+v, want the shared advisory found", r)
+		}
+	}
+	if got := reads.Load(); got != 1 {
+		t.Errorf("read the advisory %d times, want once for both components", got)
+	}
+}
+
 // A module that loses its lock leaves its open advisories unread, so the gate
 // is not one whose missing claims say anything.
 func TestAPartlyLockedKotlinComponentCountsAsCrashed(t *testing.T) {

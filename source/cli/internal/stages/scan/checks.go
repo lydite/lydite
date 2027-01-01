@@ -70,14 +70,15 @@ type RunChecksOut struct {
 // language together: scanners stream their output live, and a reader follows
 // that stream by the declaration.
 //
-// The Kotlin checks of one call share one OSV time budget, so what a slow OSV
-// costs the scan does not grow with the number of components.
+// The Kotlin checks of one call share one OSV session, so what a slow OSV costs
+// the scan does not grow with the number of components, and an advisory against
+// several of them is asked for once.
 //
 // A check's outcome is data in the Out, never this stage's error. The one
 // error is a plan entry naming a language no check here handles, which is
 // refused before any check runs.
 func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
-	osv := kotlin.NewBudget()
+	osv := kotlin.NewSession()
 	checksFor := checksFor
 	if in.DependenciesOnly {
 		checksFor = advisoriesFor
@@ -190,7 +191,7 @@ type languageChecks func(ctx context.Context, p Planned) []executil.Result
 // named, and any other is refused rather than handed another language's
 // checks: those read none of this language's source, and would report
 // finding nothing in it.
-func checksFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error) {
+func checksFor(lang runner.Lang, osv *kotlin.Session) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -222,7 +223,7 @@ func checksFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error) {
 // a language that has none. Every language with checks is named, as in
 // checksFor: a language with an advisory check this did not name would report
 // its dependencies as read with nothing having read them.
-func advisoriesFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error) {
+func advisoriesFor(lang runner.Lang, osv *kotlin.Session) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -243,10 +244,10 @@ func advisoriesFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error)
 
 // kotlinAdvisories is Kotlin's one check, which reads lockfiles and runs
 // nothing of the component's, so a full scan and a dependencies-only one run
-// the same. Its OSV requests come out of budget.
-func kotlinAdvisories(budget *kotlin.Budget) languageChecks {
+// the same. Its OSV requests are made in the session osv.
+func kotlinAdvisories(osv *kotlin.Session) languageChecks {
 	return func(ctx context.Context, p Planned) []executil.Result {
-		return []executil.Result{kotlin.Advisories(ctx, budget, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
+		return []executil.Result{kotlin.Advisories(ctx, osv, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
 	}
 }
 

@@ -6,10 +6,8 @@ package kotlin
 import (
 	"context"
 	"fmt"
-	"net/http/httptrace"
 	"slices"
 	"strings"
-	"time"
 
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
@@ -31,20 +29,6 @@ const (
 	sentNote   = "sent the names and versions of the checked dependencies to api.osv.dev"
 )
 
-// OSVBudget is the time every OSV request of the checks sharing one Budget gets,
-// together. Each request is bounded on its own, but the advisories are read one
-// after another, and a scan checks one component after another, so a slow OSV
-// would otherwise hold a scan past its job's timeout and lose the whole report.
-// A var so a test can shrink it.
-var OSVBudget = 5 * time.Minute
-
-// Budget is what remains of one OSVBudget. Only time spent on OSV comes out of
-// it. It is for checks run one at a time.
-type Budget struct{ left time.Duration }
-
-// NewBudget is a whole OSVBudget, none of it spent.
-func NewBudget() *Budget { return &Budget{left: OSVBudget} }
-
 // FindingGates is the gates Kotlin's checks report their findings under.
 func FindingGates() []string { return []string{GateOSV} }
 
@@ -53,14 +37,15 @@ func FindingGates() []string { return []string{GateOSV} }
 //
 // The result fails on any advisory that is neither withdrawn nor in ignore. It
 // is unmeasured when a module has no lock state, and crashed when OSV's answer
-// is missing or incomplete, which includes budget running out. Its notes say when the dependencies were sent,
-// whether or not an answer came back. baseURL is not a repository's to choose: a
-// server it named could answer that nothing is vulnerable.
-func Advisories(ctx context.Context, budget *Budget, baseURL, dir string, ignore []config.IgnoredAdvisory) executil.Result {
-	return check(ctx, budget, newClient(baseURL), dir, ignore)
+// is missing or incomplete, which includes session running out of time. Its notes
+// say when the dependencies were sent, whether or not an answer came back.
+// baseURL is not a repository's to choose: a server it named could answer that
+// nothing is vulnerable.
+func Advisories(ctx context.Context, session *Session, baseURL, dir string, ignore []config.IgnoredAdvisory) executil.Result {
+	return check(ctx, session, newClient(baseURL), dir, ignore)
 }
 
-func check(ctx context.Context, budget *Budget, osv client, dir string, ignore []config.IgnoredAdvisory) executil.Result {
+func check(ctx context.Context, session *Session, osv client, dir string, ignore []config.IgnoredAdvisory) executil.Result {
 	r := executil.Result{Name: GateOSV, Notes: []string{scopeNote, linterNote}}
 	found, err := modules(ctx, dir)
 	if err != nil {
@@ -71,40 +56,12 @@ func check(ctx context.Context, budget *Budget, osv client, dir string, ignore [
 		return r
 	}
 
-	// A connection is what a request is sent on: with none, as when the name does
-	// not resolve, nothing leaves the machine.
-	sent := false
-	bounded, cancel := context.WithTimeout(ctx, budget.left)
-	defer cancel()
-	start := time.Now()
-	defer func() { budget.left -= time.Since(start) }()
-	// failed names the budget in the error of a request it cut short.
-	failed := func(err error) executil.Result {
-		if bounded.Err() != nil && ctx.Err() == nil {
-			err = fmt.Errorf("the OSV time budget of %v was spent: %w", OSVBudget, err)
-		}
-		return crashed(r, err)
-	}
-	traced := httptrace.WithClientTrace(bounded, &httptrace.ClientTrace{
-		GotConn: func(httptrace.GotConnInfo) { sent = true },
-	})
-	ids, err := osv.query(traced, coordinates(found))
+	advisories, sent, err := session.advisories(ctx, osv, coordinates(found))
 	if sent {
 		r.Notes = append(r.Notes, sentNote)
 	}
 	if err != nil {
-		return failed(err)
-	}
-	records := map[string]advisory{}
-	for _, at := range coordinates(found) {
-		for _, id := range ids[at] {
-			if _, ok := records[id]; ok {
-				continue
-			}
-			if records[id], err = osv.advisory(bounded, id); err != nil {
-				return failed(err)
-			}
-		}
+		return crashed(r, err)
 	}
 
 	matched := make([]bool, len(ignore))
@@ -113,8 +70,7 @@ func check(ctx context.Context, budget *Budget, osv client, dir string, ignore [
 			if !m.lock.CheckedPin(pin) {
 				continue
 			}
-			for _, id := range ids[coordinate{pin.Module, pin.Version}] {
-				a := records[id]
+			for _, a := range advisories[coordinate{pin.Module, pin.Version}] {
 				if a.Withdrawn != "" {
 					continue
 				}
