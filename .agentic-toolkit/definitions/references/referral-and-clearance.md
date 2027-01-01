@@ -343,9 +343,7 @@ pins is in no compile or runtime classpath, which covers every pin of the builds
 lockfiles, or when either version is not plain `MAJOR.MINOR.PATCH` (`1.2.3.RELEASE`, `1.2`,
 `33.0.0-jre`): Maven orders those by its own rules. The conditions every ecosystem shares apply too.
 Nor is a move in a lockfile under no declared Kotlin component's directory, or beside a declaration
-that cannot be read: no advisory check reads it. A declared Kotlin component's licence row is
-unmeasured, so a `versions:` condition is never satisfied beside one, and a Gradle version move is
-in practice always referred.
+that cannot be read: no advisory check reads it.
 
 **GitHub Actions `uses:` references** are measured in `.github/workflows/*.yml|yaml` and any
 `action.yml|yaml`. A tag ref compares by version arithmetic; a floating major (`@v4`) is
@@ -423,8 +421,9 @@ Two halves have to hold together, and `internal/reviewdecision.Decide` computes 
 A scan document says what ran, not what a component is, so a row's label is taken apart into
 gate and component (`licence(cli)`, `govulncheck(cli)`) and the gates a component's rows carry
 are what name its language: `gosec` implies `govulncheck`, `cargo clippy` implies `cargo-audit`.
-A declared Kotlin component needs `osv`. Its licence row is always `unmeasured`, so a repository
-declaring one never satisfies the condition, whatever its ecosystem's bump is.
+A declared Kotlin component needs `osv` beside its licence row. That row is `unmeasured` while a
+licence is [unreadable or unfetched](scanning.md#kotlin-reads-each-pins-licence-from-its-pom), and
+the condition is not satisfied beside it.
 TypeScript runs no advisory check, so an npm component's dependency evidence is its licence row
 alone — requiring one of it would make the condition unsatisfiable for every repository that has
 a TypeScript component.

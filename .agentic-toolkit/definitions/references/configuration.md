@@ -11,6 +11,8 @@ same tool is an arrangement nobody can predict the shape of from either half.
 `.lydite/config.yml` is optional. It tunes no severity, and the one finding it suppresses is an
 advisory listed under `kotlin.advisories.ignore`, Gradle having no in-source annotation for one;
 every other suppression is an inline annotation such as `#nosec` or `nosemgrep` in the scanned repo.
+`kotlin.licences.declared` suppresses nothing: it states a licence lydite cannot read, which the
+policy then judges (see [Kotlin licences](#kotlin-licences)).
 Beyond that it **opts out** of what lydite's default already does (run every check over
 every declared component), and carries the numeric gate knobs
 (`coverage.tolerance`, `coverage.patch.tolerance`, `coverage.floor`). `licence.policy.allow` is
@@ -49,7 +51,7 @@ typescript:
 go:
   enabled: true
 kotlin:
-  enabled: true          # set false to run no advisory check over any Kotlin component
+  enabled: true          # set false to run no advisory or licence check over any Kotlin component
   advisories:
     ignore: []            # advisories accepted for one package each, e.g.
                           # - id: GHSA-xxxx-xxxx-xxxx      # or an alias, such as a CVE id
@@ -57,6 +59,12 @@ kotlin:
                           #   reason: why it does not apply
                           # All three are required. There is no version scope: an entry
                           # accepts the advisory at every version of the package.
+  licences:
+    declared: []          # the licence of a package whose POM's cannot be read, e.g.
+                          # - package: group:artifact
+                          #   licence: Apache-2.0         # one SPDX id or LicenseRef
+                          #   reason: where the licence is stated
+                          # All three are required. There is no version scope.
 shell:
   enabled: false         # off unless a repository opts in: ShellCheck fails on every
                           # diagnostic it reports, style included, so a `lang: shell`
@@ -102,6 +110,26 @@ coverage:
     tolerance: 0.1       # the patch gate's own dip allowance — deliberately independent, so
                           # loosening the aggregate knob never weakens the untested-new-code check
 ```
+
+## Kotlin licences
+
+A Kotlin component's licences are read from its dependencies' POMs (see
+[Scanning](scanning.md#kotlin-reads-each-pins-licence-from-its-pom)) and judged by
+`licence.policy.allow`.
+
+**An Android app that uses Google Play services adds `LicenseRef-Android-SDK` to the allow list.**
+Those artifacts are published under the Android Software Development Kit License, which has no SPDX
+identifier, and lydite reads it as that `LicenseRef`.
+
+```yaml
+licence:
+  policy:
+    allow: [Apache-2.0, MIT, LicenseRef-Android-SDK]
+```
+
+A `kotlin.licences.declared` entry is used only where the POM's licence is unreadable: it never
+replaces one that was read, and never stands in for a POM that could not be fetched. It covers
+every version of its package.
 
 `typescript.install` replaces the whole install; a component that needs one extra command beyond
 an otherwise-normal install — a browser download, a codegen step — declares it in that

@@ -34,6 +34,7 @@ Packages in this table are under `source/cli/internal/`. Smaller helpers are lef
 | `component`, `config`, `orphan`, `affected`, `scheduler`, `compose` | what a repository declares, what a run selects and in what order it runs |
 | `golang`, `rust`, `typescript`, `kotlin`, `python`, `shell`, `semgrep`, `secrets` | one wrapper per scanner family |
 | `gradle` | reading Gradle's dependency lockfiles |
+| `maven` | reading the licence a Maven artifact's POM declares |
 | `runner`, `test/*`, `coverage`, `crap`, `mutation` | running suites and measuring them |
 | `toolchain`, `gotool`, `cargotool`, `nodedeps`, `download` | installing the pinned tools and runtimes |
 | `contract`, `finding`, `ruleset` | the documents `lydite` writes, and their identity |
@@ -86,7 +87,7 @@ Rule files named here are in `.agentic-toolkit/definitions/rules/`.
 ## Boundaries
 
 `lydite` meets the outside at GitHub (`forge`), the relay (`relay`), git (`gitdiff`, `gitstate`), the
-scanners and test runners (`executil`), the OSV advisory API (`kotlin`) and the publishers of tools (`download`). What crosses each, and who
+scanners and test runners (`executil`), the OSV advisory API (`kotlin`), Maven Central and Google's Maven repository (`maven`) and the publishers of tools (`download`). What crosses each, and who
 is trusted, is in the [threat model](THREAT_MODEL.md).
 
 Consumers reach `lydite` through [`lydite/actions`](https://github.com/lydite/actions), a separate
