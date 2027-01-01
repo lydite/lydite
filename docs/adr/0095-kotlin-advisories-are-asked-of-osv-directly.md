@@ -5,8 +5,9 @@ Gradle pins a Kotlin project's dependencies in lockfiles, and no build has to ru
 **`lydite scan` reads each module's `gradle.lockfile` itself and asks `api.osv.dev` about the Maven
 coordinates its compile and runtime classpaths pin. It installs no scanner and runs no Gradle.**
 
-**A module with no lock state is `unmeasured`, never clean. A missing or partial answer fails the
-row.**
+**A module with no lock state is `unmeasured`, never clean. A root with no Kotlin or Java source under
+its own `src/` beside other modules is the exception: it needs no lockfile, and the row passes with a
+note that the root's dependencies are not checked. A missing or partial answer fails the row.**
 
 **`kotlin.advisories.ignore` accepts an advisory by its id or an alias, for one `group:artifact`,
 with a reason. An entry has no version scope: it accepts the advisory for that package at every

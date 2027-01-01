@@ -156,8 +156,10 @@ are Kotlin source; `.kts` scripts are not.
 `lydite scan` checks a Kotlin component's dependencies as its modules' `gradle.lockfile` files pin
 them, so the project turns on Gradle's dependency locking. It runs no Gradle and sends each locked
 compile and runtime dependency's name and version, private ones included, to `api.osv.dev`. A module
-with no lock state is `unmeasured`. A module folder outside the component is not seen, and a lockfile
-under a custom name is not read. See
+with no lock state is `unmeasured`, except a root with no Kotlin or Java source under its own `src/`
+beside other modules: it needs no lockfile, and the `osv` row passes with a note that the root's
+dependencies are not checked. A module folder outside the component is not seen, and a lockfile under
+a custom name is not read. See
 [Components](.agentic-toolkit/definitions/references/components.md#what-a-gradle-kotlin-component-gets).
 
 Components are declared rather than discovered, because the declaration is the reviewable
