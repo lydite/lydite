@@ -584,3 +584,43 @@ func TestLoadEnablesShell(t *testing.T) {
 		t.Fatalf("Load = %+v, want %+v", got, want)
 	}
 }
+
+func TestLoadKotlinSection(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "kotlin:\n  advisories:\n    ignore:\n      - id: GHSA-xxxx\n        package: org.example:lib\n        reason: not reachable\n")
+
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := Default()
+	want.Kotlin.Advisories.Ignore = []IgnoredAdvisory{{ID: "GHSA-xxxx", Package: "org.example:lib", Reason: "not reachable"}}
+	if !reflect.DeepEqual(got, want) || !got.Kotlin.Enabled {
+		t.Fatalf("Load = %+v, want %+v with kotlin enabled", got, want)
+	}
+
+	write(t, dir, "kotlin:\n  enabled: false\n")
+	if got, err = Load(dir); err != nil || got.Kotlin.Enabled {
+		t.Fatalf("kotlin.enabled: false: enabled = %v, err = %v", got.Kotlin.Enabled, err)
+	}
+}
+
+func TestLoadRejectsIncompleteIgnoredAdvisory(t *testing.T) {
+	for name, tc := range map[string]struct{ entry, want string }{
+		"missing reason":  {"{id: A, package: g:a}", "reason is required"},
+		"blank reason":    {"{id: A, package: g:a, reason: '  '}", "reason is required"},
+		"missing id":      {"{package: g:a, reason: r}", "id is required"},
+		"missing package": {"{id: A, reason: r}", "package must be group:artifact"},
+		"no artifact":     {"{id: A, package: g, reason: r}", "package must be group:artifact"},
+		"with a version":  {"{id: A, package: 'g:a:1.0', reason: r}", "package must be group:artifact"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "kotlin:\n  advisories:\n    ignore:\n      - "+tc.entry+"\n")
+			_, err := Load(dir)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
