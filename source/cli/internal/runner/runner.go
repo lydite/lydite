@@ -1663,6 +1663,8 @@ func pythonInstall(dir, root string) (string, []string, bool) {
 // pytest and coverage.py are whatever the repository's own install put in the
 // interpreter. Both are read back out of what actually ran, and both answer
 // empty for exactly one reason — either half of the pair is unidentifiable.
+// Gradle's is empty only when its wrapper cannot be read, and names any other
+// part it cannot read as unidentified.
 func (r Runner) Producer(dir, root, override, lang string, args ...string) string {
 	switch r.Name {
 	case GoTest:
@@ -1690,7 +1692,7 @@ func (r Runner) Producer(dir, root, override, lang string, args ...string) strin
 		// two are versioned independently — so the pair is the instrument.
 		return pythonProducer(dir)
 	case GradleKotlin:
-		return gradleProducer(dir)
+		return gradleProducer(context.Background(), dir, root, nil)
 	default:
 		return ""
 	}

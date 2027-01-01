@@ -2,10 +2,13 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -15,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 )
 
 // Gradle is what a gradle-kotlin component overrides of the defaults: the tasks
@@ -95,6 +99,18 @@ func gradleWrapper(dir string) (version string, major, minor int, pinned bool, e
 	if err != nil {
 		return "", 0, 0, false, err
 	}
+	props := readProperties(data)
+	m := distributionVersion.FindStringSubmatch(props["distributionUrl"])
+	if m == nil {
+		return "", 0, 0, false, fmt.Errorf("%s names no Gradle version in distributionUrl", wrapperProperties)
+	}
+	major, _ = strconv.Atoi(m[2])
+	minor, _ = strconv.Atoi(m[3])
+	return m[1], major, minor, props["distributionSha256Sum"] != "", nil
+}
+
+// readProperties reads the name=value lines of a Java properties file.
+func readProperties(data []byte) map[string]string {
 	props := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -106,13 +122,7 @@ func gradleWrapper(dir string) (version string, major, minor int, pinned bool, e
 			props[line[:i]] = strings.TrimSpace(strings.ReplaceAll(value, `\`, ""))
 		}
 	}
-	m := distributionVersion.FindStringSubmatch(props["distributionUrl"])
-	if m == nil {
-		return "", 0, 0, false, fmt.Errorf("%s names no Gradle version in distributionUrl", wrapperProperties)
-	}
-	major, _ = strconv.Atoi(m[2])
-	minor, _ = strconv.Atoi(m[3])
-	return m[1], major, minor, props["distributionSha256Sum"] != "", nil
+	return props
 }
 
 // checkGradleWrapper refuses a wrapper lydite will not run: one that downloads
@@ -131,99 +141,162 @@ func checkGradleWrapper(_ context.Context, _ Invocation, dir, _, _ string, _ exe
 	return nil
 }
 
-// gradleProducer names the Kotlin compiler and Kover plugin the build declares,
-// the wrapper's Gradle and the report format Kover writes, or nothing when any
-// version cannot be identified.
-func gradleProducer(dir string) string {
+// ProducerWith is Producer for a caller that knows which files under the
+// component's directory are another's, which every runner but gradle-kotlin
+// ignores. elsewhere takes paths relative to root, and may be nil.
+func (r Runner) ProducerWith(ctx context.Context, dir, root, override, lang string, elsewhere func(file string) bool, args ...string) string {
+	if r.Name == GradleKotlin {
+		return gradleProducer(ctx, dir, root, elsewhere)
+	}
+	return r.Producer(dir, root, override, lang, args...)
+}
+
+// gradleProducer names the Kotlin compiler and Kover plugin the build applies,
+// the wrapper's Gradle and the report format Kover writes, or nothing when the
+// wrapper cannot be read. A plugin version lydite cannot read is named as
+// unidentified, so a change to the other versions still shows.
+func gradleProducer(ctx context.Context, dir, root string, elsewhere func(string) bool) string {
 	gradle, _, _, _, err := gradleWrapper(dir)
 	if err != nil {
 		return ""
 	}
-	kotlin, kover := gradlePlugins(dir)
-	out := both(both(join("kotlin", kotlin), join("gradle", gradle)), join("kover", kover))
-	if out == "" {
-		return ""
+	kotlin, kover := unidentified, unidentified
+	if versions, err := gradlePlugins(ctx, dir, root, elsewhere); err == nil {
+		named := func(tool string) string {
+			if len(versions[tool]) == 0 {
+				return unidentified
+			}
+			return strings.Join(slices.Sorted(maps.Keys(versions[tool])), "+")
+		}
+		kotlin, kover = named("kotlin"), named("kover")
 	}
-	return out + ", kover xml"
+	return fmt.Sprintf("kotlin %s, gradle %s, kover %s, kover xml", kotlin, gradle, kover)
 }
 
 const (
-	koverPlugin        = "org.jetbrains.kotlinx.kover"
+	unidentified       = "unidentified"
 	kotlinPluginPrefix = "org.jetbrains.kotlin."
 	versionCatalog     = "gradle/libs.versions.toml"
+	gradleProperties   = "gradle.properties"
 )
+
+// instrumentPlugins maps the plugin ids that decide which lines a report
+// counts to the tool each one is.
+var instrumentPlugins = map[string]string{
+	kotlinPluginPrefix + "jvm":           "kotlin",
+	kotlinPluginPrefix + "android":       "kotlin",
+	kotlinPluginPrefix + "multiplatform": "kotlin",
+	"org.jetbrains.kotlinx.kover":        "kover",
+}
 
 var (
-	// scriptPlugin is a Kotlin or Kover plugin a build script declares with a
-	// version. The version groups are empty when it is not a literal.
-	scriptPlugin = regexp.MustCompile(`(?:\bkotlin\(\s*["']([\w.-]+)["']\s*\)|\bid\s*\(?\s*["'](org\.jetbrains\.kotlin\.[\w.-]+|org\.jetbrains\.kotlinx\.kover)["']\s*\)?)` +
-		`\s*\.?\s*version\b\s*\(?\s*(?:"([^"\n$]*)"|'([^'\n]*)')?`)
-	lineComment   = regexp.MustCompile(`(?m)^\s*//.*$`)
-	pluginVersion = regexp.MustCompile(`^[\w.+-]+$`)
+	// scriptPlugin is a plugin a build script declares with a version: one in
+	// double quotes, one in single quotes, or an expression. All three are empty
+	// when it is none of them.
+	scriptPlugin = regexp.MustCompile(`(?:\bkotlin\(\s*["']([\w.-]+)["']\s*\)|\bid\s*\(?\s*["']([\w.-]+)["']\s*\)?)` +
+		`\s*\.?\s*version\b\s*\(?\s*(?:"([^"\n]*)"|'([^'\n]*)'|([\w.(]+))?`)
+	// propertyName is an expression, or a whole double-quoted string, that only
+	// names a property.
+	propertyName = regexp.MustCompile(`^\$?\{?([A-Za-z_]\w*)\}?$`)
+	// catalogAlias is a catalog plugin a build script references. A last
+	// segment that opens a call is a method, not part of the alias.
+	catalogAlias = regexp.MustCompile(`\blibs\.plugins\.([\w.]+)(\(?)`)
+	// scriptComment matches string literals too, so that a // or /* inside one
+	// does not open a comment.
+	scriptComment  = regexp.MustCompile(`("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|//[^\n]*|(?s:/\*.*?\*/)`)
+	aliasSeparator = strings.NewReplacer("-", ".", "_", ".")
+	pluginVersion  = regexp.MustCompile(`^[\w.+-]+$`)
 )
 
-// gradlePlugins reads the Kotlin and Kover plugin versions from the build
-// scripts and version catalog under dir, several of one joined. One is empty
-// when none is declared or a declaration of it is not a literal. Gradle is not
-// run, so a version declared any other way (a buildscript classpath, a
-// property, a catalog of another name) is not seen.
-func gradlePlugins(dir string) (kotlin, kover string) {
-	root, err := os.OpenRoot(dir)
+// gradlePlugins reads the versions of each instrument plugin the component's
+// build applies, by tool, from the files git lists under dir and elsewhere does
+// not claim: its build scripts, and its own version catalog and
+// gradle.properties. Gradle is not run, so a version declared any other way (a
+// buildscript classpath, a catalog of another name) is not seen. A catalog
+// entry no script references selects nothing, so it is left out.
+func gradlePlugins(ctx context.Context, dir, root string, elsewhere func(string) bool) (map[string]map[string]bool, error) {
+	listed, err := gitdiff.Tracked(ctx, dir)
 	if err != nil {
-		return "", ""
+		return nil, err
 	}
-	defer func() { _ = root.Close() }()
-	files, _, err := matchReports(root, []string{"**/*.gradle", "**/*.gradle.kts", versionCatalog})
+	prefix, err := filepath.Rel(root, dir)
 	if err != nil {
-		return "", ""
+		return nil, err
 	}
-	versions := map[bool]map[string]bool{false: {}, true: {}} // keyed by "is Kover"
-	unknown := map[bool]bool{}
+	tree, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tree.Close() }()
+
+	var scripts strings.Builder
+	var catalog []byte
+	var properties map[string]string
+	for _, file := range listed {
+		script := (strings.HasSuffix(file, ".gradle") || strings.HasSuffix(file, ".gradle.kts")) &&
+			!slices.Contains(strings.Split(file, "/"), "build") // generated
+		if !script && file != versionCatalog && file != gradleProperties {
+			continue
+		}
+		name := path.Join(filepath.ToSlash(prefix), file)
+		if elsewhere != nil && elsewhere(name) {
+			continue
+		}
+		data, err := tree.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // git still lists a file deleted from the tree
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch file {
+		case versionCatalog:
+			catalog = data
+		case gradleProperties:
+			properties = readProperties(data)
+		default:
+			scripts.WriteString(scriptComment.ReplaceAllString(string(data), "$1") + "\n")
+		}
+	}
+
+	versions := map[string]map[string]bool{"kotlin": {}, "kover": {}}
 	declare := func(id, version string) {
-		isKover := id == koverPlugin
-		if !isKover && !strings.HasPrefix(id, kotlinPluginPrefix) {
+		tool, ok := instrumentPlugins[id]
+		if !ok {
 			return
 		}
 		if !pluginVersion.MatchString(version) {
-			unknown[isKover] = true
-			return
+			version = unidentified
 		}
-		versions[isKover][version] = true
+		versions[tool][version] = true
 	}
-	for _, file := range files {
-		if slices.Contains(strings.Split(file, "/"), "build") {
-			continue // generated
+	for _, m := range scriptPlugin.FindAllStringSubmatch(scripts.String(), -1) {
+		id, version := m[2], m[3]+m[4]
+		if m[1] != "" {
+			id = kotlinPluginPrefix + m[1]
 		}
-		data, err := root.ReadFile(file)
-		if err != nil {
-			return "", ""
-		}
-		if file == versionCatalog {
-			if err := catalogPlugins(data, declare); err != nil {
-				return "", ""
+		if m[5] != "" || strings.HasPrefix(m[3], "$") {
+			version = ""
+			if name := propertyName.FindStringSubmatch(m[3] + m[5]); name != nil {
+				version = properties[name[1]]
 			}
-			continue
 		}
-		for _, m := range scriptPlugin.FindAllStringSubmatch(lineComment.ReplaceAllString(string(data), ""), -1) {
-			id := m[2]
-			if m[1] != "" {
-				id = kotlinPluginPrefix + m[1]
-			}
-			declare(id, m[3]+m[4])
-		}
+		declare(id, version)
 	}
-	named := func(isKover bool) string {
-		if unknown[isKover] {
-			return ""
+	applied := map[string]bool{}
+	for _, m := range catalogAlias.FindAllStringSubmatch(scripts.String(), -1) {
+		alias := aliasSeparator.Replace(m[1])
+		if m[2] != "" {
+			alias = strings.TrimSuffix(alias, path.Ext(alias))
 		}
-		return strings.Join(slices.Sorted(maps.Keys(versions[isKover])), "+")
+		applied[alias] = true
 	}
-	return named(false), named(true)
+	return versions, catalogPlugins(catalog, applied, declare)
 }
 
-// catalogPlugins passes declare each [plugins] entry of a version catalog, with
-// an empty version for one that names no single version.
-func catalogPlugins(data []byte, declare func(id, version string)) error {
+// catalogPlugins passes declare each [plugins] entry of a version catalog whose
+// alias is applied, with an empty version for one that names no single version.
+func catalogPlugins(data []byte, applied map[string]bool, declare func(id, version string)) error {
 	var catalog struct {
 		Versions map[string]any `toml:"versions"`
 		Plugins  map[string]any `toml:"plugins"`
@@ -231,7 +304,10 @@ func catalogPlugins(data []byte, declare func(id, version string)) error {
 	if _, err := toml.Decode(string(data), &catalog); err != nil {
 		return err
 	}
-	for _, entry := range catalog.Plugins {
+	for alias, entry := range catalog.Plugins {
+		if !applied[aliasSeparator.Replace(alias)] {
+			continue
+		}
 		switch e := entry.(type) {
 		case string:
 			id, version, _ := strings.Cut(e, ":")

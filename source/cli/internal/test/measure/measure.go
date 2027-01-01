@@ -252,7 +252,7 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 		return m
 	}
 	m := Measurement{Name: c.Name, Dir: c.Dir, Lang: LangOf(c),
-		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Gaps: rep.Gaps, Producer: producerOf(root, c, cfg, tc)}
+		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Gaps: rep.Gaps, Producer: producerOf(ctx, root, c, cfg, tc, elsewhere)}
 	m.CRAP, m.CRAPWhy = Score(root, m)
 	return m
 }
@@ -343,10 +343,13 @@ func noComplexitySource(m Measurement) string {
 // The declared args go with them, because a component may narrow the package
 // set its coverage is measured over and a figure taken over a narrower tree
 // does not compare to one taken over the whole of it.
-func producerOf(root string, c component.Component, cfg config.Config, tc *toolchain.Env) string {
+//
+// elsewhere keeps the build scripts of a deeper component or an excluded
+// fixture from naming this component's instrument.
+func producerOf(ctx context.Context, root string, c component.Component, cfg config.Config, tc *toolchain.Env, elsewhere func(string) bool) string {
 	r, ok := runner.Lookup(c.Runner)
 	if !ok {
 		return ""
 	}
-	return r.Producer(filepath.Join(root, filepath.FromSlash(c.Dir)), root, cfg.TypeScript.Install, tc.Version(), c.Args...)
+	return r.ProducerWith(ctx, filepath.Join(root, filepath.FromSlash(c.Dir)), root, cfg.TypeScript.Install, tc.Version(), elsewhere, c.Args...)
 }

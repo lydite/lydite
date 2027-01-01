@@ -338,12 +338,14 @@ func ComparableBase(m Measurement, baseline gitstate.Baseline) (contract.Entry, 
 
 // producerName renders a producer for a reader, including the one lydite could
 // not identify — which is a real state for a JavaScript component and must not
-// render as an empty gap in the middle of a sentence.
+// render as an empty gap in the middle of a sentence. A version in it can be
+// the change's author's to write, so it is bounded here; the stored producer is
+// compared whole.
 func producerName(p string) string {
 	if p == "" {
 		return "an unidentified instrument"
 	}
-	return p
+	return gitdiff.Reportable(p)
 }
 
 // producerScope splits a Go producer into its toolchain half and, when the

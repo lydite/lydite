@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,61 +96,145 @@ func TestGradleWrapperRefusal(t *testing.T) {
 	}
 }
 
-func TestGradleProducer(t *testing.T) {
-	const script = `plugins {
+const (
+	gradleScript = `plugins {
     // kotlin("jvm") version "1.0.0"
-    kotlin("jvm") version "2.2.21"
+    kotlin("jvm") version "2.2.21" // kotlin("jvm") version "1.0.0"
+    /* kotlin("jvm") version "1.0.0" */
     id("org.jetbrains.kotlinx.kover") version "0.9.11"
-    kotlin("plugin.serialization") version "2.2.21" apply false
+    kotlin("plugin.serialization") version "2.1.0" apply false
 }
+repositories { maven("https://example.test/**") }
 dependencies { testImplementation(kotlin("test")) }
 `
-	const catalog = `[versions]
+	gradleCatalog = `[versions]
 kotlin = "2.2.21"
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kover = "org.jetbrains.kotlinx.kover:0.9.11"
+kover_plugin = "org.jetbrains.kotlinx.kover:0.9.11"
 `
-	const want = "kotlin 2.2.21, gradle 8.14.9, kover 0.9.11, kover xml"
-	producer := func(files map[string]string) string {
-		dir := wrapper(t, "distributionUrl=https\\://example.test/gradle-8.14.9-all.zip\n")
-		for name, content := range files {
-			writeFiles(t, dir, name)
-			if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+	gradleAliases = `plugins {
+    alias(libs.plugins.kotlin.jvm)
+    id(libs.plugins.kover.plugin.get().pluginId)
+}
+`
+	gradleNamed = "kotlin 2.2.21, gradle 8.14.9, kover 0.9.11, kover xml"
+)
+
+// gradleRepo is a git repository whose root holds a Gradle 8.14.9 wrapper and
+// the files given.
+func gradleRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := wrapper(t, "distributionUrl=https\\://example.test/gradle-8.14.9-all.zip\n")
+	if out, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for name, content := range files {
+		writeFiles(t, dir, name)
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
 		}
+	}
+	return dir
+}
+
+func TestGradleProducer(t *testing.T) {
+	const properties = "kotlinVersion=2.2.21\nkoverVersion = 0.9.11\n"
+	producer := func(files map[string]string) string {
+		dir := gradleRepo(t, files)
 		return registry[GradleKotlin].Producer(dir, dir, "", "")
 	}
-	for name, file := range map[string][2]string{
-		"literal": {"app/build.gradle.kts", script},
-		"groovy":  {"settings.gradle", "id 'org.jetbrains.kotlin.android' version '2.2.21'\nid \"org.jetbrains.kotlinx.kover\" version \"0.9.11\"\n"},
-		"catalog": {"gradle/libs.versions.toml", catalog},
+	for name, files := range map[string]map[string]string{
+		"literal": {"app/build.gradle.kts": gradleScript},
+		"groovy":  {"settings.gradle": "id 'org.jetbrains.kotlin.android' version '2.2.21'\nid \"org.jetbrains.kotlinx.kover\" version \"0.9.11\"\n"},
+		"catalog": {"build.gradle.kts": gradleAliases, "gradle/libs.versions.toml": gradleCatalog},
+		"properties": {"gradle.properties": properties,
+			"build.gradle.kts": "kotlin(\"multiplatform\") version kotlinVersion\nid(\"org.jetbrains.kotlinx.kover\") version \"$koverVersion\"\n"},
 	} {
-		at, content := file[0], file[1]
-		if got := producer(map[string]string{at: content}); got != want {
-			t.Errorf("%s: producer = %q, want %q", name, got, want)
+		if got := producer(files); got != gradleNamed {
+			t.Errorf("%s: producer = %q, want %q", name, got, gradleNamed)
 		}
 		for _, bump := range [][2]string{{"2.2.21", "2.3.0"}, {"0.9.11", "0.9.12"}} {
-			got := producer(map[string]string{at: strings.ReplaceAll(content, bump[0], bump[1])})
-			if got == want || got == "" {
-				t.Errorf("%s bumped to %s: producer = %q", name, bump[1], got)
+			bumped := map[string]string{}
+			for at, content := range files {
+				bumped[at] = strings.ReplaceAll(content, bump[0], bump[1])
+			}
+			if got, want := producer(bumped), strings.ReplaceAll(gradleNamed, bump[0], bump[1]); got != want {
+				t.Errorf("%s bumped to %s: producer = %q, want %q", name, bump[1], got, want)
 			}
 		}
 	}
-	for name, files := range map[string]map[string]string{
-		"nothing declared": nil,
-		"no Kover version": {"build.gradle.kts": `kotlin("jvm") version "2.2.21"`},
-		"a property":       {"build.gradle.kts": script, "app/build.gradle.kts": `kotlin("android") version kotlinVersion`},
-		"an interpolation": {"build.gradle.kts": script, "app/build.gradle": `id "org.jetbrains.kotlinx.kover" version "$koverVersion"`},
-		"a missing ref":    {"gradle/libs.versions.toml": strings.Replace(catalog, `kotlin = "2.2.21"`, "", 1)},
-		"a broken catalog": {"build.gradle.kts": script, "gradle/libs.versions.toml": "["},
+}
+
+// A part lydite cannot read is named as such, so a change to the others still
+// makes two producers differ.
+func TestGradleProducerNamesWhatItCannotIdentify(t *testing.T) {
+	const neither = "kotlin unidentified, gradle 8.14.9, kover unidentified, kover xml"
+	const noKotlin = "kotlin unidentified, gradle 8.14.9, kover 0.9.11, kover xml"
+	const kover = "\nid(\"org.jetbrains.kotlinx.kover\") version \"0.9.11\"\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"nothing declared":      {nil, neither},
+		"no Kover version":      {map[string]string{"build.gradle.kts": `kotlin("jvm") version "2.2.21"`}, "kotlin 2.2.21, gradle 8.14.9, kover unidentified, kover xml"},
+		"an undefined property": {map[string]string{"build.gradle.kts": `kotlin("jvm") version kotlinVersion` + kover}, noKotlin},
+		"an expression": {map[string]string{"gradle.properties": "libs=9\nproperty=9\n",
+			"build.gradle.kts": `kotlin("jvm") version libs.versions.kotlin.get()` + kover}, noKotlin},
+		"a call": {map[string]string{"gradle.properties": "property=9\n",
+			"build.gradle.kts": `kotlin("jvm") version property("v")` + kover}, noKotlin},
+		"one of two": {map[string]string{"build.gradle.kts": gradleScript, "app/build.gradle.kts": `kotlin("android") version kotlinVersion`},
+			"kotlin 2.2.21+unidentified, gradle 8.14.9, kover 0.9.11, kover xml"},
+		"a missing ref": {map[string]string{"build.gradle.kts": gradleAliases,
+			"gradle/libs.versions.toml": strings.Replace(gradleCatalog, `kotlin = "2.2.21"`, "", 1)}, noKotlin},
+		"a broken catalog": {map[string]string{"build.gradle.kts": gradleScript, "gradle/libs.versions.toml": "["}, neither},
 	} {
-		if got := producer(files); got != "" {
-			t.Errorf("%s: producer = %q, want nothing", name, got)
+		dir := gradleRepo(t, tc.files)
+		if got := registry[GradleKotlin].Producer(dir, dir, "", ""); got != tc.want {
+			t.Errorf("%s: producer = %q, want %q", name, got, tc.want)
 		}
 	}
 	if got := registry[GradleKotlin].Producer(t.TempDir(), "", "", ""); got != "" {
 		t.Errorf("producer without a wrapper = %q, want nothing", got)
+	}
+}
+
+// An entry no script applies selects no instrument, so one added to the catalog
+// cannot make the component incomparable with its baseline.
+func TestGradleProducerIgnoresACatalogEntryNothingApplies(t *testing.T) {
+	dir := gradleRepo(t, map[string]string{
+		"build.gradle.kts": gradleAliases + "// alias(libs.plugins.commented)\n",
+		"gradle/libs.versions.toml": gradleCatalog + `unused = "org.jetbrains.kotlin.jvm:9"
+kotlin = "org.jetbrains.kotlin.jvm:9"
+commented = "org.jetbrains.kotlin.jvm:9"
+`,
+	})
+	if got := registry[GradleKotlin].Producer(dir, dir, "", ""); got != gradleNamed {
+		t.Errorf("producer = %q, want %q", got, gradleNamed)
+	}
+}
+
+// Only the component's own scripts name its instrument: a bump in a build that
+// is not its own would otherwise leave its coverage ungated.
+func TestGradleProducerReadsOnlyTheComponentsOwnScripts(t *testing.T) {
+	const other = `kotlin("jvm") version "9.9.9"`
+	root := gradleRepo(t, map[string]string{
+		"build.gradle.kts":                     other,
+		"svc/build.gradle.kts":                 gradleScript,
+		"svc/mobile/build.gradle.kts":          other,
+		"svc/testdata/fixture/build.gradle":    other,
+		"svc/node_modules/lib/build.gradle":    other,
+		"svc/app/build/generated/build.gradle": other,
+		".gitignore":                           "node_modules/\n",
+	})
+	dir := filepath.Join(root, "svc")
+	if err := os.Rename(filepath.Join(root, "gradle"), filepath.Join(dir, "gradle")); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := func(file string) bool {
+		return strings.HasPrefix(file, "svc/mobile/") || strings.HasPrefix(file, "svc/testdata/")
+	}
+	if got := registry[GradleKotlin].ProducerWith(t.Context(), dir, root, "", "", elsewhere); got != gradleNamed {
+		t.Errorf("producer = %q, want %q", got, gradleNamed)
 	}
 }

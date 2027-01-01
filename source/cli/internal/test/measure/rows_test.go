@@ -2,6 +2,7 @@ package measure
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +12,9 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/orphan"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/ui"
 )
@@ -277,8 +280,52 @@ func TestAComposedFigureNamesAReinstrumentedComponent(t *testing.T) {
 // know what such a run would invoke, let alone what wrote a report.
 func TestAComponentWithARawCommandHasNoProducer(t *testing.T) {
 	c := component.Component{Name: "docs", Dir: "docs", Command: []string{"make", "docs"}}
-	if got := producerOf(t.TempDir(), c, config.Default(), nil); got != "" {
+	if got := producerOf(t.Context(), t.TempDir(), c, config.Default(), nil, nil); got != "" {
 		t.Errorf("producer = %q, want nothing for a component lydite does not invoke", got)
+	}
+}
+
+// A deeper component's build, and an excluded fixture's, are not this one's
+// instrument, by the same predicate the coverage gaps leave their files out.
+func TestAGradleProducerLeavesOutWhatIsAnotherComponents(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for name, content := range map[string]string{
+		"svc/gradle/wrapper/gradle-wrapper.properties": "distributionUrl=https://example.test/gradle-8.14.9-bin.zip\n",
+		"svc/build.gradle.kts":                         `kotlin("jvm") version "2.2.21"`,
+		"svc/mobile/build.gradle.kts":                  `kotlin("jvm") version "9.9.9"`,
+		"svc/testdata/build.gradle.kts":                `kotlin("jvm") version "9.9.9"`,
+	} {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := component.Component{Name: "svc", Dir: "svc", Runner: runner.GradleKotlin}
+	declared := component.File{Excludes: []string{"svc/testdata/**"},
+		Components: []component.Component{svc, {Name: "mobile", Dir: "svc/mobile", Runner: runner.GradleKotlin}}}
+	const want = "kotlin 2.2.21, gradle 8.14.9, kover unidentified, kover xml"
+	if got := producerOf(t.Context(), root, svc, config.Default(), nil, orphan.Elsewhere(declared, svc)); got != want {
+		t.Errorf("producer = %q, want %q", got, want)
+	}
+}
+
+// A producer holds versions the change's author writes, and a comment over the
+// platform's size limit is refused whole.
+func TestAMismatchRowBoundsAVeryLongProducer(t *testing.T) {
+	m := measured("app", "kotlin", 50, 100)
+	m.Producer = "kotlin " + strings.Repeat("9", 70_000)
+	row := ComponentRow(m, gitstate.Baseline{"app": producing(50, 100, "kotlin 2.2.21")}, 0.1)
+	if row.Status != contract.StatusNew || !strings.Contains(row.Value, "baseline by kotlin 2.2.21") {
+		t.Errorf("row = %+v, want a mismatch naming both producers", row)
+	}
+	if len(row.Value) > 2*gitdiff.ReportedRunes {
+		t.Errorf("row value is %d bytes, want the producer cut", len(row.Value))
 	}
 }
 
