@@ -3,7 +3,9 @@ package measure
 import (
 	"fmt"
 	"math"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,8 +14,10 @@ import (
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
 	"lydite/lydite/internal/finding"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/treesitter"
 	"lydite/lydite/internal/ui"
 )
 
@@ -336,12 +340,14 @@ func ComparableBase(m Measurement, baseline gitstate.Baseline) (contract.Entry, 
 
 // producerName renders a producer for a reader, including the one lydite could
 // not identify — which is a real state for a JavaScript component and must not
-// render as an empty gap in the middle of a sentence.
+// render as an empty gap in the middle of a sentence. A version in it can be
+// the change's author's to write, so it is bounded here; the stored producer is
+// compared whole.
 func producerName(p string) string {
 	if p == "" {
 		return "an unidentified instrument"
 	}
-	return p
+	return gitdiff.Reportable(p)
 }
 
 // producerScope splits a Go producer into its toolchain half and, when the
@@ -367,6 +373,9 @@ func producerScope(p string) (toolchain, scope string) {
 // A mismatch that also moved the toolchain is not a pure scope change: the
 // instrument itself is different, and the existing "measured by X, baseline by
 // Y" wording already names that without asking a reader to parse two halves.
+//
+// A scope is the change's author's to write, so it is bounded where it is shown
+// and compared whole.
 func scopeChangeReason(current, base string) (string, bool) {
 	curTool, curScope := producerScope(current)
 	baseTool, baseScope := producerScope(base)
@@ -377,7 +386,7 @@ func scopeChangeReason(current, base string) (string, bool) {
 		if scope == "" {
 			return "the component's default scope"
 		}
-		return scope
+		return gitdiff.Reportable(scope)
 	}
 	return fmt.Sprintf("not compared — the measured scope changed, from %s to %s",
 		describe(baseScope), describe(curScope)), true
@@ -525,10 +534,10 @@ func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]in
 //
 // The rows come back in the order a report adds them: coverage(repo), then
 // patch(repo) when there is one.
-func ComposedRows(current []Measurement, carried map[string]bool, baseline gitstate.Baseline, parts []PatchPart, cfg config.Config) []ui.Row {
+func ComposedRows(current []Measurement, carried map[string]bool, baseline gitstate.Baseline, parts []PatchPart, files map[string]bool, cfg config.Config) []ui.Row {
 	rows := []ui.Row{ComposedRow(RepoLabel("coverage"), current, carried, baseline, Everything, cfg.Coverage.Tolerance)}
-	if len(parts) > 0 {
-		rows = append(rows, ComposedPatchRow(RepoLabel("patch"), parts, cfg.Coverage.Patch.Tolerance))
+	if row := ComposedPatchRow(RepoLabel("patch"), parts, files, cfg.Coverage.Patch.Tolerance); row.Status != "" {
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -564,7 +573,20 @@ type PatchPart struct {
 // compared — the same rule ComposedRow follows, for the same reason. A
 // component with no baseline contributes its new lines to the numerator and
 // nothing to the comparison, which would read as movement nobody caused.
-func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row {
+//
+// files is PatchFiles' answer over every component. One no report measured is in
+// no part's lines, and the row treats it as the component's own patch row does.
+// The row is the zero one when the change has neither a part nor such a file.
+func ComposedPatchRow(label string, parts []PatchPart, files map[string]bool, tolerance float64) ui.Row {
+	var row ui.Row
+	if len(parts) > 0 {
+		row = composedPatch(label, parts, tolerance)
+	}
+	return PatchGapRow(label, row, Unmeasured(files))
+}
+
+// composedPatch is ComposedPatchRow's figure, over at least one part.
+func composedPatch(label string, parts []PatchPart, tolerance float64) ui.Row {
 	var hit, total int
 	var base contract.LineCount
 	var missing []string
@@ -612,8 +634,8 @@ func PatchRow(label string, hit, total int, base contract.LineCount, tolerance f
 }
 
 // ScopeToComponent narrows a repository-wide changed-line map to the files
-// this component's coverage can speak for: those under its directory, written
-// in a language its runner implies.
+// this component's coverage can speak for: those under its directory, with an
+// extension its runner's reports cover.
 //
 // Both halves are needed. A component's report says nothing about a file
 // outside its directory, and a repository declaring a Go and a TypeScript
@@ -625,7 +647,7 @@ func PatchRow(label string, hit, total int, base contract.LineCount, tolerance f
 // "whose coverage report could contain this file", not "was this path
 // understood".
 func ScopeToComponent(changed map[string][]int, m Measurement) map[string][]int {
-	exts := runner.SourceExtsFor(m.Lang)
+	exts := runner.ReportExtsFor(m.Lang)
 	prefix := path.Clean(m.Dir)
 	out := map[string][]int{}
 	for file, lines := range changed {
@@ -837,6 +859,164 @@ func composedValue(lines contract.LineCount, measured, carried, total int) strin
 		return fmt.Sprintf("%s, %d of %d component(s)", LineValue(lines), measured, total)
 	}
 	return fmt.Sprintf("%s, %d of %d component(s), %d carried forward", LineValue(lines), measured+carried, total, carried)
+}
+
+// gapNames is how many sites one gap row names. The value carries the whole
+// count, and a build generating hundreds of files would otherwise fill a
+// report with them.
+const gapNames = 20
+
+// GapRows is one row per kind of source the component's coverage reports left
+// unmeasured, and none when they left none. Without them the component's figure
+// would read as covering source it holds no line of.
+func GapRows(m Measurement) []ui.Row {
+	var rows []ui.Row
+	for _, gap := range []struct {
+		label, why string
+		sites      []string
+	}{
+		{"unreadable", "%d Kotlin file(s) lydite cannot parse, so their lines are in no figure", m.Gaps.Unreadable},
+		{"unattributed", "%d source file(s) in the coverage reports could not be matched to one file, so their lines are in no figure", m.Gaps.Unattributed},
+		{"unreported", "%d module(s) with Kotlin or Java sources appear in no coverage report", m.Gaps.Modules},
+	} {
+		if len(gap.sites) == 0 {
+			continue
+		}
+		row := UnmeasuredRow("coverage-"+gap.label+"("+m.Name+")", fmt.Sprintf(gap.why, len(gap.sites)))
+		row.Detail = gapDetail(gap.sites)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// gapDetail names up to gapNames of a gap's sites, and counts the rest.
+func gapDetail(sites []string) []string {
+	var detail []string
+	for _, site := range sites[:min(len(sites), gapNames)] {
+		detail = append(detail, gitdiff.Reportable(site))
+	}
+	if rest := len(sites) - gapNames; rest > 0 {
+		detail = append(detail, fmt.Sprintf("and %d more", rest))
+	}
+	return detail
+}
+
+// PatchFiles is every changed file m's coverage reports owe a measurement, and
+// whether they gave one. It is the one decision of which changed files a patch
+// figure leaves out: patch(<name>) reads it for one component, and patch(repo)
+// for all of them through AddPatchFiles.
+//
+// A report that was read answers for the whole component. A changed file it
+// does not list holds nothing to cover, a declaration alone, unless a gap is
+// why: an unattributed source is known by its file name alone, so every changed
+// file of that name the data lacks counts as in the gap. Nor does it where the
+// report may list only what the tests loaded, which is any TypeScript report
+// and a Rust one listing no coverable line: there the file is owed when it
+// holds a function.
+//
+// With no report read, every changed file is owed but the ones no report of m
+// could count: test code, generated Go, and the files elsewhere says are
+// another's or excluded. A component no run could measure, or this run did not
+// select, owes none.
+//
+// elsewhere is orphan.Elsewhere's answer for m.
+//
+// scoped is ScopeToComponent's answer for m.
+func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere func(string) bool) map[string]bool {
+	unattributed := map[string]bool{}
+	for _, entry := range m.Gaps.Unattributed {
+		source, _, _ := strings.Cut(entry, ": ")
+		unattributed[path.Base(source)] = true
+	}
+	owed := func(file string) bool {
+		switch {
+		case m.Unmeasurable, m.Unselected, testFile(m.Lang, file):
+			return false
+		case m.Hits == nil:
+			return !elsewhere(file) &&
+				(m.Lang != runner.Go || !coverage.IsGeneratedGoFile(filepath.Join(root, filepath.FromSlash(file))))
+		default:
+			loadedOnly := m.Lang == runner.TypeScript || m.Lang == runner.Rust && !m.Lines.Measured()
+			return slices.Contains(m.Gaps.Silent, file) || slices.Contains(m.Gaps.Unreadable, file) ||
+				!elsewhere(file) && (unattributed[path.Base(file)] || loadedOnly && holdsFunction(root, m.Lang, file))
+		}
+	}
+	files := map[string]bool{}
+	for file := range scoped {
+		if _, ok := m.Hits[file]; ok {
+			files[file] = true
+		} else if owed(file) {
+			files[file] = false
+		}
+	}
+	return files
+}
+
+// holdsFunction reports whether a source file holds a function to cover. One
+// that cannot be read or parsed may hold one, and counts as doing so.
+func holdsFunction(root string, lang runner.Lang, file string) bool {
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file))) // #nosec G304 -- a changed file git names under the scan root
+	if err != nil {
+		return true
+	}
+	funcs, _, err := treesitter.ScoredFunctions(lang, file, src)
+	return err != nil || len(funcs) > 0
+}
+
+// AddPatchFiles folds one component's or one shard's PatchFiles into another's.
+// A file two of them name is one file, measured when either measured it.
+func AddPatchFiles(into, from map[string]bool) {
+	for file, measured := range from {
+		into[file] = into[file] || measured
+	}
+}
+
+// Unmeasured is the files no report measured, sorted.
+func Unmeasured(files map[string]bool) []string {
+	var out []string
+	for file, measured := range files {
+		if !measured {
+			out = append(out, file)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// testFile reports whether a file a component's report could cover is its
+// suite, or a fixture of it. Go has no grammar in treesitter, and a Kotlin
+// component's .java files sit in the same source sets as its .kt ones.
+func testFile(lang runner.Lang, file string) bool {
+	switch lang {
+	case runner.Go:
+		return strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/")
+	case runner.Kotlin:
+		return treesitter.Kotlin.TestFile(file)
+	default:
+		g, ok := treesitter.GrammarFor(lang, file)
+		return ok && g.TestFile(file)
+	}
+}
+
+// PatchGapRow is a patch row over a change with files no report measured, which
+// it counts and names. A pass, or the zero row of a change with no other
+// coverable line, becomes unmeasured; any other verdict stands and says what it
+// leaves out. With no such file the row is unchanged.
+func PatchGapRow(label string, row ui.Row, files []string) ui.Row {
+	if len(files) == 0 {
+		return row
+	}
+	why := fmt.Sprintf("%d changed source file(s) have no per-line coverage", len(files))
+	switch row.Status {
+	case "":
+		row = UnmeasuredRow(label, why)
+	case contract.StatusPass:
+		row = UnmeasuredRow(label, why+"; the other changed lines read "+row.Value)
+	default:
+		row.Detail = append(row.Detail, why+", so their lines are not in this figure")
+	}
+	row.Detail = append(row.Detail, gapDetail(files)...)
+	return row
 }
 
 // UnmeasuredRow is the shape every "this did not run" row takes: amber, never

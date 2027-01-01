@@ -66,6 +66,9 @@ type Report struct {
 	// discarded — a declaration in a tree nobody is looking at must not be
 	// reported as this run's.
 	Unused []string
+	// Gaps is empty for every format but Kover's, the only one that names a
+	// source file by something other than its path.
+	Gaps Gaps
 }
 
 // Measure reads the report an instrumented run wrote for one component.
@@ -92,7 +95,11 @@ func Measure(ctx context.Context, root, dir, report string, lang runner.Lang, en
 	case runner.Go:
 		return measureGo(ctx, root, unitDir, dir, reportPath, env)
 	case runner.Rust, runner.TypeScript, runner.Python:
-		return measureLCOV(data, unitDir, dir, lang)
+		rep, err := measureLCOV(data, unitDir, dir, lang)
+		if err != nil {
+			return Report{}, fmt.Errorf("reading the coverage report at %s: %w", filepath.Join(dir, report), err)
+		}
+		return rep, nil
 	default:
 		return Report{}, fmt.Errorf("no coverage report format for %q", lang)
 	}
@@ -137,6 +144,10 @@ func measureGo(ctx context.Context, root, unitDir, dir, reportPath string, env [
 // a function record cargo-llvm-cov or Istanbul emits is a start line with no
 // end. The language is carried in for that alone — the report is read the same
 // way whichever producer wrote it.
+//
+// A trace that is not whole is an error, since the rest would be taken for
+// everything the run measured. A blank one is whole: it is what a run that
+// loaded no source writes.
 func measureLCOV(data []byte, unitDir, dir string, lang runner.Lang) (Report, error) {
 	rep, err := lcovReport(data, unitDir, func(file string) (exclusions, error) {
 		// A path prefixHits is about to drop is not this component's file — a

@@ -177,7 +177,7 @@ func TestLoadPatchCoverageDefaultsEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !got.Coverage.Patch.Go.Enabled || !got.Coverage.Patch.Rust.Enabled || !got.Coverage.Patch.TypeScript.Enabled {
+	if !got.Coverage.Patch.Go.Enabled || !got.Coverage.Patch.Rust.Enabled || !got.Coverage.Patch.TypeScript.Enabled || !got.Coverage.Patch.Kotlin.Enabled {
 		t.Fatalf("patch coverage must default to enabled for every language: %+v", got.Coverage)
 	}
 }
@@ -195,6 +195,19 @@ func TestLoadPatchCoverageOptOut(t *testing.T) {
 	}
 	if !got.Coverage.Patch.Rust.Enabled || !got.Coverage.Patch.TypeScript.Enabled {
 		t.Fatalf("disabling go patch coverage incorrectly disabled another language: %+v", got.Coverage)
+	}
+}
+
+func TestLoadPatchCoverageKotlinOptOut(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "coverage:\n  patch:\n    kotlin:\n      enabled: false\n")
+
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Coverage.Patch.Kotlin.Enabled || !got.Coverage.Patch.Go.Enabled {
+		t.Fatalf("coverage.patch.kotlin.enabled: false must disable Kotlin alone: %+v", got.Coverage.Patch)
 	}
 }
 

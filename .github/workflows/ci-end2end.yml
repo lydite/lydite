@@ -219,6 +219,56 @@ jobs:
           path: proving-ground/.lydite-reports/
           if-no-files-found: ignore
 
+  # The gradle-kotlin runner, end to end: the binary built from this tree runs a
+  # JVM project and an Android app through their own wrappers, each made to pass
+  # and to fail, and no Gradle or Kotlin process may be left after a run, an
+  # interrupted one included. Both fixtures set org.gradle.jvmargs, which makes
+  # Gradle fork a daemon even under --no-daemon.
+  #
+  # The JDK and the Android SDK are the runner image's own.
+  gradle-fixtures:
+    name: gradle fixture (${{ matrix.fixture }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [jvm, android]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/cli/go.mod
+          cache: true
+          cache-dependency-path: source/cli/go.sum
+
+      - name: build lydite
+        working-directory: source/cli
+        run: go build -o /tmp/lydite ./cmd/lydite
+
+      # The committed jar is what downloads and checks the distribution, so it
+      # is held to the sum Gradle publishes for the wrapper's version, at
+      # https://services.gradle.org/distributions/gradle-8.14.9-wrapper.jar.sha256.
+      - name: verify the gradle wrapper jars
+        env:
+          WRAPPER_SHA256: ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0
+        run: |
+          for fixture in jvm android; do
+            echo "$WRAPPER_SHA256  source/cli/testdata/gradle/$fixture/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+          done
+
+      - name: lydite test (gradle fixture)
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        # The fixtures' Gradle version cannot run on the runner's default JDK,
+        # and their verification metadata is recorded under this one.
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
+
   # The coverage gate, end to end, against a real repository: a baseline miss
   # measured in a worktree, a recording, a cache hit, a sharded run and the
   # fold.

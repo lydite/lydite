@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -145,8 +146,8 @@ func parseUnifiedDiff(diff string) (map[string][]int, error) {
 // honouring one means parsing the source the report names. measureLCOV is
 // what does that.
 func ParseLCOV(data []byte, baseDir string) (contract.LineCount, LineHits) {
-	// No exclusions to resolve, so nothing here can fail: the only error
-	// lcovReport returns is one the callback raised.
+	// No exclusions to resolve, so the only error is a trace that is not
+	// whole, and what it does hold is the answer.
 	rep, _ := lcovReport(data, baseDir, nil)
 	return rep.Lines, rep.Hits
 }
@@ -164,10 +165,15 @@ func ParseLCOV(data []byte, baseDir string) (contract.LineCount, LineHits) {
 //
 // A nil callback excludes nothing, which is what a caller asking only about the
 // report itself wants.
+//
+// A trace that is not whole is an error beside what it does hold: one that is
+// not blank and names no file, ends inside a record, or has a line too long to
+// scan. One cut between two records cannot be told from a whole one.
 func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusions, error)) (Report, error) {
 	out := Report{Hits: LineHits{}, Executed: LineHits{}}
 	var deduct contract.LineCount
 	var file string
+	var open bool
 	var excluded exclusions
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
@@ -175,6 +181,7 @@ func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusio
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "SF:"):
+			open = true
 			file = normalizeRelPath(baseDir, strings.TrimPrefix(line, "SF:"))
 			_, seen := out.Hits[file]
 			if !seen {
@@ -244,12 +251,20 @@ func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusio
 				out.Lines.Covered += n
 			}
 		case line == "end_of_record":
-			file = ""
+			file, open = "", false
 			excluded = exclusions{}
 		}
 	}
 	out.Lines.Total -= deduct.Total
 	out.Lines.Covered -= deduct.Covered
+	switch {
+	case scanner.Err() != nil:
+		return out, scanner.Err()
+	case open:
+		return out, errors.New("the lcov trace ends inside a record")
+	case len(out.Hits) == 0 && strings.TrimSpace(string(data)) != "":
+		return out, errors.New("the lcov trace names no source file")
+	}
 	return out, nil
 }
 
@@ -301,7 +316,7 @@ func goProfile(src GoModuleProfile, root string) (Report, error) {
 		// accounts for 983 of one PR's 1007 changed Go lines. Counting it
 		// would make the patch gate a measure of how much code was generated,
 		// and mutating it would ask a generator's author for an assertion.
-		if isGeneratedGoFile(abs) {
+		if IsGeneratedGoFile(abs) {
 			continue
 		}
 		// A Go profile records blocks, not statements: every line between a
@@ -406,14 +421,14 @@ func goRelPath(fileName string, src GoModuleProfile) string {
 // configured to emit.
 var generatedGoHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 
-// isGeneratedGoFile reports whether path carries the generated-code header.
+// IsGeneratedGoFile reports whether path carries the generated-code header.
 //
 // The convention puts that line before the package clause, so the scan stops
 // there rather than reading whole files — the line is only meaningful in the
 // header, and a matching string further down (this file's own doc comment,
 // say) means nothing. An unreadable file is treated as not generated: the
 // safe direction is to keep counting a file lydite can't classify.
-func isGeneratedGoFile(path string) bool {
+func IsGeneratedGoFile(path string) bool {
 	f, err := os.Open(path) // #nosec G304 -- path is derived from lydite's own coverage profile, not user input
 	if err != nil {
 		return false

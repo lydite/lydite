@@ -1,14 +1,14 @@
 # The complexity probes, and what the oracles said about them
 
-`rustprobe/`, `tsprobe/` and `pyprobe/` carry one function per branching construct
+`rustprobe/`, `tsprobe/`, `pyprobe/` and `ktprobe/` carry one function per branching construct
 [ADR 0036](../../../../docs/adr/0036-crap-scores-rust-and-typescript-from-a-hand-rolled-walk.md)
 names a counting rule for. Each table below gives the number that ADR's rules predict, worked
 out by hand from the source and not from the code that computes it — so a test asserting the
 walk's output is checking it against something derived independently — and beside it the number
 an oracle measured over the same function.
 
-The oracles are `rust-code-analysis-cli`'s cyclomatic metric, ESLint's `complexity` rule and
-`radon cc`, each run once, by hand, in a scratch directory outside this repository. None is a
+The oracles are `rust-code-analysis-cli`'s cyclomatic metric, ESLint's `complexity` rule,
+`radon cc` and detekt, each run once, by hand, in a scratch directory outside this repository. None is a
 dependency: no manifest names them, no `.github/dependabot.yml` entry watches them, and nothing
 lydite ships invokes them. They exist to back the counting rules with a measurement — see the
 ADR's "Oracles, not dependencies".
@@ -256,3 +256,60 @@ leaves in the parent for containing one. The same divergence, for the same reaso
 function containing it — which is exactly what ADR 0036's nesting rule says, reached from the
 other direction. `tally` is 2 from both, where Rust's equivalent `tally` and TypeScript's `evens`
 each diverge from their own oracle over the identical rule.
+
+## Kotlin — `ktprobe/`
+
+`src/main/kotlin/Probe.kt` is the scored file. Line numbers are its own. The oracle is detekt's
+`CyclomaticComplexMethod`.
+
+One, plus every `if`, `for`, `while` and `do`, every `when` entry that is not `else`, every
+`catch`, and every `&&`, `||` and `?:`. `?.` and `finally` count nothing. The nesting rules are the
+other languages' own: a lambda folds into the function whose span contains it, and a named function
+inside another is its own unit and leaves a flat +1 in its parent.
+
+| Line | Function | The rule predicts | Why | detekt | |
+|---|---|---|---|---|---|
+| 7 | `classify` | 4 | 1 + three `if` in an `else if` chain | 4 | agrees |
+| 20 | `pick` | 2 | 1 + an `if` as an expression | 2 | agrees |
+| 23 | `all` | 3 | 1 + two `&&` | 3 | agrees |
+| 26 | `any` | 3 | 1 + two `\|\|` | 3 | agrees |
+| 29 | `title` | 3 | 1 + two `?:`; the `?.` does not count | 3 | agrees |
+| 32 | `total` | 2 | 1 + `for` | 2 | agrees |
+| 41 | `countdown` | 2 | 1 + `while` | 2 | agrees |
+| 50 | `retry` | 2 | 1 + `do`-`while` | 2 | agrees |
+| 59 | `describe` | 4 | 1 + three entries; the `else` does not count | **5** | **diverges** |
+| 67 | `band` | 3 | 1 + two entries; the `else` does not count | **4** | **diverges** |
+| 76 | `read` | 3 | 1 + two `catch`; the `finally` is unconditional | 3 | agrees |
+| 89 | `search` | 4 | 1 + `for` + `if` + one entry; `continue` and `break` do not count | **6** | **diverges** |
+| 100 | `tally` | 2 | 1 + the lambda's `&&`; `forEach` does not count | **3** | **diverges** |
+| 106 | `greet` | 2 | 1 + the `if` inside the string template | 2 | agrees |
+| 109 | `outer` | 3 | 1 + `if` + a flat 1 for the nested `fun` | **4** | **diverges** |
+| 110 | `inner` | 2 | 1 + `if`, its own unit with its own span | not reported | **diverges** |
+| 119 | `plain` | 1 | no branch | 1 | agrees |
+| 122 | `Gate.allow` | 3 | 1 + `if` + `\|\|` | 3 | agrees |
+
+`src/test/kotlin/ProbeTest.kt` is a whole file lydite skips by path.
+
+### How it was captured
+
+`detekt-cli 1.23.8`, run in a scratch directory with a config that sets nothing but
+`CyclomaticComplexMethod`'s `threshold: 1`, so that a complexity-1 function is reported too:
+
+```sh
+java -jar detekt-cli-1.23.8-all.jar --input <scratch>/src --config <scratch>/detekt.yml
+```
+
+### The divergences, and which number lydite keeps
+
+**`describe` and `band`: lydite counts no `else`.** Control reaches it when every other entry
+has been decided against, which is the rule for Go's `default`, Rust's `_` and Python's `_`.
+
+**`search`: lydite counts no `break` or `continue`.** No other walk here counts one: the `if` or
+entry that reaches the jump is the decision.
+
+**`tally`: lydite counts no scope function.** detekt adds one for a lambda passed to `forEach`,
+`let`, `run`, `apply`, `with`, `also` or `use`, by the name alone. No other walk here counts a
+callback by the name of what it is passed to.
+
+**`outer`: lydite 3 (and `inner` 2), detekt 4.** detekt folds the nested function's branches into
+its parent and does not report it by itself.

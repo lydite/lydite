@@ -141,6 +141,48 @@ func TestThePythonWalkCountsWhatADR0036Predicts(t *testing.T) {
 	})
 }
 
+// Every Kotlin counting rule, likewise, against the numbers derived by hand in
+// testdata/README.md. A node name the grammar does not use matches nothing and
+// scores its function 1, so each counted construct has a function of its own.
+func TestTheKotlinWalkCountsWhatTheReadmePredicts(t *testing.T) {
+	const file = "src/main/kotlin/Probe.kt"
+	tree := fixture.Tree(t, filepath.Join("testdata", "ktprobe"))
+	assertComplexity(t, file, scored(t, runner.Kotlin, tree, file), map[string]int{
+		"classify":   4,
+		"pick":       2,
+		"all":        3,
+		"any":        3,
+		"title":      3,
+		"total":      2,
+		"countdown":  2,
+		"retry":      2,
+		"describe":   4,
+		"band":       3,
+		"read":       3,
+		"search":     4,
+		"tally":      2,
+		"greet":      2,
+		"outer":      3,
+		"inner":      2,
+		"plain":      1,
+		"Gate.allow": 3,
+	})
+}
+
+// A guard belongs to the `when` entry already counted, and an operator inside
+// it is a decision like any other.
+func TestAKotlinWhenGuardIsPartOfItsEntry(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "A.kt", `fun guarded(n: Any, a: Boolean, b: Boolean): Int = when (n) {
+    is String if a -> 1
+    is Int if a && b -> 2
+    // a comment above the else
+    else -> 3
+}
+`)
+	assertComplexity(t, "A.kt", scored(t, runner.Kotlin, root, "A.kt"), map[string]int{"guarded": 4})
+}
+
 // A grammar complexityOf's switch does not name is refused rather than
 // answered under another's rule. Nothing in runner.Lang or treesitter.Grammar
 // can produce this today — every grammar GrammarFor returns also has a case
@@ -197,10 +239,10 @@ func TestANestedFunctionsLinesLeaveItsParentsSpan(t *testing.T) {
 	}
 }
 
-// A declared function is not scored and is counted, in both languages, for the
+// A declared function is not scored and is counted, in each language, for the
 // reason the Go path counts one: a repository can annotate its way to nothing
 // above the threshold, and this number is what makes it visible when one does.
-func TestADeclaredRustOrTypeScriptFunctionIsNotScoredAndIsCounted(t *testing.T) {
+func TestADeclaredTreeSitterFunctionIsNotScoredAndIsCounted(t *testing.T) {
 	for _, c := range []struct {
 		lang runner.Lang
 		file string
@@ -235,6 +277,13 @@ export function scored(n: number): number {
 export function declared(n: number): number {
   return n > 0 ? 1 : 0;
 }
+`},
+		{runner.Kotlin, "src/A.kt", `// scored branches.
+fun scored(n: Int): Int = if (n > 0) 1 else 0
+
+// declared provisions something.
+// [lydite:exclude_from_crap][the proving ground exercises this end to end]
+fun declared(n: Int): Int = if (n > 0) 1 else 0
 `},
 	} {
 		root := t.TempDir()
@@ -338,6 +387,7 @@ func TestTestCodeIsNotScored(t *testing.T) {
 		{runner.Python, "pyprobe", "src/test_probe.py"},
 		{runner.Python, "pyprobe", "src/gate_test.py"},
 		{runner.Python, "pyprobe", "src/tests/helpers.py"},
+		{runner.Kotlin, "ktprobe", "src/test/kotlin/ProbeTest.kt"},
 	} {
 		tree := fixture.Tree(t, filepath.Join("testdata", c.probe))
 		out, err := scoreTree(c.lang, tree, c.rel, covering(400, 1))
@@ -555,5 +605,24 @@ func TestAllFilesSkippedIsNotConfusedWithNothingToScore(t *testing.T) {
 	}
 	if len(rep.Skipped) != 1 || rep.Skipped[0] != "src/widget.jsx" {
 		t.Errorf("skipped = %v, want [src/widget.jsx]", rep.Skipped)
+	}
+}
+
+// A Kover report describes the Java files of a module beside its Kotlin. The
+// Kotlin is scored, and the Java, which no walk here reads, is named.
+func TestAJavaFileBesideKotlinIsNamedSkipped(t *testing.T) {
+	tree := fixture.Tree(t, filepath.Join("testdata", "ktprobe"))
+	rep, err := Measure(tree, coverage.LineHits{
+		"src/main/kotlin/Probe.kt": covering(200, 0),
+		"src/main/java/J.java":     covering(20, 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Scored != 18 {
+		t.Errorf("scored %d functions, want the 18 Probe.kt declares", rep.Scored)
+	}
+	if want := []string{"src/main/java/J.java"}; !slices.Equal(rep.Skipped, want) {
+		t.Errorf("skipped = %v, want %v", rep.Skipped, want)
 	}
 }

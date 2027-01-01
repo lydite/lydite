@@ -1,0 +1,126 @@
+// Every branching construct the Kotlin counting rule names, one function per
+// shape, so a complexity walk can be checked against a number derived by hand
+// in the README beside this file.
+package probe
+
+// An `else if` chain, three `if`s.
+fun classify(n: Int): String {
+    if (n < 0) {
+        return "negative"
+    } else if (n == 0) {
+        return "zero"
+    } else if (n < 10) {
+        return "small"
+    } else {
+        return "large"
+    }
+}
+
+// An `if` used as an expression body.
+fun pick(a: Int, b: Int): Int = if (a > b) a else b
+
+// Two `&&`.
+fun all(a: Boolean, b: Boolean, c: Boolean): Boolean = a && b && c
+
+// Two `||`.
+fun any(a: Boolean, b: Boolean, c: Boolean): Boolean = a || b || c
+
+// Two `?:`; the `?.` beside them is not a decision.
+fun title(name: String?, other: String?): String = name?.trim() ?: other ?: "none"
+
+// A `for`.
+fun total(items: List<Int>): Int {
+    var sum = 0
+    for (item in items) {
+        sum += item
+    }
+    return sum
+}
+
+// A `while`.
+fun countdown(from: Int): Int {
+    var n = from
+    while (n > 0) {
+        n -= 1
+    }
+    return n
+}
+
+// A `do`-`while`.
+fun retry(times: Int): Int {
+    var n = 0
+    do {
+        n += 1
+    } while (n < times)
+    return n
+}
+
+// Three entries and an `else`; an entry with two conditions is one entry.
+fun describe(n: Any): String = when (n) {
+    1, 2 -> "few"
+    is String -> "text"
+    in 3..9 -> "some"
+    else -> "other"
+}
+
+// A `when` with no subject.
+fun band(n: Int): String {
+    return when {
+        n < 0 -> "low"
+        n > 9 -> "high"
+        else -> "mid"
+    }
+}
+
+// Two `catch` blocks; the `finally` is unconditional.
+fun read(text: String): Int {
+    try {
+        return text.toInt()
+    } catch (e: NumberFormatException) {
+        return 0
+    } catch (e: IllegalStateException) {
+        return 1
+    } finally {
+        println(text)
+    }
+}
+
+// A `for`, an `if` and a `when`; the jumps out of them are not decisions.
+fun search(items: List<Int>): Int {
+    for (item in items) {
+        if (item == 0) continue
+        when (item) {
+            1 -> break
+        }
+    }
+    return 0
+}
+
+// A lambda folds into the function around it, and calling one is no decision.
+fun tally(items: List<Int>): Int {
+    items.forEach { println(it) }
+    return items.count { it > 0 && it < 9 }
+}
+
+// A branch inside a string template.
+fun greet(name: String, formal: Boolean): String = "${if (formal) "Dear" else "Hi"} $name"
+
+// A named function inside another is its own unit.
+fun outer(n: Int): Int {
+    fun inner(m: Int): Int {
+        if (m > 0) return m
+        return 0
+    }
+    if (n > 0) return inner(n)
+    return 0
+}
+
+// No branch.
+fun plain(): Int = 1
+
+class Gate(private val open: Boolean) {
+    fun allow(admin: Boolean, banned: Boolean): Boolean {
+        if (banned) return false
+        return open || admin
+    }
+}

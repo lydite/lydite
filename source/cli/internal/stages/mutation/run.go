@@ -530,7 +530,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		// what one bound exists to prevent.
 		var res executil.Result
 		if !slots.Run(ctx, func() {
-			res = executil.RunOutput(ctx, t.dir, env, p.Log, t.inv.Name, t.inv.Args...)
+			res = t.inv.Run(ctx, t.dir, env, p.Log)
 		}) {
 			return finish(KindBaselineInterrupted, nil)
 		}

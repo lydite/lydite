@@ -218,6 +218,10 @@ component. On a machine with a different interpreter the suite runs under that o
 `poetry` install lands in a `.venv` that `python3` on `PATH` is not, so such a component reaches the
 venv through a declared `env:` or a raw `command:`.
 
+**The JDK and the Android SDK are not provisioned.** A `gradle-kotlin` component runs its project's
+own wrapper against whatever the machine holds, and a missing one fails the run with Gradle's message
+([ADR 0094](../../docs/adr/0094-a-gradle-component-runs-its-own-wrapper-and-its-coverage-is-attributed-by-package.md)).
+
 **Provisioning failures warn; they do not fail the scan.** This step is preparation, not a gate,
 and falling through to "whatever is on PATH" is exactly today's behavior — turning a working scan
 into a hard failure over a network blip would be a regression, and if the toolchain really is

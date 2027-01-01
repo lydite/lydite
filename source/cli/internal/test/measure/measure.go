@@ -15,6 +15,7 @@ package measure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -23,6 +24,7 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -46,13 +48,19 @@ type Measurement struct {
 	Lang runner.Lang
 	// Lines is the measurement, zero when Why is set.
 	Lines contract.LineCount
-	// Hits is the per-line data the patch gate reads, nil when Why is set.
+	// Hits is the per-line data the patch gate reads. It is nil exactly when
+	// no report was read, and empty when one was and lists no coverable line:
+	// PatchFiles tells the two apart by it.
 	Hits coverage.LineHits
 	// Unused names each `[lydite:exclude_from_coverage]` declaration in this
 	// component that covers no function, as "file:line". Its author has taken
 	// the referral a suppression brings and got none of its effect, which is
 	// the one state nothing they can see says anything about.
 	Unused []string
+	// Gaps is the part of this component its coverage reports leave
+	// unmeasured, which GapRows reports. It is carried whether or not Why is
+	// set: a component with every line in a gap has no measurement.
+	Gaps coverage.Gaps
 	// Producer names what wrote the report Lines was read from, and is what
 	// stops a comparison being made across a change to it. Empty for a
 	// component lydite could not identify an instrument for, and for one that
@@ -139,14 +147,14 @@ func (m Measurement) CRAPEntry() contract.CRAPEntry {
 
 // Scorable reports whether CRAP could ever apply to this component, which is a
 // property of the language rather than of the run: lydite walks go/ast for Go
-// and internal/treesitter's tables for Rust and TypeScript, all in-process. A
-// component declaring a raw command states no language at all, so there is
-// nothing to walk.
+// and internal/treesitter's tables for Rust, TypeScript and Kotlin, all
+// in-process. A component declaring a raw command states no language at all, so
+// there is nothing to walk.
 //
-// The three are enumerated rather than written as "any language lydite gates",
-// so a fourth added without a walk behind it does not become scorable by
-// default — it would score zero functions, which reads exactly like a component
-// that scored clean.
+// They are enumerated rather than written as "any language lydite gates", so
+// one added without a walk behind it does not become scorable by default — it
+// would score zero functions, which reads exactly like a component that scored
+// clean.
 func (m Measurement) Scorable() bool {
 	return ScorableLang(m.Lang)
 }
@@ -156,7 +164,7 @@ func (m Measurement) Scorable() bool {
 // declaration, before any measurement exists to ask.
 func ScorableLang(lang runner.Lang) bool {
 	switch lang {
-	case runner.Go, runner.Rust, runner.TypeScript:
+	case runner.Go, runner.Rust, runner.TypeScript, runner.Kotlin:
 		return true
 	default:
 		return false
@@ -217,16 +225,19 @@ func LangOf(c component.Component) runner.Lang {
 // PATH wins, and that the toolchain's variables go last — is one rule every
 // subprocess lydite runs for a component obeys, and a second copy of it here
 // is one that could stop agreeing.
-func Measure(ctx context.Context, root string, c component.Component, inv runner.Invocation, cfg config.Config, tc *toolchain.Env, instrument bool, childEnv []string) Measurement {
+//
+// elsewhere says which files under the component's directory are another's to
+// cover, as coverage.MeasureKover takes it.
+func Measure(ctx context.Context, root string, c component.Component, inv runner.Invocation, cfg config.Config, tc *toolchain.Env, instrument bool, childEnv []string, elsewhere func(string) bool) Measurement {
 	switch {
 	case !instrument:
 		return UnmeasuredComponent(c, "coverage is off for this run")
 	case len(c.Command) > 0:
 		return UnmeasurableComponent(c, "the component declares a raw command, which has no instrumented variant")
-	case inv.CoverageReport == "":
+	case !inv.WritesCoverage():
 		return UnmeasurableComponent(c, "the runner's instrumented variant names no coverage report")
 	}
-	rep, err := coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
+	rep, err := readReport(ctx, root, c, inv, childEnv, elsewhere)
 	if err != nil {
 		return UnmeasuredComponent(c, err.Error())
 	}
@@ -236,14 +247,31 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 		// declaration that covers no function, and the command naming
 		// unused declarations reads it off the measurement — a report
 		// discarded past this point is a warning nobody sees.
-		m := UnmeasuredComponent(c, "the coverage report lists no coverable line")
-		m.Unused = rep.Unused
+		why := "the coverage report lists no coverable line"
+		if len(rep.Gaps.Unreadable)+len(rep.Gaps.Unattributed) > 0 {
+			why = "the coverage reports list no coverable line in a file lydite could match and parse"
+		}
+		m := UnmeasuredComponent(c, why)
+		m.Hits, m.Unused, m.Gaps = rep.Hits, rep.Unused, rep.Gaps
 		return m
 	}
 	m := Measurement{Name: c.Name, Dir: c.Dir, Lang: LangOf(c),
-		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Producer: producerOf(root, c, cfg, tc)}
+		Lines: rep.Lines, Hits: rep.Hits, Unused: rep.Unused, Gaps: rep.Gaps, Producer: producerOf(ctx, root, c, cfg, tc, elsewhere)}
 	m.CRAP, m.CRAPWhy = Score(root, m)
 	return m
+}
+
+// readReport reads the one report the invocation names, or every report its
+// patterns match.
+func readReport(ctx context.Context, root string, c component.Component, inv runner.Invocation, childEnv []string, elsewhere func(string) bool) (coverage.Report, error) {
+	if inv.CoverageReport != "" {
+		return coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
+	}
+	reports, err := runner.FindReports(filepath.Join(root, filepath.FromSlash(c.Dir)), inv.CoverageReports)
+	if err != nil {
+		return coverage.Report{}, errors.New("finding the coverage reports: " + gitdiff.Reportable(err.Error()))
+	}
+	return coverage.MeasureKover(ctx, root, c.Dir, reports, elsewhere)
 }
 
 // Score is the component's CRAP report, from the per-line hits the coverage
@@ -278,9 +306,9 @@ func Score(root string, m Measurement) (crap.Report, string) {
 		return rep, fmt.Sprintf("every function the coverage report describes is excluded (%d)", rep.Excluded)
 	case len(rep.Skipped) > 0:
 		// Every file the report described was one this walk could not read —
-		// a JSX-bearing component, most likely — rather than a component with
-		// nothing in it. The reason says so instead of reading the same as an
-		// empty one.
+		// a JSX-bearing or all-Java component, most likely — rather than a
+		// component with nothing in it. The reason says so instead of reading
+		// the same as an empty one.
 		return rep, fmt.Sprintf("every file the coverage report describes could not be walked (%d)", len(rep.Skipped))
 	default:
 		return rep, "the coverage report describes no function to score"
@@ -288,14 +316,16 @@ func Score(root string, m Measurement) (crap.Report, string) {
 }
 
 // noComplexitySource says why a component is not scored, for the one reason
-// that is a property of the metric rather than of the run: every language
-// lydite gates is walked, so the only component left with no complexity source
-// is one whose language is never stated.
+// that is a property of the metric rather than of the run: its language is never
+// stated, or is one ScorableLang does not name.
 //
 // Built here rather than read off the measurement, because such a component
 // also carries whatever stopped its coverage being measured — and "not scored
 // — the suite failed" reads as though fixing the suite would produce a score.
 func noComplexitySource(m Measurement) string {
+	if m.Lang != "" {
+		return fmt.Sprintf("lydite does not score %s functions", m.Lang)
+	}
 	return m.Name + " declares a raw command, so its language is unstated and there is no source to walk"
 }
 
@@ -317,10 +347,13 @@ func noComplexitySource(m Measurement) string {
 // The declared args go with them, because a component may narrow the package
 // set its coverage is measured over and a figure taken over a narrower tree
 // does not compare to one taken over the whole of it.
-func producerOf(root string, c component.Component, cfg config.Config, tc *toolchain.Env) string {
+//
+// elsewhere keeps the build scripts of a deeper component or an excluded
+// fixture from naming this component's instrument.
+func producerOf(ctx context.Context, root string, c component.Component, cfg config.Config, tc *toolchain.Env, elsewhere func(string) bool) string {
 	r, ok := runner.Lookup(c.Runner)
 	if !ok {
 		return ""
 	}
-	return r.Producer(filepath.Join(root, filepath.FromSlash(c.Dir)), root, cfg.TypeScript.Install, tc.Version(), c.Args...)
+	return r.ProducerWith(ctx, filepath.Join(root, filepath.FromSlash(c.Dir)), root, cfg.TypeScript.Install, tc.Version(), elsewhere, c.Args...)
 }

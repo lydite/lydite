@@ -107,8 +107,20 @@ same argument that keeps a types-only TypeScript package from being reported.
 - **No language is stored.** The component declaration already states it, and a second statement
   could only drift.
 - **The producer is what wrote the report**, not what lydite believes it invoked: the Go toolchain,
-  `cargo-llvm-cov` with the Rust toolchain whose LLVM wrote the line records, or a JavaScript
-  workspace's own runner and coverage provider read back from `node_modules` after the install. It
+  `cargo-llvm-cov` with the Rust toolchain whose LLVM wrote the line records, a JavaScript
+  workspace's own runner and coverage provider read back from `node_modules` after the install, or,
+  for `gradle-kotlin`, the Kotlin and Kover plugin versions the build applies, the Gradle version
+  the wrapper names and Kover's XML format. The plugin versions are read, without running Gradle,
+  from the component's own git-listed `*.gradle(.kts)` scripts, leaving out those an `excludes:`
+  pattern or a deeper component of the same language claims, and from its
+  `gradle/libs.versions.toml`. Only the Kotlin
+  `jvm`, `android` and `multiplatform` plugins and Kover count, and a catalog entry only when a
+  script references its alias, so an entry nothing applies moves no producer. A version that only
+  names a property is looked up in the component's `gradle.properties`. One that cannot be read (a
+  buildscript classpath, a catalog of another name, any other expression) is written
+  `unidentified`, so a bump of the other parts still shows and a bump of that one does not. The
+  producer is empty only when the wrapper cannot be read. A row cuts a long producer; the recorded
+  one is whole. It
   is compared verbatim, and a difference reports the component `new` rather than `regressed` — see
   [ADR 0025](../../docs/adr/0025-a-baseline-records-its-producer-and-only-record-writes-it.md).
 - **A Go producer names the package set it measured.** `runner.Producer` for `go-test` appends
@@ -314,6 +326,46 @@ directory. Python has an exclusion scan too — `internal/treesitter` holds a Py
 llvm-cov reports zero lines for, an lcov with no `LF` records — each is reported with its reason,
 so no 0/0 reaches an aggregate and no floor comparison fails a component no work could clear.
 
+## Kover reports
+
+A `gradle-kotlin` component writes one report per module, found by the component's coverage report
+patterns (see [Components](components.md#what-a-gradle-kotlin-component-gets)). The XML is
+JaCoCo-shaped: `package`, `sourcefile`, `line nr ci`. A line is covered when `ci > 0`, a line in
+several reports is covered when any of them covers it, so a merged report beside the reports it
+merges adds nothing, and lydite's exclusion comment works as it does for lcov.
+
+A report names a package and a file name, not a path. A source file is the file git tracks in the
+component with that name whose `package` declaration says that package, outside test code,
+preferring the report's own module (the nearest directory holding a build script). lydite never
+picks between two.
+
+An entry whose only candidate is in another module is credited when one of that module's own reports,
+or the union of them, lists the same lines for it; a module writing one report per variant has
+several. That is how an aggregating module's report adds the coverage its tests give a sibling.
+Different lines are another file's, such as one generated into a directory git ignores, and the
+entry is unattributed. When no report of the file's own module names it, there is nothing to compare
+and the entry is credited: a generated file of the same name and package as that file is then taken
+for it.
+
+What lydite cannot measure is listed, not scored:
+
+| Row | What is in it |
+|---|---|
+| `coverage-unreadable(<name>)` | Kotlin files a report covers and lydite cannot parse |
+| `coverage-unattributed(<name>)` | report entries matching no file, more than one, or one in another module whose own reports, each and together, list other lines |
+| `coverage-unreported(<name>)` | modules holding Kotlin or Java sources that no report mentions |
+
+A file under the directory of a deeper component of the same language, or matching an `excludes:`
+pattern, puts no module in `coverage-unreported`.
+
+A Kover report covers the Java compiled beside the Kotlin, so patch coverage gates a component's
+changed `.java` files with its `.kt` ones.
+
+A changed file in one of these gaps turns a passing `patch(<name>)`, and a passing `patch(repo)`,
+into `unmeasured`. A failing or `new` row stands and counts the files it leaves out.
+[Patch coverage](#patch-coverage) says which files these are, and what a component with no report
+adds to them.
+
 ## Patch coverage
 
 Aggregate and patch coverage catch disjoint regression classes: aggregate catches coverage lost in
@@ -360,9 +412,43 @@ same range.
 **A component whose files the diff touched but which produced no per-line data is `unmeasured`,
 never skipped in silence.** A silent skip reads as "patch coverage passed" in the pull-request
 comment: wardnet/wardnet#957 shipped a green lydite summary that way while Codecov, fed the very
-same lcov export, failed that diff. A stderr warning names the reason. A component the diff did not
-touch stays silent — a row per untouched component is the noise that trains readers to skip the
-rows that matter.
+same lcov export, failed that diff. A stderr warning names the reason. A component the
+diff did not touch stays silent — a row per untouched component is the noise that trains readers to
+skip the rows that matter.
+
+**Which changed files a patch figure leaves out is decided once, in `measure.PatchFiles`.** It
+answers for each changed file a component's reports owe a measurement, and whether they gave one:
+
+- **A report was read.** A file it lists is measured. A file it does not list holds nothing to
+  cover, as a file of type declarations does, unless a [gap](#kover-reports) is why or the report
+  lists only what the tests loaded, as the next paragraph says. So a component of declarations alone
+  never costs `patch(repo)` its verdict.
+- **No report was read**, because the suite failed or the report is missing or malformed. An lcov
+  trace is malformed when it is not blank and names no file, ends inside a record, or has a line too
+  long to scan. Every changed file is owed, except test code and Go fixtures, generated Go, what
+  `excludes:` matches, and what a deeper component of the same language with a runner owns
+  (`orphan.Elsewhere`). A deeper component with a raw `command:` or only a `lang:` writes no report,
+  so its files stay owed by the component above it.
+- **No run could measure the component, or this run did not select it.** Nothing is owed.
+
+jest and vitest list only the files a test loaded, unless they are configured to list more. So a
+changed TypeScript or JavaScript file the report does not list is owed when it holds a function, and
+so is a changed Rust file when the report lists no coverable line at all. What `excludes:` matches
+and what a deeper component owns stay exempt. A file that cannot be read or parsed counts as holding
+a function. The limits of that rule:
+
+- A file whose only code is top-level statements holds no function, so it is not owed.
+- A file the runner's own configuration leaves out of coverage is owed, and so is a configuration
+  file or an unloaded file whose functions all declare `[lydite:exclude_from_coverage]`. An
+  `excludes:` entry in `.lydite/components.yml` exempts it.
+- A Rust file missing from a report that lists coverable lines in others is not owed, though a file
+  no `mod` reaches is missing for that reason.
+- An lcov trace cut short between two records reads as whole.
+
+The answers are joined by path, over components and over shards (`patch_files` in
+`measurements.json`), so a file two components hold counts once and is measured when either measured
+it. `patch(repo)` is a pass only when no file is left unmeasured. Otherwise the row names them, and a
+pass turns `unmeasured`. A sharded and an unsharded run read the same set.
 
 Changed lines come from a hand-rolled unified-diff hunk parser (`internal/coverage.ChangedLines`,
 `git diff --relative --unified=0 <merge-base>..HEAD`) — deliberately not a diff library, since the

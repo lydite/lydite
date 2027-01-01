@@ -128,6 +128,11 @@ bumps is a scanner that quietly goes stale. See
 [ADR 0006](../../docs/adr/0006-tool-pins-as-dependabot-manifests.md).
 
 
+The projects under `source/cli/testdata/gradle/` pin the Gradle wrapper and plugin versions the
+`gradle-fixtures` CI job runs on. Dependabot watches them through `.gt-repo.yaml`, and each entry's
+note says what a bump has to regenerate: `gradle/verification-metadata.xml`, and for a wrapper bump
+the jar's published SHA-256 in the job.
+
 The minisign pin under `internal/selfupdate/minisign-pin` is a release-only pin: it installs the
 tool `toleo-ship.yml` signs checksums with and never runs during a scan, test or mutation
 measurement, so it stays outside the ruleset identity. `TestRulesetPinsCoverEveryDependabotDirectory`

@@ -71,6 +71,8 @@ const (
 	Jest Name = "jest"
 	// PythonPytest is `python3 -m pytest`.
 	PythonPytest Name = "python-pytest"
+	// GradleKotlin is a Kotlin project's tests through its Gradle wrapper.
+	GradleKotlin Name = "gradle-kotlin"
 )
 
 // Lang is the language a source file is written in. A runner implies one and
@@ -88,6 +90,9 @@ const (
 	TypeScript Lang = "typescript"
 	// Python is the interpreter and the packages a repository installs for it.
 	Python Lang = "python"
+	// Kotlin is .kt source, built and tested by Gradle. A .kts script is not
+	// Kotlin source.
+	Kotlin Lang = "kotlin"
 )
 
 // The languages lydite recognises as source and has no runner for. No runner
@@ -99,9 +104,6 @@ const (
 	// Shell is a shell script, which lydite reads as source and runs no tool
 	// over.
 	Shell Lang = "shell"
-	// Kotlin is a .kt file, which lydite parses and runs no suite or scanner
-	// over. A .kts script is not Kotlin source.
-	Kotlin Lang = "kotlin"
 )
 
 // sourceExts is the file extensions each language's source is written in.
@@ -146,11 +148,22 @@ var runLangs = func() map[Lang]bool {
 }()
 
 // SourceExtsFor returns the extensions one language's source is written in,
-// or nothing for a component whose runner implies no language. It is what
-// scopes a diff to the files a component's coverage report could speak for,
-// and it reads the same table the orphan gate does so the two cannot come
-// apart.
+// or nothing for a component whose runner implies no language. It reads the
+// same table the orphan gate does so the two cannot come apart.
 func SourceExtsFor(l Lang) []string {
+	return sourceExts[l]
+}
+
+// ReportExtsFor returns the extensions of the files a coverage report of one
+// language's runner speaks for, which is what scopes a diff to a component.
+//
+// It is SourceExtsFor but for Kotlin, whose reports cover the Java compiled
+// beside it. Java stays out of sourceExts, because a source language there is
+// one the orphan gate demands a component for.
+func ReportExtsFor(l Lang) []string {
+	if l == Kotlin {
+		return append([]string{".java"}, sourceExts[l]...)
+	}
 	return sourceExts[l]
 }
 
@@ -219,6 +232,14 @@ type Invocation struct {
 	// and for a runner whose report path is a fixed convention the reader
 	// already knows.
 	CoverageReport string
+	// CoverageReports and JUnitReports are patterns, relative to the component
+	// directory, for a runner that writes one report per module or test class
+	// and so has no single path to name.
+	CoverageReports []string
+	JUnitReports    []string
+	// OwnProcessGroup asks the caller to run the command as the leader of a
+	// process group of its own, so that stopping it stops what it started.
+	OwnProcessGroup bool
 	// JUnitReport is where the run writes a JUnit XML file, relative to the
 	// component directory, or empty when this runner emits none. The
 	// quality-history ledger records test counts, which is a number no
@@ -290,6 +311,7 @@ var registry = map[Name]Runner{
 	Vitest:              {Name: Vitest, Lang: TypeScript, Build: buildVitest, Prepare: installNodeDeps},
 	Jest:                {Name: Jest, Lang: TypeScript, Build: buildJest, Prepare: installNodeDeps},
 	PythonPytest:        {Name: PythonPytest, Lang: Python, Build: buildPytest, Prepare: installPythonDeps},
+	GradleKotlin:        {Name: GradleKotlin, Lang: Kotlin, Build: buildGradleDefaults, Prepare: checkGradleWrapper},
 }
 
 // Lookup returns the runner a component declared.
@@ -1641,6 +1663,8 @@ func pythonInstall(dir, root string) (string, []string, bool) {
 // pytest and coverage.py are whatever the repository's own install put in the
 // interpreter. Both are read back out of what actually ran, and both answer
 // empty for exactly one reason — either half of the pair is unidentifiable.
+// Gradle's is empty only when its wrapper cannot be read, and names any other
+// part it cannot read as unidentified.
 func (r Runner) Producer(dir, root, override, lang string, args ...string) string {
 	switch r.Name {
 	case GoTest:
@@ -1667,6 +1691,8 @@ func (r Runner) Producer(dir, root, override, lang string, args ...string) strin
 		// pytest runs the suite and coverage.py records the lines, and the
 		// two are versioned independently — so the pair is the instrument.
 		return pythonProducer(dir)
+	case GradleKotlin:
+		return gradleProducer(context.Background(), dir, root, nil)
 	default:
 		return ""
 	}

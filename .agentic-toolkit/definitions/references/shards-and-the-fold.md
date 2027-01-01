@@ -117,7 +117,8 @@ same holds for the bare `floor` summary row, which counts over the whole declara
 
 A report's rows carry rendered prose rather than numbers, so folding reports cannot recover them —
 the shards' `measurements.json` can, which is why it carries each component's patch part and the
-baseline entry it was gated against alongside its counts. The composition is one implementation with
+baseline entry it was gated against alongside its counts, and in `patch_files` every changed file a
+report owed a measurement (see [coverage.md](coverage.md#patch-coverage)). The composition is one implementation with
 two callers, the unsharded local run and `merge`, for the reason the port predicate has one.
 
 The fold's own `record` row is held against the declaration by the same `missingFromRecord` the

@@ -288,6 +288,32 @@ func TestOverlappingExcludesAreBothUsed(t *testing.T) {
 	}
 }
 
+// A component answers for what is under its directory, less what an exclude
+// names and what a component rooted deeper claims. One sharing its directory,
+// or of another language, takes nothing from it.
+func TestAComponentsFilesElsewhereAreTheDeeperComponentsAndTheExcluded(t *testing.T) {
+	f := component.File{
+		Components: []component.Component{
+			{Name: "root", Dir: ".", Runner: runner.GradleKotlin},
+			{Name: "twin", Dir: "./", Runner: runner.GradleKotlin},
+			{Name: "mobile", Dir: "mobile", Runner: runner.GradleKotlin},
+			{Name: "scripts", Dir: "app", DeclaredLang: runner.Shell},
+			{Name: "web", Dir: "web", Runner: runner.Vitest},
+		},
+		Excludes: []string{"testdata/**"},
+	}
+	for file, want := range map[string]bool{
+		"mobile/app/A.kt": true, "testdata/gradle/P.kt": true, "app/A.kt": false, "mobiles/A.kt": false, "A.kt": false, "web/A.kt": false,
+	} {
+		if got := orphan.Elsewhere(f, f.Components[0])(file); got != want {
+			t.Errorf("root: elsewhere(%s) = %v, want %v", file, got, want)
+		}
+	}
+	if orphan.Elsewhere(f, f.Components[2])("mobile/app/A.kt") {
+		t.Error("mobile's own file reads as the root component's")
+	}
+}
+
 // git's diagnostics go to stderr, so an error built from stdout is an empty
 // string and the reader is left with a bare exit status and no reason.
 func TestAGitFailureIsReportedWithItsMessage(t *testing.T) {

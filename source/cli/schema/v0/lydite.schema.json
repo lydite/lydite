@@ -574,6 +574,12 @@
             "$ref": "#/$defs/Counts"
           }
         },
+        "patch_files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
         "ruleset": {
           "$ref": "#/$defs/Identity"
         }

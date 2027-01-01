@@ -26,7 +26,7 @@ import (
 // skipped names it, and Measure carries the list forward rather than letting
 // it vanish from a hit map nobody double-checks.
 var walked = map[string]bool{
-	".rs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".py": true,
+	".rs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".py": true, ".kt": true,
 }
 
 // tracked reports whether a file the coverage report describes is one this gate
@@ -42,19 +42,25 @@ func tracked(file string) (runner.Lang, bool) {
 // skipped reports whether a file belongs to a language this gate otherwise
 // scores, but is written in an extension outside walked — the JSX-risking
 // TypeScript extensions above, or any later addition to runner.LangForExt's
-// tables this gate has not caught up with. Never true for Go, for an extension
-// no runner claims at all, or for a language no runner runs (a script), all of which are simply not this gate's
+// tables this gate has not caught up with. Java is named here too: it belongs to
+// no language lydite knows, and a Kover report counts the lines of a Java file
+// beside the Kotlin, so its functions are in the component's coverage and in no
+// score. Never true for Go, for any other extension no runner claims, or for a
+// language no runner runs (a script), all of which are simply not this gate's
 // concern.
 func skipped(file string) bool {
 	ext := strings.ToLower(filepath.Ext(file))
 	if walked[ext] || ext == ".go" {
 		return false
 	}
+	if ext == ".java" {
+		return true
+	}
 	lang, ok := runner.LangForExt(ext)
 	return ok && runner.Runs(lang)
 }
 
-// scoreTree scores every function one Rust, TypeScript or Python file
+// scoreTree scores every function one Rust, TypeScript, Python or Kotlin file
 // declares, the way scoreFile scores a Go one: the same span, the same
 // exclusions from both gates, and the same formula over a per-language
 // complexity walk.
@@ -162,6 +168,8 @@ func complexityOf(lang runner.Lang, g treesitter.Grammar, f treesitter.Func,
 		return complexityTypeScript(f, language), nil
 	case treesitter.Python:
 		return complexityPython(f, language), nil
+	case treesitter.Kotlin:
+		return complexityKotlin(f, language), nil
 	default:
 		return 0, fmt.Errorf("%s is parsed and has no complexity counting rule", lang)
 	}
@@ -355,6 +363,36 @@ func pythonWildcard(clause *gotreesitter.Node, language *gotreesitter.Language) 
 		return pattern.ChildCount() == 1 && pattern.Child(0).Type(language) == "_"
 	}
 	return false
+}
+
+// complexityKotlin counts a Kotlin function's decision points, plus one for the
+// function itself: every `if`, `for`, `while` and `do`, every `when` entry that
+// is not `else`, every `catch`, and every `&&`, `||` and `?:`.
+//
+// Those are the branches detekt's CyclomaticComplexMethod counts. It also counts
+// the `else`, every `break` and `continue`, and a lambda passed to a scope
+// function such as `let` or `forEach`. Those stay out because no other walk here
+// counts their equivalent. `?.` counts nothing, in detekt or here.
+//
+// `else if` is an `if_expression` inside the outer's `else`, so it needs no rule
+// of its own, and each operator in a chain is a node of its own.
+func complexityKotlin(f treesitter.Func, language *gotreesitter.Language) int {
+	return walkComplexity(f, language, func(n *gotreesitter.Node) int {
+		switch n.Type(language) {
+		case "if_expression", "for_statement", "while_statement", "do_while_statement",
+			"catch_block", "conjunction_expression", "disjunction_expression", "elvis_expression":
+			return 1
+		case "when_entry":
+			// `else` is the entry control reaches once every other has been
+			// decided against. A guarded `else if a ->` never arrives here: the
+			// grammar cannot parse one and refuses the file.
+			if n.Child(0).Type(language) == "else" {
+				return 0
+			}
+			return 1
+		}
+		return 0
+	})
 }
 
 // logical reports whether an operator node carries one of the short-circuiting

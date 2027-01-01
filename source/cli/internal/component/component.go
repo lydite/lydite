@@ -36,6 +36,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -129,6 +130,9 @@ type Component struct {
 	// gets no instrumented or build-only form and must declare whatever it
 	// needs itself.
 	Command []string `yaml:"command,omitempty"`
+	// Gradle overrides the tasks and report patterns of the gradle-kotlin
+	// runner.
+	Gradle runner.Gradle `yaml:"gradle,omitempty"`
 	// Watch are paths outside Dir that invalidate this component — a
 	// Makefile, a VERSION file, a generated client's source schema. They
 	// exist because real repositories have them and no tool can see the
@@ -359,6 +363,9 @@ func (f File) validate(source string, strict bool) error {
 		if err := validateInvocation(where, c); err != nil {
 			return err
 		}
+		if err := validateGradle(where, c, strict); err != nil {
+			return err
+		}
 		if err := validateSetupBeforeScan(where, c, strict); err != nil {
 			return err
 		}
@@ -580,6 +587,47 @@ func langNames() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// validateGradle refuses gradle keys no runner reads, a task that Gradle would
+// read as something else, and a report pattern reaching outside the component
+// or outside a build directory.
+func validateGradle(where string, c Component, strict bool) error {
+	g := c.Gradle
+	if strict && !g.IsZero() && c.Runner != runner.GradleKotlin {
+		return fmt.Errorf("%s: gradle configures the %s runner, and this component does not declare it", where, runner.GradleKotlin)
+	}
+	for _, k := range []struct {
+		name  string
+		tasks []string
+	}{{"test_tasks", g.TestTasks}, {"coverage_tasks", g.CoverageTasks}, {"build_tasks", g.BuildTasks}} {
+		for i, t := range k.tasks {
+			if t == "" || strings.HasPrefix(t, "-") {
+				return fmt.Errorf("%s: gradle.%s[%d]: %q is not a task name", where, k.name, i, t)
+			}
+		}
+	}
+	for _, k := range []struct {
+		name     string
+		patterns []string
+	}{{"junit_reports", g.JUnitReports}, {"coverage_reports", g.CoverageReports}} {
+		for i, p := range k.patterns {
+			at := fmt.Sprintf("%s: gradle.%s[%d]", where, k.name, i)
+			if p == "" || path.IsAbs(p) || filepath.IsAbs(p) || strings.HasPrefix(p, "~") || slices.Contains(strings.Split(p, "/"), "..") {
+				return fmt.Errorf("%s: %q must be a path inside the component", at, p)
+			}
+			if err := pathmatch.ValidatePattern(p); err != nil {
+				return fmt.Errorf("%s: %w", at, err)
+			}
+			// Without a literal build directory, a pattern such as **/*.xml
+			// deletes source files.
+			segments := strings.Split(p, "/")
+			if !slices.Contains(segments[:len(segments)-1], "build") {
+				return fmt.Errorf("%s: %q must name a file under a build directory, Gradle's output: lydite deletes what the pattern matches before a run", at, p)
+			}
+		}
+	}
+	return nil
 }
 
 // validateSuiteKeys refuses, on a component declaring no suite, every key that
