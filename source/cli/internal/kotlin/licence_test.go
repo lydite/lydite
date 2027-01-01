@@ -61,7 +61,7 @@ func pins(coordinates ...string) string {
 	for _, c := range coordinates {
 		out += "g:" + c + "=runtimeClasspath\n"
 	}
-	return out + "empty=\n"
+	return out + "empty=compileClasspath\n"
 }
 
 // noDiffBase is the base of a run that was given none.
@@ -219,6 +219,52 @@ func TestTheKotlinLicenceVerdict(t *testing.T) {
 			}
 			if strings.ContainsAny(c.Reason+strings.Join(c.Notes, "")+strings.Join(pairsOf(c), "")+fmt.Sprint(found), "\x1b\u202e") {
 				t.Errorf("a control character reaches the report: %q %q", c.Reason, c.Notes)
+			}
+		})
+	}
+}
+
+// A module that was there with no lock state at the merge-base says nothing
+// about what it depended on, so a pair only such modules pin is not introduced.
+func TestAModuleUnlockedAtTheMergeBaseIsNotCompared(t *testing.T) {
+	const uncompared = "not compared, for want of lock state at the merge-base: lib"
+	for name, tc := range map[string]struct {
+		base, head map[string]string
+		verdict    licence.Verdict
+		compared   bool
+	}{
+		"a second module is locked later": {
+			base:    map[string]string{"app/gradle.lockfile": pins("mit:1"), "lib/build.gradle": ""},
+			head:    map[string]string{"app/gradle.lockfile": pins("mit:1"), "lib/gradle.lockfile": pins("gpl:1")},
+			verdict: licence.VerdictUnmeasured,
+		},
+		"a module is new": {
+			base:    map[string]string{"app/gradle.lockfile": pins("mit:1")},
+			head:    map[string]string{"app/gradle.lockfile": pins("mit:1"), "lib/gradle.lockfile": pins("gpl:1")},
+			verdict: licence.VerdictFail, compared: true,
+		},
+		"a locked module adds a pair beside an unlocked one": {
+			base:    map[string]string{"app/gradle.lockfile": pins("mit:1"), "lib/build.gradle": ""},
+			head:    map[string]string{"app/gradle.lockfile": pins("gpl:1"), "lib/build.gradle": ""},
+			verdict: licence.VerdictFail, compared: true,
+		},
+		"a locked module and a first-locked one add the same pair": {
+			base:    map[string]string{"app/gradle.lockfile": pins("mit:1"), "lib/build.gradle": ""},
+			head:    map[string]string{"app/gradle.lockfile": pins("gpl:1"), "lib/gradle.lockfile": pins("gpl:1")},
+			verdict: licence.VerdictFail, compared: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeMaven{licences: poms()}
+			c, _, err := f.session(t).LicenceCheck(t.Context(), tree(t, tc.head), nil, mitPolicy(), baseAt(tree(t, tc.base)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Verdict != tc.verdict || !slices.Equal(pairsOf(c), []string{"g:gpl 1 GPL-3.0-only"}) {
+				t.Errorf("verdict = %q over %q (%s), want %q", c.Verdict, pairsOf(c), c.Reason, tc.verdict)
+			}
+			if strings.Contains(c.Reason, uncompared) == tc.compared {
+				t.Errorf("reason = %q, want %q in it: %t", c.Reason, uncompared, !tc.compared)
 			}
 		})
 	}

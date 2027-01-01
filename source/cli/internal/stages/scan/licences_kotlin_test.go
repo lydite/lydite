@@ -74,7 +74,7 @@ func TestTheKotlinLicenceGateIsCrashedUnlessItDecidedEverything(t *testing.T) {
 		"an unreadable base lockfile":        {head: lockfile("MIT:1"), base: "nonsense\n", verdict: licence.VerdictUnmeasured, crashed: true},
 		"no diff base":                       {head: lockfile("MIT:1"), base: lockfile("MIT:1"), noBase: true, verdict: licence.VerdictContext, crashed: true},
 		"nothing introduced":                 {head: lockfile("GPL-3.0-only:2"), base: lockfile("GPL-3.0-only:1"), verdict: licence.VerdictPass},
-		"a module locked for the first time": {head: lockfile("GPL-3.0-only:1"), verdict: licence.VerdictFail},
+		"a module locked for the first time": {head: lockfile("GPL-3.0-only:1"), verdict: licence.VerdictUnmeasured, crashed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			base := map[string]string{"app/build.gradle": ""}
