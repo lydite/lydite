@@ -30,8 +30,8 @@ func (m module) lockfile() string { return path.Join(m.dir, gradle.LockfileName)
 
 // FullyLocked reports whether the component at dir has a Gradle module and
 // every module has a lockfile naming a checked configuration. It reads the tree
-// alone and queries nothing. A count of advisories taken over a tree that is not
-// fully locked is not a count of the component's advisories.
+// alone and queries nothing. A count of advisories or licences taken over a tree
+// that is not fully locked is not a count of the component's.
 func FullyLocked(ctx context.Context, dir string) (bool, error) {
 	found, err := modules(ctx, dir)
 	return len(found) > 0 && len(unlocked(found)) == 0, err

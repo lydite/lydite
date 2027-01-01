@@ -16,6 +16,7 @@ import (
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/gradle"
+	"lydite/lydite/internal/licence"
 )
 
 // GateOSV is the advisory check's name, on its row and on each finding.
@@ -31,7 +32,7 @@ const (
 )
 
 // FindingGates is the gates Kotlin's checks report their findings under.
-func FindingGates() []string { return []string{GateOSV} }
+func FindingGates() []string { return []string{GateOSV, licence.Gate} }
 
 // Advisories checks every dependency the lockfiles of the component at dir pin
 // in a compile or runtime classpath against the OSV API at baseURL.

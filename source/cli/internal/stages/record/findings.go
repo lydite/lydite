@@ -85,9 +85,10 @@ func CountFindings(ctx context.Context, in CountFindingsIn) (CountFindingsOut, e
 // nothing — the one thing a recording must not invent about a scan that never
 // happened.
 //
-// Nor is Kotlin's advisory gate seeded for a component whose modules are not
-// all locked, or whose check the scan names in crashed: neither measured the
-// component's advisories, and a nought in an append-only ledger says it did.
+// Nor is a Kotlin component's advisory gate or licence gate seeded where its
+// modules are not all locked, or where the scan names that gate in crashed:
+// neither measured the whole component, and a nought in an append-only ledger
+// says it did.
 //
 // Two limits, both stated rather than worked around. Any other gate that
 // crashed — a component that would not build — records 0 like a clean one when
@@ -127,7 +128,7 @@ func findingCounts(ctx context.Context, dir string, decl component.File, cfg con
 			if gate == licence.Gate && !gated {
 				continue
 			}
-			if gate == kotlin.GateOSV && (!fullyLocked(ctx, cdir) ||
+			if lang == runner.Kotlin && (!fullyLocked(ctx, cdir) ||
 				slices.Contains(crashed, contract.Crash{Gate: gate, Component: c.Name})) {
 				continue
 			}
@@ -188,13 +189,13 @@ func fullyLocked(ctx context.Context, cdir string) bool {
 // cdir, which is what decides whether its nought is seeded.
 //
 // The same condition each language's scan gates on, asked from the tree rather
-// than from the scan's rows: Go and TypeScript run the gate only under the
-// repository's own policy, and Rust runs it under that policy or under the
+// than from the scan's rows: Go, TypeScript and Kotlin run the gate only under
+// the repository's own policy, and Rust runs it under that policy or under the
 // component's own deny.toml, which is rust.PolicyFor's answer. Every other
 // language declares no licence gate, so none applies.
 func licenceGated(cdir string, lang runner.Lang, policy licence.Policy) bool {
 	switch lang {
-	case runner.Go, runner.TypeScript:
+	case runner.Go, runner.TypeScript, runner.Kotlin:
 		return policy.Configured()
 	case runner.Rust:
 		return rust.PolicyFor(cdir, policy) != rust.PolicyFromNone
