@@ -75,6 +75,17 @@ const (
 	ktDeclared   = "components:\n  - name: app\n    dir: app\n    runner: gradle-kotlin\n"
 )
 
+// declaredByLang is a component that names its language with `lang:` and has
+// no runner, and commandDeclaredByLang one that also runs a suite by
+// `command:`.
+func declaredByLang(name, lang string) string {
+	return "components:\n  - name: " + name + "\n    dir: " + name + "\n    lang: " + lang + "\n"
+}
+
+func commandDeclaredByLang(name, lang string) string {
+	return declaredByLang(name, lang) + "    command: [make, test]\n"
+}
+
 // Each shape a scan document's rows can take against each declaration: the
 // licence gate must have run and passed for every component, the advisory
 // check too wherever the component's declared language runs one, or wherever
@@ -110,6 +121,23 @@ func TestScanEvidenceOverEveryRowShape(t *testing.T) {
 		{"declared Rust, licence and cargo-audit", rustDeclared, []string{"api"}, passing("licence(api)", "cargo-audit(api)"), true},
 		{"declared Kotlin, licence alone", ktDeclared, []string{"app"}, passing("licence(app)"), false},
 		{"declared Kotlin, licence and osv", ktDeclared, []string{"app"}, passing("licence(app)", "osv(app)"), true},
+
+		// `lang:` names the language with or without a `command:` beside it.
+		{"lang Kotlin, licence alone", declaredByLang("app", "kotlin"), []string{"app"}, passing("licence(app)"), false},
+		{"lang Kotlin, licence and osv", declaredByLang("app", "kotlin"), []string{"app"},
+			passing("licence(app)", "osv(app)"), true},
+		{"lang Kotlin beside command, licence alone", commandDeclaredByLang("app", "kotlin"), []string{"app"},
+			passing("licence(app)"), false},
+		{"lang Kotlin beside command, licence and osv", commandDeclaredByLang("app", "kotlin"), []string{"app"},
+			passing("licence(app)", "osv(app)"), true},
+		{"lang Go, licence without govulncheck", declaredByLang("cli", "go"), []string{"cli"},
+			passing("licence(cli)"), false},
+		{"lang Go beside command, failed govulncheck", commandDeclaredByLang("cli", "go"), []string{"cli"},
+			append(passing("licence(cli)"), GateRow{Label: "govulncheck(cli)"}), false},
+		{"lang Rust, failed cargo-audit", declaredByLang("api", "rust"), []string{"api"},
+			append(passing("licence(api)"), GateRow{Label: "cargo-audit(api)"}), false},
+		{"lang Rust beside command, licence without cargo-audit", commandDeclaredByLang("api", "rust"), []string{"api"},
+			passing("licence(api)"), false},
 		{"declared TypeScript runs no advisory check", tsDeclared, []string{"web"}, passing("licence(web)"), true},
 		{"a declared component the document never names", goDeclared, []string{"cli"},
 			passing("licence(other)"), false},

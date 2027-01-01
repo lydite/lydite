@@ -144,7 +144,7 @@ func ScanEvidence(dir string, reports []string, reader ScanReader) (bool, []stri
 	declaredLang := map[string]runner.Lang{}
 	names := map[string]bool{}
 	for _, c := range file.Components {
-		declaredLang[c.Name] = c.Lang()
+		declaredLang[c.Name] = c.ScanLang()
 		names[c.Name] = true
 	}
 	for name := range byComponent {
