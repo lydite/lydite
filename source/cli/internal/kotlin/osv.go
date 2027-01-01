@@ -123,7 +123,7 @@ func (a advisory) fixed(module string) []string {
 // query returns the ids of the advisories against each coordinate, sorted. Any
 // answer that does not cover every query is an error.
 func (c client) query(ctx context.Context, coordinates []coordinate) (map[coordinate][]string, error) {
-	ids := map[coordinate][]string{}
+	ids := make(map[coordinate][]string, len(coordinates))
 	for batch := range slices.Chunk(coordinates, c.batchSize) {
 		if err := c.queryBatch(ctx, batch, ids); err != nil {
 			return nil, err

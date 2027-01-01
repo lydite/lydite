@@ -191,7 +191,9 @@ These properties are load-bearing and easy to weaken by accident:
   replaced by an entry that is not a regular file, unreadable at either revision, or when HEAD names
   a compile or runtime classpath of it nowhere that the merge-base names. An added lockfile refers
   only when it cannot be read. The buildscript and settings lockfiles hold no such classpath, so they
-  refer for the other reasons alone.
+  refer for the other reasons alone. The comparison is of
+  configuration names, not of pins: a library dropped from a configuration that another pin still
+  names is a removal, which refers nothing, although the advisory check no longer reads it.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as

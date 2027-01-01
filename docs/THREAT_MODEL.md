@@ -61,7 +61,7 @@ only what is stated above is believed.
 | A path from the change | `stages/clearance` | escaped with `escapeGlob` before it becomes an exemption pattern (ADR 0049) |
 | Text a scanner or the change produced, shown in the Report | `stages/report` | inlined as JSON with HTML escaping on, so it cannot close the script element |
 | An answer from `api.osv.dev` | `kotlin` | read over HTTPS from an address the repository cannot set, bounded in size and pages. An answer that does not cover every query, or a record under another id, fails the row. Its text is passed through `gitdiff.Reportable` before it is shown, and an advisory id is escaped before it enters a URL. A complete answer that names no advisory is believed (see [Who is trusted](#who-is-trusted)) |
-| A Gradle lockfile from the change | `gradle`, `kotlin`, `referral`, `depdelta` | parsed strictly: a line that is not a pin is an error. The scan follows no symlink to one. One that is lost, unreadable or locks less is a **Disqualifier** |
+| A Gradle lockfile from the change | `gradle`, `kotlin`, `referral`, `depdelta` | parsed strictly: a line that is not a pin is an error. The scan follows no symlink to one. One that is lost, unreadable or stops locking a compile or runtime classpath is a **Disqualifier**. A single pin removed from a classpath still locked is not |
 | A tool or toolchain download | `download`, `toolchain` | checksum verified before any byte is used; extraction refuses an entry that leaves its destination |
 | Workflow inputs and event fields | `.github/workflows`, `.github/actions` | passed to a script through `env:`, never as an expression inside `run:` |
 
