@@ -76,7 +76,11 @@ func TestModulesAndTheirLocks(t *testing.T) {
 				"build.gradle": "", "core/src/main/java/A.java": "", "flat/src/B.kt": "",
 				"docs/src/index.md": "", "tool/C.kt": "",
 			},
-			modules: []string{".", "core", "flat"}, unlocked: []string{"core", "flat"},
+			modules: []string{".", "core", "flat"}, unlocked: []string{".", "core", "flat"},
+		},
+		"a root with source outside src needs one beside other modules": {
+			files:   map[string]string{"build.gradle": "", "kotlin/A.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
+			modules: []string{".", "app"}, unlocked: []string{"."},
 		},
 		"a package named src is not a module": {
 			files:   map[string]string{"a/src/main/kotlin/com/src/A.kt": ""},

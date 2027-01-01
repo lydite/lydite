@@ -79,8 +79,11 @@ A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's l
 
 **Modules** are the directories under the component holding a `build.gradle` or `build.gradle.kts`,
 and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. `buildSrc/` and
-`build-logic/` are skipped, and so is a `build/` directory with no build script. Each module's
-`gradle.lockfile` is read. A root that builds no source of its own beside other modules needs none.
+`build-logic/` are skipped, and so is a `build/` directory with no build script. A listed `.kt` or
+`.java` file under no `src` directory, as a custom source directory holds, is the source of the
+nearest directory above it with a build script, the root included; a `.kts` file there is not, or
+every root's own scripts would count. Each module's `gradle.lockfile` is read. A root that builds no
+source of its own beside other modules needs none.
 
 **What is checked** is every pin in `compileClasspath`, `runtimeClasspath` or a configuration ending
 in `CompileClasspath` or `RuntimeClasspath`. `buildscript-gradle.lockfile` and

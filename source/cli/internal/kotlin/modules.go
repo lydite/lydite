@@ -157,19 +157,24 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 }
 
 // sourceModule is the module a source file belongs to, and false for a file
-// under no `src` directory.
+// that belongs to none.
 //
 // Only `src` directories below the nearest build script are read, since that
 // script's module may itself sit under one. Of those, the first laid out as
 // `src/<set>/kotlin` or `src/<set>/java` is the module's own, and failing that
 // the first: a later one is a package directory.
+//
+// A `.kt` or `.java` file under no `src` directory belongs to the nearest
+// directory holding a build script, which may read it through a custom source
+// directory. A `.kts` file there does not: build and settings scripts would
+// give every root source of its own.
 func sourceModule(file string, scripted map[string]bool) (string, bool) {
 	parts := strings.Split(file, "/")
 	dirs := len(parts) - 1
-	from := 0
-	for i := dirs; i > 0; i-- {
-		if scripted[path.Join(parts[:i]...)] {
-			from = i
+	from, script := 0, ""
+	for i := dirs; i >= 0; i-- {
+		if d := path.Join(".", path.Join(parts[:i]...)); scripted[d] {
+			from, script = i, d
 			break
 		}
 	}
@@ -187,7 +192,8 @@ func sourceModule(file string, scripted map[string]bool) (string, bool) {
 		}
 	}
 	if first < 0 {
-		return "", false
+		ext := path.Ext(file)
+		return script, script != "" && (ext == ".kt" || ext == ".java")
 	}
 	return path.Join(".", path.Join(parts[:first]...)), true
 }
