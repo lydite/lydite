@@ -311,7 +311,7 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 			rep.Add(ui.Row{
 				Status: contract.StatusUnmeasured,
 				Label:  "scan(" + name + ")",
-				Value:  "not scanned separately — same directory and environment as " + p.DuplicateOf,
+				Value:  "not scanned separately — its checks are covered by " + p.DuplicateOf,
 			})
 		case scanstages.Scan:
 			ch := checked.Checks[i]

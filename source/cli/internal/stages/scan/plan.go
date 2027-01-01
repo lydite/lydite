@@ -32,8 +32,9 @@ const (
 	// off until a repository turns it on, so nobody opted out.
 	Disabled Disposition = "disabled"
 	// Duplicate is a component whose checks would look at exactly what an
-	// earlier component's already do — the same language, directory,
-	// environment and build tags. Its checks are not run a second time.
+	// earlier component's already do — the same language and directory, and no
+	// difference in the environment, setup or build tags that reaches a check.
+	// Its checks are not run a second time.
 	Duplicate Disposition = "duplicate"
 	// Scan is a component whose language checks run.
 	Scan Disposition = "scan"
@@ -123,7 +124,10 @@ type PlanComponentsOut struct {
 // declaring the CGO_ENABLED or SQLX_OFFLINE its language needs would fail on a
 // build its declaration exists to make work — under the other component's
 // name. A setup run before the scan is part of that key for the same reason: it
-// decides what the checks find when they compile. Two differing only in build
+// decides what the checks find when they compile. Kotlin's advisory check reads
+// lockfiles and no environment, so its key carries the environment only when a
+// setup runs before the scan, which runs under it and can write those lockfiles;
+// two Kotlin components differing only in environment are one scan. Two differing only in build
 // tags are two lints and one of every other check, so the second carries
 // CoveredBy: running the others again would report each of their claims under
 // both names. Under DependenciesOnly no setup runs and no check reads build
@@ -157,9 +161,13 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 			Check:   in.Environment.Compose(tc, c),
 			Install: tc.Environ(),
 		}
-		key := string(lang) + "\x00" + filepath.Clean(dir) + "\x00" + strings.Join(env.Check, "\x00")
+		key := string(lang) + "\x00" + filepath.Clean(dir)
+		setup := c.SetupBeforeScan && !in.DependenciesOnly
+		if lang != runner.Kotlin || setup {
+			key += "\x00" + strings.Join(env.Check, "\x00")
+		}
 		tags := buildTags(c)
-		if c.SetupBeforeScan && !in.DependenciesOnly {
+		if setup {
 			key += "\x00setup\x00" + strings.Join(c.Setup, "\x00")
 		}
 		lintKey := key
