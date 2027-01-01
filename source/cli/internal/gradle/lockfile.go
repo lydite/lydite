@@ -1,0 +1,106 @@
+// Package gradle reads the dependency lockfiles Gradle writes:
+// `gradle.lockfile`, `buildscript-gradle.lockfile` and
+// `settings-gradle.lockfile`.
+package gradle
+
+import (
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+)
+
+// The file names Gradle gives its dependency lockfiles.
+const (
+	LockfileName            = "gradle.lockfile"
+	BuildscriptLockfileName = "buildscript-gradle.lockfile"
+	SettingsLockfileName    = "settings-gradle.lockfile"
+)
+
+// Pin is one locked module version.
+type Pin struct {
+	// Module is `group:artifact`.
+	Module string
+	// Version is the version as Gradle spells it, which need not be semver.
+	Version string
+	// Configurations is every configuration the pin is locked in.
+	Configurations []string
+	// Line is the pin's 1-based line in the lockfile.
+	Line int
+}
+
+// Lockfile is one parsed lockfile.
+type Lockfile struct {
+	Pins []Pin
+	// Empty is every locked configuration that resolves no module.
+	Empty []string
+	// build marks the buildscript and settings lockfiles, whose
+	// configurations resolve the build's own classpath.
+	build bool
+}
+
+// Parse reads a lockfile's content. name is its path, whose base name says
+// which of the three lockfiles it is.
+//
+// A line that is not a comment, blank, `empty=` or a
+// `group:artifact:version=configurations` pin is an error: a pin skipped in
+// silence reads as a dependency the change did not add.
+func Parse(name string, content []byte) (Lockfile, error) {
+	base := path.Base(name)
+	l := Lockfile{build: base == BuildscriptLockfileName || base == SettingsLockfileName}
+	for i, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if ok && key == "empty" {
+			if value != "" {
+				configurations, ok := list(value)
+				if !ok {
+					return Lockfile{}, fmt.Errorf("line %d names an empty configuration", i+1)
+				}
+				l.Empty = append(l.Empty, configurations...)
+			}
+			continue
+		}
+		coordinates := strings.Split(key, ":")
+		configurations, named := list(value)
+		if !ok || !named || len(coordinates) != 3 || slices.Contains(coordinates, "") {
+			return Lockfile{}, fmt.Errorf("line %d is not a group:artifact:version=configurations pin", i+1)
+		}
+		l.Pins = append(l.Pins, Pin{
+			Module:         coordinates[0] + ":" + coordinates[1],
+			Version:        coordinates[2],
+			Configurations: configurations,
+			Line:           i + 1,
+		})
+	}
+	return l, nil
+}
+
+// list splits a comma-separated configuration list, and is false when an entry
+// is empty.
+func list(value string) ([]string, bool) {
+	names := strings.Split(value, ",")
+	return names, !slices.Contains(names, "")
+}
+
+// Checked reports whether the advisory check reads a configuration of this
+// lockfile: the compile and runtime classpaths of a source set, and nothing in
+// the buildscript or settings lockfile.
+func (l Lockfile) Checked(configuration string) bool {
+	if l.build {
+		return false
+	}
+	switch configuration {
+	case "compileClasspath", "runtimeClasspath":
+		return true
+	}
+	return strings.HasSuffix(configuration, "CompileClasspath") || strings.HasSuffix(configuration, "RuntimeClasspath")
+}
+
+// CheckedPin reports whether the pin is in any checked configuration.
+func (l Lockfile) CheckedPin(p Pin) bool {
+	return slices.ContainsFunc(p.Configurations, l.Checked)
+}
