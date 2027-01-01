@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -532,10 +533,10 @@ func PatchFindings(row ui.Row, dir string, m Measurement, scoped map[string][]in
 //
 // The rows come back in the order a report adds them: coverage(repo), then
 // patch(repo) when there is one.
-func ComposedRows(current []Measurement, carried map[string]bool, baseline gitstate.Baseline, parts []PatchPart, cfg config.Config) []ui.Row {
+func ComposedRows(current []Measurement, carried map[string]bool, baseline gitstate.Baseline, parts []PatchPart, files map[string]bool, cfg config.Config) []ui.Row {
 	rows := []ui.Row{ComposedRow(RepoLabel("coverage"), current, carried, baseline, Everything, cfg.Coverage.Tolerance)}
-	if len(parts) > 0 {
-		rows = append(rows, ComposedPatchRow(RepoLabel("patch"), parts, cfg.Coverage.Patch.Tolerance))
+	if row := ComposedPatchRow(RepoLabel("patch"), parts, files, cfg.Coverage.Patch.Tolerance); row.Status != "" {
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -548,12 +549,7 @@ type PatchPart struct {
 	Lang  runner.Lang
 	Hit   int
 	Total int
-	// Skipped is how many of the component's changed files have no per-line
-	// coverage: those GapChanges named, or every one SourceChanges counts when
-	// the component has no measurement. With Total zero the component has
-	// nothing else to contribute.
-	Skipped int
-	Base    contract.LineCount
+	Base  contract.LineCount
 }
 
 // ComposedPatchRow gates a language's, or the repository's, changed lines.
@@ -577,28 +573,18 @@ type PatchPart struct {
 // component with no baseline contributes its new lines to the numerator and
 // nothing to the comparison, which would read as movement nobody caused.
 //
-// Changed files with no per-line coverage are in no part's lines, and the row treats
-// them as the component's own patch row does.
-func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row {
-	skipped := 0
-	var counted []PatchPart
-	for _, p := range parts {
-		skipped += p.Skipped
-		if p.Total > 0 {
-			counted = append(counted, p)
-		}
-	}
+// files is PatchFiles' answer over every component. One no report measured is in
+// no part's lines, and the row treats it as the component's own patch row does.
+// The row is the zero one when the change has neither a part nor such a file.
+func ComposedPatchRow(label string, parts []PatchPart, files map[string]bool, tolerance float64) ui.Row {
 	var row ui.Row
-	if len(counted) > 0 {
-		row = composedPatch(label, counted, tolerance)
+	if len(parts) > 0 {
+		row = composedPatch(label, parts, tolerance)
 	}
-	if skipped > 0 {
-		row = patchGap(label, row, skipped)
-	}
-	return row
+	return PatchGapRow(label, row, Unmeasured(files))
 }
 
-// composedPatch is ComposedPatchRow over parts that each have a changed line.
+// composedPatch is ComposedPatchRow's figure, over at least one part.
 func composedPatch(label string, parts []PatchPart, tolerance float64) ui.Row {
 	var hit, total int
 	var base contract.LineCount
@@ -914,25 +900,63 @@ func gapDetail(sites []string) []string {
 	return detail
 }
 
-// GapChanges is the changed files whose lines a gap keeps out of the
-// component's per-line data, sorted. coverage.PatchPercent passes over them, so
-// a patch figure says nothing about them.
+// PatchFiles is every changed file m's coverage reports owe a measurement, and
+// whether they gave one. It is the one decision of which changed files a patch
+// figure leaves out: patch(<name>) reads it for one component, and patch(repo)
+// for all of them through AddPatchFiles.
 //
-// An unattributed source is known by its file name alone, so every changed file
-// of that name the data lacks counts as in the gap. scoped is
-// ScopeToComponent's answer for m.
-func GapChanges(m Measurement, scoped map[string][]int) []string {
+// A report that was read answers for the whole component. A changed file it
+// lists no line for holds nothing to cover, a declaration alone, unless a gap is
+// why: an unattributed source is known by its file name alone, so every changed
+// file of that name the data lacks counts as in the gap.
+//
+// With no report read, every changed file is owed but the ones no report of m
+// could count: test code, generated Go, and the files elsewhere, which is
+// orphan.Elsewhere's answer for m, says are another's or excluded. A component
+// no run could measure, or this run did not select, owes none.
+//
+// scoped is ScopeToComponent's answer for m.
+func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere func(string) bool) map[string]bool {
 	unattributed := map[string]bool{}
 	for _, entry := range m.Gaps.Unattributed {
 		source, _, _ := strings.Cut(entry, ": ")
 		unattributed[path.Base(source)] = true
 	}
-	var out []string
-	for file := range scoped {
-		if _, ok := m.Hits[file]; ok || treesitter.Kotlin.TestFile(file) {
-			continue
+	owed := func(file string) bool {
+		switch {
+		case m.Unmeasurable, m.Unselected, testFile(m.Lang, file):
+			return false
+		case m.Hits == nil:
+			return !elsewhere(file) &&
+				(m.Lang != runner.Go || !coverage.IsGeneratedGoFile(filepath.Join(root, filepath.FromSlash(file))))
+		default:
+			return slices.Contains(m.Gaps.Silent, file) || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file)
 		}
-		if slices.Contains(m.Gaps.Silent, file) || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file) {
+	}
+	files := map[string]bool{}
+	for file := range scoped {
+		if _, ok := m.Hits[file]; ok {
+			files[file] = true
+		} else if owed(file) {
+			files[file] = false
+		}
+	}
+	return files
+}
+
+// AddPatchFiles folds one component's or one shard's PatchFiles into another's.
+// A file two of them name is one file, measured when either measured it.
+func AddPatchFiles(into, from map[string]bool) {
+	for file, measured := range from {
+		into[file] = into[file] || measured
+	}
+}
+
+// Unmeasured is the files no report measured, sorted.
+func Unmeasured(files map[string]bool) []string {
+	var out []string
+	for file, measured := range files {
+		if !measured {
 			out = append(out, file)
 		}
 	}
@@ -940,26 +964,13 @@ func GapChanges(m Measurement, scoped map[string][]int) []string {
 	return out
 }
 
-// SourceChanges counts the changed files that are not test code, which is how
-// many a component with no measurement leaves out of a patch figure. scoped is
-// ScopeToComponent's answer for m.
-func SourceChanges(m Measurement, scoped map[string][]int) int {
-	n := 0
-	for file := range scoped {
-		if !testFile(m.Lang, file) {
-			n++
-		}
-	}
-	return n
-}
-
 // testFile reports whether a file a component's report could cover is its
-// suite. Go has no grammar in treesitter, and a Kotlin component's .java files
-// sit in the same source sets as its .kt ones.
+// suite, or a fixture of it. Go has no grammar in treesitter, and a Kotlin
+// component's .java files sit in the same source sets as its .kt ones.
 func testFile(lang runner.Lang, file string) bool {
 	switch lang {
 	case runner.Go:
-		return strings.HasSuffix(file, "_test.go")
+		return strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/")
 	case runner.Kotlin:
 		return treesitter.Kotlin.TestFile(file)
 	default:
@@ -968,19 +979,15 @@ func testFile(lang runner.Lang, file string) bool {
 	}
 }
 
-// PatchGapRow is a component's patch row when GapChanges names a file.
-func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
-	row = patchGap(label, row, len(skipped))
-	row.Detail = append(row.Detail, gapDetail(skipped)...)
-	return row
-}
-
-// patchGap is a patch row over a change with files that have no per-line
-// coverage, in a gap or in a component with no measurement. A pass,
-// or the zero row of a change with no other coverable line, becomes unmeasured;
-// any other verdict stands and names what it leaves out.
-func patchGap(label string, row ui.Row, skipped int) ui.Row {
-	why := fmt.Sprintf("%d changed source file(s) have no per-line coverage", skipped)
+// PatchGapRow is a patch row over a change with files no report measured, which
+// it counts and names. A pass, or the zero row of a change with no other
+// coverable line, becomes unmeasured; any other verdict stands and says what it
+// leaves out. With no such file the row is unchanged.
+func PatchGapRow(label string, row ui.Row, files []string) ui.Row {
+	if len(files) == 0 {
+		return row
+	}
+	why := fmt.Sprintf("%d changed source file(s) have no per-line coverage", len(files))
 	switch row.Status {
 	case "":
 		row = UnmeasuredRow(label, why)
@@ -989,6 +996,7 @@ func patchGap(label string, row ui.Row, skipped int) ui.Row {
 	default:
 		row.Detail = append(row.Detail, why+", so their lines are not in this figure")
 	}
+	row.Detail = append(row.Detail, gapDetail(files)...)
 	return row
 }
 

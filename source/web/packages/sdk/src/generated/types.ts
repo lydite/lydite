@@ -174,8 +174,8 @@ export interface Measurements {
   tests?: {
     [k: string]: Counts;
   };
-  patch_skipped?: {
-    [k: string]: number;
+  patch_files?: {
+    [k: string]: boolean;
   };
   ruleset?: Identity;
 }
@@ -197,7 +197,6 @@ export interface LineCount {
 export interface PatchCount {
   hit: number;
   total: number;
-  skipped?: number;
 }
 export interface Entry {
   covered: number;

@@ -3,6 +3,8 @@ package teststages
 import (
 	"context"
 	"io"
+	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -250,23 +252,23 @@ func TestAKotlinPatchRowNamesAChangeInAGapAsUnmeasured(t *testing.T) {
 		Lines: contract.LineCount{Covered: 1, Total: 1}, Hits: coverage.LineHits{"app/A.kt": {1: 1}},
 		Gaps: coverage.Gaps{Unreadable: []string{"app/B.kt"}}}
 
-	rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+	rows, parts, files, _, err := patchRows(context.Background(), io.Discard, root, "main", component.File{},
 		[]testmeasure.Measurement{m}, gitstate.Baseline{}, config.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows["app"].Status != contract.StatusUnmeasured || len(parts) != 1 || parts[0].Skipped != 1 || parts[0].Total != 0 {
-		t.Fatalf("rows = %+v parts = %+v, want one unmeasured row and a part holding the skipped file", rows, parts)
+	if rows["app"].Status != contract.StatusUnmeasured || len(parts) != 0 || !maps.Equal(files, map[string]bool{"app/B.kt": false}) {
+		t.Fatalf("rows = %+v parts = %+v files = %v, want one unmeasured row and the file unmeasured", rows, parts, files)
 	}
 
-	// A covered line beside it gives the part a figure, which does not pass.
+	// A covered line beside it gives the change a figure, which does not pass.
 	commit(t, root, "app/A.kt", "class A2\n")
-	_, parts, _, err = patchRows(context.Background(), io.Discard, root, "main",
+	_, parts, files, _, err = patchRows(context.Background(), io.Discard, root, "main", component.File{},
 		[]testmeasure.Measurement{m}, gitstate.Baseline{"app": m.Entry()}, config.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0); got.Status != contract.StatusUnmeasured ||
+	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, files, 0); got.Status != contract.StatusUnmeasured ||
 		!strings.Contains(got.Value, "100.0% (1/1 new lines)") {
 		t.Errorf("patch(repo) = %+v, want it unmeasured with the line it read", got)
 	}
@@ -281,10 +283,10 @@ func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
 	commit(t, root, "b/B.kt", "class B2\n")
 	a := testmeasure.Measurement{Name: "a", Dir: "a", Lang: runner.Kotlin,
 		Lines: contract.LineCount{Covered: 1, Total: 1}, Hits: coverage.LineHits{"a/A.kt": {1: 1}}}
-	b := testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Kotlin, Why: "no line",
+	b := testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Kotlin, Why: "no line", Hits: coverage.LineHits{},
 		Gaps: coverage.Gaps{Unreadable: []string{"b/B.kt"}}}
 
-	rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+	rows, parts, files, _, err := patchRows(context.Background(), io.Discard, root, "main", component.File{},
 		[]testmeasure.Measurement{a, b}, gitstate.Baseline{"a": a.Entry()}, config.Default())
 	if err != nil {
 		t.Fatal(err)
@@ -292,16 +294,16 @@ func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
 	if rows["a"].Status != contract.StatusPass || rows["b"].Status != contract.StatusUnmeasured {
 		t.Errorf("rows = %+v, want patch(a) passing and patch(b) unmeasured", rows)
 	}
-	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0); got.Status != contract.StatusUnmeasured ||
+	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, files, 0); got.Status != contract.StatusUnmeasured ||
 		!strings.Contains(got.Value, "1 changed source file(s)") {
 		t.Errorf("patch(repo) = %+v, want it unmeasured, counting b's file", got)
 	}
 
 	// b's own shard records nothing, and its candidate still carries the file.
 	c := candidateThisTree(context.Background(), io.Discard, root, component.File{}, []testmeasure.Measurement{b},
-		gitstate.Snapshot{}, gitstate.Snapshot{}, true, parts[1:], 0)
-	if c.Reason == "" || len(c.Parts) != 1 || c.Parts[0].Skipped != 1 {
-		t.Errorf("candidate = %+v, want a reason and b's part", c)
+		gitstate.Snapshot{}, gitstate.Snapshot{}, true, nil, map[string]bool{"b/B.kt": false}, 0)
+	if c.Reason == "" || !maps.Equal(c.PatchFiles, map[string]bool{"b/B.kt": false}) {
+		t.Errorf("candidate = %+v, want a reason and b's file", c)
 	}
 }
 
@@ -311,7 +313,7 @@ func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
 func TestAPatchOverAComponentWithNoReportIsUnmeasured(t *testing.T) {
 	root := pushedRepo(t, map[string]string{"README.md": "base\n"})
 	git(t, root, "checkout", "-q", "-b", "change")
-	for _, file := range []string{"a/a.go", "b/b.go", "b/b_test.go", "k/src/main/K.java", "k/src/test/KTest.java", "ts/x.ts", "ts/x.test.ts"} {
+	for _, file := range []string{"a/a.go", "b/b.go", "b/b_test.go", "b/testdata/f.go", "k/src/main/K.java", "k/src/test/KTest.java", "ts/x.ts", "ts/x.test.ts"} {
 		commit(t, root, file, "changed\n")
 	}
 	a := measured("a", 1, 1)
@@ -327,7 +329,7 @@ func TestAPatchOverAComponentWithNoReportIsUnmeasured(t *testing.T) {
 		"unselected":   {testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Go, Unselected: true}, contract.StatusPass},
 	} {
 		tc.m.Why = "its report could not be read"
-		rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+		rows, parts, files, _, err := patchRows(context.Background(), io.Discard, root, "main", component.File{},
 			[]testmeasure.Measurement{a, tc.m}, gitstate.Baseline{"a": a.Entry()}, config.Default())
 		if err != nil {
 			t.Fatal(err)
@@ -335,9 +337,91 @@ func TestAPatchOverAComponentWithNoReportIsUnmeasured(t *testing.T) {
 		if rows[tc.m.Name].Status != contract.StatusUnmeasured {
 			t.Errorf("%s: its own row = %+v, want unmeasured", name, rows[tc.m.Name])
 		}
-		got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0)
+		got := testmeasure.ComposedPatchRow("patch(repo)", parts, files, 0)
 		if got.Status != tc.status || (tc.status == contract.StatusUnmeasured) != strings.Contains(got.Value, "1 changed source file(s)") {
 			t.Errorf("%s: patch(repo) = %+v, want %s", name, got, tc.status)
+		}
+	}
+}
+
+// A report that was read and lists no coverable line answers for the component:
+// the change holds nothing to cover, as a declaration in a measured one does not.
+func TestAPatchOverAComponentWithNoCoverableLinePasses(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"types/go.mod": "module types\n\ngo 1.24\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	commit(t, root, "a/a.go", "package a\n")
+	commit(t, root, "types/types.go", "package types\n\ntype T int\n")
+	types := component.Component{Name: "types", Dir: "types", Runner: runner.GoTest}
+	measure := func() testmeasure.Measurement {
+		return testmeasure.Measure(context.Background(), root, types, runner.Invocation{CoverageReport: "c.out"},
+			config.Default(), nil, true, os.Environ(), nil)
+	}
+	a := measured("a", 1, 1)
+	a.Hits = coverage.LineHits{"a/a.go": {1: 1}}
+	check := func(why string, want contract.Status) {
+		t.Helper()
+		m := measure()
+		if m.Measured() || !strings.Contains(m.Why, why) {
+			t.Fatalf("measurement = %+v, want none, because %q", m, why)
+		}
+		_, parts, files, _, err := patchRows(context.Background(), io.Discard, root, "main", component.File{},
+			[]testmeasure.Measurement{a, m}, gitstate.Baseline{"a": a.Entry()}, config.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := testmeasure.ComposedPatchRow("patch(repo)", parts, files, 0); got.Status != want {
+			t.Errorf("%s: patch(repo) = %+v, want %s", why, got, want)
+		}
+	}
+	check("reading the coverage report", contract.StatusUnmeasured)
+	if err := os.WriteFile(filepath.Join(root, "types", "c.out"), []byte("mode: set\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("lists no coverable line", contract.StatusPass)
+}
+
+// A component with no report owes only the files its report would have counted.
+// One another component measured, a deeper component of its language owns, an
+// exclude names or a generator wrote is none of them, and a file under a deeper
+// component of another language still is.
+func TestAComponentWithNoReportOwesOnlyItsOwnFiles(t *testing.T) {
+	decl := component.File{
+		Components: []component.Component{
+			{Name: "root", Dir: ".", Runner: runner.GoTest},
+			{Name: "twin", Dir: ".", Runner: runner.GoTest},
+			{Name: "b", Dir: "b", Runner: runner.GoTest},
+			{Name: "web", Dir: "web", Runner: runner.Vitest},
+		},
+		Excludes: []string{"old/**"},
+	}
+	unread := func(name, dir string) testmeasure.Measurement {
+		return testmeasure.Measurement{Name: name, Dir: dir, Lang: runner.Go, Why: "its suite failed"}
+	}
+	b, twin := measured("b", 1, 1), measured("twin", 1, 1)
+	b.Hits = coverage.LineHits{"b/x.go": {1: 1}}
+	twin.Dir, twin.Hits = ".", coverage.LineHits{"y.go": {1: 1}}
+	for name, tc := range map[string]struct {
+		file, text string
+		ms         []testmeasure.Measurement
+		want       string
+	}{
+		"deeper component's":              {"b/x.go", "package b\n", []testmeasure.Measurement{unread("root", "."), b}, ""},
+		"deeper component's, no line":     {"b/types.go", "package b\n", []testmeasure.Measurement{unread("root", "."), b}, ""},
+		"deeper component's, both unread": {"b/x.go", "package b\n", []testmeasure.Measurement{unread("root", "."), unread("b", "b")}, "b/x.go"},
+		"measured by a twin":              {"y.go", "package y\n", []testmeasure.Measurement{unread("root", "."), twin}, ""},
+		"excluded":                        {"old/x.go", "package old\n", []testmeasure.Measurement{unread("root", ".")}, ""},
+		"generated":                       {"x.gen.go", "// Code generated by x. DO NOT EDIT.\n\npackage x\n", []testmeasure.Measurement{unread("root", ".")}, ""},
+		"under another language's":        {"web/embed.go", "package web\n", []testmeasure.Measurement{unread("root", ".")}, "web/embed.go"},
+	} {
+		root := pushedRepo(t, map[string]string{"README.md": "base\n"})
+		git(t, root, "checkout", "-q", "-b", "change")
+		commit(t, root, tc.file, tc.text)
+		_, _, files, _, err := patchRows(context.Background(), io.Discard, root, "main", decl, tc.ms, gitstate.Baseline{}, config.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(testmeasure.Unmeasured(files), " "); got != tc.want {
+			t.Errorf("%s: unmeasured = %q, want %q", name, got, tc.want)
 		}
 	}
 }
@@ -351,7 +435,7 @@ func TestAnUncoveredChangedJavaFileFailsAKotlinComponentsPatch(t *testing.T) {
 	m := testmeasure.Measurement{Name: "app", Dir: "app", Lang: runner.Kotlin, Lines: contract.LineCount{Covered: 1, Total: 2},
 		Hits: coverage.LineHits{"app/A.kt": {1: 1}, "app/Billing.java": {1: 0}}}
 
-	rows, _, findings, err := patchRows(context.Background(), io.Discard, root, "main",
+	rows, _, _, findings, err := patchRows(context.Background(), io.Discard, root, "main", component.File{},
 		[]testmeasure.Measurement{m}, gitstate.Baseline{"app": m.Entry()}, config.Default())
 	if err != nil {
 		t.Fatal(err)

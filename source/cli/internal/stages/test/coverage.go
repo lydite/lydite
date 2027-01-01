@@ -12,6 +12,7 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/orphan"
 	"lydite/lydite/internal/runner"
 	testmeasure "lydite/lydite/internal/test/measure"
 	testrun "lydite/lydite/internal/test/run"
@@ -310,7 +311,7 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 			Detail: []string{"nothing was gated: this tree is the one a later change is measured against, and recording it is what this run is for"}})
 		// No patch parts: HEAD is its own merge-base, so the diff this figure
 		// would be composed over is empty.
-		candidate := candidateThisTree(ctx, w, in.Dir, in.Decl, ms, previousTreeBaseline(ctx, in.Dir), gitstate.Snapshot{}, false, nil, tolerance)
+		candidate := candidateThisTree(ctx, w, in.Dir, in.Decl, ms, previousTreeBaseline(ctx, in.Dir), gitstate.Snapshot{}, false, nil, nil, tolerance)
 		return CoverageOut{Rows: rows, Candidate: &candidate}, nil
 	}
 
@@ -338,7 +339,7 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 
 	// Patch is computed before any row is built so each component's coverage
 	// and patch land together.
-	patch, parts, found, err := patchRows(ctx, w, in.Dir, base, ms, snap.Coverage, cfg)
+	patch, parts, files, found, err := patchRows(ctx, w, in.Dir, base, in.Decl, ms, snap.Coverage, cfg)
 	if err != nil {
 		return CoverageOut{}, err
 	}
@@ -356,13 +357,13 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 	// and label it the repository; `lydite test merge` composes them once from
 	// every shard's measurements instead.
 	if composed {
-		rows = append(rows, testmeasure.ComposedRows(current, carried, snap.Coverage, parts, cfg)...)
+		rows = append(rows, testmeasure.ComposedRows(current, carried, snap.Coverage, parts, files, cfg)...)
 		if row, ok := testmeasure.CRAPSummaryOf(ms, carried, snap.CRAP); ok {
 			rows = append(rows, row)
 		}
 	}
 	rows = append(rows, testmeasure.FloorRows(ms, floor, composed)...)
-	candidate := candidateThisTree(ctx, w, in.Dir, in.Decl, ms, snap, snap, true, parts, tolerance)
+	candidate := candidateThisTree(ctx, w, in.Dir, in.Decl, ms, snap, snap, true, parts, files, tolerance)
 	return CoverageOut{Rows: rows, Findings: found, Candidate: &candidate}, nil
 }
 
@@ -378,7 +379,9 @@ func gatedRows(ctx context.Context, w io.Writer, in CoverageIn, ms []testmeasure
 // is reported as unmeasured, never skipped in silence. A silent skip reads as
 // "patch coverage passed" in the pull request comment, which is what
 // wardnet/wardnet#957 shipped while Codecov failed the same diff.
-func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeasure.Measurement, baseline gitstate.Baseline, cfg config.Config) (map[string]ui.Row, []testmeasure.PatchPart, []contract.Finding, error) {
+//
+// The bool map is testmeasure.PatchFiles over every component, for patch(repo).
+func patchRows(ctx context.Context, w io.Writer, dir, base string, decl component.File, ms []testmeasure.Measurement, baseline gitstate.Baseline, cfg config.Config) (map[string]ui.Row, []testmeasure.PatchPart, map[string]bool, []contract.Finding, error) {
 	byComponent := map[string]ui.Row{}
 	wanted := map[runner.Lang]bool{
 		runner.Go:         cfg.Coverage.Patch.Go.Enabled,
@@ -393,16 +396,21 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 		}
 	}
 	if len(exts) == 0 {
-		return byComponent, nil, nil, nil
+		return byComponent, nil, nil, nil, nil
 	}
 	// One diff for every component, partitioned below. All of them measure
 	// the same range, and asking git once per component would pay for the
 	// same walk N times to get N subsets of one answer.
 	changed, err := coverage.ChangedLines(ctx, dir, base, exts...)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
+	declared := map[string]component.Component{}
+	for _, c := range decl.Components {
+		declared[c.Name] = c
+	}
+	files := map[string]bool{}
 	var parts []testmeasure.PatchPart
 	var findings []contract.Finding
 	for _, m := range ms {
@@ -418,6 +426,8 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			// matter.
 			continue
 		}
+		own := testmeasure.PatchFiles(dir, m, scoped, orphan.Elsewhere(decl, declared[m.Name]))
+		testmeasure.AddPatchFiles(files, own)
 		if !m.Measured() {
 			lines := 0
 			for _, l := range scoped {
@@ -425,14 +435,9 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			}
 			byComponent[m.Name] = testmeasure.UnmeasuredRow(label, fmt.Sprintf("%d changed line(s) across %d file(s), and no per-line coverage: %s", lines, len(scoped), m.Why))
 			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and its patch coverage could not be measured — %s\n", m.Name, m.Why)
-			// A component nothing could measure, or this run was not asked to,
-			// is no gap in the repository's figure.
-			if skipped := testmeasure.SourceChanges(m, scoped); skipped > 0 && !m.Unmeasurable && !m.Unselected {
-				parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Skipped: skipped})
-			}
 			continue
 		}
-		skipped := testmeasure.GapChanges(m, scoped)
+		skipped := testmeasure.Unmeasured(own)
 		if len(skipped) > 0 {
 			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and %d of its changed file(s) are in a coverage gap, so their patch coverage could not be measured\n", m.Name, len(skipped))
 		}
@@ -443,7 +448,6 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			// unless a gap is why the report has no entry.
 			if len(skipped) > 0 {
 				byComponent[m.Name] = testmeasure.PatchGapRow(label, ui.Row{}, skipped)
-				parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Skipped: len(skipped)})
 			}
 			continue
 		}
@@ -452,13 +456,10 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 		// baseline taken by another instrument is as incomparable here as it
 		// is there, and an unmeasured base already renders as new.
 		base, _ := testmeasure.ComparableBase(m, baseline)
-		row := testmeasure.PatchRow(label, hit, total, base.LineCount, cfg.Coverage.Patch.Tolerance)
-		if len(skipped) > 0 {
-			row = testmeasure.PatchGapRow(label, row, skipped)
-		}
+		row := testmeasure.PatchGapRow(label, testmeasure.PatchRow(label, hit, total, base.LineCount, cfg.Coverage.Patch.Tolerance), skipped)
 		byComponent[m.Name] = row
 		findings = append(findings, testmeasure.PatchFindings(row, dir, m, scoped)...)
-		parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Hit: hit, Total: total, Skipped: len(skipped), Base: base.LineCount})
+		parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Hit: hit, Total: total, Base: base.LineCount})
 	}
-	return byComponent, parts, findings, nil
+	return byComponent, parts, files, findings, nil
 }

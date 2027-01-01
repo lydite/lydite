@@ -574,10 +574,10 @@
             "$ref": "#/$defs/Counts"
           }
         },
-        "patch_skipped": {
+        "patch_files": {
           "type": "object",
           "additionalProperties": {
-            "type": "integer"
+            "type": "boolean"
           }
         },
         "ruleset": {
@@ -776,9 +776,6 @@
           "type": "integer"
         },
         "total": {
-          "type": "integer"
-        },
-        "skipped": {
           "type": "integer"
         }
       },

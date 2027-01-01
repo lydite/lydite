@@ -11,6 +11,7 @@ import (
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ruleset"
 	teststages "lydite/lydite/internal/stages/test"
+	testmeasure "lydite/lydite/internal/test/measure"
 )
 
 // measurementsName is the file a run writes what it measured to, inside the
@@ -116,7 +117,7 @@ func foldMeasurements(docs []contract.Measurements) (contract.Measurements, erro
 	if len(docs) == 0 {
 		return contract.Measurements{}, fmt.Errorf("no measurements were found in any of the named report directories")
 	}
-	out := contract.Measurements{Tree: docs[0].Tree, Components: map[string]contract.ComponentMeasurement{}}
+	out := contract.Measurements{Tree: docs[0].Tree, Components: map[string]contract.ComponentMeasurement{}, PatchFiles: map[string]bool{}}
 	var reasons []string
 	ids := make([]*contract.Identity, 0, len(docs))
 	for _, doc := range docs {
@@ -148,14 +149,7 @@ func foldMeasurements(docs []contract.Measurements) (contract.Measurements, erro
 				out.Tests[name] = counts
 			}
 		}
-		for name, files := range doc.PatchSkipped {
-			if out.PatchSkipped == nil {
-				out.PatchSkipped = map[string]int{}
-			}
-			if _, seen := out.PatchSkipped[name]; !seen {
-				out.PatchSkipped[name] = files
-			}
-		}
+		testmeasure.AddPatchFiles(out.PatchFiles, doc.PatchFiles)
 		for name, e := range doc.Components {
 			if have, ok := out.Components[name]; ok && (!have.Carried || e.Carried) {
 				continue
@@ -194,13 +188,7 @@ func measurementsFrom(tree string, record, measured gitstate.Baseline, carried m
 	doc := contract.Measurements{Tree: tree, Gated: gated, Components: make(map[string]contract.ComponentMeasurement, len(record)), Tests: tests}
 	patch := make(map[string]contract.PatchCount, len(parts))
 	for _, p := range parts {
-		patch[p.Name] = contract.PatchCount{Hit: p.Hit, Total: p.Total, Skipped: p.Skipped}
-		if _, ok := record[p.Name]; !ok {
-			if doc.PatchSkipped == nil {
-				doc.PatchSkipped = map[string]int{}
-			}
-			doc.PatchSkipped[p.Name] = p.Skipped
-		}
+		patch[p.Name] = contract.PatchCount{Hit: p.Hit, Total: p.Total}
 	}
 	for name, e := range record {
 		m := contract.ComponentMeasurement{Entry: e, Carried: carried[name]}
@@ -242,8 +230,7 @@ func asMeasurement(e contract.ComponentMeasurement, c component.Component) measu
 }
 
 // patchPartOf is entry e's contribution to `patch(repo)`, and false when
-// the change touched none of the component's measurable lines and no file in a
-// coverage gap.
+// the change touched none of the component's measurable lines.
 func patchPartOf(e contract.ComponentMeasurement, name string) (patchPart, bool) {
 	if e.Patch == nil {
 		return patchPart{}, false
@@ -252,5 +239,5 @@ func patchPartOf(e contract.ComponentMeasurement, name string) (patchPart, bool)
 	if e.Base != nil {
 		base = e.Base.LineCount
 	}
-	return patchPart{Name: name, Hit: e.Patch.Hit, Total: e.Patch.Total, Skipped: e.Patch.Skipped, Base: base}, true
+	return patchPart{Name: name, Hit: e.Patch.Hit, Total: e.Patch.Total, Base: base}, true
 }

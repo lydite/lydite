@@ -329,8 +329,8 @@ func TestIsGeneratedGoFileIgnoresMatchesBelowPackageClause(t *testing.T) {
 	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if isGeneratedGoFile(p) {
-		t.Fatal("isGeneratedGoFile = true for a match below the package clause, want false")
+	if IsGeneratedGoFile(p) {
+		t.Fatal("IsGeneratedGoFile = true for a match below the package clause, want false")
 	}
 }
 

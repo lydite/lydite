@@ -48,7 +48,9 @@ type Measurement struct {
 	Lang runner.Lang
 	// Lines is the measurement, zero when Why is set.
 	Lines contract.LineCount
-	// Hits is the per-line data the patch gate reads, nil when Why is set.
+	// Hits is the per-line data the patch gate reads. It is nil exactly when
+	// no report was read, and empty when one was and lists no coverable line:
+	// PatchFiles tells the two apart by it.
 	Hits coverage.LineHits
 	// Unused names each `[lydite:exclude_from_coverage]` declaration in this
 	// component that covers no function, as "file:line". Its author has taken
@@ -250,7 +252,7 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 			why = "the coverage reports list no coverable line in a file lydite could match and parse"
 		}
 		m := UnmeasuredComponent(c, why)
-		m.Unused, m.Gaps = rep.Unused, rep.Gaps
+		m.Hits, m.Unused, m.Gaps = rep.Hits, rep.Unused, rep.Gaps
 		return m
 	}
 	m := Measurement{Name: c.Name, Dir: c.Dir, Lang: LangOf(c),

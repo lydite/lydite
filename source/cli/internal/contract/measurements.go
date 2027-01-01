@@ -52,11 +52,13 @@ type Measurements struct {
 	// the quality history, which asks what happened rather than what the tree
 	// measures, and nothing compares them against a previous value.
 	Tests map[string]Counts `json:"tests,omitempty"`
-	// PatchSkipped is how many changed files have no per-line coverage, for
-	// each component with no entry in Components to carry a PatchCount: a
-	// coverage gap holds them, or the component has no measurement. It is
-	// outside Components for the reason Tests is.
-	PatchSkipped map[string]int `json:"patch_skipped,omitempty"`
+	// PatchFiles is every changed file this run's coverage reports owed a
+	// measurement, relative to the scan root, and whether one gave it. A fold
+	// joins them by path, and `patch(repo)` never passes over one that no run
+	// measured. It is outside Components because a component with no
+	// measurement has no entry there, and because two components may each
+	// answer for one file.
+	PatchFiles map[string]bool `json:"patch_files,omitempty"`
 	// Ruleset names the rules these measurements were taken under, and is
 	// absent when the run could not resolve it. A fold carries it only where
 	// every shard names the same one.
@@ -90,8 +92,7 @@ type ComponentMeasurement struct {
 	// itself this run measured.
 	Carried bool `json:"carried,omitempty"`
 	// Patch is this component's changed lines and how many of them its report
-	// covers, absent when the change touched none of them and no file in a
-	// coverage gap. `patch(repo)` is
+	// covers, absent when the change touched none of them. `patch(repo)` is
 	// summed over these — a report's rows carry rendered prose rather than
 	// numbers, so folding reports could not recover them.
 	Patch *PatchCount `json:"patch,omitempty"`
@@ -145,9 +146,6 @@ type CRAPFunction struct {
 type PatchCount struct {
 	Hit   int `json:"hit"`
 	Total int `json:"total"`
-	// Skipped is how many changed files are in a coverage gap, so none of
-	// their lines are in Hit or Total.
-	Skipped int `json:"skipped,omitempty"`
 }
 
 // Entry is one component's measurement: its line counts, and what produced

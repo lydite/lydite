@@ -132,56 +132,46 @@ func TestMergeComposesTheRepositoryFigureOnce(t *testing.T) {
 	}
 }
 
-// patch(repo) is composed from the shards' counts, so a changed file one of
-// them skipped has to reach the fold for the row not to pass over it.
-func TestMergeNeverPassesAPatchOverASkippedFile(t *testing.T) {
+// patch(repo) is composed from what the shards wrote, so a changed file none of
+// them measured has to reach the fold for the row not to pass over it, whether
+// its component has an entry, has none, or shares a shard with a passing one.
+// The shards' files are joined by path: one that any of them measured is measured.
+func TestMergeNeverPassesAPatchOverAnUnmeasuredFile(t *testing.T) {
 	entry := contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"}
-	record := gitstate.Baseline{"a": entry, "b": entry}
-	shard := func(part patchPart) string {
-		own := gitstate.Baseline{part.Name: record[part.Name]}
-		doc := measurementsFrom("tree", own, own, nil, nil, nil, record, true, []patchPart{part}, nil)
-		return shardDir(t, []ui.Row{
-			{Status: contract.StatusPass, Label: "test(" + part.Name + ")", Value: "passed"},
-			ungatedFlaky(part.Name),
-			{Status: contract.StatusPass, Label: "coverage(" + part.Name + ")", Value: "measured"},
-		}, &doc)
+	a, both := gitstate.Baseline{"a": entry}, gitstate.Baseline{"a": entry, "b": entry}
+	gap := map[string]bool{"b/x.go": false, "b/y.go": false}
+	candidate := func(record gitstate.Baseline, files map[string]bool) teststages.Candidate {
+		c := teststages.Candidate{Tree: "tree", Record: record, Measured: record, GatedAgainst: both, Gated: true, PatchFiles: files}
+		if _, ok := record["a"]; ok {
+			c.Parts = []patchPart{{Name: "a", Hit: 1, Total: 1}}
+		}
+		return c
 	}
-	out, _ := runMergeCmd(t, mergeRepo(t), shard(patchPart{Name: "a", Hit: 1, Total: 1}), shard(patchPart{Name: "b", Skipped: 3}))
-	got := jsonRowByLabel(t, out, repoLabel("patch"))
-	if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") ||
-		!strings.Contains(got.Value, "100.0% (1/1 new lines), 1 component(s)") {
-		t.Errorf("patch(repo) = %+v, want it unmeasured, counting what b's shard skipped", got)
-	}
-}
-
-// A component entirely in a coverage gap has no entry to carry its skipped
-// files, whether its shard measured nothing else or a passing component too.
-func TestMergeNeverPassesAPatchOverAComponentEntirelyInAGap(t *testing.T) {
-	entry := contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"}
-	record := gitstate.Baseline{"a": entry}
-	passing, gap := patchPart{Name: "a", Hit: 1, Total: 1}, patchPart{Name: "b", Skipped: 3}
-	measuredA := teststages.Candidate{Tree: "tree", Record: record, Measured: record, GatedAgainst: record, Gated: true, Parts: []patchPart{passing}}
-	both := measuredA
-	both.Parts = []patchPart{passing, gap}
+	nothing := teststages.Candidate{Tree: "tree", Reason: "nothing", Gated: true, PatchFiles: gap}
 	shard := func(c teststages.Candidate, names ...string) string {
 		var rows []ui.Row
 		for _, name := range names {
 			rows = append(rows, ui.Row{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"}, ungatedFlaky(name))
 		}
 		doc := candidateDoc(c)
-		if _, ok := doc.Components["b"]; ok {
-			t.Error("b has a baseline entry, and nothing measured it")
-		}
 		return shardDir(t, rows, &doc)
 	}
-	for name, shards := range map[string][]string{
-		"own shard":    {shard(measuredA, "a"), shard(teststages.Candidate{Tree: "tree", Reason: "nothing", Parts: []patchPart{gap}}, "b")},
-		"shared shard": {shard(both, "a", "b")},
+	for name, tc := range map[string]struct {
+		shards []string
+		want   string
+	}{
+		"b measured beside a gap": {[]string{shard(candidate(a, nil), "a"), shard(candidate(gitstate.Baseline{"b": entry}, gap), "b")}, "2 changed source file(s)"},
+		"b has no entry":          {[]string{shard(candidate(a, nil), "a"), shard(nothing, "b")}, "2 changed source file(s)"},
+		"b shares a's shard":      {[]string{shard(candidate(a, gap), "a", "b")}, "2 changed source file(s)"},
+		"both owe one file":       {[]string{shard(candidate(a, map[string]bool{"b/x.go": false}), "a"), shard(nothing, "b")}, "2 changed source file(s)"},
+		"a measured one":          {[]string{shard(candidate(a, map[string]bool{"b/x.go": true}), "a"), shard(nothing, "b")}, "1 changed source file(s)"},
+		"a measured all":          {[]string{shard(candidate(a, map[string]bool{"b/x.go": true, "b/y.go": true}), "a"), shard(nothing, "b")}, ""},
 	} {
-		out, _ := runMergeCmd(t, mergeRepo(t), shards...)
+		out, _ := runMergeCmd(t, mergeRepo(t), tc.shards...)
 		got := jsonRowByLabel(t, out, repoLabel("patch"))
-		if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") {
-			t.Errorf("%s: patch(repo) = %+v, want it unmeasured, counting b's files", name, got)
+		if (got.Status == "unmeasured") != (tc.want != "") || !strings.Contains(got.Value, tc.want) ||
+			!strings.Contains(got.Value, "100.0% (1/1 new lines), 1 component(s)") {
+			t.Errorf("%s: patch(repo) = %+v, want %q", name, got, tc.want)
 		}
 	}
 }

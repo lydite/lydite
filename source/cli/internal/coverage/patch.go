@@ -301,7 +301,7 @@ func goProfile(src GoModuleProfile, root string) (Report, error) {
 		// accounts for 983 of one PR's 1007 changed Go lines. Counting it
 		// would make the patch gate a measure of how much code was generated,
 		// and mutating it would ask a generator's author for an assertion.
-		if isGeneratedGoFile(abs) {
+		if IsGeneratedGoFile(abs) {
 			continue
 		}
 		// A Go profile records blocks, not statements: every line between a
@@ -406,14 +406,14 @@ func goRelPath(fileName string, src GoModuleProfile) string {
 // configured to emit.
 var generatedGoHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 
-// isGeneratedGoFile reports whether path carries the generated-code header.
+// IsGeneratedGoFile reports whether path carries the generated-code header.
 //
 // The convention puts that line before the package clause, so the scan stops
 // there rather than reading whole files — the line is only meaningful in the
 // header, and a matching string further down (this file's own doc comment,
 // say) means nothing. An unreadable file is treated as not generated: the
 // safe direction is to keep counting a file lydite can't classify.
-func isGeneratedGoFile(path string) bool {
+func IsGeneratedGoFile(path string) bool {
 	f, err := os.Open(path) // #nosec G304 -- path is derived from lydite's own coverage profile, not user input
 	if err != nil {
 		return false

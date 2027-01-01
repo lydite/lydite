@@ -77,8 +77,8 @@ func patchFindings(row ui.Row, dir string, m measurement, scoped map[string][]in
 
 // composedRows adds testmeasure.ComposedRows to rep, in the order it returns
 // them.
-func composedRows(rep *ui.Report, current []measurement, carried map[string]bool, baseline gitstate.Baseline, parts []patchPart, cfg config.Config) {
-	for _, row := range testmeasure.ComposedRows(current, carried, baseline, parts, cfg) {
+func composedRows(rep *ui.Report, current []measurement, carried map[string]bool, baseline gitstate.Baseline, parts []patchPart, files map[string]bool, cfg config.Config) {
+	for _, row := range testmeasure.ComposedRows(current, carried, baseline, parts, files, cfg) {
 		rep.Add(row)
 	}
 }

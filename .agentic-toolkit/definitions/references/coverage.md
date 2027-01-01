@@ -112,7 +112,8 @@ same argument that keeps a types-only TypeScript package from being reported.
   for `gradle-kotlin`, the Kotlin and Kover plugin versions the build applies, the Gradle version
   the wrapper names and Kover's XML format. The plugin versions are read, without running Gradle,
   from the component's own git-listed `*.gradle(.kts)` scripts, leaving out those an `excludes:`
-  pattern or a deeper component claims, and from its `gradle/libs.versions.toml`. Only the Kotlin
+  pattern or a deeper component of the same language claims, and from its
+  `gradle/libs.versions.toml`. Only the Kotlin
   `jvm`, `android` and `multiplatform` plugins and Kover count, and a catalog entry only when a
   script references its alias, so an entry nothing applies moves no producer. A version that only
   names a property is looked up in the component's `gradle.properties`. One that cannot be read (a
@@ -354,16 +355,16 @@ What lydite cannot measure is listed, not scored:
 | `coverage-unattributed(<name>)` | report entries matching no file, more than one, or one in another module whose own reports, each and together, list other lines |
 | `coverage-unreported(<name>)` | modules holding Kotlin or Java sources that no report mentions |
 
-A file under a deeper component's directory, or matching an `excludes:` pattern, puts no module in
-`coverage-unreported`.
+A file under the directory of a deeper component of the same language, or matching an `excludes:`
+pattern, puts no module in `coverage-unreported`.
 
 A Kover report covers the Java compiled beside the Kotlin, so patch coverage gates a component's
 changed `.java` files with its `.kt` ones.
 
 A changed file in one of these gaps turns a passing `patch(<name>)`, and a passing `patch(repo)`,
-into `unmeasured`. A failing or `new` row stands and counts the files it leaves out. A component
-with no report at all has unmeasured coverage, and its changed files count against `patch(repo)` as
-[Patch coverage](#patch-coverage) says.
+into `unmeasured`. A failing or `new` row stands and counts the files it leaves out.
+[Patch coverage](#patch-coverage) says which files these are, and what a component with no report
+adds to them.
 
 ## Patch coverage
 
@@ -411,12 +412,26 @@ same range.
 **A component whose files the diff touched but which produced no per-line data is `unmeasured`,
 never skipped in silence.** A silent skip reads as "patch coverage passed" in the pull-request
 comment: wardnet/wardnet#957 shipped a green lydite summary that way while Codecov, fed the very
-same lcov export, failed that diff. A stderr warning names the reason. Its changed files that are not
-test code also keep `patch(repo)` from passing: the row turns `unmeasured` and counts them, as it
-does for a file in a coverage gap. A component no run could measure, and one this run did not
-select, add nothing to `patch(repo)`. A component the diff did not
-touch stays silent — a row per untouched component is the noise that trains readers to skip the
-rows that matter.
+same lcov export, failed that diff. A stderr warning names the reason. A component the
+diff did not touch stays silent — a row per untouched component is the noise that trains readers to
+skip the rows that matter.
+
+**Which changed files a patch figure leaves out is decided once, in `measure.PatchFiles`.** It
+answers for each changed file a component's reports owe a measurement, and whether they gave one:
+
+- **A report was read.** A file it lists lines for is measured. A file it lists none for holds
+  nothing to cover, as a file of type declarations does, unless a [gap](#kover-reports) is why. This
+  holds for a report listing no coverable line at all, so a component of declarations alone never
+  costs `patch(repo)` its verdict.
+- **No report was read**, because the suite failed or the report is missing or malformed. Every
+  changed file is owed, except test code and Go fixtures, generated Go, what `excludes:` matches,
+  and what a deeper component of the same language owns (`orphan.Elsewhere`).
+- **No run could measure the component, or this run did not select it.** Nothing is owed.
+
+The answers are joined by path, over components and over shards (`patch_files` in
+`measurements.json`), so a file two components hold counts once and is measured when either measured
+it. `patch(repo)` is a pass only when no file is left unmeasured. Otherwise the row names them, and a
+pass turns `unmeasured`. A sharded and an unsharded run read the same set.
 
 Changed lines come from a hand-rolled unified-diff hunk parser (`internal/coverage.ChangedLines`,
 `git diff --relative --unified=0 <merge-base>..HEAD`) — deliberately not a diff library, since the

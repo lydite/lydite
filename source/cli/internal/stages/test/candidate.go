@@ -20,10 +20,10 @@ import (
 // row finally says.
 //
 // A Candidate whose Reason is set establishes nothing, and its document names
-// only Tree, Reason, Gated, Parts and Tests. Any other is the whole document: Record, what
-// was measured before a tolerated dip was anchored, which entries were carried
-// rather than measured, the CRAP scores, the baseline each entry was gated
-// against, the patch counts and the test counts.
+// only Tree, Reason, Gated, PatchFiles and Tests. Any other is the whole
+// document: Record, what was measured before a tolerated dip was anchored, which
+// entries were carried rather than measured, the CRAP scores, the baseline each
+// entry was gated against, the patch counts and files, and the test counts.
 type Candidate struct {
 	// Tree is the tree the measurements describe, which binds the document to
 	// the checkout it may be recorded from. Empty only when HEAD's tree would
@@ -60,6 +60,9 @@ type Candidate struct {
 	Gated bool
 	// Parts is each component's contribution to patch(repo).
 	Parts []testmeasure.PatchPart
+	// PatchFiles is testmeasure.PatchFiles over every component this run is
+	// responsible for, which patch(repo) must not pass over.
+	PatchFiles map[string]bool
 	// Tests is what became of each component's suite.
 	Tests map[string]contract.Counts
 	// Value is what the record row says once the candidate is saved.
@@ -85,7 +88,7 @@ type Candidate struct {
 // anchor is the baseline a within-tolerance dip is restored against, and
 // gatedAgainst the one this run actually compared with — the same snapshot on
 // the gated path, and empty where HEAD is its own merge-base.
-func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl component.File, ms []testmeasure.Measurement, anchor, gatedAgainst gitstate.Snapshot, gated bool, parts []testmeasure.PatchPart, tolerance float64) Candidate {
+func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl component.File, ms []testmeasure.Measurement, anchor, gatedAgainst gitstate.Snapshot, gated bool, parts []testmeasure.PatchPart, files map[string]bool, tolerance float64) Candidate {
 	declared := make(map[string]bool, len(decl.Components))
 	for _, c := range decl.Components {
 		declared[c.Name] = true
@@ -116,7 +119,7 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 		}
 	}
 	if len(record) == 0 {
-		return reasonOnly(ctx, w, dir, "nothing to record", "no component produced a measurement", gated, parts, ms)
+		return reasonOnly(ctx, w, dir, "nothing to record", "no component produced a measurement", gated, files, ms)
 	}
 	scores := testmeasure.CRAPRecord(ms, record, carried, anchor.CRAP)
 	// Held before the anchoring, because the two are different quantities: the
@@ -139,6 +142,7 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 		GatedAgainst:  gatedAgainst.Coverage,
 		Gated:         gated,
 		Parts:         parts,
+		PatchFiles:    files,
 		Tests:         testmeasure.TestCounts(w, ms),
 	}
 
@@ -192,12 +196,12 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 //
 // It still carries the test counts, because a run in which every suite failed
 // is precisely the run that establishes no baseline and has the counts a
-// history most wants. The parts travel too: each is changed files with no
-// per-line coverage, which patch(repo) must not pass over. Gated travels with
-// them, because a fold composes patch(repo) only from shards that gated.
-func reasonOnly(ctx context.Context, w io.Writer, dir, prefix, reason string, gated bool, parts []testmeasure.PatchPart, ms []testmeasure.Measurement) Candidate {
+// history most wants. files travels too: it holds the changed files no report
+// measured, which patch(repo) must not pass over. Gated travels with it, because
+// a fold composes patch(repo) only from shards that gated.
+func reasonOnly(ctx context.Context, w io.Writer, dir, prefix, reason string, gated bool, files map[string]bool, ms []testmeasure.Measurement) Candidate {
 	tree, _ := gitstate.TreeSHA(ctx, dir, "HEAD")
-	return Candidate{Tree: tree, Reason: reason, Gated: gated, Parts: parts, Tests: testmeasure.TestCounts(w, ms), Value: prefix + " — " + reason}
+	return Candidate{Tree: tree, Reason: reason, Gated: gated, PatchFiles: files, Tests: testmeasure.TestCounts(w, ms), Value: prefix + " — " + reason}
 }
 
 // crapFunctions is the functions above the CRAP threshold of each component

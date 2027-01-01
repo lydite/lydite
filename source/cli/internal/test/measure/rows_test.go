@@ -165,7 +165,7 @@ func TestComposedPatchGatesNewCodeAcrossComponents(t *testing.T) {
 		{Name: "a", Lang: runner.Go, Hit: 40, Total: 50, Base: base},
 		{Name: "b", Lang: runner.Go, Hit: 40, Total: 50, Base: base},
 	}
-	got := ComposedPatchRow("go patch", parts, 0.1)
+	got := ComposedPatchRow("go patch", parts, nil, 0.1)
 	if got.Status != contract.StatusFail {
 		t.Fatalf("80.0%% of new lines against an 82.5%% baseline must fail: %+v", got)
 	}
@@ -185,7 +185,7 @@ func TestComposedPatchIsWeightedByChangedLines(t *testing.T) {
 		{Name: "big", Lang: runner.Go, Hit: 190, Total: 200, Base: base},
 		{Name: "tiny", Lang: runner.Go, Hit: 0, Total: 2, Base: base},
 	}
-	got := ComposedPatchRow("go patch", parts, 0.1)
+	got := ComposedPatchRow("go patch", parts, nil, 0.1)
 	if got.Status != contract.StatusPass {
 		t.Fatalf("190/202 new lines against a 50%% baseline must pass; a mean of 95%% and 0%% would fail it. got %+v", got)
 	}
@@ -202,7 +202,7 @@ func TestComposedPatchWillNotCompareAgainstAPartialBaseline(t *testing.T) {
 		{Name: "a", Lang: runner.Go, Hit: 40, Total: 50, Base: contract.LineCount{Covered: 80, Total: 100}},
 		{Name: "fresh", Lang: runner.Go, Hit: 50, Total: 50},
 	}
-	got := ComposedPatchRow("go patch", parts, 0.1)
+	got := ComposedPatchRow("go patch", parts, nil, 0.1)
 	if got.Status != contract.StatusNew {
 		t.Fatalf("a partial baseline must not be compared against: %+v", got)
 	}
@@ -211,31 +211,27 @@ func TestComposedPatchWillNotCompareAgainstAPartialBaseline(t *testing.T) {
 	}
 }
 
-// A composed figure holds no line of a changed file in a coverage gap, so it
+// A composed figure holds no line of a changed file no report measured, so it
 // never passes over one.
-func TestComposedPatchNeverPassesOverAChangedFileInAGap(t *testing.T) {
+func TestComposedPatchNeverPassesOverAnUnmeasuredChangedFile(t *testing.T) {
 	half := contract.LineCount{Covered: 50, Total: 100}
 	for name, tc := range map[string]struct {
 		parts  []PatchPart
 		status contract.Status
 		value  string
 	}{
-		"a pass": {[]PatchPart{{Name: "a", Hit: 1, Total: 1, Skipped: 2, Base: half}},
+		"a pass": {[]PatchPart{{Name: "a", Hit: 1, Total: 1, Base: half}},
 			contract.StatusUnmeasured, "100.0% (1/1 new lines), 1 component(s)"},
-		// b has no line in the figure, so its missing baseline is no reason
-		// to read the change as new.
-		"a pass beside a component with skipped files alone": {[]PatchPart{{Name: "a", Hit: 1, Total: 1, Base: half}, {Name: "b", Skipped: 2}},
-			contract.StatusUnmeasured, "100.0% (1/1 new lines), 1 component(s)"},
-		"skipped files alone": {[]PatchPart{{Name: "b", Skipped: 2}}, contract.StatusUnmeasured, "2 changed source file(s)"},
-		"a failure":           {[]PatchPart{{Name: "a", Total: 1, Skipped: 2, Base: half}}, contract.StatusFail, "0.0% (0/1 new lines)"},
-		"no baseline":         {[]PatchPart{{Name: "a", Total: 1, Skipped: 2}}, contract.StatusNew, "no baseline yet for a"},
+		"no figure":   {nil, contract.StatusUnmeasured, "2 changed source file(s)"},
+		"a failure":   {[]PatchPart{{Name: "a", Total: 1, Base: half}}, contract.StatusFail, "0.0% (0/1 new lines)"},
+		"no baseline": {[]PatchPart{{Name: "a", Total: 1}}, contract.StatusNew, "no baseline yet for a"},
 	} {
-		got := ComposedPatchRow("patch(repo)", tc.parts, 0.1)
+		got := ComposedPatchRow("patch(repo)", tc.parts, map[string]bool{"a/seen.go": true, "a/x.go": false, "b/x.go": false}, 0.1)
 		if got.Status != tc.status || got.Label != "patch(repo)" || !strings.Contains(got.Value, tc.value) {
 			t.Errorf("%s: row = %+v, want %s saying %q", name, got, tc.status, tc.value)
 		}
-		if said := got.Value + strings.Join(got.Detail, " "); !strings.Contains(said, "2 changed source file(s)") || strings.Contains(said, "NaN") {
-			t.Errorf("%s: %q does not count what it leaves out", name, said)
+		if said := got.Value + strings.Join(got.Detail, " "); !strings.Contains(said, "2 changed source file(s)") || !strings.Contains(said, "b/x.go") || strings.Contains(said, "seen.go") || strings.Contains(said, "NaN") {
+			t.Errorf("%s: %q does not count and name what it leaves out", name, said)
 		}
 	}
 }
@@ -418,9 +414,9 @@ func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 		"app/lib/src/main/Silent.kt", "app/lib/src/main/Silent.java", "app/lib/src/test/java/SilentIT.java", "app/src/main/Interface.kt"} {
 		changed[file] = []int{1}
 	}
-	skipped := GapChanges(m, changed)
+	skipped := Unmeasured(PatchFiles(t.TempDir(), m, changed, nil))
 	if got, want := strings.Join(skipped, " "), "app/lib/src/main/Silent.java app/lib/src/main/Silent.kt app/src/main/Broken.kt app/src/main/Twin.kt"; got != want {
-		t.Fatalf("GapChanges = %s, want %s", got, want)
+		t.Fatalf("unmeasured = %s, want %s", got, want)
 	}
 	for _, row := range []ui.Row{{}, PatchRow("patch(app)", 1, 1, lines(1, 1), 0)} {
 		if got := PatchGapRow("patch(app)", row, skipped); got.Status != contract.StatusUnmeasured || got.Label != "patch(app)" {
