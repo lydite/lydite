@@ -41,7 +41,52 @@ updates:
     # gt pins the actions in these workflows itself and ships bumps in its
     # releases, so a Dependabot bump here would only be drift.
     exclude-paths:
+      - ".github/workflows/ci-orchestration.yml"
       - ".github/workflows/dependabot-auto-merge.yml"
+      - ".github/workflows/gt-lydite-clearance.yml"
+      - ".github/workflows/gt-sync.yml"
+
+  # The JVM fixture the gradle-fixtures CI job runs the built lydite on: its
+  # Gradle wrapper, Kotlin and Kover versions.
+  #
+  # Gradle verifies every dependency against gradle/verification-metadata.xml,
+  # so a plugin bump must regenerate it, on linux:
+  # `./gradlew --write-verification-metadata sha256 test koverXmlReport testClasses`.
+  # A wrapper bump must also carry the new jar's published SHA-256 into the
+  # job.
+  - package-ecosystem: "gradle"
+    directory: "/source/cli/testdata/gradle/jvm"
+    schedule:
+      interval: "weekly"
+    # Dependabot's commit message is also its PR title, and PRs are
+    # squash-merged, so the prefix is what keeps dependency updates inside
+    # Conventional Commits. `include: scope` appends the dependency scope,
+    # producing e.g. `build(deps): bump …`.
+    commit-message:
+      prefix: "build"
+      include: scope
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 25
+
+  # The Android fixture of the same job, which adds the Android Gradle plugin.
+  # It has no verification metadata, so its dependencies are pinned by version
+  # alone. A wrapper bump must carry the new jar's published SHA-256 into the
+  # job.
+  - package-ecosystem: "gradle"
+    directory: "/source/cli/testdata/gradle/android"
+    schedule:
+      interval: "weekly"
+    # Dependabot's commit message is also its PR title, and PRs are
+    # squash-merged, so the prefix is what keeps dependency updates inside
+    # Conventional Commits. `include: scope` appends the dependency scope,
+    # producing e.g. `build(deps): bump …`.
+    commit-message:
+      prefix: "build"
+      include: scope
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 25
 
   # Biome (internal/typescript), the only TypeScript linter.
   #
