@@ -52,6 +52,10 @@ type Measurements struct {
 	// the quality history, which asks what happened rather than what the tree
 	// measures, and nothing compares them against a previous value.
 	Tests map[string]Counts `json:"tests,omitempty"`
+	// PatchSkipped is how many changed files are in a coverage gap, for each
+	// component with no entry in Components to carry a PatchCount. It is
+	// outside Components for the reason Tests is.
+	PatchSkipped map[string]int `json:"patch_skipped,omitempty"`
 	// Ruleset names the rules these measurements were taken under, and is
 	// absent when the run could not resolve it. A fold carries it only where
 	// every shard names the same one.

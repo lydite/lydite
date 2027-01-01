@@ -84,12 +84,9 @@ func MeasureKover(ctx context.Context, root, dir string, reports []string, elsew
 	k := newKoverReader(unitDir, relDir(dir), tracked)
 	for _, report := range reports {
 		if err := k.read(report); err != nil {
-			// The build names its reports, and an os error repeats the name.
-			var pathErr *fs.PathError
-			if errors.As(err, &pathErr) && pathErr.Path == filepath.Join(k.unitDir, filepath.FromSlash(report)) {
-				err = pathErr.Err
-			}
-			return Report{}, fmt.Errorf("reading the coverage report at %s: %w", gitdiff.Reportable(path.Join(k.prefix, report)), err)
+			// The build names its reports and the change's author the source
+			// files, and an os error repeats either name.
+			return Report{}, errors.New(gitdiff.Reportable(fmt.Sprintf("reading the coverage report at %s: %v", path.Join(k.prefix, report), err)))
 		}
 	}
 	k.settle()
@@ -120,9 +117,9 @@ type koverReader struct {
 	mismatched map[string]bool
 	// seen is each module a report names a file of.
 	seen map[string]bool
-	// own is the lines the reports of a file's own module list for it, and
+	// own is the lines each report of a file's own module lists for it, and
 	// held the entries of other modules' reports, which settle compares.
-	own  map[string]map[int]bool
+	own  map[string][]map[int]bool
 	held []heldEntry
 }
 
@@ -140,7 +137,7 @@ func newKoverReader(unitDir, prefix string, tracked []string) *koverReader {
 		packages: map[string]string{}, declared: map[string]exclusions{},
 		unreadable: map[string]bool{}, unmatched: map[string]bool{},
 		ambiguous: map[string][]string{}, mismatched: map[string]bool{},
-		seen: map[string]bool{}, own: map[string]map[int]bool{}}
+		seen: map[string]bool{}, own: map[string][]map[int]bool{}}
 	for _, file := range tracked {
 		dir, base := path.Split(file)
 		dir = path.Clean(dir)
@@ -220,10 +217,7 @@ func (k *koverReader) attribute(module, pkg string, src koverSource) error {
 	}
 	own := len(files) == 1 && k.module(files[0]) == module
 	if own {
-		if k.own[files[0]] == nil {
-			k.own[files[0]] = map[int]bool{}
-		}
-		maps.Copy(k.own[files[0]], src.lines())
+		k.own[files[0]] = append(k.own[files[0]], src.lines())
 	}
 	switch {
 	case len(src.Lines) == 0:
@@ -248,13 +242,20 @@ func (k *koverReader) attribute(module, pkg string, src koverSource) error {
 }
 
 // settle credits each held entry, unless the file's own module reports other
-// lines for it. A module that compiles a generated file git does not list has
+// lines for it. A module writes a report per variant, and another module's may
+// aggregate one variant or all, so the lines are compared with each report's
+// and with their union. A module that compiles a generated file git does not list has
 // an entry whose only candidate is another module's file of that name and
 // package, and its lines are not that file's. A file its own module's report
 // does not name has nothing to compare, and is credited.
 func (k *koverReader) settle() {
 	for _, h := range k.held {
-		if own, ok := k.own[h.file]; ok && !maps.Equal(own, h.src.lines()) {
+		lines, own, union := h.src.lines(), k.own[h.file], map[int]bool{}
+		for _, listed := range own {
+			maps.Copy(union, listed)
+		}
+		same := func(listed map[int]bool) bool { return maps.Equal(listed, lines) }
+		if len(own) > 0 && !same(union) && !slices.ContainsFunc(own, same) {
 			k.mismatched[fmt.Sprintf("%s: the report of module %s lists other lines than the module holding %s does", h.entry, h.module, h.file)] = true
 			continue
 		}

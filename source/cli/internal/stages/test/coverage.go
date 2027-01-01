@@ -425,6 +425,9 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			}
 			byComponent[m.Name] = testmeasure.UnmeasuredRow(label, fmt.Sprintf("%d changed line(s) across %d file(s), and no per-line coverage: %s", lines, len(scoped), m.Why))
 			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and its patch coverage could not be measured — %s\n", m.Name, m.Why)
+			if skipped := testmeasure.GapChanges(m, scoped); len(skipped) > 0 {
+				parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Skipped: len(skipped)})
+			}
 			continue
 		}
 		skipped := testmeasure.GapChanges(m, scoped)

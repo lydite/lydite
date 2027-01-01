@@ -286,13 +286,12 @@ func addCoverage(stderr io.Writer, rep *ui.Report, root string, out teststages.C
 }
 
 // candidateDoc is the document a candidate is saved as. One that establishes
-// nothing names only its tree, why, and the test counts, which a run whose
-// every suite failed still has and a history most wants.
+// nothing names only its tree, why, the changed files it skipped, and the test counts,
+// which a run whose every suite failed still has and a history most wants.
 func candidateDoc(c teststages.Candidate) contract.Measurements {
-	if c.Reason != "" {
-		return contract.Measurements{Tree: c.Tree, Reason: c.Reason, Tests: c.Tests}
-	}
-	return measurementsFrom(c.Tree, c.Record, c.Measured, c.Carried, c.Scores, c.CRAPFunctions, c.GatedAgainst, c.Gated, c.Parts, c.Tests)
+	doc := measurementsFrom(c.Tree, c.Record, c.Measured, c.Carried, c.Scores, c.CRAPFunctions, c.GatedAgainst, c.Gated, c.Parts, c.Tests)
+	doc.Reason = c.Reason
+	return doc
 }
 
 // defaultConcurrency is how many components run at once when nothing says

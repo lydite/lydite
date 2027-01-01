@@ -272,6 +272,39 @@ func TestAKotlinPatchRowNamesAChangeInAGapAsUnmeasured(t *testing.T) {
 	}
 }
 
+// A component whose every reported line is in a gap has no measurement, and its
+// changed files still keep patch(repo) from passing.
+func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"a/A.kt": "class A\n", "b/B.kt": "class B\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	commit(t, root, "a/A.kt", "class A2\n")
+	commit(t, root, "b/B.kt", "class B2\n")
+	a := testmeasure.Measurement{Name: "a", Dir: "a", Lang: runner.Kotlin,
+		Lines: contract.LineCount{Covered: 1, Total: 1}, Hits: coverage.LineHits{"a/A.kt": {1: 1}}}
+	b := testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Kotlin, Why: "no line",
+		Gaps: coverage.Gaps{Unreadable: []string{"b/B.kt"}}}
+
+	rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+		[]testmeasure.Measurement{a, b}, gitstate.Baseline{"a": a.Entry()}, config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["a"].Status != contract.StatusPass || rows["b"].Status != contract.StatusUnmeasured {
+		t.Errorf("rows = %+v, want patch(a) passing and patch(b) unmeasured", rows)
+	}
+	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0); got.Status != contract.StatusUnmeasured ||
+		!strings.Contains(got.Value, "1 changed source file(s)") {
+		t.Errorf("patch(repo) = %+v, want it unmeasured, counting b's file", got)
+	}
+
+	// b's own shard records nothing, and its candidate still carries the file.
+	c := candidateThisTree(context.Background(), io.Discard, root, component.File{}, []testmeasure.Measurement{b},
+		gitstate.Snapshot{}, gitstate.Snapshot{}, true, parts[1:], 0)
+	if c.Reason == "" || len(c.Parts) != 1 || c.Parts[0].Skipped != 1 {
+		t.Errorf("candidate = %+v, want a reason and b's part", c)
+	}
+}
+
 // A Kover report lists the Java compiled beside the Kotlin, and its lines are
 // held to the same gate.
 func TestAnUncoveredChangedJavaFileFailsAKotlinComponentsPatch(t *testing.T) {

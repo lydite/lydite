@@ -410,6 +410,9 @@ func foldMeasured(rep *ui.Report, decl component.File, inputs []shardInput) comp
 			m.Unmeasurable = unmeasurableByDeclaration(c)
 			out.ms = append(out.ms, m)
 			out.floorMs = append(out.floorMs, m)
+			if files := folded.PatchSkipped[c.Name]; files > 0 {
+				out.parts = append(out.parts, patchPart{Name: c.Name, Skipped: files})
+			}
 			continue
 		}
 		m := asMeasurement(e, c)

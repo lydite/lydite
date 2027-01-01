@@ -15,6 +15,7 @@ package measure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -23,6 +24,7 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/crap"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/toolchain"
 )
@@ -265,7 +267,7 @@ func readReport(ctx context.Context, root string, c component.Component, inv run
 	}
 	reports, err := runner.FindReports(filepath.Join(root, filepath.FromSlash(c.Dir)), inv.CoverageReports)
 	if err != nil {
-		return coverage.Report{}, fmt.Errorf("finding the coverage reports: %w", err)
+		return coverage.Report{}, errors.New("finding the coverage reports: " + gitdiff.Reportable(err.Error()))
 	}
 	return coverage.MeasureKover(ctx, root, c.Dir, reports, elsewhere)
 }

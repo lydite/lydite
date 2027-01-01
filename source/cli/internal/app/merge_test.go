@@ -16,6 +16,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
+	teststages "lydite/lydite/internal/stages/test"
 	"lydite/lydite/internal/ui"
 )
 
@@ -149,6 +150,38 @@ func TestMergeNeverPassesAPatchOverASkippedFile(t *testing.T) {
 	if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") ||
 		!strings.Contains(got.Value, "100.0% (1/1 new lines), 1 component(s)") {
 		t.Errorf("patch(repo) = %+v, want it unmeasured, counting what b's shard skipped", got)
+	}
+}
+
+// A component entirely in a coverage gap has no entry to carry its skipped
+// files, whether its shard measured nothing else or a passing component too.
+func TestMergeNeverPassesAPatchOverAComponentEntirelyInAGap(t *testing.T) {
+	entry := contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"}
+	record := gitstate.Baseline{"a": entry}
+	passing, gap := patchPart{Name: "a", Hit: 1, Total: 1}, patchPart{Name: "b", Skipped: 3}
+	measuredA := teststages.Candidate{Tree: "tree", Record: record, Measured: record, GatedAgainst: record, Gated: true, Parts: []patchPart{passing}}
+	both := measuredA
+	both.Parts = []patchPart{passing, gap}
+	shard := func(c teststages.Candidate, names ...string) string {
+		var rows []ui.Row
+		for _, name := range names {
+			rows = append(rows, ui.Row{Status: contract.StatusPass, Label: "test(" + name + ")", Value: "passed"}, ungatedFlaky(name))
+		}
+		doc := candidateDoc(c)
+		if _, ok := doc.Components["b"]; ok {
+			t.Error("b has a baseline entry, and nothing measured it")
+		}
+		return shardDir(t, rows, &doc)
+	}
+	for name, shards := range map[string][]string{
+		"own shard":    {shard(measuredA, "a"), shard(teststages.Candidate{Tree: "tree", Reason: "nothing", Parts: []patchPart{gap}}, "b")},
+		"shared shard": {shard(both, "a", "b")},
+	} {
+		out, _ := runMergeCmd(t, mergeRepo(t), shards...)
+		got := jsonRowByLabel(t, out, repoLabel("patch"))
+		if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") {
+			t.Errorf("%s: patch(repo) = %+v, want it unmeasured, counting b's files", name, got)
+		}
 	}
 }
 

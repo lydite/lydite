@@ -671,3 +671,27 @@ func TestAJUnitReportNameCannotDrawItsOwnLine(t *testing.T) {
 		t.Errorf("TestsWhy = %q, want the name quoted", m.TestsWhy)
 	}
 }
+
+func TestAnUnreadableBuildDirectorysNameCannotDrawItsOwnLine(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := t.TempDir()
+	hidden := filepath.Join(root, "build", "x\nforged")
+	if err := os.MkdirAll(hidden, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(hidden, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(hidden, 0o700) }) // #nosec G302 -- the temp directory has to be removable
+	c := component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin}
+	patterns := []string{"**/build/*.xml"}
+	m := measure.Measure(t.Context(), root, c, runner.Invocation{CoverageReports: patterns}, config.Default(), nil, true, nil, nil)
+	withTestCounts(&m, root, runner.Invocation{JUnitReports: patterns})
+	for _, why := range []string{m.Why, m.TestsWhy} {
+		if strings.Contains(why, "\n") || !strings.Contains(why, `x\nforged`) {
+			t.Errorf("why = %q, want the directory's name quoted", why)
+		}
+	}
+}

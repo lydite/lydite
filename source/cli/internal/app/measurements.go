@@ -148,6 +148,14 @@ func foldMeasurements(docs []contract.Measurements) (contract.Measurements, erro
 				out.Tests[name] = counts
 			}
 		}
+		for name, files := range doc.PatchSkipped {
+			if out.PatchSkipped == nil {
+				out.PatchSkipped = map[string]int{}
+			}
+			if _, seen := out.PatchSkipped[name]; !seen {
+				out.PatchSkipped[name] = files
+			}
+		}
 		for name, e := range doc.Components {
 			if have, ok := out.Components[name]; ok && (!have.Carried || e.Carried) {
 				continue
@@ -187,6 +195,12 @@ func measurementsFrom(tree string, record, measured gitstate.Baseline, carried m
 	patch := make(map[string]contract.PatchCount, len(parts))
 	for _, p := range parts {
 		patch[p.Name] = contract.PatchCount{Hit: p.Hit, Total: p.Total, Skipped: p.Skipped}
+		if _, ok := record[p.Name]; !ok {
+			if doc.PatchSkipped == nil {
+				doc.PatchSkipped = map[string]int{}
+			}
+			doc.PatchSkipped[p.Name] = p.Skipped
+		}
 	}
 	for name, e := range record {
 		m := contract.ComponentMeasurement{Entry: e, Carried: carried[name]}

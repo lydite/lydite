@@ -177,6 +177,38 @@ func TestKoverCreditsAnotherModulesFileOnlyOnTheLinesItsOwnReportLists(t *testin
 	noGaps(t, rep.Gaps)
 }
 
+// A module's variants can list different lines for one file, and another
+// module's report may aggregate any one of them or all.
+func TestKoverCreditsAnotherModulesFileOnTheLinesOfAnyOneOfItsOwnReports(t *testing.T) {
+	const file, debug = "lib/src/main/kotlin/A.kt", "lib/build/reports/kover/reportDebug.xml"
+	for _, tc := range []struct {
+		app      string
+		want     map[int]int
+		credited bool
+	}{
+		{"p A.kt 3:2", map[int]int{3: 2, 4: 0, 5: 0}, true},
+		{"p A.kt 3:2 4:0", map[int]int{3: 2, 4: 0, 5: 0}, true},
+		{"p A.kt 3:0 4:0 5:2", map[int]int{3: 0, 4: 0, 5: 2}, true},
+		{"p A.kt 4:2 5:2", map[int]int{3: 0, 4: 0, 5: 0}, false},
+	} {
+		rep := mustMeasureKover(t, map[string]string{
+			"app/build.gradle.kts": "",
+			"lib/build.gradle.kts": "",
+			file:                   "package p\n\nfun a() = 1\nfun b() = 1\nfun c() = 1\n",
+			appReport:              kover(tc.app),
+			libReport:              kover("p A.kt 3:0"),
+			debug:                  kover("p A.kt 3:0 4:0"),
+			"lib/build/reports/kover/reportRelease.xml": kover("p A.kt 3:0 5:0"),
+		})
+		if want := (LineHits{"android/" + file: tc.want}); !sameHits(rep.Hits, want) {
+			t.Errorf("%s: Hits = %v, want %v", tc.app, rep.Hits, want)
+		}
+		if credited := len(rep.Gaps.Unattributed) == 0; credited != tc.credited {
+			t.Errorf("%s: Unattributed = %q, want credited %v", tc.app, rep.Gaps.Unattributed, tc.credited)
+		}
+	}
+}
+
 // A file is silent when its nearest module is, so the root module no report
 // mentions says nothing about a file of the reported app nested in it.
 func TestKoverListsTheFilesOfAModuleNoReportMentions(t *testing.T) {
@@ -328,5 +360,16 @@ func TestAKoverReportNameCannotDrawItsOwnLine(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `report\nforged.xml`) {
 			t.Errorf("err = %q, want the name quoted", err)
 		}
+	}
+
+	// A source file git lists and nothing can read, its directory named by the
+	// change's author: a link to a directory.
+	root := koverTree(t, map[string]string{appReport: kover("p A.kt 3:1"), "src\nforged/keep.txt": ""})
+	if err := os.Symlink(".", filepath.Join(root, "android", "src\nforged", "A.kt")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := MeasureKover(context.Background(), root, "android", []string{appReport}, nil)
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `src\nforged/A.kt`) {
+		t.Errorf("err = %q, want the source path quoted", err)
 	}
 }

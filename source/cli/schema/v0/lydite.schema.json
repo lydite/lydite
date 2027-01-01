@@ -574,6 +574,12 @@
             "$ref": "#/$defs/Counts"
           }
         },
+        "patch_skipped": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
         "ruleset": {
           "$ref": "#/$defs/Identity"
         }

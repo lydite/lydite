@@ -174,6 +174,9 @@ export interface Measurements {
   tests?: {
     [k: string]: Counts;
   };
+  patch_skipped?: {
+    [k: string]: number;
+  };
   ruleset?: Identity;
 }
 export interface ComponentMeasurement {

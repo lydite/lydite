@@ -489,7 +489,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		}
 	}
 	if err := runner.ClearReports(dir, slices.Concat(inv.CoverageReports, inv.JUnitReports)); err != nil {
-		return Failure(label, out.Rel, "clearing the reports of an earlier run: "+err.Error(), "not runnable", ""), m
+		return Failure(label, out.Rel, "clearing the reports of an earlier run: "+gitdiff.Reportable(err.Error()), "not runnable", ""), m
 	}
 	if prepared, ok := Prepare(ctx, inv, dir, root, label, c, cfg, tc, out); !ok {
 		return prepared, m
@@ -568,7 +568,8 @@ func withTestCounts(m *measure.Measurement, dir string, inv runner.Invocation) {
 	if len(inv.JUnitReports) > 0 {
 		var err error
 		if reports, err = runner.FindReports(dir, inv.JUnitReports); err != nil {
-			m.TestsWhy = "the test report was not written: " + err.Error()
+			// The error can name a directory, which the build names.
+			m.TestsWhy = "the test report was not written: " + gitdiff.Reportable(err.Error())
 			return
 		}
 	}
