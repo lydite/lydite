@@ -1,12 +1,16 @@
 package kotlin
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"lydite/lydite/internal/gitdiff"
 )
 
 const locked = "com.example:lib:1.0=compileClasspath,runtimeClasspath\nempty=annotationProcessor\n"
@@ -112,6 +116,10 @@ func TestModulesAndTheirLocks(t *testing.T) {
 			files:   map[string]string{"a/src/main/kotlin/com/src/A.kt": ""},
 			modules: []string{"a"}, unlocked: []string{"a"},
 		},
+		"the first src directory is the module's where none is laid out": {
+			files:   map[string]string{"a/b/src/c/src/A.kt": "", "src/d/src/B.kt": ""},
+			modules: []string{".", "a/b"}, unlocked: []string{".", "a/b"},
+		},
 		"modules under a src directory are their own": {
 			files: map[string]string{
 				"build.gradle": "", "src/app/build.gradle": "", "src/app/src/main/kotlin/A.kt": "",
@@ -199,6 +207,59 @@ func TestANestedRepositorysSourceIsListed(t *testing.T) {
 	found, err := modules(t.Context(), dir)
 	if err != nil || !reflect.DeepEqual(unlocked(found), []string{".", "libs/core"}) {
 		t.Errorf("modules = %+v, %v", found, err)
+	}
+}
+
+func TestSourceBesideNoBuildScriptInASubdirectoryOfARepositoryIsListed(t *testing.T) {
+	dir := tree(t, map[string]string{"app/A.kt": "", "app/src/main/kotlin/B.kt": "", "A.kt": ""})
+	found, err := modules(t.Context(), filepath.Join(dir, "app"))
+	if err != nil || !reflect.DeepEqual(unlocked(found), []string{"."}) {
+		t.Errorf("modules = %+v, %v, want the component's own directory", found, err)
+	}
+}
+
+func TestATreeInNoRepositoryIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "build.gradle", "")
+	put(t, dir, "gradle.lockfile", locked)
+	if full, err := FullyLocked(t.Context(), dir); full || !errors.Is(err, gitdiff.ErrNoRepository) {
+		t.Errorf("FullyLocked = %v, %v, want no repository", full, err)
+	}
+}
+
+// Without the error, a module whose files cannot be looked up reads as no module.
+func TestAnEntryThatCannotBeLookedUpIsNotAbsent(t *testing.T) {
+	tree, err := os.OpenRoot(tree(t, map[string]string{"file": ""}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tree.Close() }()
+	if found, err := holds(tree, "file", "build.gradle"); found || err == nil {
+		t.Errorf("holds under a regular file = %v, %v, want an error", found, err)
+	}
+	if found, err := holds(tree, ".", "build.gradle"); found || err != nil {
+		t.Errorf("holds of an absent name = %v, %v, want false", found, err)
+	}
+}
+
+func TestAnUnreadableEntryIsAnErrorNamingIt(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	for name, unreadable := range map[string]string{
+		"a directory": "app", "a lockfile": "app/gradle.lockfile",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := tree(t, map[string]string{"app/build.gradle": "", "app/gradle.lockfile": locked})
+			entry := filepath.Join(dir, filepath.FromSlash(unreadable))
+			if err := os.Chmod(entry, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(entry, 0o700) }) // #nosec G302 -- the directory has to be removable
+			if full, err := FullyLocked(t.Context(), dir); full || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), unreadable) {
+				t.Errorf("FullyLocked = %v, %v, want a refusal naming %s", full, err, unreadable)
+			}
+		})
 	}
 }
 

@@ -72,7 +72,7 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	locks := maps.Clone(marked)
 	for _, file := range sources {
 		// A directory the walk did not mark holds no lockfile.
-		if d, ok := sourceModule(file, scripted, marked); ok {
+		if d := sourceModule(file, scripted, marked); d != "" {
 			locks[d] = marked[d]
 		}
 	}
@@ -155,7 +155,7 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 	return false, nil
 }
 
-// sourceModule is the module a source file belongs to, and false for a script
+// sourceModule is the module a source file belongs to, and empty for a script
 // under no `src` directory.
 //
 // Only `src` directories below the nearest build script or lockfile are read,
@@ -167,40 +167,42 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 // the source of a subproject that another script configures. Only Gradle can
 // tell, so the directory next below the module is taken for one of its own,
 // which a lockfile there settles.
-func sourceModule(file string, scripted map[string]bool, marked map[string]gradle.Lockfile) (string, bool) {
+func sourceModule(file string, scripted map[string]bool, marked map[string]gradle.Lockfile) string {
 	parts := strings.Split(file, "/")
 	dirs := len(parts) - 1
-	from := 0
-	for i := dirs; i > 0; i-- {
-		if _, ok := marked[path.Join(parts[:i]...)]; ok {
-			from = i
+	from := dirs
+	for from > 0 {
+		if _, ok := marked[path.Join(parts[:from]...)]; ok {
 			break
 		}
+		from--
 	}
+	// The file's own name ends in an extension, so it is none of the names
+	// looked for here.
 	first := -1
-	for i := from; i < dirs; i++ {
+	for i := from; i < len(parts); i++ {
 		if parts[i] != "src" {
 			continue
 		}
 		if first < 0 {
 			first = i
 		}
-		if i+2 < dirs && (parts[i+2] == "kotlin" || parts[i+2] == "java") {
+		if i+2 < len(parts) && (parts[i+2] == "kotlin" || parts[i+2] == "java") {
 			first = i
 			break
 		}
 	}
 	if first >= 0 {
-		return path.Join(".", path.Join(parts[:first]...)), true
+		return path.Join(".", path.Join(parts[:first]...))
 	}
 	if path.Ext(file) == ".kts" {
-		return "", false
+		return ""
 	}
 	nearest := path.Join(".", path.Join(parts[:from]...))
 	if from == dirs || statesNone(nearest, scripted, marked) {
-		return nearest, true
+		return nearest
 	}
-	return path.Join(parts[:from+1]...), true
+	return path.Join(parts[:from+1]...)
 }
 
 // statesNone reports whether the lockfile in dir states that the source below it

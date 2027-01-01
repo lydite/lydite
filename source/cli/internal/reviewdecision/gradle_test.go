@@ -2,9 +2,11 @@ package reviewdecision
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/referral"
 )
 
@@ -35,10 +37,24 @@ func TestGradleLockfilesAreMeasured(t *testing.T) {
 	}
 }
 
+// Only a moved pin is held to an advisory check; a reason on any other lockfile
+// makes its whole change ineligible over versions that did not move.
+func TestAGradleLockfileWithNoMovedPinIsNotMarkedUnadvised(t *testing.T) {
+	deltas := []ManifestDelta{
+		{Path: "a/gradle.lockfile", Delta: depdelta.Delta{Added: []string{"g:b"}}},
+		{Path: "b/gradle.lockfile", Delta: depdelta.Delta{Changed: []depdelta.Change{{}}}},
+	}
+	markUnadvised(t.Context(), t.TempDir(), deltas)
+	if deltas[0].Unadvised != "" || deltas[1].Unadvised == "" {
+		t.Errorf("deltas = %+v, want the moved lockfile alone marked", deltas)
+	}
+}
+
 // A Gradle pin's patch move meets the versions condition only where a declared
 // Kotlin component's advisory check reads the lockfile holding it.
 func TestDecideRefersAGradleMoveNoAdvisoryCheckReads(t *testing.T) {
 	const lock = "legacy/gradle.lockfile"
+	rootKotlin := "components:\n  - name: app\n    dir: .\n    runner: gradle-kotlin\n"
 	goOnly := "components:\n  - name: cli\n    dir: .\n    runner: go-test\n"
 	kotlin := "components:\n  - name: app\n    dir: legacy\n    runner: gradle-kotlin\n"
 	for _, c := range []struct {
@@ -48,6 +64,8 @@ func TestDecideRefersAGradleMoveNoAdvisoryCheckReads(t *testing.T) {
 		{"go only", "", goOnly, false},
 		{"under a Kotlin component", "", kotlin, true},
 		{"under a Kotlin component of a scan root in a subdirectory", "sub/", kotlin, true},
+		{"under a Kotlin component at the scan root", "", rootKotlin, true},
+		{"under no directory of the only Kotlin component", "", strings.Replace(kotlin, "legacy", "leg", 1), false},
 		{"unreadable declaration", "", "components: 3\n", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

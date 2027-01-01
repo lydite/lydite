@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"lydite/lydite/internal/gitdiff"
 )
 
 // Each change is covered by an exemption over every path, so what refers it is
@@ -131,6 +133,40 @@ func TestAChangeThatLosesAGradleLockIsReferred(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A revision git cannot list may hold any lockfile, so it is an error and never
+// a lockfile that lost nothing.
+func TestALockfileAtARevisionThatCannotBeListedIsAnError(t *testing.T) {
+	const lock = "gradle.lockfile"
+	t.Run("either revision", func(t *testing.T) {
+		dir, git, write, commit := kotlinRepo(t)
+		write("docs/a.md", "")
+		write(lock, "empty=runtimeClasspath\n")
+		commit()
+		base := git("rev-parse", "HEAD")
+		write(lock, "g:a:1.0.0=runtimeClasspath\nempty=\n")
+		commit()
+		// The change leaves this tree alone, so a diff never reads it.
+		id := git("rev-parse", "HEAD:docs")
+		if err := os.Remove(filepath.Join(dir, ".git", "objects", id[:2], id[2:])); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Changes(t.Context(), dir, base); err == nil || !strings.Contains(err.Error(), "git ls-tree "+base) {
+			t.Errorf("err = %v, want the base's listing refused", err)
+		}
+	})
+	t.Run("HEAD alone", func(t *testing.T) {
+		dir, git, write, commit := kotlinRepo(t)
+		write(lock, "empty=runtimeClasspath\n")
+		commit()
+		base := git("rev-parse", "HEAD")
+		git("checkout", "-q", "--orphan", "unborn")
+		_, err := compareLockfiles(t.Context(), dir, base, gitdiff.Paths{All: []string{lock}})
+		if err == nil || !strings.Contains(err.Error(), "git ls-tree HEAD") {
+			t.Errorf("err = %v, want HEAD's listing refused", err)
+		}
+	})
 }
 
 // The configurations and the new name of a lockfile are the author's to write.

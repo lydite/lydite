@@ -1,7 +1,9 @@
 package kotlin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -391,21 +393,87 @@ func TestARetriedAnswerIsUsed(t *testing.T) {
 }
 
 func TestACutConnectionIsSentAgain(t *testing.T) {
-	cut := false
+	for name, before := range map[string]func(http.ResponseWriter){
+		"before the answer": func(http.ResponseWriter) {},
+		"within the answer": func(w http.ResponseWriter) {
+			_, _ = fmt.Fprint(w, `{"results":[`)
+			_ = http.NewResponseController(w).Flush()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cut := false
+			f := &fakeOSV{
+				vulns:   map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},
+				records: map[string]string{"GHSA-1": record("GHSA-1", "")},
+				intercept: func(w http.ResponseWriter, _ *http.Request) bool {
+					if !cut {
+						cut = true
+						before(w)
+						panic(http.ErrAbortHandler)
+					}
+					return false
+				},
+			}
+			r := run(t, f, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+			if r.Crashed || len(r.Findings) != 1 {
+				t.Errorf("result = %+v", r)
+			}
+		})
+	}
+}
+
+func TestOnlyARequestWithABodyStatesItsContentType(t *testing.T) {
+	got := map[string][]string{}
 	f := &fakeOSV{
 		vulns:   map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},
 		records: map[string]string{"GHSA-1": record("GHSA-1", "")},
-		intercept: func(http.ResponseWriter, *http.Request) bool {
-			if !cut {
-				cut = true
-				panic(http.ErrAbortHandler)
-			}
+		intercept: func(_ http.ResponseWriter, r *http.Request) bool {
+			got[r.Method] = r.Header.Values("Content-Type")
 			return false
 		},
 	}
-	r := run(t, f, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
-	if r.Crashed || len(r.Findings) != 1 {
-		t.Errorf("result = %+v", r)
+	run(t, f, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+	if want := map[string][]string{http.MethodPost: {"application/json"}, http.MethodGet: nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("content types = %q, want %q", got, want)
+	}
+}
+
+func TestAnAnswerOfExactlyTheBoundIsRead(t *testing.T) {
+	const body = `{"id":"GHSA-1"}`
+	server := httptest.NewServer(&fakeOSV{records: map[string]string{"GHSA-1": body}})
+	defer server.Close()
+	c := newClient(server.URL)
+	c.maxAnswer = int64(len(body))
+	if a, err := c.advisory(t.Context(), "GHSA-1"); err != nil || a.ID != "GHSA-1" {
+		t.Errorf("advisory = %+v, %v", a, err)
+	}
+	c.maxAnswer--
+	if _, err := c.advisory(t.Context(), "GHSA-1"); err == nil || !strings.Contains(err.Error(), "over 14 bytes") {
+		t.Errorf("err = %v, want the answer refused for its size", err)
+	}
+}
+
+func TestARequestThatCannotBeBuiltIsNotRetried(t *testing.T) {
+	_, err := newClient("http://bad host").advisory(t.Context(), "GHSA-1")
+	if err == nil || !strings.Contains(err.Error(), "(attempt 1)") {
+		t.Errorf("err = %v, want a failure on the first attempt", err)
+	}
+}
+
+func TestCancellationEndsTheWaitBetweenAttempts(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		// The answer reaches the client well inside this delay, so the cancel
+		// lands in the client's wait.
+		time.AfterFunc(200*time.Millisecond, cancel)
+	}))
+	defer server.Close()
+	c := newClient(server.URL)
+	c.retryDelay = time.Minute
+	start := time.Now()
+	if _, err := c.advisory(ctx, "GHSA-1"); !errors.Is(err, context.Canceled) || time.Since(start) > 30*time.Second {
+		t.Errorf("err = %v after %v, want the cancellation at once", err, time.Since(start))
 	}
 }
 

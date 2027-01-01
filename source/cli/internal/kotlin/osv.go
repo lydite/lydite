@@ -201,19 +201,28 @@ func (c client) advisory(ctx context.Context, id string) (advisory, error) {
 func (c client) do(ctx context.Context, method, route string, body []byte, out any) error {
 	delay := c.retryDelay
 	for attempt := 1; ; attempt++ {
-		status, data, again, err := c.send(ctx, method, route, body)
+		req, err := http.NewRequestWithContext(ctx, method, c.base+route, bytes.NewReader(body))
+		if err != nil {
+			return fmt.Errorf("OSV %s: %w (attempt %d)", route, err, attempt)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, data, err := c.send(req)
 		switch {
 		case err != nil:
-			if !again || ctx.Err() != nil || attempt == attempts {
+			if ctx.Err() != nil || attempt == attempts {
 				return fmt.Errorf("OSV %s: %w (attempt %d)", route, err, attempt)
 			}
-		case status == http.StatusOK:
+		case int64(len(data)) > c.maxAnswer:
+			return fmt.Errorf("OSV %s: the answer is over %d bytes (attempt %d)", route, c.maxAnswer, attempt)
+		case resp.StatusCode == http.StatusOK:
 			if err := json.Unmarshal(data, out); err != nil {
 				return fmt.Errorf("OSV %s: reading the answer: %w", route, err)
 			}
 			return nil
-		case status != http.StatusTooManyRequests && status < 500 || attempt == attempts:
-			return fmt.Errorf("OSV %s answered %d (attempt %d)", route, status, attempt)
+		case resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 || attempt == attempts:
+			return fmt.Errorf("OSV %s answered %d (attempt %d)", route, resp.StatusCode, attempt)
 		}
 		select {
 		case <-ctx.Done():
@@ -224,30 +233,17 @@ func (c client) do(ctx context.Context, method, route string, body []byte, out a
 	}
 }
 
-// send makes one attempt, returning the body of a 200 alone. again reports an
-// error in transport or in reading the body, which another attempt may not meet.
-func (c client) send(ctx context.Context, method, route string, body []byte) (status int, data []byte, again bool, err error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+route, bytes.NewReader(body))
+// send makes one attempt. data is the body of a 200 alone, cut one byte past
+// maxAnswer, and the response's own body is closed. An error is one in transport
+// or in reading the body, which another attempt may not meet.
+func (c client) send(req *http.Request) (resp *http.Response, data []byte, err error) {
+	resp, err = c.http.Do(req)
 	if err != nil {
-		return 0, nil, false, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return 0, nil, true, err
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, nil, false, nil
+	if resp.StatusCode == http.StatusOK {
+		data, err = io.ReadAll(io.LimitReader(resp.Body, c.maxAnswer+1))
 	}
-	data, err = io.ReadAll(io.LimitReader(resp.Body, c.maxAnswer+1))
-	if err != nil {
-		return 0, nil, true, err
-	}
-	if int64(len(data)) > c.maxAnswer {
-		return 0, nil, false, fmt.Errorf("the answer is over %d bytes", c.maxAnswer)
-	}
-	return resp.StatusCode, data, false, nil
+	return resp, data, err
 }
