@@ -173,6 +173,20 @@ func TestEveryModuleBatchAndPageIsRead(t *testing.T) {
 	}
 }
 
+func TestAPinInALockfileWithNoBuildScriptBesideItIsChecked(t *testing.T) {
+	f := &fakeOSV{
+		vulns:   map[string][]string{"com.example:old 1.0": {"GHSA-1"}},
+		records: map[string]string{"GHSA-1": record("GHSA-1", "")},
+	}
+	r := run(t, f, tree(t, map[string]string{
+		"build.gradle": "", "gradle.lockfile": locked,
+		"dist/dist.gradle.kts": "", "dist/gradle.lockfile": "com.example:old:1.0=runtimeClasspath\n",
+	}), nil)
+	if got, want := rules(r), []string{"dist/gradle.lockfile:1 GHSA-1"}; r.Ok() || !reflect.DeepEqual(got, want) {
+		t.Errorf("findings = %q, want %q, result %+v", got, want, r)
+	}
+}
+
 func TestAPinSharedByModulesIsAFindingInEach(t *testing.T) {
 	f := &fakeOSV{
 		vulns:   map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},

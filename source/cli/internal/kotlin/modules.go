@@ -67,18 +67,18 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	}
 	defer func() { _ = tree.Close() }()
 
-	scripted, sources, err := walk(ctx, tree, dir)
+	marked, sources, err := walk(ctx, tree, dir)
 	if err != nil {
 		return nil, fmt.Errorf("finding the Gradle modules: %w", err)
 	}
 	sourced := map[string]bool{}
 	for _, file := range sources {
-		if m, ok := sourceModule(file, scripted); ok {
+		if m, ok := sourceModule(file, marked); ok {
 			sourced[m] = true
 		}
 	}
 	var dirs []string
-	for d := range scripted {
+	for d := range marked {
 		dirs = append(dirs, d)
 	}
 	for d := range sourced {
@@ -98,11 +98,12 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	return out, nil
 }
 
-// walk returns the directories holding a build script, and the Kotlin and Java
-// files git lists. A build script counts whether git lists it or not. Entries
-// are read without following symlinks.
-func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]bool, sources []string, err error) {
-	scripted = map[string]bool{}
+// walk returns the directories holding a build script or a lockfile, and the
+// Kotlin and Java files git lists. Either marks a module, whether git lists it or
+// not: a build may name its script anything, and its lockfile still pins what it
+// depends on. Entries are read without following symlinks.
+func walk(ctx context.Context, tree *os.Root, dir string) (marked map[string]bool, sources []string, err error) {
+	marked = map[string]bool{}
 	listed := map[string]bool{}
 	err = fs.WalkDir(tree.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -121,12 +122,12 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 		case ".git", "buildSrc", "build-logic", "node_modules":
 			return fs.SkipDir
 		}
-		script, err := holds(tree, name, "build.gradle", "build.gradle.kts")
+		mark, err := holds(tree, name, "build.gradle", "build.gradle.kts", gradle.LockfileName)
 		if err != nil {
 			return err
 		}
-		if script {
-			scripted[name] = true
+		if mark {
+			marked[name] = true
 		} else if d.Name() == "build" {
 			return fs.SkipDir
 		}
@@ -147,7 +148,7 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 		}
 		return nil
 	})
-	return scripted, sources, err
+	return marked, sources, err
 }
 
 // holds reports whether dir has an entry of any of the names.
@@ -168,16 +169,16 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 // under no `src` directory. Only running Gradle tells whether a module compiles
 // such a file or it is a sample, so none is taken for a module's source.
 //
-// Only `src` directories below the nearest build script are read, since that
-// script's module may itself sit under one. Of those, the first laid out as
+// Only `src` directories below the nearest build script or lockfile are read,
+// since that module may itself sit under one. Of those, the first laid out as
 // `src/<set>/kotlin` or `src/<set>/java` is the module's own, and failing that
 // the first: a later one is a package directory.
-func sourceModule(file string, scripted map[string]bool) (string, bool) {
+func sourceModule(file string, marked map[string]bool) (string, bool) {
 	parts := strings.Split(file, "/")
 	dirs := len(parts) - 1
 	from := 0
 	for i := dirs; i > 0; i-- {
-		if scripted[path.Join(parts[:i]...)] {
+		if marked[path.Join(parts[:i]...)] {
 			from = i
 			break
 		}

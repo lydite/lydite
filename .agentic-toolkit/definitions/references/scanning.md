@@ -77,10 +77,11 @@ A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's l
 `--dependencies-only` one run the same check. There is no Kotlin linter or SAST check, and each
 `osv` row says so. See [ADR 0095](../../docs/adr/0095-kotlin-advisories-are-asked-of-osv-directly.md).
 
-**Modules** are the directories under the component holding a `build.gradle` or `build.gradle.kts`,
-and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. `buildSrc/`,
-`build-logic/` and `node_modules/` are skipped, and so is a `build/` directory with no build script.
-Each module's `gradle.lockfile` is read. Every module needs one, except a root with no source under
+**Modules** are the directories under the component holding a `build.gradle`, `build.gradle.kts` or
+`gradle.lockfile`, and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. A
+build may name its script anything, so the lockfile alone marks its module. `buildSrc/`,
+`build-logic/` and `node_modules/` are skipped, and so is a `build/` directory with neither a build
+script nor a lockfile. Each module's `gradle.lockfile` is read. Every module needs one, except a root with no source under
 its own `src/` beside other modules. Such a root may still compile another directory, through its own
 script, an applied one or a convention plugin. Only running Gradle would show that, so lydite does
 not guess from a listed file outside `src/` or from a script's text. When the excused root has no

@@ -89,6 +89,15 @@ func TestModulesAndTheirLocks(t *testing.T) {
 			},
 			modules: []string{".", "src/app", "src/lib"}, unlocked: []string{"src/app", "src/lib"},
 		},
+		"a lockfile beside a renamed build script is a module": {
+			files: map[string]string{
+				"build.gradle": "", "gradle.lockfile": locked,
+				"dist/dist.gradle.kts": "", "dist/gradle.lockfile": locked,
+				"build/gradle.lockfile":    "com.example:lib:1.0=kapt\n",
+				"buildSrc/gradle.lockfile": locked, "node_modules/x/gradle.lockfile": locked,
+			},
+			modules: []string{".", "build", "dist"}, unlocked: []string{"build"},
+		},
 		"the build's own code is not a module": {
 			files: map[string]string{
 				"build.gradle": "", "gradle.lockfile": locked,
