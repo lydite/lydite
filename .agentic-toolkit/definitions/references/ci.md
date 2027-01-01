@@ -5,7 +5,14 @@
 gt renders `ci-orchestration.yml`, which calls one workflow per stage: `ci-preflight`,
 `ci-build` (`go build`), `ci-test` (skipped by preflight) and `ci-end2end` (the
 proving ground). Go linting is `lydite scan`'s golangci-lint row, in the lydite stage. `ci-gate` is the single check branch protection requires, and it waits on all
-of them — so **what runs in a gt stage is what blocks a merge.**
+of them — so **what runs in a gt stage is what blocks a merge.** `ci-gate` also fails when
+`ci-preflight` is skipped on a tree that is not already validated, since no stage runs without it.
+
+`ci-end2end.yml`'s `gradle-fixtures` job builds lydite from the tree and runs
+`.github/assert-gradle-fixture.py` on a JVM and an Android project under
+`source/cli/testdata/gradle/`. It asserts four outcomes: a passing run, a failing coverage gate, a
+failing test and an interrupted run, with no Gradle or Kotlin process left after any of them. The job
+checks the committed wrapper jars against Gradle's published SHA-256. The JDK and Android SDK are the runner image's.
 
 **`gt CI` carries the lydite stage.** `ci-orchestration.yml`'s `lydite` job calls
 `lydite/actions`' reusable workflow through `pedromvgomes/gt`, and `lydite-clearance.yml`
