@@ -26,7 +26,7 @@ import (
 // something does.
 func Scanned(l runner.Lang) bool {
 	switch l {
-	case runner.Go, runner.Rust, runner.TypeScript, runner.Shell:
+	case runner.Go, runner.Rust, runner.TypeScript, runner.Kotlin, runner.Shell:
 		return true
 	default:
 		return false
@@ -43,6 +43,8 @@ func Enabled(l runner.Lang, cfg config.Config) bool {
 		return cfg.TypeScript.Enabled
 	case runner.Go:
 		return cfg.Go.Enabled
+	case runner.Kotlin:
+		return cfg.Kotlin.Enabled
 	case runner.Shell:
 		return cfg.Shell.Enabled
 	}

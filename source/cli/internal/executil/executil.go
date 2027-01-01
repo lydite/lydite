@@ -85,6 +85,16 @@ type Result struct {
 	// failed, a temp file that could not be created. A path that returns a
 	// Result sets this explicitly rather than trusting the zero value.
 	Crashed bool
+	// Unmeasured is why a check did not cover everything it was given, for a
+	// gap that is the repository's to close rather than a failure of the run,
+	// and empty when there is none. Ok does not read it, so a caller tests it
+	// before rendering a pass: a result that is Ok with this set is an
+	// unmeasured row. One that is not Ok stays a failure, and its Detail
+	// already states the same gap.
+	Unmeasured string
+	// Notes is what a reader of the row is told whatever its outcome, one line
+	// each: the scope a check covered, an exception it applied.
+	Notes []string
 	// Stderr is what the command wrote to stderr, kept apart from Output by
 	// RunQuiet only. Run deliberately merges the two, because for a scanner
 	// they are one stream of findings; RunQuiet's callers parse Output as

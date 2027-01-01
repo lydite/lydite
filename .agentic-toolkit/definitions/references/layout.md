@@ -86,6 +86,8 @@ source/cli/internal/rust/         # clippy, cargo-audit, cargo-deny
 source/cli/internal/typescript/   # pinned Biome, the only TS linter (see linters.md)
 source/cli/internal/golang/       # golangci-lint, gosec, govulncheck (installed into a
                                   #   version-keyed GOBIN dir)
+source/cli/internal/gradle/       # Gradle's dependency lockfiles, which kotlin, depdelta and referral read
+source/cli/internal/kotlin/       # the OSV advisory check over those lockfiles (see scanning.md)
 source/cli/internal/semgrep/      # pinned Semgrep, installed via pipx
 source/cli/internal/shell/        # pinned ShellCheck (via shellcheck-py), installed via pipx —
                                   #   off by default, see configuration.md and scanning.md

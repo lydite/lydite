@@ -72,7 +72,7 @@ line-keyed identity reports the same finding as new on every push. `site` is con
 |---|---|
 | a scanner over source (`biome`, `gosec`, `semgrep`, `cargo clippy`) | the rule with the source text it fired on, read from the tree rather than from the report |
 | `golangci-lint` | the linter with the flagged line's text as the report quotes it, cut at the earliest column any issue on that line names (the whole line where that keeps nothing) |
-| a scanner over dependencies (`cargo-audit`, `cargo-deny`, `govulncheck`) | the advisory's own identifier with the package and version — **not** the line's text. See below |
+| a scanner over dependencies (`cargo-audit`, `cargo-deny`, `govulncheck`, `osv`) | the advisory's own identifier with the package and version — **not** the line's text. See below |
 | the licence gate (`internal/golang`, `internal/rust`) | the package and the licence, never the version — see below |
 | `crap` | the function's name with its receiver, which `crap.Function.Name` already carries |
 | `mutation` | the operator with the text it replaced and the text replacing it |
@@ -86,9 +86,9 @@ and the second survives unreported. It counts identical sites within one file in
 ### A dependency advisory is identified by the advisory, not by its line
 
 **This is the one place a scanner's `site` is not read from the source it fired on.**
-`cargo-audit`, `cargo-deny` and `govulncheck` claim things about a package rather than about a
+`cargo-audit`, `cargo-deny`, `govulncheck` and `osv` claim things about a package rather than about a
 line someone wrote, and they are located at the `Cargo.lock` stanza or the `go.mod` require
-naming that package — because the one edit that clears such a claim is the bump, and editing the
+naming that package, and `osv` at the pin's line in `gradle.lockfile` — because the one edit that clears such a claim is the bump, and editing the
 call site clears nothing. A standard-library advisory is located at the `go` directive, since a
 toolchain bump is the edit.
 
@@ -196,6 +196,7 @@ words about the claim.
 |---|---|
 | `govulncheck` | `Upgrade <module> to <version> or later.` — the leading `v` stripped; for module `stdlib`, `Update the Go toolchain to <version> or later.`; none when the record has no `fixed_version` |
 | `cargo-audit` | `Upgrade <crate> to a patched version: <entries joined with " or ">.` — only when the patched list is non-empty; the entries are joined with ` or ` because one may itself contain commas |
+| `osv` | `Upgrade <group:artifact> to a fixed version: <versions joined with " or ">.` — none when the record names no fixed version |
 | `crap` | `Add tests that cover this function, or split it into smaller functions.` |
 | `patch` | `Add a test that executes these lines.` |
 | `mutation` | `Add a test that fails under the <operator> mutation.` |
@@ -212,7 +213,7 @@ number in the prose goes stale when an edit above it moves the line.
 
 `Fix` and `Detail` are two separately written statements: `Detail` is what the tool said about
 the claim, `Fix` is what lydite says clears it, and neither is derived from the other. Only the
-scan gates that write one (`govulncheck`, `cargo-audit`) reach the open-findings snapshot today,
+scan gates that write one (`govulncheck`, `cargo-audit`, `osv`) reach the open-findings snapshot today,
 because `lydite test record` reads the scan document's findings alone; the `crap`, `patch` and
 `mutation` fixes travel in `test.json` and `mutation.json`.
 

@@ -37,8 +37,8 @@ that agree until one is changed.
 **A component whose language has no scanner, or that states none, gets three `unmeasured` rows**, one per
 gate that has nothing to run: `scan(<name>)`, `licence(<name>)` and `findings(<name>)`, each with its
 own reason (no linter, vulnerability or SAST check; no dependency set to read licences from; no
-finding count). A raw `command:` implies no language, so it is the usual case; Python and Kotlin are
-languages with no scanner. Skipping it silently
+finding count). A raw `command:` implies no language, so it is the usual case; Python is a language
+with no scanner. Skipping it silently
 would read as a component that was scanned and found clean. Semgrep and gitleaks are root-scoped, so
 they still cover the component's source. See
 [Components](components.md#what-a-raw-command-component-gets).
@@ -69,6 +69,61 @@ too. A report that is missing or unreadable, that
 states an error, or that holds a package that did not compile is `Crashed`, and fails the row
 even on a clean exit. See
 [ADR 0092](../../docs/adr/0092-go-is-linted-with-golangci-lint-under-the-repositorys-own-config.md).
+
+## Kotlin's locked dependencies are checked against OSV
+
+A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's lockfiles and asks
+`api.osv.dev` about what they pin. It installs no scanner and runs no Gradle, so a full scan and a
+`--dependencies-only` one run the same check. There is no Kotlin linter or SAST check, and each
+`osv` row says so. See [ADR 0095](../../docs/adr/0095-kotlin-advisories-are-asked-of-osv-directly.md).
+
+**Modules** are the directories under the component holding a `build.gradle`, `build.gradle.kts` or
+`gradle.lockfile`, and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. A
+build may name its script anything, so the lockfile alone marks its module. `buildSrc/`,
+`build-logic/` and `node_modules/` are skipped, and so is a `build/` directory with neither a build
+script nor a lockfile. Each module's `gradle.lockfile` is read, and every module needs one, the root
+of a multi-module build included.
+
+A `.kt` or `.java` file git lists below a module but under no `src/` may be that module's source, a
+sample, or the source of a subproject another script configures. Only running Gradle would show
+which, and lydite does not guess from a script's text. So the directory next below the module counts
+as a module too, and needs a lockfile of its own.
+
+**A directory with no dependencies of its own states it in a lockfile**: a `gradle.lockfile` holding
+`empty=compileClasspath,runtimeClasspath`. Gradle writes none for a project with no classpath, such
+as a root that only configures its subprojects, and leaves one written by hand in place. In a
+directory with no build script, other than the component's own, it also answers for the source
+below it that is under no `src/`, so one file covers a samples folder or a custom source directory.
+
+**What is checked** is every pin in `compileClasspath`, `runtimeClasspath` or a configuration ending
+in `CompileClasspath` or `RuntimeClasspath`. `buildscript-gradle.lockfile` and
+`settings-gradle.lockfile` are not read by this check.
+
+**The row fails on every advisory that is neither withdrawn nor ignored**, whether or not the change
+introduced it. A module with no lockfile naming a checked configuration makes the
+row `unmeasured`, naming the directory, and so does a component with no Gradle module. Advisories
+found in the other modules still fail the row, and its detail names the gap. An OSV answer that is
+missing or incomplete, or a lockfile that does not parse, is `Crashed` and fails the row.
+Every Kotlin component of one scan shares one OSV session (`kotlin.Session`, which `RunChecks`
+creates). It asks for each advisory once, however many components it is against, and one that could
+not be read crashes the row of each. It also holds a 5-minute budget that only time spent on OSV
+requests consumes. A slow OSV ends the row that spends it, and every later
+Kotlin row that sends a request, `Crashed`, naming the budget, and does not hold the scan until its
+job times out and loses the whole report.
+
+**`kotlin.advisories.ignore`** accepts an advisory for one package (see
+[Configuration](configuration.md)). The row notes each accepted advisory with its reason, and each
+entry that matched none.
+
+**`licence(<name>)` is `unmeasured`**: lydite reads no licences for Kotlin, and a lockfile names
+none.
+
+Five limits. A module folder outside the component's directory is not seen. A lockfile under a name
+of the build's own choosing is not read, so its module reads as unlocked. A lockfile that names one
+checked configuration reads as locked, whatever other classpaths the module resolves unlocked.
+A module with no `build.gradle(.kts)`, no lockfile and no Kotlin or Java source is not seen.
+A file under a `src/` directory counts as source of the directory holding that `src/`, so an unlocked
+subproject kept under `src/` itself, with no `build.gradle(.kts)` and no `src/` of its own, is not seen.
 
 **Shell is scanned, and is the one language off by default rather than on.** A `lang: shell`
 component runs `internal/shell`'s ShellCheck over the scripts git tracks under it, failing on
@@ -255,7 +310,7 @@ because it broke" being the same signal; `Crashed` is `lydite test record`'s way
 second question alone, for a consumer that diffs one run's findings against another's rather than
 just rendering a row — see [quality-history.md](quality-history.md) for `findingScope`, the
 reader. Every wrapper (golangci-lint, gosec, govulncheck, Biome, cargo-audit, cargo-deny, clippy, Semgrep,
-gitleaks, shellcheck, and the licence gate) sets it from what its own report says it could not
+gitleaks, shellcheck, `osv` and the licence gate) sets it from what its own report says it could not
 finish — a package that would not compile, a file it could not read, an install that never ran —
 never from `Err`/`Ok`, for the same reason those two do not decide the row: a tool here exits
 non-zero when it finds something, so a failing exit means "crashed or found something" and cannot
@@ -287,7 +342,7 @@ token says nothing about where gosec's claims belong. A token-bearing consumer
 passing `--diff-base auto` therefore now needs `fetch-depth: 0`.
 
 **`--dependencies-only` runs the licence gate and the advisory checks alone** (`govulncheck`,
-`cargo-audit`), with neither root-scoped scanner. It exists for the evidence a `versions:`
+`cargo-audit`, `osv`), with neither root-scoped scanner. It exists for the evidence a `versions:`
 exemption reads: `lydite/actions` runs it in a job that restores no cache, because a cache is
 writable by the jobs running the change's own code, and gosec, which type-checks by compiling
 every dependency, is what needs one. It adds an `unmeasured` `scan` row naming the flag, and names
@@ -362,7 +417,7 @@ See [ADR 0038](../../docs/adr/0038-a-licence-policy-gates-the-licences-a-change-
 why a count, a version-keyed pair, and a stored `test record` baseline were all rejected in favour
 of this shape.
 
-**All three languages run it.** `goLicence`, `rustLicence` and `typescriptLicence` in
+**Go, Rust and TypeScript run it.** `goLicence`, `rustLicence` and `typescriptLicence` in
 `internal/stages/scan/licences.go` each compute the comparison a `licence(<component>)` row
 renders, gating pass or fail against the merge-base. TypeScript's own source is `internal/typescript/licence.go`'s
 `LicenceSet` (see [ADR 0042](../../docs/adr/0042-a-typescript-components-licences-are-read-from-its-lockfile.md)):

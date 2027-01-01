@@ -300,11 +300,11 @@ func TestRunChecksRefusesALanguageItHasNoChecksFor(t *testing.T) {
 	if diagnostics.Len() != 0 {
 		t.Errorf("diagnostics = %q, want nothing: the refusal comes before any component's checks", diagnostics.String())
 	}
-	for _, lang := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Shell} {
-		if _, err := advisoriesFor(lang); err != nil {
+	for _, lang := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Kotlin, runner.Shell} {
+		if _, err := advisoriesFor(lang, nil); err != nil {
 			t.Errorf("advisoriesFor(%s): %v, want every language with a scanner handled", lang, err)
 		}
-		if _, err := checksFor(lang); err != nil {
+		if _, err := checksFor(lang, nil); err != nil {
 			t.Errorf("checksFor(%s): %v, want every language with a scanner handled", lang, err)
 		}
 	}
@@ -343,7 +343,7 @@ func TestDependenciesOnlyRunsEachLanguagesAdvisoryCheckAlone(t *testing.T) {
 			t.Errorf("%s ran %q, want %q", lang, got, rows)
 		}
 	}
-	if _, err := advisoriesFor(runner.Python); err == nil {
+	if _, err := advisoriesFor(runner.Python, nil); err == nil {
 		t.Error("a language with no checks was handed an advisory check")
 	}
 }

@@ -74,6 +74,9 @@ type Change struct {
 	// KotlinScopes is the scope at HEAD of every touched Kotlin file, by path,
 	// whether or not the grammar can read it.
 	KotlinScopes map[string]treesitter.KotlinScope
+	// LostLocks is every Gradle lockfile that locks less at HEAD than at the base,
+	// or that cannot be compared.
+	LostLocks []LostLock
 }
 
 // Changes reads the diff between base and HEAD.
@@ -116,10 +119,15 @@ func Changes(ctx context.Context, dir, base string) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
+	lostLocks, err := compareLockfiles(ctx, dir, base, touched)
+	if err != nil {
+		return Change{}, err
+	}
 	return Change{
 		Paths: touched.All, Deleted: touched.Deleted, TypeChanged: touched.TypeChanged, Renamed: touched.Renamed,
 		Added: added, Removed: removed,
 		Unreadable: kotlin.unreadable, Annotations: kotlin.annotations, KotlinScopes: kotlin.scopes,
+		LostLocks: lostLocks,
 	}, nil
 }
 

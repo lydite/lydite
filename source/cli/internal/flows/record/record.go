@@ -149,6 +149,7 @@ func New() (*flow.Flow, error) {
 		With("Config", config).
 		With("Found", found).
 		With("Scanned", flow.FromStage(StageReadReports, "Scanned")).
+		With("Crashed", flow.FromStage(StageReadReports, "Crashed")).
 		With("LangEnabled", flow.FromInput(InputLangEnabled)).
 		With("ScannerGates", flow.FromInput(InputScannerGates)).
 		Stage(StageBindMutants, recordstages.BindMutants).
