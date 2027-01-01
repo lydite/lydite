@@ -110,7 +110,7 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 			return nil
 		}
 		switch d.Name() {
-		case ".git", "buildSrc", "build-logic":
+		case ".git", "buildSrc", "build-logic", "node_modules":
 			return fs.SkipDir
 		}
 		script, err := holds(tree, name, "build.gradle", "build.gradle.kts")

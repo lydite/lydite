@@ -101,6 +101,13 @@ func TestModulesAndTheirLocks(t *testing.T) {
 			},
 			modules: []string{"."},
 		},
+		"a node dependency's build script is not a module": {
+			files: map[string]string{
+				"build.gradle": "", "gradle.lockfile": locked,
+				"node_modules/x/android/build.gradle": "",
+			},
+			modules: []string{"."},
+		},
 		"a build directory is skipped only without a build script": {
 			files: map[string]string{
 				"app/build.gradle": "", "app/build/generated/src/main/kotlin/A.kt": "",
