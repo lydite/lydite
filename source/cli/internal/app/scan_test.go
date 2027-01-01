@@ -1089,7 +1089,6 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 				Gated:        true,
 				Err:          errors.New("the dependency graph would not load"),
 				PolicySource: rust.PolicyFromLydite,
-				Crashes:      []contract.Crash{{Gate: licence.Gate, Component: "api"}},
 			})
 
 			rows := rep.Rows()
@@ -1104,9 +1103,6 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 			}
 			if len(rep.Findings()) != 0 {
 				t.Errorf("claims = %+v, want none from a gate that decided nothing", rep.Findings())
-			}
-			if got := rep.Crashed(); !slices.Equal(got, []contract.Crash{{Gate: licence.Gate, Component: "api"}}) {
-				t.Errorf("crashed = %+v, want the licence bucket named crashed", got)
 			}
 		})
 	}
@@ -1413,23 +1409,54 @@ func scanRan(t *testing.T, plan []scanstages.Planned, checks []scanstages.Checke
 	return r
 }
 
-// A component scanned as another's duplicate has no answer of its own, so a
-// gate that crashed over the covering component is crashed under both names.
+// A component scanned as another's duplicate has no answer of its own, so
+// whatever the covering component's scan did not answer for is crashed under
+// both names: a crashed check or licence gate, the gates a dependencies-only
+// scan leaves out, and the gates beyond the lint of a covered component. None
+// is named twice.
 func TestADuplicateSharesTheCoveringComponentsCrashes(t *testing.T) {
-	plan := []scanstages.Planned{
-		{Component: component.Component{Name: "app"}, Lang: runner.Kotlin, Disposition: scanstages.Scan},
-		{Component: component.Component{Name: "app-again"}, Lang: runner.Kotlin, Disposition: scanstages.Duplicate, DuplicateOf: "app"},
+	osv := []contract.Crash{{Gate: "osv", Component: "app"}}
+	crashedLicence := scanstages.LicenceVerdict{Gated: true,
+		Crashes: []contract.Crash{{Gate: licence.Gate, Component: "app"}}}
+	cases := []struct {
+		name             string
+		lang             runner.Lang
+		coveredBy        string
+		checks           []contract.Crash
+		licence          scanstages.LicenceVerdict
+		dependenciesOnly bool
+		want             []contract.Crash
+	}{
+		{name: "a crashed check", lang: runner.Kotlin, checks: osv, want: osv},
+		{name: "a crashed licence gate", lang: runner.Go, licence: crashedLicence,
+			want: []contract.Crash{{Gate: licence.Gate, Component: "app"}}},
+		{name: "dependencies only", lang: runner.Go, licence: crashedLicence, dependenciesOnly: true,
+			want: append(gatesLeftOut("app", runner.Go), contract.Crash{Gate: licence.Gate, Component: "app"})},
+		{name: "a covered component", lang: runner.Go, coveredBy: "unit",
+			want: gatesBeyondLint("app", runner.Go)},
 	}
-	checks := []scanstages.Checked{{Crashes: []contract.Crash{{Gate: "osv", Component: "app"}}}, {}}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan := []scanstages.Planned{
+				{Component: component.Component{Name: "app"}, Lang: c.lang, Disposition: scanstages.Scan, CoveredBy: c.coveredBy},
+				{Component: component.Component{Name: "app-again"}, Lang: c.lang, Disposition: scanstages.Duplicate, DuplicateOf: "app"},
+			}
+			checks := []scanstages.Checked{{Crashes: c.checks}, {}}
+			licences := []scanstages.LicenceVerdict{c.licence, {}}
 
-	rep := ui.NewReport("scan")
-	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, make([]scanstages.LicenceVerdict, 2)), false); err != nil {
-		t.Fatalf("recordComponents: %v", err)
-	}
+			rep := ui.NewReport("scan")
+			if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, licences), c.dependenciesOnly); err != nil {
+				t.Fatalf("recordComponents: %v", err)
+			}
 
-	want := []contract.Crash{{Gate: "osv", Component: "app"}, {Gate: "osv", Component: "app-again"}}
-	if got := rep.Crashed(); !slices.Equal(got, want) {
-		t.Errorf("crashes = %v, want %v", got, want)
+			want := slices.Clone(c.want)
+			for _, crash := range c.want {
+				want = append(want, contract.Crash{Gate: crash.Gate, Component: "app-again"})
+			}
+			if got := rep.Crashed(); !slices.Equal(got, want) {
+				t.Errorf("crashes = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

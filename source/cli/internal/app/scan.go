@@ -283,6 +283,26 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 	if err != nil {
 		return err
 	}
+	// unanswered is everything the scan of the Scan entry at i did not answer
+	// for, named under name. A recording must not resolve what is open in those
+	// buckets.
+	unanswered := func(i int, name string) []contract.Crash {
+		p := planned.Plan[i]
+		var out []contract.Crash
+		for _, crash := range checked.Checks[i].Crashes {
+			out = append(out, contract.Crash{Gate: crash.Gate, Component: name})
+		}
+		if dependenciesOnly {
+			out = append(out, gatesLeftOut(name, p.Lang)...)
+		}
+		if p.CoveredBy != "" {
+			return append(out, gatesBeyondLint(name, p.Lang)...)
+		}
+		for _, crash := range gated.Licences[i].Crashes {
+			out = append(out, contract.Crash{Gate: crash.Gate, Component: name})
+		}
+		return out
+	}
 	for i, p := range planned.Plan {
 		name := p.Component.Name
 		switch p.Disposition {
@@ -313,23 +333,15 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 				Label:  "scan(" + name + ")",
 				Value:  "not scanned separately — its checks are covered by " + p.DuplicateOf,
 			})
-			// A gate that crashed over the covering component answered for
-			// neither name.
+			// What the covering component's scan did not answer for is unanswered
+			// under this name too.
 			by := slices.IndexFunc(planned.Plan, func(q scanstages.Planned) bool { return q.Component.Name == p.DuplicateOf })
-			for _, crash := range checked.Checks[by].Crashes {
-				rep.AddCrashed(contract.Crash{Gate: crash.Gate, Component: name})
-			}
+			rep.AddCrashed(unanswered(by, name)...)
 		case scanstages.Scan:
 			ch := checked.Checks[i]
-			rep.AddCrashed(ch.Crashes...)
-			if dependenciesOnly {
-				rep.AddCrashed(gatesLeftOut(name, p.Lang)...)
-			}
+			rep.AddCrashed(unanswered(i, name)...)
 			record(rep, root, ch.Results, ch.Findings)
 			if p.CoveredBy != "" {
-				// The gates left out did not answer under this name, so a
-				// recording must not resolve what is open in their buckets.
-				rep.AddCrashed(gatesBeyondLint(name, p.Lang)...)
 				rep.Add(ui.Row{
 					Status: contract.StatusUnmeasured,
 					Label:  "scan(" + name + ")",
@@ -349,7 +361,6 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 }
 
 // recordLicence puts one scanned component's licence verdict into the report:
-// the bucket named crashed where the gate made no claim it could stand behind,
 // the row, and the located claims a failing verdict is about.
 //
 // A Rust row names the document that decided the licences as well as the
@@ -357,7 +368,6 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 // deny.toml or by neither, and those three are answered by edits to different
 // files — or by no edit at all.
 func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.LicenceVerdict) {
-	rep.AddCrashed(v.Crashes...)
 	label := licence.Gate + "(" + name + ")"
 	if !v.Gated {
 		// A row rather than nothing: a licence row absent from a scanned
