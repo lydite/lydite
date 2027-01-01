@@ -13,6 +13,10 @@ past the platform's size limit, so it is refused and tells a reader nothing.
 Any row value or detail, reason line or disqualification evidence carrying such text. It is for
 display only: matching and file access use the raw string.
 
+`Reportable` does not neutralise Markdown. `ui.Comment.Render` escapes its text fields through
+`gitdiff.CommentText` or `CommentInline`; `Headline` is written as given, so anything placed in it,
+or posted to GitHub outside `Render`, is escaped by its caller.
+
 ## Example
 
 ```go

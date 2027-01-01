@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/ui"
 )
 
@@ -83,7 +84,9 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 	var missing []string
 	for _, g := range in.Gathered {
 		if len(g.Documents) == 0 {
-			missing = append(missing, fmt.Sprintf("`%s` — %s", g.Dir, g.Missing))
+			// A read error can quote the document it could not decode.
+			item := fmt.Sprintf("`%s` — %s", g.Dir, g.Missing)
+			missing = append(missing, fitCell(item, gitdiff.CommentInline))
 			continue
 		}
 		for _, doc := range g.Documents {
@@ -144,7 +147,7 @@ func BuildComment(_ context.Context, in BuildIn) (BuildOut, error) {
 	}
 	comment.Verdict = verdictOf(comment.Sections)
 	comment.Headline = headline(comment.Sections, comment.Verdict)
-	return BuildOut{Comment: comment}, nil
+	return BuildOut{Comment: fitComment(comment)}, nil
 }
 
 // absentConcern is the section a concern gets when the run expected it and no
@@ -179,7 +182,7 @@ type section struct {
 // command lydite grows later needs nothing here. It is also why `review` has
 // no comment-rendering code of its own.
 func (s section) render(title string, readLog ReadLog, tailLines int) ui.CommentSection {
-	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: title, Summary: counts(s.doc.Rows)}
+	out := ui.CommentSection{Status: worst(s.doc.Rows), Title: fitCell(title, gitdiff.CommentText), Summary: counts(s.doc.Rows)}
 	// A document that says it did not finish (a mutation run stopped by its
 	// deadline) is not a pass however many of its rows passed. A failure or a
 	// referral keeps its own status, which outranks incomplete; a section whose
@@ -193,7 +196,11 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 		byRow[f.Row] = append(byRow[f.Row], f)
 	}
 	for _, row := range s.doc.Rows {
-		out.Rows = append(out.Rows, ui.CommentRow{Status: row.Status, Check: row.Label, Result: row.Value})
+		out.Rows = append(out.Rows, ui.CommentRow{
+			Status: row.Status,
+			Check:  fitCell(row.Label, gitdiff.CommentInline),
+			Result: fitCell(row.Value, gitdiff.CommentInline),
+		})
 	}
 	// Only a row the reader has to act on. A clean run has a log per check
 	// and pasting all of them would bury the verdict under the thing that
@@ -208,24 +215,119 @@ func (s section) render(title string, readLog ReadLog, tailLines int) ui.Comment
 	// reads as a misconfiguration rather than as the answer it is. The
 	// terminal says this too; the comment is where the person whose change
 	// it is actually reads it.
-	var quoted int
 	for _, row := range s.doc.Rows {
-		if row.Status != contract.StatusFail && row.Status != contract.StatusRefer {
+		if !wantsAttention(row.Status) {
 			continue
 		}
-		quoted++
-		if quoted > detailCap {
-			continue
+		if len(out.Details) == detailCap {
+			break
 		}
 		out.Details = append(out.Details, ui.CommentDetail{
-			Title: row.Label,
+			Title: fitCell(row.Label, gitdiff.CommentInline),
 			Lines: detailFor(s.dir, row, byRow[row.Label], readLog, tailLines),
-			Log:   row.Log,
+			Log:   fitCell(row.Log, gitdiff.CommentText),
 		})
 	}
-	if rest := quoted - detailCap; rest > 0 {
-		out.Items = append(out.Items,
-			fmt.Sprintf("%d further result(s) are in the run's artifact rather than here", rest))
+	return out
+}
+
+// wantsAttention says whether a row is one the reader has to act on.
+func wantsAttention(status contract.Status) bool {
+	return status == contract.StatusFail || status == contract.StatusRefer
+}
+
+// commentBytes is the size over which GitHub refuses a comment.
+const commentBytes = 65536
+
+// fitComment leaves results out of a comment until it renders within
+// commentBytes, and counts them in the section they belong to.
+//
+// Quoted output goes first, because the row it is about stays in the table, and
+// table rows go only once no output is left. A section, its status and its
+// summary counts always stay: a section that vanishes reads as a concern that
+// passed. So a comment whose sections alone are over the limit stays over it.
+func fitComment(comment ui.Comment) ui.Comment {
+	sections := comment.Sections
+	without := func(rows int) ui.Comment {
+		comment.Sections = leaveOut(sections, rows)
+		return comment
+	}
+	fits := func(rows int) bool { return len(without(rows).Render()) <= commentBytes }
+	for !fits(0) {
+		if !dropQuote(sections) {
+			total := 0
+			for _, s := range sections {
+				total += len(s.Rows)
+			}
+			// Searched rather than counted up, because each try renders the
+			// whole comment and a run can hold thousands of rows.
+			return without(sort.Search(total, fits))
+		}
+	}
+	return without(0)
+}
+
+// dropQuote removes the last block of output from the section quoting the most
+// bytes, the later of two that quote the same. It answers false when no section
+// quotes anything.
+func dropQuote(sections []ui.CommentSection) bool {
+	var from *ui.CommentSection
+	most := 0
+	for i := range sections {
+		size := 0
+		for _, d := range sections[i].Details {
+			size += len(d.Title) + len(strings.Join(d.Lines, "\n")) + len(d.Log)
+		}
+		if len(sections[i].Details) > 0 && size >= most {
+			from, most = &sections[i], size
+		}
+	}
+	if from == nil {
+		return false
+	}
+	from.Details = from.Details[:len(from.Details)-1]
+	return true
+}
+
+// leaveOut is sections without the given number of table rows, each section
+// saying how many of its results are not in it whole.
+//
+// Rows go from the end of the comment, and one the reader has to act on goes
+// only after every other. A result counts once: a row that wants attention is
+// counted when its output is not quoted, so dropping it as well adds nothing.
+func leaveOut(sections []ui.CommentSection, rows int) []ui.CommentSection {
+	out := slices.Clone(sections)
+	left := make([]int, len(out))
+	for i, s := range out {
+		for _, row := range s.Rows {
+			if wantsAttention(row.Status) {
+				left[i]++
+			}
+		}
+		left[i] -= len(s.Details)
+	}
+	for _, attention := range []bool{false, true} {
+		for i := range slices.Backward(out) {
+			var kept []ui.CommentRow
+			for _, row := range slices.Backward(out[i].Rows) {
+				if rows == 0 || wantsAttention(row.Status) != attention {
+					kept = append(kept, row)
+					continue
+				}
+				rows--
+				if !attention {
+					left[i]++
+				}
+			}
+			slices.Reverse(kept)
+			out[i].Rows = kept
+		}
+	}
+	for i, n := range left {
+		if n > 0 {
+			out[i].Items = append(slices.Clone(out[i].Items),
+				fmt.Sprintf("%d further result(s) are in the run's artifact rather than here", n))
+		}
 	}
 	return out
 }
@@ -259,22 +361,24 @@ func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog
 		return failureLines(dir, row, readLog)
 	}
 	var lines []string
-	var located, over int
+	var located, over, size int
 	for _, f := range found {
 		if f.Anchor != contract.AnchorNowhere {
 			located++
 			continue
 		}
-		if len(lines) == tailLines {
+		// Bounded in lines and in bytes, the way a quoted log is. Every scanner
+		// emits findings, so one row over a repository with standing debt lists
+		// hundreds. A claim is left out whole, so the count below is every
+		// claim that is not shown.
+		line := claimLine(f)
+		if len(lines) == tailLines || size+len(line)+1 > quotedBytes {
 			over++
 			continue
 		}
-		lines = append(lines, claimLine(f))
+		size += len(line) + 1
+		lines = append(lines, line)
 	}
-	// Bounded the way a quoted log already is. Every scanner emits findings,
-	// so one row over a repository with standing debt lists hundreds; a
-	// comment over the platform's 65,536-byte limit is refused outright, and a
-	// section that vanishes reads as a concern that passed.
 	if over > 0 {
 		lines = append(lines, fmt.Sprintf("%d more finding(s) in this row. The run's log holds all of them.", over))
 	}
@@ -297,18 +401,21 @@ func detailFor(dir string, row ui.Row, found []contract.Finding, readLog ReadLog
 // refuses to guess rather than pointing at code the author cannot act on — and
 // `go.mod:0` would put back exactly the invented reference that refusal
 // avoids.
+//
+// Each part is bounded on its own, so a long path takes neither the line, the
+// rule nor the message with it.
 func claimLine(f contract.Finding) string {
-	at := f.Path
+	at := clipClaim(f.Path)
 	if f.Line > 0 {
-		at = fmt.Sprintf("%s:%d", f.Path, f.Line)
+		at = fmt.Sprintf("%s:%d", at, f.Line)
 	}
 	if f.Rule == "" {
 		return at + " " + clipClaim(f.Message)
 	}
-	return at + " " + f.Rule + " " + clipClaim(f.Message)
+	return at + " " + clipClaim(f.Rule) + " " + clipClaim(f.Message)
 }
 
-// claimRunes bounds one claim's message.
+// claimRunes bounds each part of one claim, and one line of quoted output.
 //
 // A tool's diagnostic is a scanned repository's own text and nothing bounds it
 // at that end — semgrep's messages run to paragraphs. It is the rule
@@ -316,7 +423,7 @@ func claimLine(f contract.Finding) string {
 // reason is the same: a comment a platform refuses is no surface at all.
 const claimRunes = 300
 
-// clipClaim bounds a message, stated as a clamp so a message at exactly the
+// clipClaim bounds one part of a claim, stated as a clamp so text at exactly the
 // cap and one under it take the same path.
 func clipClaim(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -334,8 +441,8 @@ func clipClaim(s string) string {
 // this whole feature exists to prevent. quotedBytes each is generous for the
 // handful of failures a change usually has and ruinous for a repository where
 // twenty components fail at once, so the rows are capped and the remainder is
-// counted. Every failing row is still in the table, and its log is still in
-// the artifact.
+// counted. A row whose output is not quoted is still in the table, unless
+// fitComment has to drop it, and its log is still in the artifact.
 const detailCap = 5
 
 // quotedBytes bounds one row's quoted output. A count of lines does not: a
@@ -376,6 +483,31 @@ func boundQuote(lines []string) []string {
 	return slices.Concat(clipped[:head],
 		[]string{"… the middle is left out to fit this comment; the run's artifact holds all of it."},
 		clipped[tail:])
+}
+
+// cellBytes bounds one author-written string as it stands in the comment, after
+// escaping. A bound on the raw text does not hold there: one character escapes
+// to as many as twelve bytes.
+const cellBytes = 1500
+
+// fitCell is text cut until escape makes at most cellBytes of it. The raw text
+// is what is cut, so no character reference is split, and the cut is from the
+// middle, so a trailing count of what a list leaves out survives.
+func fitCell(text string, escape func(string) string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	keep := min(len(runes), cellBytes)
+	for {
+		cut := text
+		if keep < len(runes) {
+			cut = string(runes[:keep-keep/2]) + "…" + string(runes[len(runes)-keep/2:])
+		}
+		over := len(escape(cut)) - cellBytes
+		if over <= 0 {
+			return cut
+		}
+		keep -= max(1, over/12)
+	}
 }
 
 // failureLines is what a failing row shows: the detail it already carries, or the
@@ -530,18 +662,21 @@ func verdictOf(sections []ui.CommentSection) contract.Verdict {
 func headline(sections []ui.CommentSection, verdict contract.Verdict) string {
 	var failed, referred, unmeasured, unfinished []string
 	for _, s := range sections {
+		// A title is a command's name out of a document, which this run did not
+		// necessarily write, and the headline is rendered as Markdown.
+		title := gitdiff.CommentInline(s.Title)
 		if s.Incomplete {
-			unfinished = append(unfinished, s.Title)
+			unfinished = append(unfinished, title)
 		}
 		switch s.Status {
 		case contract.StatusFail:
-			failed = append(failed, s.Title)
+			failed = append(failed, title)
 		case contract.StatusRefer:
-			referred = append(referred, s.Title)
+			referred = append(referred, title)
 		case contract.StatusUnmeasured:
 			// An incomplete section is already named as unfinished.
 			if !s.Incomplete {
-				unmeasured = append(unmeasured, s.Title)
+				unmeasured = append(unmeasured, title)
 			}
 		}
 	}

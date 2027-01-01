@@ -331,3 +331,21 @@ func TestEscapeGlobEscapesExactlyThePatternSyntax(t *testing.T) {
 		}
 	}
 }
+
+// Any token that can write a status chooses its description.
+func TestAnExplanationEscapesTheStatusInTheReplyAndNotInTheLog(t *testing.T) {
+	const description = "referred: @octocat <img src=x>"
+	out, err := ComposeReply(context.Background(), ComposeReplyIn{
+		Action: clearance.Action{Kind: clearance.KindExplain, SHA: head}, Head: head,
+		Status: &clearance.Status{State: clearance.StatePending, Description: description},
+	})
+	if err != nil {
+		t.Fatalf("ComposeReply: %v", err)
+	}
+	if strings.Contains(out.Body, "@o") || strings.Contains(out.Body, "<img") {
+		t.Errorf("the description is live in:\n%s", out.Body)
+	}
+	if out.Headline != description {
+		t.Errorf("Headline = %q, want the description itself", out.Headline)
+	}
+}

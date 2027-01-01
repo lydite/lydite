@@ -487,34 +487,28 @@ func TestBodyNeutralisesAPathTheScannedRepositoryNamed(t *testing.T) {
 	}
 }
 
+func TestBodyAndMovedLinkNothingAFileNameHolds(t *testing.T) {
+	for _, name := range []string{"@octocat.go", "#1", "<img src=x>", "a`@octocat"} {
+		f := contract.Finding{Gate: name, Path: name, Line: 3, Message: name, Anchor: contract.AnchorFile}
+		for _, body := range []string{Body(f), moved("v1:abc", f)} {
+			body = strings.ReplaceAll(body, "&#", "&")
+			for _, live := range []string{"@o", "#1", "<img", "`"} {
+				if strings.Contains(body, live) {
+					t.Errorf("%q left %q live in %q", name, live, body)
+				}
+			}
+		}
+	}
+}
+
 func TestClaimTextTakesAwayWhatRendersOrFetches(t *testing.T) {
-	backslash := "\\"
 	cases := []struct {
 		name, in, want string
 	}{
 		{"plain text is untouched", "a claim about md5", "a claim about md5"},
-		{"HTML is escaped", "<img src=x> & <b>", "&lt;img src=x&gt; &amp; &lt;b&gt;"},
-		{
-			"a link is escaped",
-			"[click](http://example.invalid)",
-			backslash + "[click" + backslash + "](http://example.invalid)",
-		},
-		{
-			"an image is escaped",
-			"![a](http://example.invalid)",
-			backslash + "!" + backslash + "[a" + backslash + "](http://example.invalid)",
-		},
-		{
-			// Text arriving with a backslash already in it must not be able to
-			// pre-escape lydite's escape: escaping the bracket first would turn
-			// `\[` into `\\[`, which CommonMark reads as an escaped backslash
-			// followed by a live bracket.
-			"a pre-escaped link cannot reconstitute itself",
-			backslash + "[click" + backslash + "](http://example.invalid)",
-			backslash + backslash + backslash + "[click" +
-				backslash + backslash + backslash + "](http://example.invalid)",
-		},
-		{"newlines collapse, so no block construct can start a line", "a\n\n## forged", "a ## forged"},
+		{"a code span is kept", "use of `x`", "use of `x`"},
+		{"a link is escaped", "[click](http://example.invalid)", "&#91;click&#93;(http:&#8203;//example.invalid)"},
+		{"newlines collapse, so no block construct can start a line", "a\n\n- forged", "a - forged"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -522,6 +516,15 @@ func TestClaimTextTakesAwayWhatRendersOrFetches(t *testing.T) {
 				t.Errorf("claimText(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+// A cut through a code span leaves its opening backtick, which gives the text
+// after it back to the renderer.
+func TestClaimTextClippedInsideACodeSpanLeavesNothingLive(t *testing.T) {
+	got := claimText("`<img src=x>" + strings.Repeat("x", messageRunes) + "`")
+	if strings.ContainsAny(got, "`<") {
+		t.Errorf("claimText left markup live: %q", got)
 	}
 }
 
