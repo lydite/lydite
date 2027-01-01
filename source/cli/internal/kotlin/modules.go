@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -23,8 +22,8 @@ type module struct {
 	dir string
 	// lock is its gradle.lockfile, and the zero value when it has none.
 	lock gradle.Lockfile
-	// needsLock is false only for a root that builds nothing of its own beside
-	// other modules.
+	// needsLock is false only for a root with no source under `src` beside other
+	// modules.
 	needsLock bool
 }
 
@@ -34,6 +33,7 @@ func (m module) lockfile() string { return path.Join(m.dir, gradle.LockfileName)
 // every module that needs a lockfile has one naming a checked configuration. It
 // reads the tree alone and queries nothing. A count of advisories taken over a
 // tree that is not fully locked is not a count of the component's advisories.
+// An excused root does not stop a tree being fully locked.
 func FullyLocked(ctx context.Context, dir string) (bool, error) {
 	found, err := modules(ctx, dir)
 	return len(found) > 0 && len(unlocked(found)) == 0, err
@@ -51,6 +51,12 @@ func unlocked(found []module) []string {
 	return out
 }
 
+// excused reports whether the root is a module that needs no lockfile and has
+// none naming a checked configuration, so that what it depends on is unchecked.
+func excused(found []module) bool {
+	return slices.ContainsFunc(found, func(m module) bool { return !m.needsLock && !m.lock.Locks() })
+}
+
 // modules finds the component's Gradle modules, sorted by directory, and reads
 // each one's lockfile.
 func modules(ctx context.Context, dir string) ([]module, error) {
@@ -64,15 +70,9 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("finding the Gradle modules: %w", err)
 	}
-	custom := map[string]bool{}
-	for d := range scripted {
-		if custom[d], err = customSource(tree, d); err != nil {
-			return nil, err
-		}
-	}
 	sourced := map[string]bool{}
 	for _, file := range sources {
-		if m, ok := sourceModule(file, scripted, custom); ok {
+		if m, ok := sourceModule(file, scripted); ok {
 			sourced[m] = true
 		}
 	}
@@ -164,25 +164,20 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 }
 
 // sourceModule is the module a source file belongs to, and false for a file
-// that belongs to none.
+// under no `src` directory. Only running Gradle tells whether a module compiles
+// such a file or it is a sample, so none is taken for a module's source.
 //
 // Only `src` directories below the nearest build script are read, since that
 // script's module may itself sit under one. Of those, the first laid out as
 // `src/<set>/kotlin` or `src/<set>/java` is the module's own, and failing that
 // the first: a later one is a package directory.
-//
-// A `.kt` or `.java` file under no `src` directory belongs to the nearest
-// directory holding a build script, when custom says that script declares a
-// source directory of its own. Without that it is a sample or the like, which
-// no module compiles. A `.kts` file there belongs to none: build and settings
-// scripts would give every such root source of its own.
-func sourceModule(file string, scripted, custom map[string]bool) (string, bool) {
+func sourceModule(file string, scripted map[string]bool) (string, bool) {
 	parts := strings.Split(file, "/")
 	dirs := len(parts) - 1
-	from, script := 0, ""
-	for i := dirs; i >= 0; i-- {
-		if d := path.Join(".", path.Join(parts[:i]...)); scripted[d] {
-			from, script = i, d
+	from := 0
+	for i := dirs; i > 0; i-- {
+		if scripted[path.Join(parts[:i]...)] {
+			from = i
 			break
 		}
 	}
@@ -200,41 +195,9 @@ func sourceModule(file string, scripted, custom map[string]bool) (string, bool) 
 		}
 	}
 	if first < 0 {
-		ext := path.Ext(file)
-		return script, custom[script] && (ext == ".kt" || ext == ".java")
+		return "", false
 	}
 	return path.Join(".", path.Join(parts[:first]...)), true
-}
-
-var (
-	// scriptComment matches string literals too, so that a // or /* inside one
-	// does not open a comment.
-	scriptComment = regexp.MustCompile(`("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|//[^\n]*|(?s:/\*.*?\*/)`)
-	sourceSetting = regexp.MustCompile(`(?i)srcDir|sourceSets`)
-)
-
-// customSource reports whether a build script in dir declares a source
-// directory. A script that is not a regular file declares none.
-// Limit: a source directory set by a convention plugin or applied script is not seen.
-func customSource(tree *os.Root, dir string) (bool, error) {
-	for _, script := range []string{"build.gradle", "build.gradle.kts"} {
-		name := path.Join(dir, script)
-		info, err := tree.Lstat(name)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		content, err := tree.ReadFile(name)
-		if err != nil {
-			return false, err
-		}
-		if sourceSetting.Match(scriptComment.ReplaceAll(content, []byte("$1"))) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // readLockfile reads a module's lockfile, and answers the zero value for one

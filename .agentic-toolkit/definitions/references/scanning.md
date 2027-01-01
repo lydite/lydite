@@ -78,14 +78,14 @@ A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's l
 `osv` row says so. See [ADR 0095](../../docs/adr/0095-kotlin-advisories-are-asked-of-osv-directly.md).
 
 **Modules** are the directories under the component holding a `build.gradle` or `build.gradle.kts`,
-and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. `buildSrc/` and
+and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. `buildSrc/`,
 `build-logic/` and `node_modules/` are skipped, and so is a `build/` directory with no build script.
-A listed `.kt` or `.java` file under no `src` directory is the source of the nearest directory above
-it with a build script, the root included, only when that directory's own script names `srcDir` or
-`sourceSets` outside a comment. Otherwise it is taken for a sample and belongs to no module, so a
-source directory set by a convention plugin or an applied script is not seen. A `.kts` file there
-never counts, or such a root's own scripts would. Each module's `gradle.lockfile` is read. A root
-that builds no source of its own beside other modules needs none.
+Each module's `gradle.lockfile` is read. Every module needs one, except a root with no source under
+its own `src/` beside other modules. Such a root may still compile another directory, through its own
+script, an applied one or a convention plugin. Only running Gradle would show that, so lydite does
+not guess from a listed file outside `src/` or from a script's text. When the excused root has no
+lockfile naming a checked configuration, a note on the row says its dependencies are not checked,
+and the component still counts as fully locked.
 
 **What is checked** is every pin in `compileClasspath`, `runtimeClasspath` or a configuration ending
 in `CompileClasspath` or `RuntimeClasspath`. `buildscript-gradle.lockfile` and
