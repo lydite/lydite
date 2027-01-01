@@ -1,4 +1,13 @@
 {
+  "acceptances": [
+    {
+      "fingerprint": "4a29e6b683bf",
+      "head": "c840e42cb47c498bc35b09cd4062bd2f021598e4",
+      "pass": 1,
+      "step": "pass",
+      "time": "2027-01-01T11:30:20Z"
+    }
+  ],
   "branch": "claude/sweet-rubin-2b3oj5",
   "carried_in": [
     {
