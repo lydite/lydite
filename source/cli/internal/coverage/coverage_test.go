@@ -197,6 +197,35 @@ func TestMeasureRefusesAMissingReport(t *testing.T) {
 	}
 }
 
+// A trace that is not whole is refused like a missing one, and a blank one,
+// which a run that loaded no source writes, is read as listing nothing.
+func TestMeasureRefusesAnLCOVTraceThatIsNotWhole(t *testing.T) {
+	const record = "SF:a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
+	for name, tc := range map[string]struct {
+		trace string
+		whole bool
+	}{
+		"whole":               {record, true},
+		"empty":               {"", true},
+		"blank":               {"\n \n", true},
+		"garbage":             {"<html>\n", false},
+		"cut in a record":     {record + "SF:b.ts\nDA:1,1\n", false},
+		"cut in a file name":  {record + "SF:", false},
+		"cut in a terminator": {strings.TrimSuffix(record, "ord\n"), false},
+		"line too long":       {record + strings.Repeat("x", 11<<20), false},
+	} {
+		root := t.TempDir()
+		write(t, root, "web/lcov.info", tc.trace)
+		got, err := Measure(context.Background(), root, "web", "lcov.info", runner.TypeScript, nil)
+		if tc.whole && (err != nil || got.Hits == nil) {
+			t.Errorf("%s: Hits = %v, err = %v, want it read", name, got.Hits, err)
+		}
+		if !tc.whole && (err == nil || !strings.HasPrefix(err.Error(), "reading the coverage report at web/lcov.info: ")) {
+			t.Errorf("%s: err = %v, want the report named as unreadable", name, err)
+		}
+	}
+}
+
 // A Go component whose directory is not a module root cannot have its
 // profile's package-qualified paths resolved, and `go list -m` answers
 // "command-line-arguments" there rather than failing. Reported as an error, so

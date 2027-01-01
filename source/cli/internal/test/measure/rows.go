@@ -3,6 +3,7 @@ package measure
 import (
 	"fmt"
 	"math"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -906,14 +907,19 @@ func gapDetail(sites []string) []string {
 // for all of them through AddPatchFiles.
 //
 // A report that was read answers for the whole component. A changed file it
-// lists no line for holds nothing to cover, a declaration alone, unless a gap is
+// does not list holds nothing to cover, a declaration alone, unless a gap is
 // why: an unattributed source is known by its file name alone, so every changed
-// file of that name the data lacks counts as in the gap.
+// file of that name the data lacks counts as in the gap. Nor does it where the
+// report may list only what the tests loaded, which is any TypeScript report
+// and a Rust one listing no coverable line: there the file is owed when it
+// holds a function.
 //
 // With no report read, every changed file is owed but the ones no report of m
-// could count: test code, generated Go, and the files elsewhere, which is
-// orphan.Elsewhere's answer for m, says are another's or excluded. A component
-// no run could measure, or this run did not select, owes none.
+// could count: test code, generated Go, and the files elsewhere says are
+// another's or excluded. A component no run could measure, or this run did not
+// select, owes none.
+//
+// elsewhere is orphan.Elsewhere's answer for m.
 //
 // scoped is ScopeToComponent's answer for m.
 func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere func(string) bool) map[string]bool {
@@ -930,7 +936,9 @@ func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere f
 			return !elsewhere(file) &&
 				(m.Lang != runner.Go || !coverage.IsGeneratedGoFile(filepath.Join(root, filepath.FromSlash(file))))
 		default:
-			return slices.Contains(m.Gaps.Silent, file) || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file)
+			loadedOnly := m.Lang == runner.TypeScript || m.Lang == runner.Rust && !m.Lines.Measured()
+			return slices.Contains(m.Gaps.Silent, file) || slices.Contains(m.Gaps.Unreadable, file) ||
+				!elsewhere(file) && (unattributed[path.Base(file)] || loadedOnly && holdsFunction(root, m.Lang, file))
 		}
 	}
 	files := map[string]bool{}
@@ -942,6 +950,17 @@ func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere f
 		}
 	}
 	return files
+}
+
+// holdsFunction reports whether a source file holds a function to cover. One
+// that cannot be read or parsed may hold one, and counts as doing so.
+func holdsFunction(root string, lang runner.Lang, file string) bool {
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file))) // #nosec G304 -- a changed file git names under the scan root
+	if err != nil {
+		return true
+	}
+	funcs, _, err := treesitter.ScoredFunctions(lang, file, src)
+	return err != nil || len(funcs) > 0
 }
 
 // AddPatchFiles folds one component's or one shard's PatchFiles into another's.

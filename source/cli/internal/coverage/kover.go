@@ -74,14 +74,15 @@ type koverPackage struct {
 //
 // elsewhere, when not nil, says which files, relative to the scan root, the
 // component's reports are not expected to cover. They are left out of the
-// modules no report mentions, and a report naming one is still credited.
+// modules no report mentions. A report naming one is still credited, unless
+// another file the entry can be is the component's own.
 func MeasureKover(ctx context.Context, root, dir string, reports []string, elsewhere func(string) bool) (Report, error) {
 	unitDir := filepath.Join(root, filepath.FromSlash(dir))
 	tracked, err := gitdiff.Tracked(ctx, unitDir)
 	if err != nil {
 		return Report{}, fmt.Errorf("listing the source files the Kover reports name: %w", err)
 	}
-	k := newKoverReader(unitDir, relDir(dir), tracked)
+	k := newKoverReader(unitDir, relDir(dir), tracked, elsewhere)
 	for _, report := range reports {
 		if err := k.read(report); err != nil {
 			// The build names its reports and the change's author the source
@@ -90,14 +91,16 @@ func MeasureKover(ctx context.Context, root, dir string, reports []string, elsew
 		}
 	}
 	k.settle()
-	return k.report(elsewhere), nil
+	return k.report(), nil
 }
 
 // koverReader folds reports into out. Paths are relative to the component's
 // directory, except the keys of out and unreadable, which carry prefix.
 type koverReader struct {
 	unitDir, prefix string
-	out             Report
+	// elsewhere is MeasureKover's, nil when no file is another's.
+	elsewhere func(string) bool
+	out       Report
 	// byName is the component's files that are not test code, by base name.
 	// Kover leaves test source sets out of a report, so a test file of the
 	// same name and package is never the one meant.
@@ -130,8 +133,8 @@ type heldEntry struct {
 	src                 koverSource
 }
 
-func newKoverReader(unitDir, prefix string, tracked []string) *koverReader {
-	k := &koverReader{unitDir: unitDir, prefix: prefix,
+func newKoverReader(unitDir, prefix string, tracked []string, elsewhere func(string) bool) *koverReader {
+	k := &koverReader{unitDir: unitDir, prefix: prefix, elsewhere: elsewhere,
 		out:    Report{Hits: LineHits{}, Executed: LineHits{}},
 		byName: map[string][]string{}, buildDirs: map[string]bool{},
 		packages: map[string]string{}, declared: map[string]exclusions{},
@@ -282,7 +285,8 @@ func (k *koverReader) credit(file string, src koverSource) {
 //
 // A module's directory includes the modules nested in it, because the report
 // of a module above others may be the merged one, and a file of the same name
-// in each is then the same entry.
+// in each is then the same entry. Of several files, those elsewhere claims are
+// left out while another remains.
 func (k *koverReader) candidates(module, pkg, name string) ([]string, error) {
 	var own, all []string
 	for _, file := range k.byName[name] {
@@ -301,10 +305,17 @@ func (k *koverReader) candidates(module, pkg, name string) ([]string, error) {
 			own = append(own, file)
 		}
 	}
+	files := all
 	if len(own) > 0 {
-		return own, nil
+		files = own
 	}
-	return all, nil
+	if len(files) > 1 && k.elsewhere != nil {
+		kept := slices.DeleteFunc(slices.Clone(files), func(file string) bool { return k.elsewhere(path.Join(k.prefix, file)) })
+		if len(kept) > 0 {
+			return kept, nil
+		}
+	}
+	return files, nil
 }
 
 // packageSegment is one name of a dotted package.
@@ -370,7 +381,7 @@ func (k *koverReader) exclusions(file, key string) (exclusions, bool, error) {
 }
 
 // report counts what was folded, and names what was not.
-func (k *koverReader) report(elsewhere func(string) bool) Report {
+func (k *koverReader) report() Report {
 	for _, lines := range k.out.Hits {
 		for _, ci := range lines {
 			k.out.Lines.Total++
@@ -405,7 +416,7 @@ func (k *koverReader) report(elsewhere func(string) bool) Report {
 		}
 		for _, file := range files {
 			key, module := path.Join(k.prefix, file), k.module(file)
-			if k.seen[module] || (elsewhere != nil && elsewhere(key)) {
+			if k.seen[module] || (k.elsewhere != nil && k.elsewhere(key)) {
 				continue
 			}
 			silent[path.Join(k.prefix, module)] = true

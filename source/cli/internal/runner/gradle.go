@@ -136,7 +136,7 @@ func checkGradleWrapper(_ context.Context, _ Invocation, dir, _, _ string, _ exe
 	case !pinned:
 		return fmt.Errorf("%s declares no distributionSha256Sum, so the Gradle distribution it downloads is not checked", wrapperProperties)
 	case major < 7 || major == 7 && minor < 6:
-		return fmt.Errorf("the Gradle wrapper runs %s, and lydite needs 7.6 or later", version)
+		return fmt.Errorf("the Gradle wrapper runs %s, and lydite needs 7.6 or later", gitdiff.Reportable(version))
 	}
 	return nil
 }

@@ -238,6 +238,30 @@ func TestKoverListsTheFilesOfAModuleNoReportMentions(t *testing.T) {
 	}
 }
 
+// A file another component owns or an exclude names is no candidate beside the
+// component's own, and is still credited when it is the only one.
+func TestKoverPrefersTheComponentsOwnFileToOneElsewhere(t *testing.T) {
+	const own, sample = "src/main/kotlin/Main.kt", "samples/demo/src/main/kotlin/Main.kt"
+	files := map[string]string{
+		own:        "fun a() = 1\n",
+		sample:     "fun b() = 1\n",
+		rootReport: `<report name="r"><package name=""><sourcefile name="Main.kt"><line nr="1" ci="0"/></sourcefile></package></report>`,
+	}
+	for _, want := range []string{own, sample} {
+		rep, err := MeasureKover(context.Background(), koverTree(t, files), "android", []string{rootReport}, func(file string) bool {
+			return strings.HasPrefix(file, "android/samples/")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hits := (LineHits{"android/" + want: {1: 0}}); !sameHits(rep.Hits, hits) {
+			t.Errorf("Hits = %v, want %v", rep.Hits, hits)
+		}
+		noGaps(t, rep.Gaps)
+		delete(files, own)
+	}
+}
+
 func TestKoverNamesWhatItCannotAttribute(t *testing.T) {
 	rep := mustMeasureKover(t, map[string]string{
 		"app/build.gradle.kts":           "",
@@ -345,7 +369,7 @@ func TestThePackageOfASourceFileIsReadFromItsHeader(t *testing.T) {
 		"import a.b\n": "",
 	} {
 		root := koverTree(t, map[string]string{"A.kt": src})
-		got, err := newKoverReader(filepath.Join(root, "android"), "", nil).packageOf("A.kt")
+		got, err := newKoverReader(filepath.Join(root, "android"), "", nil, nil).packageOf("A.kt")
 		if err != nil || got != want {
 			t.Errorf("packageOf(%q) = %q, %v, want %q", src, got, err, want)
 		}

@@ -94,6 +94,10 @@ func TestGradleWrapperRefusal(t *testing.T) {
 	if err := r.Prepare(context.Background(), Invocation{}, t.TempDir(), "", "", executil.Env{}, io.Discard); err == nil {
 		t.Error("a component with no wrapper was not refused")
 	}
+	forged := wrapper(t, url("6.0\r\x1b[2KPASS")+sum)
+	if err := r.Prepare(context.Background(), Invocation{}, forged, "", "", executil.Env{}, io.Discard); err == nil || strings.ContainsAny(err.Error(), "\r\x1b") {
+		t.Errorf("err = %q, want a refusal quoting the version's control characters", err)
+	}
 }
 
 const (

@@ -419,14 +419,31 @@ skip the rows that matter.
 **Which changed files a patch figure leaves out is decided once, in `measure.PatchFiles`.** It
 answers for each changed file a component's reports owe a measurement, and whether they gave one:
 
-- **A report was read.** A file it lists lines for is measured. A file it lists none for holds
-  nothing to cover, as a file of type declarations does, unless a [gap](#kover-reports) is why. This
-  holds for a report listing no coverable line at all, so a component of declarations alone never
-  costs `patch(repo)` its verdict.
-- **No report was read**, because the suite failed or the report is missing or malformed. Every
-  changed file is owed, except test code and Go fixtures, generated Go, what `excludes:` matches,
-  and what a deeper component of the same language owns (`orphan.Elsewhere`).
+- **A report was read.** A file it lists is measured. A file it does not list holds nothing to
+  cover, as a file of type declarations does, unless a [gap](#kover-reports) is why or the report
+  lists only what the tests loaded, as the next paragraph says. So a component of declarations alone
+  never costs `patch(repo)` its verdict.
+- **No report was read**, because the suite failed or the report is missing or malformed. An lcov
+  trace is malformed when it is not blank and names no file, ends inside a record, or has a line too
+  long to scan. Every changed file is owed, except test code and Go fixtures, generated Go, what
+  `excludes:` matches, and what a deeper component of the same language with a runner owns
+  (`orphan.Elsewhere`). A deeper component with a raw `command:` or only a `lang:` writes no report,
+  so its files stay owed by the component above it.
 - **No run could measure the component, or this run did not select it.** Nothing is owed.
+
+jest and vitest list only the files a test loaded, unless they are configured to list more. So a
+changed TypeScript or JavaScript file the report does not list is owed when it holds a function, and
+so is a changed Rust file when the report lists no coverable line at all. What `excludes:` matches
+and what a deeper component owns stay exempt. A file that cannot be read or parsed counts as holding
+a function. The limits of that rule:
+
+- A file whose only code is top-level statements holds no function, so it is not owed.
+- A file the runner's own configuration leaves out of coverage is owed, and so is a configuration
+  file or an unloaded file whose functions all declare `[lydite:exclude_from_coverage]`. An
+  `excludes:` entry in `.lydite/components.yml` exempts it.
+- A Rust file missing from a report that lists coverable lines in others is not owed, though a file
+  no `mod` reaches is missing for that reason.
+- An lcov trace cut short between two records reads as whole.
 
 The answers are joined by path, over components and over shards (`patch_files` in
 `measurements.json`), so a file two components hold counts once and is measured when either measured

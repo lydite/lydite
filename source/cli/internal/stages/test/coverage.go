@@ -410,6 +410,14 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, decl componen
 	for _, c := range decl.Components {
 		declared[c.Name] = c
 	}
+	// Only a component with a runner can write a report, so only one takes a
+	// file from the component above it.
+	reporting := component.File{Excludes: decl.Excludes}
+	for _, c := range decl.Components {
+		if _, ok := runner.Lookup(c.Runner); ok {
+			reporting.Components = append(reporting.Components, c)
+		}
+	}
 	files := map[string]bool{}
 	var parts []testmeasure.PatchPart
 	var findings []contract.Finding
@@ -426,7 +434,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, decl componen
 			// matter.
 			continue
 		}
-		own := testmeasure.PatchFiles(dir, m, scoped, orphan.Elsewhere(decl, declared[m.Name]))
+		own := testmeasure.PatchFiles(dir, m, scoped, orphan.Elsewhere(reporting, declared[m.Name]))
 		testmeasure.AddPatchFiles(files, own)
 		if !m.Measured() {
 			lines := 0
@@ -439,7 +447,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, decl componen
 		}
 		skipped := testmeasure.Unmeasured(own)
 		if len(skipped) > 0 {
-			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and %d of its changed file(s) are in a coverage gap, so their patch coverage could not be measured\n", m.Name, len(skipped))
+			_, _ = fmt.Fprintf(w, "warning: this change touches component %q and %d of its changed file(s) have no per-line coverage, because no test loaded them or they are in a coverage gap, so their patch coverage could not be measured\n", m.Name, len(skipped))
 		}
 		hit, total := coverage.PatchPercent(scoped, m.Hits)
 		if total == 0 {

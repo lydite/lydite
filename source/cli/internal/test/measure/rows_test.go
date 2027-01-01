@@ -411,10 +411,13 @@ func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 	}
 	changed := map[string][]int{}
 	for _, file := range []string{"app/src/main/Seen.kt", "app/src/main/Broken.kt", "app/src/main/Twin.kt",
-		"app/lib/src/main/Silent.kt", "app/lib/src/main/Silent.java", "app/lib/src/test/java/SilentIT.java", "app/src/main/Interface.kt"} {
+		"app/lib/src/main/Silent.kt", "app/lib/src/main/Silent.java", "app/lib/src/test/java/SilentIT.java", "app/src/main/Interface.kt",
+		"app/samples/src/main/Twin.kt"} {
 		changed[file] = []int{1}
 	}
-	skipped := Unmeasured(PatchFiles(t.TempDir(), m, changed, nil))
+	skipped := Unmeasured(PatchFiles(t.TempDir(), m, changed, func(file string) bool {
+		return strings.HasPrefix(file, "app/samples/")
+	}))
 	if got, want := strings.Join(skipped, " "), "app/lib/src/main/Silent.java app/lib/src/main/Silent.kt app/src/main/Broken.kt app/src/main/Twin.kt"; got != want {
 		t.Fatalf("unmeasured = %s, want %s", got, want)
 	}
@@ -426,6 +429,49 @@ func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 	failed := PatchGapRow("patch(app)", PatchRow("patch(app)", 0, 1, lines(1, 1), 0), skipped)
 	if failed.Status != contract.StatusFail || len(failed.Detail) != len(skipped)+1 {
 		t.Errorf("row = %+v, want the failure to stand and name what it left out", failed)
+	}
+}
+
+// A report listing only what the tests loaded says nothing about a changed file
+// it lacks, which is owed when it holds a function. A Rust report lists all the
+// code of the crate, unless it lists no coverable line at all.
+func TestAChangedFileNoTestLoadedIsOwedWhenItHoldsAFunction(t *testing.T) {
+	root := t.TempDir()
+	changed := map[string][]int{"gone.ts": {1}, "gone.rs": {1}}
+	for file, src := range map[string]string{
+		"new.ts":      "export function f() { return 1 }\n",
+		"arrow.tsx":   "export const f = () => <p/>\n",
+		"types.ts":    "export interface T { f(): void }\nexport declare function g(): void\n",
+		"broken.ts":   "export function f( {{{\n",
+		"new.test.ts": "function f() { return 1 }\n",
+		"other.ts":    "export function f() { return 1 }\n",
+		"new.rs":      "pub fn f() -> i32 { 1 }\n",
+		"types.rs":    "pub struct T;\n",
+		"other.rs":    "pub fn f() -> i32 { 1 }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		changed[file] = []int{1}
+	}
+	elsewhere := func(file string) bool { return strings.HasPrefix(file, "other.") }
+	const ownTypeScript = "arrow.tsx broken.ts gone.ts new.ts"
+	for name, tc := range map[string]struct {
+		lang runner.Lang
+		hits coverage.LineHits
+		want string
+	}{
+		"typescript, a file listed": {runner.TypeScript, coverage.LineHits{"old.ts": {1: 1}}, ownTypeScript},
+		"typescript, none listed":   {runner.TypeScript, coverage.LineHits{}, ownTypeScript},
+		"rust, a file listed":       {runner.Rust, coverage.LineHits{"old.rs": {1: 1}}, ""},
+		"rust, none listed":         {runner.Rust, coverage.LineHits{}, "gone.rs new.rs"},
+	} {
+		m := measured("app", tc.lang, len(tc.hits), len(tc.hits))
+		m.Dir, m.Hits = ".", tc.hits
+		got := strings.Join(Unmeasured(PatchFiles(root, m, ScopeToComponent(changed, m), elsewhere)), " ")
+		if got != tc.want {
+			t.Errorf("%s: unmeasured = %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
