@@ -3,6 +3,7 @@ package recordstages
 import (
 	"context"
 	"path/filepath"
+	"slices"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
@@ -35,7 +36,9 @@ type CountFindingsIn struct {
 	// Found is ReadReportsOut.Found.
 	Found []contract.Finding
 	// Scanned is ReadReportsOut.Scanned.
-	Scanned      bool
+	Scanned bool
+	// Crashed is ReadReportsOut.Crashed.
+	Crashed      []contract.Crash
 	LangEnabled  LangEnabled
 	ScannerGates ScannerGates
 }
@@ -54,7 +57,7 @@ type CountFindingsOut struct {
 // CountFindings is FindingCounts as a stage: the one scalar in a recording
 // that comes from `lydite scan` rather than from `lydite test`.
 func CountFindings(ctx context.Context, in CountFindingsIn) (CountFindingsOut, error) {
-	perComponent, root := findingCounts(ctx, in.Dir, in.Declaration, in.Config, in.Found, in.Scanned, in.LangEnabled, in.ScannerGates)
+	perComponent, root := findingCounts(ctx, in.Dir, in.Declaration, in.Config, in.Found, in.Scanned, in.Crashed, in.LangEnabled, in.ScannerGates)
 	return CountFindingsOut{PerComponent: perComponent, Root: root}, nil
 }
 
@@ -82,26 +85,26 @@ func CountFindings(ctx context.Context, in CountFindingsIn) (CountFindingsOut, e
 // nothing — the one thing a recording must not invent about a scan that never
 // happened.
 //
-// Nor is Kotlin's advisory gate seeded, or its claims counted, for a component
-// whose modules are not all locked: what was found there is not a count of the
-// component's advisories.
+// Nor is Kotlin's advisory gate seeded for a component whose modules are not
+// all locked, or whose check the scan names in crashed: neither measured the
+// component's advisories, and a nought in an append-only ledger says it did.
 //
-// Two limits, both stated rather than worked around. A scanner that crashed —
-// a component that would not build — found no claims, so it records 0 like a
-// clean one; the red scan is in the document's rows and its verdict, and the
-// ledger holds scalars rather than verdicts. And two components over one
+// Two limits, both stated rather than worked around. Any other gate that
+// crashed — a component that would not build — records 0 like a clean one when
+// it made no claim; the red scan is in the document's rows and its verdict, and
+// the ledger holds scalars rather than verdicts. And two components over one
 // directory and environment are deliberately scanned once, under the first
 // one's name, so the other records 0 for gates that ran for its twin. Reading
 // the gate set from the scan's own rows would answer both and cost the thing
 // this channel exists for: the rows are prose, and `gosec(cli)` parsed back
 // into a gate and a component is the text-scraping findings-as-data removed.
 func FindingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool,
-	langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
-	return findingCounts(context.Background(), dir, decl, cfg, found, scanned, langEnabled, scannerGates)
+	crashed []contract.Crash, langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
+	return findingCounts(context.Background(), dir, decl, cfg, found, scanned, crashed, langEnabled, scannerGates)
 }
 
 func findingCounts(ctx context.Context, dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool,
-	langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
+	crashed []contract.Crash, langEnabled LangEnabled, scannerGates ScannerGates) (map[string]map[string]int, map[string]int) {
 	if !scanned {
 		return nil, nil
 	}
@@ -124,7 +127,8 @@ func findingCounts(ctx context.Context, dir string, decl component.File, cfg con
 			if gate == licence.Gate && !gated {
 				continue
 			}
-			if gate == kotlin.GateOSV && !fullyLocked(ctx, cdir) {
+			if gate == kotlin.GateOSV && (!fullyLocked(ctx, cdir) ||
+				slices.Contains(crashed, contract.Crash{Gate: gate, Component: c.Name})) {
 				continue
 			}
 			counts[gate] = 0

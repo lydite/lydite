@@ -207,7 +207,8 @@ and a component is the text-scraping the channel removed. **A recording that rea
 records no count at all**, never a nought per gate: a nought says the gate ran. For the same reason a Kotlin
 component with a Gradle module that is not locked has no `osv` count, claims
 included: what was found there is not a count of its advisories. `scan.json` also names such a gate
-in `crashed`. [scanning.md](scanning.md) says what counts as a module, and how one states that it has
+in `crashed`, and a fully locked component whose `osv` check `crashed` names (OSV unreachable, a
+partial answer, the time budget spent) has no `osv` count either. [scanning.md](scanning.md) says what counts as a module, and how one states that it has
 no dependencies.
 
 **A root-scoped gate's count sits beside the components, in `root_findings`, and is not a sum over

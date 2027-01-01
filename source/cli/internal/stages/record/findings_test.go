@@ -52,7 +52,7 @@ func recordScannerGates(l runner.Lang) []string {
 
 // recordFindingCounts is FindingCounts over the stand-in gate sets.
 func recordFindingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
-	return FindingCounts(dir, decl, cfg, found, scanned, recordLangEnabled, recordScannerGates)
+	return FindingCounts(dir, decl, cfg, found, scanned, nil, recordLangEnabled, recordScannerGates)
 }
 
 // No scan document means no finding counts at all, and never a nought per
@@ -340,7 +340,7 @@ func TestFindingCountsAsksTheInjectedGateSet(t *testing.T) {
 		return []string{"custom"}
 	}
 
-	perComponent, _ := FindingCounts(t.TempDir(), decl, config.Default(), nil, true, onlyGo, gates)
+	perComponent, _ := FindingCounts(t.TempDir(), decl, config.Default(), nil, true, nil, onlyGo, gates)
 
 	if want := map[string]map[string]int{"api": {"custom": 0}}; !reflect.DeepEqual(perComponent, want) {
 		t.Errorf("perComponent = %v, want %v", perComponent, want)
@@ -423,6 +423,7 @@ func TestLicenceGatedFollowsEachLanguagesPolicySource(t *testing.T) {
 
 // Advisories counted over part of a Kotlin component are not its advisories, so
 // neither a zero nor what was found is recorded until every module is locked.
+// A check the scan names as crashed measured nothing either.
 func TestFindingCountsRecordOSVOnlyForAFullyLockedKotlinComponent(t *testing.T) {
 	decl := component.File{Components: []component.Component{{Name: "app", Dir: ".", Runner: "gradle-kotlin"}}}
 	gates := func(runner.Lang) []string { return []string{"osv"} }
@@ -454,11 +455,27 @@ func TestFindingCountsRecordOSVOnlyForAFullyLockedKotlinComponent(t *testing.T) 
 				t.Fatal(err)
 			}
 		}
-		perComponent, _ := FindingCounts(dir, decl, config.Default(), found, true,
-			func(runner.Lang, config.Config) bool { return true }, gates)
+		enabled := func(runner.Lang, config.Config) bool { return true }
+		perComponent, _ := FindingCounts(dir, decl, config.Default(), found, true, nil, enabled, gates)
 		count, recorded := perComponent["app"]["osv"]
 		if recorded != tc.locked || tc.locked && count != 1 {
 			t.Errorf("%s: counts = %v", name, perComponent)
+		}
+		if !tc.locked {
+			continue
+		}
+		for crashed, want := range map[string]bool{"app": false, "other": true} {
+			out, err := CountFindings(context.Background(), CountFindingsIn{
+				Dir: dir, Declaration: decl, Config: config.Default(), Scanned: true,
+				Crashed:     []contract.Crash{{Gate: "osv", Component: crashed}},
+				LangEnabled: enabled, ScannerGates: gates,
+			})
+			if err != nil {
+				t.Fatalf("CountFindings: %v", err)
+			}
+			if count, recorded := out.PerComponent["app"]["osv"]; recorded != want || count != 0 {
+				t.Errorf("%s crashed: counts = %v", crashed, out.PerComponent)
+			}
 		}
 	}
 }
