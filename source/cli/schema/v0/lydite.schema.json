@@ -771,6 +771,9 @@
         },
         "total": {
           "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
         }
       },
       "required": [

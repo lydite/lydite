@@ -331,15 +331,31 @@ merges adds nothing, and lydite's exclusion comment works as it does for lcov.
 A report names a package and a file name, not a path. A source file is the file git tracks in the
 component with that name whose `package` declaration says that package, outside test code,
 preferring the report's own module (the nearest directory holding a build script). lydite never
-picks between two. What it cannot measure is listed, not scored:
+picks between two.
+
+An entry whose only candidate is in another module is credited when that module's own report lists
+the same lines for it, which is how an aggregating module's report adds the coverage its tests give
+a sibling. Different lines are another file's, such as one generated into a directory git ignores,
+and the entry is unattributed. When no report of the file's own module names it, there is nothing to
+compare and the entry is credited: a generated file of the same name and package as that file is
+then taken for it.
+
+What lydite cannot measure is listed, not scored:
 
 | Row | What is in it |
 |---|---|
 | `coverage-unreadable(<name>)` | Kotlin files a report covers and lydite cannot parse |
-| `coverage-unattributed(<name>)` | report entries matching no file, or more than one |
-| `coverage-unreported(<name>)` | modules holding Kotlin sources that no report mentions |
+| `coverage-unattributed(<name>)` | report entries matching no file, more than one, or one in another module whose own report lists other lines |
+| `coverage-unreported(<name>)` | modules holding Kotlin or Java sources that no report mentions |
 
-A changed file in one of these gaps turns a passing `patch(<name>)` into `unmeasured`. A component
+A file under a deeper component's directory, or matching an `excludes:` pattern, puts no module in
+`coverage-unreported`.
+
+A Kover report covers the Java compiled beside the Kotlin, so patch coverage gates a component's
+changed `.java` files with its `.kt` ones.
+
+A changed file in one of these gaps turns a passing `patch(<name>)`, and a passing `patch(repo)`,
+into `unmeasured`. A failing or `new` row stands and counts the files it leaves out. A component
 with no report at all has unmeasured coverage.
 
 ## Patch coverage

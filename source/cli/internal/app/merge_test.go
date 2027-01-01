@@ -15,6 +15,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ui"
 )
 
@@ -126,6 +127,28 @@ func TestMergeComposesTheRepositoryFigureOnce(t *testing.T) {
 	}
 	if got := jsonRowByLabel(t, out, "shards"); got.Status != "pass" {
 		t.Errorf("shards = %+v, want a pass", got)
+	}
+}
+
+// patch(repo) is composed from the shards' counts, so a changed file one of
+// them skipped has to reach the fold for the row not to pass over it.
+func TestMergeNeverPassesAPatchOverASkippedFile(t *testing.T) {
+	entry := contract.Entry{LineCount: contract.LineCount{Covered: 1, Total: 2}, Producer: "go"}
+	record := gitstate.Baseline{"a": entry, "b": entry}
+	shard := func(part patchPart) string {
+		own := gitstate.Baseline{part.Name: record[part.Name]}
+		doc := measurementsFrom("tree", own, own, nil, nil, nil, record, true, []patchPart{part}, nil)
+		return shardDir(t, []ui.Row{
+			{Status: contract.StatusPass, Label: "test(" + part.Name + ")", Value: "passed"},
+			ungatedFlaky(part.Name),
+			{Status: contract.StatusPass, Label: "coverage(" + part.Name + ")", Value: "measured"},
+		}, &doc)
+	}
+	out, _ := runMergeCmd(t, mergeRepo(t), shard(patchPart{Name: "a", Hit: 1, Total: 1}), shard(patchPart{Name: "b", Skipped: 3}))
+	got := jsonRowByLabel(t, out, repoLabel("patch"))
+	if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") ||
+		!strings.Contains(got.Value, "100.0% (1/1 new lines), 1 component(s)") {
+		t.Errorf("patch(repo) = %+v, want it unmeasured, counting what b's shard skipped", got)
 	}
 }
 

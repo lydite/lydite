@@ -186,7 +186,7 @@ func measurementsFrom(tree string, record, measured gitstate.Baseline, carried m
 	doc := contract.Measurements{Tree: tree, Gated: gated, Components: make(map[string]contract.ComponentMeasurement, len(record)), Tests: tests}
 	patch := make(map[string]contract.PatchCount, len(parts))
 	for _, p := range parts {
-		patch[p.Name] = contract.PatchCount{Hit: p.Hit, Total: p.Total}
+		patch[p.Name] = contract.PatchCount{Hit: p.Hit, Total: p.Total, Skipped: p.Skipped}
 	}
 	for name, e := range record {
 		m := contract.ComponentMeasurement{Entry: e, Carried: carried[name]}
@@ -228,7 +228,8 @@ func asMeasurement(e contract.ComponentMeasurement, c component.Component) measu
 }
 
 // patchPartOf is entry e's contribution to `patch(repo)`, and false when
-// the change touched none of the component's measurable lines.
+// the change touched none of the component's measurable lines and no file in a
+// coverage gap.
 func patchPartOf(e contract.ComponentMeasurement, name string) (patchPart, bool) {
 	if e.Patch == nil {
 		return patchPart{}, false
@@ -237,5 +238,5 @@ func patchPartOf(e contract.ComponentMeasurement, name string) (patchPart, bool)
 	if e.Base != nil {
 		base = e.Base.LineCount
 	}
-	return patchPart{Name: name, Hit: e.Patch.Hit, Total: e.Patch.Total, Base: base}, true
+	return patchPart{Name: name, Hit: e.Patch.Hit, Total: e.Patch.Total, Skipped: e.Patch.Skipped, Base: base}, true
 }

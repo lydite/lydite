@@ -148,11 +148,22 @@ var runLangs = func() map[Lang]bool {
 }()
 
 // SourceExtsFor returns the extensions one language's source is written in,
-// or nothing for a component whose runner implies no language. It is what
-// scopes a diff to the files a component's coverage report could speak for,
-// and it reads the same table the orphan gate does so the two cannot come
-// apart.
+// or nothing for a component whose runner implies no language. It reads the
+// same table the orphan gate does so the two cannot come apart.
 func SourceExtsFor(l Lang) []string {
+	return sourceExts[l]
+}
+
+// ReportExtsFor returns the extensions of the files a coverage report of one
+// language's runner speaks for, which is what scopes a diff to a component.
+//
+// It is SourceExtsFor but for Kotlin, whose reports cover the Java compiled
+// beside it. Java stays out of sourceExts, because a source language there is
+// one the orphan gate demands a component for.
+func ReportExtsFor(l Lang) []string {
+	if l == Kotlin {
+		return append([]string{".java"}, sourceExts[l]...)
+	}
 	return sourceExts[l]
 }
 

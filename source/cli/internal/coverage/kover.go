@@ -30,9 +30,13 @@ type Gaps struct {
 	// Unattributed says, for each source file a report names that is not
 	// exactly one file of the component, what was found instead.
 	Unattributed []string
-	// Modules names each module directory holding Kotlin sources that no
-	// report mentions, relative to the scan root.
+	// Modules names each module directory holding Kotlin or Java sources that
+	// no report mentions, relative to the scan root.
 	Modules []string
+	// Silent is the source files of Modules, relative to the scan root. Each
+	// file belongs to its nearest module, so a file under a directory in
+	// Modules may be in a nested module that was reported, and is not here.
+	Silent []string
 }
 
 // koverSource is one <sourcefile>: a file name with no directory, and the
@@ -43,6 +47,15 @@ type koverSource struct {
 		Nr int `xml:"nr,attr"`
 		Ci int `xml:"ci,attr"`
 	} `xml:"line"`
+}
+
+// lines is the numbers of the lines src lists.
+func (src koverSource) lines() map[int]bool {
+	out := make(map[int]bool, len(src.Lines))
+	for _, line := range src.Lines {
+		out[line.Nr] = true
+	}
+	return out
 }
 
 // koverPackage is one <package>, its name spelled with slashes.
@@ -58,7 +71,11 @@ type koverPackage struct {
 // so a merged report beside the reports it merges adds nothing. A report that
 // cannot be read fails the whole, since the rest would be taken for everything
 // the run measured.
-func MeasureKover(ctx context.Context, root, dir string, reports []string) (Report, error) {
+//
+// elsewhere, when not nil, says which files, relative to the scan root, the
+// component's reports are not expected to cover. They are left out of the
+// modules no report mentions, and a report naming one is still credited.
+func MeasureKover(ctx context.Context, root, dir string, reports []string, elsewhere func(string) bool) (Report, error) {
 	unitDir := filepath.Join(root, filepath.FromSlash(dir))
 	tracked, err := gitdiff.Tracked(ctx, unitDir)
 	if err != nil {
@@ -75,7 +92,8 @@ func MeasureKover(ctx context.Context, root, dir string, reports []string) (Repo
 			return Report{}, fmt.Errorf("reading the coverage report at %s: %w", gitdiff.Reportable(path.Join(k.prefix, report)), err)
 		}
 	}
-	return k.report(), nil
+	k.settle()
+	return k.report(elsewhere), nil
 }
 
 // koverReader folds reports into out. Paths are relative to the component's
@@ -98,8 +116,21 @@ type koverReader struct {
 	// about, so a second report naming it adds nothing.
 	unreadable, unmatched map[string]bool
 	ambiguous             map[string][]string
+	// mismatched is the reason each entry settle refused was refused for.
+	mismatched map[string]bool
 	// seen is each module a report names a file of.
 	seen map[string]bool
+	// own is the lines the reports of a file's own module list for it, and
+	// held the entries of other modules' reports, which settle compares.
+	own  map[string]map[int]bool
+	held []heldEntry
+}
+
+// heldEntry is an entry whose only candidate is file, outside module, the
+// module whose report lists it.
+type heldEntry struct {
+	module, entry, file string
+	src                 koverSource
 }
 
 func newKoverReader(unitDir, prefix string, tracked []string) *koverReader {
@@ -108,7 +139,8 @@ func newKoverReader(unitDir, prefix string, tracked []string) *koverReader {
 		byName: map[string][]string{}, buildDirs: map[string]bool{},
 		packages: map[string]string{}, declared: map[string]exclusions{},
 		unreadable: map[string]bool{}, unmatched: map[string]bool{},
-		ambiguous: map[string][]string{}, seen: map[string]bool{}}
+		ambiguous: map[string][]string{}, mismatched: map[string]bool{},
+		seen: map[string]bool{}, own: map[string]map[int]bool{}}
 	for _, file := range tracked {
 		dir, base := path.Split(file)
 		dir = path.Clean(dir)
@@ -186,6 +218,13 @@ func (k *koverReader) attribute(module, pkg string, src koverSource) error {
 	for _, file := range files {
 		k.seen[k.module(file)] = true
 	}
+	own := len(files) == 1 && k.module(files[0]) == module
+	if own {
+		if k.own[files[0]] == nil {
+			k.own[files[0]] = map[int]bool{}
+		}
+		maps.Copy(k.own[files[0]], src.lines())
+	}
 	switch {
 	case len(src.Lines) == 0:
 		return nil
@@ -197,11 +236,35 @@ func (k *koverReader) attribute(module, pkg string, src koverSource) error {
 		k.ambiguous[entry] = slices.Compact(all)
 		return nil
 	}
-	key := path.Join(k.prefix, files[0])
-	excluded, ok, err := k.exclusions(files[0], key)
-	if err != nil || !ok {
+	if _, ok, err := k.exclusions(files[0], path.Join(k.prefix, files[0])); err != nil || !ok {
 		return err
 	}
+	if !own {
+		k.held = append(k.held, heldEntry{module, entry, files[0], src})
+		return nil
+	}
+	k.credit(files[0], src)
+	return nil
+}
+
+// settle credits each held entry, unless the file's own module reports other
+// lines for it. A module that compiles a generated file git does not list has
+// an entry whose only candidate is another module's file of that name and
+// package, and its lines are not that file's. A file its own module's report
+// does not name has nothing to compare, and is credited.
+func (k *koverReader) settle() {
+	for _, h := range k.held {
+		if own, ok := k.own[h.file]; ok && !maps.Equal(own, h.src.lines()) {
+			k.mismatched[fmt.Sprintf("%s: the report of module %s lists other lines than the module holding %s does", h.entry, h.module, h.file)] = true
+			continue
+		}
+		k.credit(h.file, h.src)
+	}
+}
+
+// credit folds src's lines into file, whose exclusions are already read.
+func (k *koverReader) credit(file string, src koverSource) {
+	key, excluded := path.Join(k.prefix, file), k.declared[file]
 	if k.out.Executed[key] == nil {
 		k.out.Hits[key], k.out.Executed[key] = map[int]int{}, map[int]int{}
 	}
@@ -211,7 +274,6 @@ func (k *koverReader) attribute(module, pkg string, src koverSource) error {
 			k.out.Hits[key][line.Nr] = max(k.out.Hits[key][line.Nr], line.Ci)
 		}
 	}
-	return nil
 }
 
 // candidates is the files name can be, declared in package pkg: those of the
@@ -307,7 +369,7 @@ func (k *koverReader) exclusions(file, key string) (exclusions, bool, error) {
 }
 
 // report counts what was folded, and names what was not.
-func (k *koverReader) report() Report {
+func (k *koverReader) report(elsewhere func(string) bool) Report {
 	for _, lines := range k.out.Hits {
 		for _, ci := range lines {
 			k.out.Lines.Total++
@@ -334,17 +396,22 @@ func (k *koverReader) report() Report {
 				fmt.Sprintf("%s: %d files have that name and package: %s", entry, len(files), strings.Join(files, ", ")))
 		}
 	}
+	gaps.Unattributed = append(gaps.Unattributed, slices.Sorted(maps.Keys(k.mismatched))...)
 	silent := map[string]bool{}
 	for name, files := range k.byName {
-		if path.Ext(name) != ".kt" {
+		if !slices.Contains(runner.ReportExtsFor(runner.Kotlin), path.Ext(name)) {
 			continue
 		}
 		for _, file := range files {
-			if module := k.module(file); !k.seen[module] {
-				silent[path.Join(k.prefix, module)] = true
+			key, module := path.Join(k.prefix, file), k.module(file)
+			if k.seen[module] || (elsewhere != nil && elsewhere(key)) {
+				continue
 			}
+			silent[path.Join(k.prefix, module)] = true
+			gaps.Silent = append(gaps.Silent, key)
 		}
 	}
+	slices.Sort(gaps.Silent)
 	gaps.Modules = slices.Sorted(maps.Keys(silent))
 	return k.out
 }

@@ -543,7 +543,10 @@ type PatchPart struct {
 	Lang  runner.Lang
 	Hit   int
 	Total int
-	Base  contract.LineCount
+	// Skipped is how many of the component's changed files GapChanges named.
+	// With Total zero the component has nothing else to contribute.
+	Skipped int
+	Base    contract.LineCount
 }
 
 // ComposedPatchRow gates a language's, or the repository's, changed lines.
@@ -566,7 +569,30 @@ type PatchPart struct {
 // compared — the same rule ComposedRow follows, for the same reason. A
 // component with no baseline contributes its new lines to the numerator and
 // nothing to the comparison, which would read as movement nobody caused.
+//
+// Changed files in a coverage gap are in no part's lines, and the row treats
+// them as the component's own patch row does.
 func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row {
+	skipped := 0
+	var counted []PatchPart
+	for _, p := range parts {
+		skipped += p.Skipped
+		if p.Total > 0 {
+			counted = append(counted, p)
+		}
+	}
+	var row ui.Row
+	if len(counted) > 0 {
+		row = composedPatch(label, counted, tolerance)
+	}
+	if skipped > 0 {
+		row = patchGap(label, row, skipped)
+	}
+	return row
+}
+
+// composedPatch is ComposedPatchRow over parts that each have a changed line.
+func composedPatch(label string, parts []PatchPart, tolerance float64) ui.Row {
 	var hit, total int
 	var base contract.LineCount
 	var missing []string
@@ -614,8 +640,8 @@ func PatchRow(label string, hit, total int, base contract.LineCount, tolerance f
 }
 
 // ScopeToComponent narrows a repository-wide changed-line map to the files
-// this component's coverage can speak for: those under its directory, written
-// in a language its runner implies.
+// this component's coverage can speak for: those under its directory, with an
+// extension its runner's reports cover.
 //
 // Both halves are needed. A component's report says nothing about a file
 // outside its directory, and a repository declaring a Go and a TypeScript
@@ -627,7 +653,7 @@ func PatchRow(label string, hit, total int, base contract.LineCount, tolerance f
 // "whose coverage report could contain this file", not "was this path
 // understood".
 func ScopeToComponent(changed map[string][]int, m Measurement) map[string][]int {
-	exts := runner.SourceExtsFor(m.Lang)
+	exts := runner.ReportExtsFor(m.Lang)
 	prefix := path.Clean(m.Dir)
 	out := map[string][]int{}
 	for file, lines := range changed {
@@ -857,7 +883,7 @@ func GapRows(m Measurement) []ui.Row {
 	}{
 		{"unreadable", "%d Kotlin file(s) lydite cannot parse, so their lines are in no figure", m.Gaps.Unreadable},
 		{"unattributed", "%d source file(s) in the coverage reports could not be matched to one file, so their lines are in no figure", m.Gaps.Unattributed},
-		{"unreported", "%d module(s) with Kotlin sources appear in no coverage report", m.Gaps.Modules},
+		{"unreported", "%d module(s) with Kotlin or Java sources appear in no coverage report", m.Gaps.Modules},
 	} {
 		if len(gap.sites) == 0 {
 			continue
@@ -886,7 +912,8 @@ func gapDetail(sites []string) []string {
 // a patch figure says nothing about them.
 //
 // An unattributed source is known by its file name alone, so every changed file
-// of that name the data lacks counts as in the gap.
+// of that name the data lacks counts as in the gap. scoped is
+// ScopeToComponent's answer for m.
 func GapChanges(m Measurement, scoped map[string][]int) []string {
 	unattributed := map[string]bool{}
 	for _, entry := range m.Gaps.Unattributed {
@@ -895,13 +922,10 @@ func GapChanges(m Measurement, scoped map[string][]int) []string {
 	}
 	var out []string
 	for file := range scoped {
-		if _, ok := m.Hits[file]; ok || !strings.HasSuffix(file, ".kt") || treesitter.Kotlin.TestFile(file) {
+		if _, ok := m.Hits[file]; ok || treesitter.Kotlin.TestFile(file) {
 			continue
 		}
-		silent := slices.ContainsFunc(m.Gaps.Modules, func(module string) bool {
-			return module == "." || strings.HasPrefix(file, module+"/")
-		})
-		if silent || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file) {
+		if slices.Contains(m.Gaps.Silent, file) || unattributed[path.Base(file)] || slices.Contains(m.Gaps.Unreadable, file) {
 			out = append(out, file)
 		}
 	}
@@ -909,11 +933,18 @@ func GapChanges(m Measurement, scoped map[string][]int) []string {
 	return out
 }
 
-// PatchGapRow is a component's patch row when GapChanges names a file. A pass,
+// PatchGapRow is a component's patch row when GapChanges names a file.
+func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
+	row = patchGap(label, row, len(skipped))
+	row.Detail = append(row.Detail, gapDetail(skipped)...)
+	return row
+}
+
+// patchGap is a patch row over a change with files in a coverage gap. A pass,
 // or the zero row of a change with no other coverable line, becomes unmeasured;
 // any other verdict stands and names what it leaves out.
-func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
-	why := fmt.Sprintf("%d changed Kotlin file(s) are in a coverage gap", len(skipped))
+func patchGap(label string, row ui.Row, skipped int) ui.Row {
+	why := fmt.Sprintf("%d changed source file(s) are in a coverage gap", skipped)
 	switch row.Status {
 	case "":
 		row = UnmeasuredRow(label, why)
@@ -922,7 +953,6 @@ func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
 	default:
 		row.Detail = append(row.Detail, why+", so their lines are not in this figure")
 	}
-	row.Detail = append(row.Detail, gapDetail(skipped)...)
 	return row
 }
 

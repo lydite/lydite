@@ -221,7 +221,10 @@ func LangOf(c component.Component) runner.Lang {
 // PATH wins, and that the toolchain's variables go last — is one rule every
 // subprocess lydite runs for a component obeys, and a second copy of it here
 // is one that could stop agreeing.
-func Measure(ctx context.Context, root string, c component.Component, inv runner.Invocation, cfg config.Config, tc *toolchain.Env, instrument bool, childEnv []string) Measurement {
+//
+// elsewhere says which files under the component's directory are another's to
+// cover, as coverage.MeasureKover takes it.
+func Measure(ctx context.Context, root string, c component.Component, inv runner.Invocation, cfg config.Config, tc *toolchain.Env, instrument bool, childEnv []string, elsewhere func(string) bool) Measurement {
 	switch {
 	case !instrument:
 		return UnmeasuredComponent(c, "coverage is off for this run")
@@ -230,7 +233,7 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 	case !inv.WritesCoverage():
 		return UnmeasurableComponent(c, "the runner's instrumented variant names no coverage report")
 	}
-	rep, err := readReport(ctx, root, c, inv, childEnv)
+	rep, err := readReport(ctx, root, c, inv, childEnv, elsewhere)
 	if err != nil {
 		return UnmeasuredComponent(c, err.Error())
 	}
@@ -256,7 +259,7 @@ func Measure(ctx context.Context, root string, c component.Component, inv runner
 
 // readReport reads the one report the invocation names, or every report its
 // patterns match.
-func readReport(ctx context.Context, root string, c component.Component, inv runner.Invocation, childEnv []string) (coverage.Report, error) {
+func readReport(ctx context.Context, root string, c component.Component, inv runner.Invocation, childEnv []string, elsewhere func(string) bool) (coverage.Report, error) {
 	if inv.CoverageReport != "" {
 		return coverage.Measure(ctx, root, c.Dir, inv.CoverageReport, LangOf(c), childEnv)
 	}
@@ -264,7 +267,7 @@ func readReport(ctx context.Context, root string, c component.Component, inv run
 	if err != nil {
 		return coverage.Report{}, fmt.Errorf("finding the coverage reports: %w", err)
 	}
-	return coverage.MeasureKover(ctx, root, c.Dir, reports)
+	return coverage.MeasureKover(ctx, root, c.Dir, reports, elsewhere)
 }
 
 // Score is the component's CRAP report, from the per-line hits the coverage

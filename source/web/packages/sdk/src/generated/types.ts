@@ -194,6 +194,7 @@ export interface LineCount {
 export interface PatchCount {
   hit: number;
   total: number;
+  skipped?: number;
 }
 export interface Entry {
   covered: number;

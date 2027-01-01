@@ -6,6 +6,7 @@ import (
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/orphan"
 	testmeasure "lydite/lydite/internal/test/measure"
 	testrun "lydite/lydite/internal/test/run"
 	"lydite/lydite/internal/toolchain"
@@ -78,7 +79,7 @@ func Run(ctx context.Context, in RunIn) (RunOut, error) {
 		}
 		return out, nil
 	}
-	out.Rows, out.Measurements = runComponents(ctx, in.Dir, in.Selected, in.Ordered, in.Skipped,
+	out.Rows, out.Measurements = runComponents(ctx, in.Dir, in.Decl, in.Selected, in.Ordered, in.Skipped,
 		in.Config, in.Envs, in.Concurrency, in.Stream, in.Instrument, in.Logs, in.Gate)
 	return out, nil
 }
@@ -87,10 +88,14 @@ func Run(ctx context.Context, in RunIn) (RunOut, error) {
 // testrun.RunComponents, and closes every log once the run is over. It is the
 // one path a suite runs by: this run's, and a base tree measured in a
 // throwaway worktree, which is only a baseline worth comparing against when it
-// was measured exactly as the tree it is compared with.
-func runComponents(ctx context.Context, root string, selected, ordered []component.Component, skipped map[string]ui.Row, cfg config.Config, envs toolchain.Envs, limit int, stream, instrument bool, logs Logs, gate *testrun.FlakyGate) ([]ui.Row, []testmeasure.Measurement) {
+// was measured exactly as the tree it is compared with. decl is root's own
+// declaration.
+func runComponents(ctx context.Context, root string, decl component.File, selected, ordered []component.Component, skipped map[string]ui.Row, cfg config.Config, envs toolchain.Envs, limit int, stream, instrument bool, logs Logs, gate *testrun.FlakyGate) ([]ui.Row, []testmeasure.Measurement) {
 	open, closeAll := logs.open(root, stream)
 	defer closeAll()
 	plans := testrun.PlanComponents(ctx, root, selected, kind, open)
+	for i := range plans {
+		plans[i].Elsewhere = orphan.Elsewhere(decl, plans[i].C)
+	}
 	return testrun.RunComponents(ctx, root, plans, ordered, skipped, cfg, envs, limit, instrument, gate)
 }

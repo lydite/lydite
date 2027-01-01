@@ -85,7 +85,8 @@ type ComponentMeasurement struct {
 	// itself this run measured.
 	Carried bool `json:"carried,omitempty"`
 	// Patch is this component's changed lines and how many of them its report
-	// covers, absent when the change touched none of them. `patch(repo)` is
+	// covers, absent when the change touched none of them and no file in a
+	// coverage gap. `patch(repo)` is
 	// summed over these — a report's rows carry rendered prose rather than
 	// numbers, so folding reports could not recover them.
 	Patch *PatchCount `json:"patch,omitempty"`
@@ -139,6 +140,9 @@ type CRAPFunction struct {
 type PatchCount struct {
 	Hit   int `json:"hit"`
 	Total int `json:"total"`
+	// Skipped is how many changed files are in a coverage gap, so none of
+	// their lines are in Hit or Total.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // Entry is one component's measurement: its line counts, and what produced

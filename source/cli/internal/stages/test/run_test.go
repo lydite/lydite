@@ -3,6 +3,9 @@ package teststages
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"lydite/lydite/internal/component"
@@ -113,5 +116,42 @@ func TestRunWritesThroughTheLogsItIsGivenAndClosesThem(t *testing.T) {
 	}
 	if len(out.Measurements) != 1 || out.Measurements[0].Name != "a" {
 		t.Errorf("measurements = %+v, want one for a", out.Measurements)
+	}
+}
+
+// A Gradle component's reports are not expected to mention a module another
+// component declares or an exclude names. Both are in the declaration alone,
+// so the run has to hand it on.
+func TestRunLeavesAnotherComponentsModulesOutOfAGradleComponentsGaps(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "--quiet")
+	write(t, root, "gradle/wrapper/gradle-wrapper.properties",
+		"distributionUrl=https\\://example.test/gradle-8.14.9-bin.zip\ndistributionSha256Sum=abc\n")
+	write(t, root, "gradlew", `#!/bin/sh
+mkdir -p app/build/reports/kover
+echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/></sourcefile></package></report>' > app/build/reports/kover/report.xml
+`)
+	if err := os.Chmod(filepath.Join(root, "gradlew"), 0o700); err != nil { // #nosec G302 -- the wrapper has to be executable
+		t.Fatal(err)
+	}
+	write(t, root, "app/build.gradle.kts", "")
+	write(t, root, "app/A.kt", "package p\n\nfun a() = 1\n")
+	for _, dir := range []string{"mobile/app", "testdata/probe", "lib"} {
+		write(t, root, dir+"/build.gradle.kts", "")
+		write(t, root, dir+"/B.kt", "package q\n")
+	}
+	own := []component.Component{
+		{Name: "root", Dir: ".", Runner: runner.GradleKotlin},
+		{Name: "mobile", Dir: "mobile", Runner: runner.GradleKotlin},
+	}
+	out, err := Run(context.Background(), RunIn{
+		Dir: root, Decl: component.File{Components: own, Excludes: []string{"testdata/**"}}, Own: own[:1],
+		Selected: own[:1], Ordered: own[:1], Config: config.Default(), Concurrency: 1, Instrument: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := out.Measurements[0]; !m.Measured() || !slices.Equal(m.Gaps.Modules, []string{"lib"}) {
+		t.Errorf("measurement = %+v, want lib the one unreported module", m)
 	}
 }

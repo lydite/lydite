@@ -389,7 +389,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 	var exts []string
 	for _, m := range ms {
 		if wanted[m.Lang] {
-			exts = append(exts, runner.SourceExtsFor(m.Lang)...)
+			exts = append(exts, runner.ReportExtsFor(m.Lang)...)
 		}
 	}
 	if len(exts) == 0 {
@@ -438,6 +438,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 			// unless a gap is why the report has no entry.
 			if len(skipped) > 0 {
 				byComponent[m.Name] = testmeasure.PatchGapRow(label, ui.Row{}, skipped)
+				parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Skipped: len(skipped)})
 			}
 			continue
 		}
@@ -452,7 +453,7 @@ func patchRows(ctx context.Context, w io.Writer, dir, base string, ms []testmeas
 		}
 		byComponent[m.Name] = row
 		findings = append(findings, testmeasure.PatchFindings(row, dir, m, scoped)...)
-		parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Hit: hit, Total: total, Base: base.LineCount})
+		parts = append(parts, testmeasure.PatchPart{Name: m.Name, Lang: m.Lang, Hit: hit, Total: total, Skipped: len(skipped), Base: base.LineCount})
 	}
 	return byComponent, parts, findings, nil
 }

@@ -63,7 +63,7 @@ func measureKover(t *testing.T, files map[string]string) (Report, error) {
 		}
 	}
 	slices.Sort(reports)
-	return MeasureKover(context.Background(), koverTree(t, files), "android", reports)
+	return MeasureKover(context.Background(), koverTree(t, files), "android", reports, nil)
 }
 
 func mustMeasureKover(t *testing.T, files map[string]string) Report {
@@ -81,7 +81,7 @@ func sameHits(a, b LineHits) bool {
 
 func noGaps(t *testing.T, g Gaps) {
 	t.Helper()
-	if len(g.Unreadable)+len(g.Unattributed)+len(g.Modules) != 0 {
+	if len(g.Unreadable)+len(g.Unattributed)+len(g.Modules)+len(g.Silent) != 0 {
 		t.Errorf("Gaps = %+v, want none", g)
 	}
 }
@@ -142,6 +142,67 @@ func TestKoverPrefersTheReportsOwnModule(t *testing.T) {
 	if g := rep.Gaps.Unattributed; len(g) != 1 || !strings.Contains(g[0], "p/Main.kt: 2 files") ||
 		!strings.Contains(g[0], "lib/src/main/kotlin/Main.kt") {
 		t.Errorf("Unattributed = %q", g)
+	}
+}
+
+// app compiles a generated Config.kt git does not list, of the name and package
+// of lib's own. app's lines are not lib's, and leave lib's zeros standing.
+func TestKoverCreditsAnotherModulesFileOnlyOnTheLinesItsOwnReportLists(t *testing.T) {
+	const config, shared = "lib/src/main/kotlin/Config.kt", "lib/src/main/kotlin/Shared.kt"
+	files := map[string]string{
+		"app/build.gradle.kts": "",
+		"lib/build.gradle.kts": "",
+		config:                 "package p\n\nfun a() = 1\nfun b() = 1\n",
+		shared:                 "package p\n\nfun c() = 1\n",
+		appReport:              kover("p Config.kt 3:7 9:7", "p Shared.kt 3:2"),
+		libReport:              kover("p Config.kt 3:0 4:0", "p Shared.kt 3:0"),
+	}
+	rep := mustMeasureKover(t, files)
+	// app's tests reach lib's Shared.kt, and its report says so on lib's lines.
+	want := LineHits{"android/" + config: {3: 0, 4: 0}, "android/" + shared: {3: 2}}
+	if !sameHits(rep.Hits, want) {
+		t.Errorf("Hits = %v, want %v", rep.Hits, want)
+	}
+	if g := rep.Gaps.Unattributed; len(g) != 1 || !strings.HasPrefix(g[0], "p/Config.kt: ") || !strings.Contains(g[0], "module app") {
+		t.Errorf("Unattributed = %q, want app's Config.kt alone", g)
+	}
+
+	// With no report of lib's own, app's is the only word for its files.
+	delete(files, libReport)
+	rep = mustMeasureKover(t, files)
+	want = LineHits{"android/" + config: {3: 7, 9: 7}, "android/" + shared: {3: 2}}
+	if !sameHits(rep.Hits, want) {
+		t.Errorf("Hits = %v, want %v", rep.Hits, want)
+	}
+	noGaps(t, rep.Gaps)
+}
+
+// A file is silent when its nearest module is, so the root module no report
+// mentions says nothing about a file of the reported app nested in it.
+func TestKoverListsTheFilesOfAModuleNoReportMentions(t *testing.T) {
+	files := map[string]string{
+		"app/build.gradle.kts":                "",
+		"app/src/main/kotlin/A.kt":            "package p\n\nfun a() = 1\n",
+		"app/src/main/kotlin/Api.kt":          "package p\n\ninterface Api\n",
+		"tools/Rule.kt":                       "package t\n",
+		"tools/Rule.java":                     "package t;\n",
+		"mobile/app/build.gradle.kts":         "",
+		"mobile/app/src/main/kotlin/M.kt":     "package m\n",
+		"testdata/probe/build.gradle.kts":     "",
+		"testdata/probe/src/main/kotlin/P.kt": "package t\n",
+		appReport:                             kover("p A.kt 3:1"),
+	}
+	rep, err := MeasureKover(context.Background(), koverTree(t, files), "android", []string{appReport}, func(file string) bool {
+		return strings.HasPrefix(file, "android/mobile/") || strings.HasPrefix(file, "android/testdata/")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"android"}; !slices.Equal(rep.Gaps.Modules, want) {
+		t.Errorf("Modules = %v, want %v", rep.Gaps.Modules, want)
+	}
+	if want := []string{"android/tools/Rule.java", "android/tools/Rule.kt"}; !slices.Equal(rep.Gaps.Silent, want) {
+		t.Errorf("Silent = %v, want %v", rep.Gaps.Silent, want)
 	}
 }
 
@@ -262,7 +323,7 @@ func TestThePackageOfASourceFileIsReadFromItsHeader(t *testing.T) {
 func TestAKoverReportNameCannotDrawItsOwnLine(t *testing.T) {
 	const name = "build/reports/kover/report\nforged.xml"
 	_, malformed := measureKover(t, map[string]string{name: "<"})
-	_, missing := MeasureKover(context.Background(), koverTree(t, map[string]string{"a.txt": ""}), "android", []string{name})
+	_, missing := MeasureKover(context.Background(), koverTree(t, map[string]string{"a.txt": ""}), "android", []string{name}, nil)
 	for _, err := range []error{malformed, missing} {
 		if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `report\nforged.xml`) {
 			t.Errorf("err = %q, want the name quoted", err)

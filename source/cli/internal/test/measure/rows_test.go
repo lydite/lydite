@@ -208,6 +208,35 @@ func TestComposedPatchWillNotCompareAgainstAPartialBaseline(t *testing.T) {
 	}
 }
 
+// A composed figure holds no line of a changed file in a coverage gap, so it
+// never passes over one.
+func TestComposedPatchNeverPassesOverAChangedFileInAGap(t *testing.T) {
+	half := contract.LineCount{Covered: 50, Total: 100}
+	for name, tc := range map[string]struct {
+		parts  []PatchPart
+		status contract.Status
+		value  string
+	}{
+		"a pass": {[]PatchPart{{Name: "a", Hit: 1, Total: 1, Skipped: 2, Base: half}},
+			contract.StatusUnmeasured, "100.0% (1/1 new lines), 1 component(s)"},
+		// b has no line in the figure, so its missing baseline is no reason
+		// to read the change as new.
+		"a pass beside a component with skipped files alone": {[]PatchPart{{Name: "a", Hit: 1, Total: 1, Base: half}, {Name: "b", Skipped: 2}},
+			contract.StatusUnmeasured, "100.0% (1/1 new lines), 1 component(s)"},
+		"skipped files alone": {[]PatchPart{{Name: "b", Skipped: 2}}, contract.StatusUnmeasured, "2 changed source file(s)"},
+		"a failure":           {[]PatchPart{{Name: "a", Total: 1, Skipped: 2, Base: half}}, contract.StatusFail, "0.0% (0/1 new lines)"},
+		"no baseline":         {[]PatchPart{{Name: "a", Total: 1, Skipped: 2}}, contract.StatusNew, "no baseline yet for a"},
+	} {
+		got := ComposedPatchRow("patch(repo)", tc.parts, 0.1)
+		if got.Status != tc.status || got.Label != "patch(repo)" || !strings.Contains(got.Value, tc.value) {
+			t.Errorf("%s: row = %+v, want %s saying %q", name, got, tc.status, tc.value)
+		}
+		if said := got.Value + strings.Join(got.Detail, " "); !strings.Contains(said, "2 changed source file(s)") || strings.Contains(said, "NaN") {
+			t.Errorf("%s: %q does not count what it leaves out", name, said)
+		}
+	}
+}
+
 // onlyLang filters a composed figure to a subset of the components.
 //
 // A test helper rather than production code: coverage composes at the
@@ -309,15 +338,18 @@ func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 	m.Gaps = coverage.Gaps{
 		Unreadable:   []string{"app/src/main/Broken.kt"},
 		Unattributed: []string{"p/Twin.kt: 2 files have that name and package: a, b"},
-		Modules:      []string{"app/lib"},
+		// The silent module is the component's root, which holds reported
+		// ones: only its own files are in the gap.
+		Modules: []string{"app"},
+		Silent:  []string{"app/lib/src/main/Silent.java", "app/lib/src/main/Silent.kt", "app/lib/src/test/java/SilentIT.java"},
 	}
 	changed := map[string][]int{}
 	for _, file := range []string{"app/src/main/Seen.kt", "app/src/main/Broken.kt", "app/src/main/Twin.kt",
-		"app/lib/src/main/Silent.kt", "app/lib/src/test/SilentTest.kt", "app/src/main/Interface.kt"} {
+		"app/lib/src/main/Silent.kt", "app/lib/src/main/Silent.java", "app/lib/src/test/java/SilentIT.java", "app/src/main/Interface.kt"} {
 		changed[file] = []int{1}
 	}
 	skipped := GapChanges(m, changed)
-	if got, want := strings.Join(skipped, " "), "app/lib/src/main/Silent.kt app/src/main/Broken.kt app/src/main/Twin.kt"; got != want {
+	if got, want := strings.Join(skipped, " "), "app/lib/src/main/Silent.java app/lib/src/main/Silent.kt app/src/main/Broken.kt app/src/main/Twin.kt"; got != want {
 		t.Fatalf("GapChanges = %s, want %s", got, want)
 	}
 	for _, row := range []ui.Row{{}, PatchRow("patch(app)", 1, 1, lines(1, 1), 0)} {

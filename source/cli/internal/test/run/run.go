@@ -122,6 +122,10 @@ type Plan struct {
 	// scheduler is never given it.
 	Row   ui.Row
 	Ready bool
+	// Elsewhere says which files under the component's directory, relative to
+	// the scan root, are another component's or excluded, and is nil when
+	// nothing read the declaration for it.
+	Elsewhere func(file string) bool
 }
 
 // PlanComponents opens each component's output and loads the stack of any that
@@ -539,7 +543,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		withTestCounts(&failed, dir, inv)
 		return Failure(label, out.Rel, strings.Join(append([]string{inv.Name}, inv.Args...), " ")+" in "+c.Dir, "failed", res.Output), failed
 	}
-	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}))
+	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}), p.Elsewhere)
 	withTestCounts(&passed, dir, inv)
 	return ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
 }

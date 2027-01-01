@@ -255,7 +255,38 @@ func TestAKotlinPatchRowNamesAChangeInAGapAsUnmeasured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows["app"].Status != contract.StatusUnmeasured || len(parts) != 0 {
-		t.Fatalf("rows = %+v parts = %+v, want one unmeasured row and no part", rows, parts)
+	if rows["app"].Status != contract.StatusUnmeasured || len(parts) != 1 || parts[0].Skipped != 1 || parts[0].Total != 0 {
+		t.Fatalf("rows = %+v parts = %+v, want one unmeasured row and a part holding the skipped file", rows, parts)
+	}
+
+	// A covered line beside it gives the part a figure, which does not pass.
+	commit(t, root, "app/A.kt", "class A2\n")
+	_, parts, _, err = patchRows(context.Background(), io.Discard, root, "main",
+		[]testmeasure.Measurement{m}, gitstate.Baseline{"app": m.Entry()}, config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0); got.Status != contract.StatusUnmeasured ||
+		!strings.Contains(got.Value, "100.0% (1/1 new lines)") {
+		t.Errorf("patch(repo) = %+v, want it unmeasured with the line it read", got)
+	}
+}
+
+// A Kover report lists the Java compiled beside the Kotlin, and its lines are
+// held to the same gate.
+func TestAnUncoveredChangedJavaFileFailsAKotlinComponentsPatch(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"app/A.kt": "class A\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	commit(t, root, "app/Billing.java", "class Billing {}\n")
+	m := testmeasure.Measurement{Name: "app", Dir: "app", Lang: runner.Kotlin, Lines: contract.LineCount{Covered: 1, Total: 2},
+		Hits: coverage.LineHits{"app/A.kt": {1: 1}, "app/Billing.java": {1: 0}}}
+
+	rows, _, findings, err := patchRows(context.Background(), io.Discard, root, "main",
+		[]testmeasure.Measurement{m}, gitstate.Baseline{"app": m.Entry()}, config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["app"].Status != contract.StatusFail || len(findings) != 1 || findings[0].Path != "app/Billing.java" {
+		t.Errorf("rows = %+v findings = %+v, want patch(app) failed on Billing.java", rows, findings)
 	}
 }
