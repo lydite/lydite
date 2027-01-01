@@ -580,12 +580,12 @@ func TestOnlyTheInstrumentedVariantReportsCoverage(t *testing.T) {
 				continue
 			}
 			inv, _ := r.Build(v, nil)
-			if inv.CoverageReport != "" {
+			if inv.CoverageReport != "" || len(inv.CoverageReports) > 0 {
 				t.Errorf("%s's %s variant claims a coverage report at %q", name, v, inv.CoverageReport)
 			}
 		}
 		inst, _ := r.Build(Instrumented, nil)
-		if inst.CoverageReport == "" {
+		if inst.CoverageReport == "" && len(inst.CoverageReports) == 0 {
 			t.Errorf("%s's instrumented variant names no coverage report", name)
 		}
 	}

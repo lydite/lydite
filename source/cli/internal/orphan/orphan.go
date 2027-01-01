@@ -135,6 +135,27 @@ func coveredByComponent(file string, components []component.Component) bool {
 	return false
 }
 
+// Elsewhere is the files under c's directory that are not c's own to cover:
+// those an exclude matches, and those a component rooted deeper than c claims.
+// A deeper component whose runner is for another language claims nothing from
+// c: no report of its covers a file c's reports could. Paths are relative to
+// the scan root.
+func Elsewhere(f component.File, c component.Component) func(file string) bool {
+	var deeper []component.Component
+	own, _ := runner.Lookup(c.Runner)
+	for _, other := range f.Components {
+		if r, ok := runner.Lookup(other.Runner); ok && own.Lang != "" && r.Lang != own.Lang {
+			continue
+		}
+		if contains(c.Dir, path.Clean(other.Dir)) && path.Clean(other.Dir) != path.Clean(c.Dir) {
+			deeper = append(deeper, other)
+		}
+	}
+	return func(file string) bool {
+		return excluded(file, f.Excludes) || coveredByComponent(file, deeper)
+	}
+}
+
 // claims reports whether one component claims the file for the orphan gate.
 //
 // A component that runs a suite — a runner or a raw command — claims every file

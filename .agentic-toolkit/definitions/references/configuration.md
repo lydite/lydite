@@ -87,6 +87,8 @@ coverage:
                           # a repo over a gap it has always had. This is the signal line-weighting
                           # removes — see coverage.md.
   patch:
+    kotlin:
+      enabled: true      # go, rust and typescript take the same key; each defaults to true
     tolerance: 0.1       # the patch gate's own dip allowance — deliberately independent, so
                           # loosening the aggregate knob never weakens the untested-new-code check
 ```

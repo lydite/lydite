@@ -386,7 +386,7 @@ func TestEveryDeclaredComponentIsAccountedFor(t *testing.T) {
 // than the repository has would read as a complete one.
 func TestARawCommandComponentIsUnmeasuredAndNotExcluded(t *testing.T) {
 	c := component.Component{Name: "docs", Dir: "docs", Command: []string{"make", "check"}}
-	m := testmeasure.Measure(context.Background(), t.TempDir(), c, runner.Invocation{Name: "make"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), t.TempDir(), c, runner.Invocation{Name: "make"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if m.Measured() {
 		t.Fatal("a raw command produced a measurement")
 	}
@@ -403,7 +403,7 @@ func TestARawCommandComponentIsUnmeasuredAndNotExcluded(t *testing.T) {
 // report is missing read identically as a percentage and mean opposite things.
 func TestAMissingReportIsUnmeasuredNotZero(t *testing.T) {
 	c := component.Component{Name: "api", Dir: "api", Runner: runner.GoTest}
-	m := testmeasure.Measure(context.Background(), t.TempDir(), c, runner.Invocation{CoverageReport: ".lydite-reports/coverage.out"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), t.TempDir(), c, runner.Invocation{CoverageReport: ".lydite-reports/coverage.out"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if m.Measured() {
 		t.Fatal("a missing report produced a measurement")
 	}
@@ -437,7 +437,7 @@ func TestMeasureReadsTheReportTheInvocationNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if !m.Measured() {
 		t.Fatalf("unmeasured: %s", m.Why)
 	}
@@ -475,7 +475,7 @@ func TestMeasureCarriesTheReportsUnmatchedDeclarations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if !m.Measured() {
 		t.Fatalf("unmeasured: %s", m.Why)
 	}
@@ -514,7 +514,7 @@ func TestAnUnmeasuredComponentStillCarriesUnusedDeclarations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), root, c, inv, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if m.Measured() {
 		t.Fatalf("Measured() = true, want the excluded function to leave zero net coverable lines")
 	}
@@ -1220,7 +1220,7 @@ func TestAGoComponentBelowItsModuleRootIsRefused(t *testing.T) {
 		"mode: set\nexample.com/m/services/api/api.go:3.20,3.32 1 1\n")
 
 	c := component.Component{Name: "api", Dir: "services/api", Runner: runner.GoTest}
-	m := testmeasure.Measure(context.Background(), root, c, runner.Invocation{CoverageReport: ".lydite-reports/coverage/coverage.out"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}))
+	m := testmeasure.Measure(context.Background(), root, c, runner.Invocation{CoverageReport: ".lydite-reports/coverage/coverage.out"}, config.Default(), nil, true, childEnv(nil, c, runner.Invocation{}), nil)
 	if m.Measured() {
 		t.Fatalf("measured %+v from a directory that is not a module root", m.Lines)
 	}

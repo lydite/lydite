@@ -320,6 +320,7 @@ func TestUnmeasurableByDeclarationReadsTheDeclarationAlone(t *testing.T) {
 		{"a raw command", component.Component{Name: "docs", Command: []string{"make", "docs"}}, true},
 		{"a runner lydite does not know", component.Component{Name: "odd", Runner: "no-such-runner"}, true},
 		{"a runner that writes a coverage report", recordMeasured("svc"), false},
+		{"a runner whose coverage reports are patterns", component.Component{Name: "app", Runner: runner.GradleKotlin}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := UnmeasurableByDeclaration(tc.c); got != tc.want {

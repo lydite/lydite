@@ -1,0 +1,12 @@
+package probe
+
+import kotlin.test.Test
+
+class ProbeTest {
+    @Test
+    fun bandsAreNamed() {
+        for (n in listOf(-1, 5, 10)) {
+            if (n > 0) check(band(n) != "low")
+        }
+    }
+}

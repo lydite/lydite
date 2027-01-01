@@ -43,8 +43,8 @@ already follows. `carriedScore` is the one implementation of which entry a compo
 both the row a run renders and the document it hands the fold; two copies would have one tree
 report one figure sharded and another unsharded.
 
-**All four languages, and none of them by a pinned tool.** Go walks `go/ast` in-process; Rust,
-TypeScript and Python walk the same function-span and construct tables `internal/treesitter`
+**Go, Rust, TypeScript, Python and Kotlin are scored, and none of them by a pinned tool.** Go walks
+`go/ast` in-process; Rust, TypeScript, Python and Kotlin walk the same function-span and construct tables `internal/treesitter`
 already builds for exclusion resolution
 ([ADR 0034](../../docs/adr/0034-an-exclusion-declaration-is-scoped-by-a-parser-in-every-language.md)).
 No language costs a tool, a pin, an install or a staleness risk — see
@@ -61,7 +61,12 @@ language *is* known and whose score could not be taken is the opposite, and is a
 A number lydite reports and a number a developer gets from either agree, which is most of what
 makes a threshold arguable. Rust and TypeScript each get their own rule, chosen against their own
 ecosystem's tool rather than restated from Go's — see ADR 0036 for both in full. Python's rule is
-matched to radon's cyclomatic count instead, the tool that ecosystem already reaches for. A closure
+matched to radon's cyclomatic count instead, the tool that ecosystem already reaches for. Kotlin
+counts one, plus every `if`, `for`, `while` and `do`, every `when` entry that is not `else`, every
+`catch`, and every `&&`, `||` and `?:`. detekt's `CyclomaticComplexMethod` counts those and also
+`else`, `break`, `continue` and a lambda passed to a scope function, none of which another walk here
+has a counterpart for. A Java file beside the Kotlin is in the component's coverage and in no score,
+and is named as skipped. A closure
 counts towards the function that declares it in every language, because the coverage half of the score is
 that function's whole line span and contains the closure's lines — excluding its branches would
 score one span's coverage against another span's complexity.

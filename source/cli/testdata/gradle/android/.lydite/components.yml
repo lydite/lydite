@@ -1,0 +1,8 @@
+components:
+  - name: android
+    dir: .
+    runner: gradle-kotlin
+    gradle:
+      test_tasks: [testDebugUnitTest]
+      coverage_tasks: [koverXmlReportDebug]
+      build_tasks: [compileDebugUnitTestKotlin]

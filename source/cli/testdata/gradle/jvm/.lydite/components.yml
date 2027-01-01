@@ -1,0 +1,4 @@
+components:
+  - name: jvm
+    dir: .
+    runner: gradle-kotlin

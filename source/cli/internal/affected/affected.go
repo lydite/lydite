@@ -119,17 +119,18 @@ type Reason struct {
 
 // String renders a reason as the audit line the select row carries.
 func (r Reason) String() string {
+	changed := gitdiff.Reportable(r.Path)
 	switch r.Kind {
 	case KindDependency:
 		return "depends on " + r.Via
 	case KindDefaultBranch:
 		return "every component runs on the default branch"
 	case KindUnmatched:
-		return r.Path + " (under no component)"
+		return changed + " (under no component)"
 	case KindInvalidator:
-		return r.Path + " (invalidator)"
+		return changed + " (invalidator)"
 	default:
-		return r.Path
+		return changed
 	}
 }
 

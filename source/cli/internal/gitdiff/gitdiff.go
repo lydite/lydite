@@ -1,5 +1,5 @@
 // Package gitdiff reads paths out of git: the ones a change touches, and the
-// ones the work tree holds.
+// ones the work tree holds. It also renders such text safe for a report.
 //
 // One implementation rather than two that agree today. internal/referral asks
 // what a change touches to decide whether it may merge unread, and
@@ -15,11 +15,11 @@
 package gitdiff
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"context"
@@ -31,11 +31,12 @@ import (
 // settable in a user or global gitconfig lydite does not control and each one
 // silently changes what a caller sees.
 //
-//   - core.quotePath: without it ".github/workflows/déploy.yml" arrives
-//     wrapped in quotes with escaped bytes, so a prefix test against a
-//     component directory or ".github/workflows/" fails and the path stops
-//     selecting what it should — while a "**" pattern still matches the
-//     mangled string, so the failure is partial and silent.
+//   - core.quotePath: pinned true, so a patch header writes every byte of
+//     0x80 and above as an octal escape, which HeaderPath restores exactly.
+//     Set false, git leaves such a byte raw inside a name it quotes for a
+//     double quote, backslash or control character, and unquoting turns a
+//     byte that is not UTF-8 into U+FFFD. A reader of path lists passes -z,
+//     which quotes nothing.
 //   - diff.relative: the command runs with cmd.Dir set to the scan root, so
 //     this would scope the diff to that subtree and strip the prefix from what
 //     survives. In a monorepo scanned with --dir source it drops
@@ -44,12 +45,14 @@ import (
 //   - diff.mnemonicPrefix: emits "w/" instead of "b/", which referral's patch
 //     header parser would not recognise.
 //
+// `diff` itself takes --ignore-submodules=none: a tree's .gitmodules can hide a moved gitlink.
+//
 // A function returning a fresh slice rather than a package-level variable:
 // every caller appends its own subcommand to these, and a shared backing array
 // lets one caller's append land in another's arguments.
 func Config() []string {
 	return []string{
-		"-c", "core.quotePath=false",
+		"-c", "core.quotePath=true",
 		"-c", "diff.relative=false",
 		"-c", "diff.mnemonicPrefix=false",
 	}
@@ -67,6 +70,10 @@ type Paths struct {
 	All []string
 	// Deleted is the subset of All the change removes outright.
 	Deleted []string
+	// TypeChanged is the subset of All that is an entry of another type at HEAD:
+	// a regular file, a symlink and a submodule each replacing another. What the
+	// path held is gone, as a deletion's is, and Deleted does not list it.
+	TypeChanged []string
 	// Renamed carries both sides of each rename. A rename is how a file
 	// leaves a tree without being deleted, so a caller reading only Deleted
 	// misses it entirely.
@@ -83,7 +90,7 @@ type Paths struct {
 // a caller reads a diff of nothing — which for referral passes everything and
 // for selection runs nothing.
 func Changed(ctx context.Context, dir, base string) (Paths, error) {
-	args := append(Config(), "diff", "--name-status", "-M", base+"..HEAD")
+	args := append(Config(), "diff", "--ignore-submodules=none", "--name-status", "-z", "-M", base+"..HEAD")
 	res := executil.RunQuiet(ctx, dir, "git", args...)
 	if !res.Ok() {
 		return Paths{}, fmt.Errorf("git diff --name-status %s..HEAD: %w", base, res.Err)
@@ -122,8 +129,36 @@ func Rel(prefix, p string) (string, bool) {
 	return path.Clean(strings.TrimPrefix(p, prefix)), true
 }
 
-// parseNameStatus turns `git diff --name-status -M` into the paths a change
-// touches, plus the subsets it deletes and renames.
+// HeaderPath is the path a "--- " or "+++ " patch header names, given what
+// follows that marker, "" for /dev/null.
+//
+// git pads the header with a tab when the path contains a space, and C-quotes
+// the whole "b/…" name when it holds a double quote, a backslash, a control
+// character or, under core.quotePath=true, a byte of 0x80 and above. Read raw,
+// either one leaves a name that matches no file, so a reader keyed on it
+// silently skips the file. The patch must be taken under core.quotePath=true:
+// a raw byte that is not UTF-8 inside a quoted name does not survive unquoting.
+func HeaderPath(name string) (string, error) {
+	name = strings.TrimRight(name, "\t")
+	if strings.HasPrefix(name, `"`) {
+		unquoted, err := strconv.Unquote(name)
+		if err != nil {
+			return "", fmt.Errorf("reading git diff: unquoting path %s: %w", name, err)
+		}
+		name = unquoted
+	}
+	if name == "/dev/null" {
+		return "", nil
+	}
+	return strings.TrimPrefix(name, "b/"), nil
+}
+
+// parseNameStatus turns `git diff --name-status -z -M` into the paths a change
+// touches, plus the subsets it deletes, renames and changes the type of. Each record is NUL-separated
+// fields: a status and a path, or for a rename or copy a status, the old path
+// and the new one. -z is what keeps a path holding a quote, backslash, tab or
+// newline verbatim; without it git C-quotes the name and its extension no
+// longer matches. A truncated record is an error, not a path silently dropped.
 //
 // A rename contributes *both* of its paths. Counting only the destination
 // would let a file be moved out of one tree — or into another — while the
@@ -138,29 +173,57 @@ func parseNameStatus(out string) (Paths, error) {
 			p.All = append(p.All, s)
 		}
 	}
-	scanner := bufio.NewScanner(strings.NewReader(out))
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
-	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) < 2 || fields[0] == "" {
-			continue
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if out == "" {
+		fields = nil
+	}
+	for len(fields) > 0 {
+		status := fields[0]
+		n := 1
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			n = 2
 		}
-		for _, f := range fields[1:] {
+		if status == "" || len(fields) <= n {
+			return Paths{}, fmt.Errorf("reading git diff --name-status: truncated record %q", fields)
+		}
+		paths := fields[1 : n+1]
+		fields = fields[n+1:]
+		for _, f := range paths {
 			add(f)
 		}
 		switch {
-		case fields[0] == "D":
-			p.Deleted = append(p.Deleted, fields[1])
-		case strings.HasPrefix(fields[0], "R") && len(fields) >= 3:
-			p.Renamed = append(p.Renamed, Rename{From: fields[1], To: fields[2]})
+		case status == "D":
+			p.Deleted = append(p.Deleted, paths[0])
+		case status == "T":
+			p.TypeChanged = append(p.TypeChanged, paths[0])
+		case strings.HasPrefix(status, "R"):
+			p.Renamed = append(p.Renamed, Rename{From: paths[0], To: paths[1]})
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Paths{}, fmt.Errorf("reading git diff --name-status: %w", err)
 	}
 	sort.Strings(p.All)
 	sort.Strings(p.Deleted)
+	sort.Strings(p.TypeChanged)
 	return p, nil
+}
+
+// ReportedRunes bounds one piece of text a change's author supplied. A platform
+// refuses a comment over its size limit, and a refused comment tells a reader
+// nothing.
+const ReportedRunes = 500
+
+// Reportable is text as a report may show it: quoted when a character in it
+// does not print, and cut at ReportedRunes. A file name, and a package's name
+// and version out of a manifest, are the change's author's to write, and a line
+// break or an escape sequence in one would otherwise draw rows of its own
+// beside the verdict.
+func Reportable(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		text = strconv.Quote(text)
+	}
+	if runes := []rune(text); len(runes) > ReportedRunes {
+		return string(runes[:ReportedRunes]) + "…"
+	}
+	return text
 }
 
 // ErrNoRepository reports that a directory is not inside a git repository, so
@@ -173,8 +236,7 @@ var ErrNoRepository = errors.New("not a git repository, so the files it contains
 // Tracked asks git for the paths it knows about, relative to root.
 //
 // -z rather than newline-separated output, so a path containing a newline or
-// a byte git would otherwise render as a quoted escape arrives intact. That
-// removes the need to pin core.quotePath the way Changed above has to.
+// a byte git would otherwise render as a quoted escape arrives intact.
 //
 // Duplicates are dropped here rather than with git's own --deduplicate,
 // which needs git 2.31 and would turn a Debian 11 runner's whole `lydite

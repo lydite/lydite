@@ -174,6 +174,9 @@ export interface Measurements {
   tests?: {
     [k: string]: Counts;
   };
+  patch_files?: {
+    [k: string]: boolean;
+  };
   ruleset?: Identity;
 }
 export interface ComponentMeasurement {

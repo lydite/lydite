@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"lydite/lydite/internal/component"
@@ -25,6 +26,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
@@ -120,6 +122,10 @@ type Plan struct {
 	// scheduler is never given it.
 	Row   ui.Row
 	Ready bool
+	// Elsewhere says which files under the component's directory, relative to
+	// the scan root, are another component's or excluded, and is nil when
+	// nothing read the declaration for it.
+	Elsewhere func(file string) bool
 }
 
 // PlanComponents opens each component's output and loads the stack of any that
@@ -371,12 +377,13 @@ func RunComponents(ctx context.Context, root string, plans []Plan, ordered []com
 	out := []ui.Row{ScheduleRow(ctx, outcome, suites, limit)}
 	// A component's install row sits immediately above the component it is
 	// about, so the two are read together rather than as two reports of
-	// different things.
+	// different things. What its coverage reports left out sits below it.
 	emit := func(i int) {
 		if notes[i].Label != "" {
 			out = append(out, notes[i])
 		}
 		out = append(out, rows[i])
+		out = append(out, measure.GapRows(measured[i])...)
 	}
 	if len(skipped) == 0 {
 		for i := range rows {
@@ -481,6 +488,9 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 			return Failure(label, out.Rel, err.Error(), "not runnable", ""), m
 		}
 	}
+	if err := runner.ClearReports(dir, slices.Concat(inv.CoverageReports, inv.JUnitReports)); err != nil {
+		return Failure(label, out.Rel, "clearing the reports of an earlier run: "+gitdiff.Reportable(err.Error()), "not runnable", ""), m
+	}
 	if prepared, ok := Prepare(ctx, inv, dir, root, label, c, cfg, tc, out); !ok {
 		return prepared, m
 	}
@@ -510,7 +520,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		return failed, m
 	}
 
-	res := executil.RunOutput(ctx, dir, ChildEnv(tc, c, inv), out.W, inv.Name, inv.Args...)
+	res := inv.Run(ctx, dir, ChildEnv(tc, c, inv), out.W)
 	// Here, and not in a later pass over the report: the stack this component
 	// declared is still up, and a service-dependent test rerun after teardown
 	// fails because nothing is listening — which would report the most
@@ -533,7 +543,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		withTestCounts(&failed, dir, inv)
 		return Failure(label, out.Rel, strings.Join(append([]string{inv.Name}, inv.Args...), " ")+" in "+c.Dir, "failed", res.Output), failed
 	}
-	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}))
+	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}), p.Elsewhere)
 	withTestCounts(&passed, dir, inv)
 	return ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
 }
@@ -551,12 +561,22 @@ func withTestCounts(m *measure.Measurement, dir string, inv runner.Invocation) {
 	// of the declaration rather than something its author left undone, and a
 	// line about it on every run is how a diagnostic earns a reader who skims
 	// past the ones that matter.
-	if inv.JUnitReport == "" {
+	if inv.JUnitReport == "" && len(inv.JUnitReports) == 0 {
 		return
 	}
-	counts, err := junit.ReadFile(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+	reports := []string{inv.JUnitReport}
+	if len(inv.JUnitReports) > 0 {
+		var err error
+		if reports, err = runner.FindReports(dir, inv.JUnitReports); err != nil {
+			// The error can name a directory, which the build names.
+			m.TestsWhy = "the test report was not written: " + gitdiff.Reportable(err.Error())
+			return
+		}
+	}
+	counts, err := junit.ReadFiles(dir, reports)
 	if err != nil {
-		m.TestsWhy = "the test report was not written: " + err.Error()
+		// The error names the report file, which the build names.
+		m.TestsWhy = "the test report was not written: " + gitdiff.Reportable(err.Error())
 		return
 	}
 	if counts.Empty() {
@@ -714,7 +734,7 @@ func Invocation(c component.Component, variant runner.Variant) (runner.Invocatio
 	if !ok {
 		return runner.Invocation{}, fmt.Errorf("unknown runner %q", c.Runner)
 	}
-	inv, ok := r.Build(variant, c.Args)
+	inv, ok := r.BuildWith(variant, c.Args, c.Gradle)
 	if !ok {
 		return runner.Invocation{}, fmt.Errorf("runner %q supplies no %s variant", c.Runner, variant)
 	}

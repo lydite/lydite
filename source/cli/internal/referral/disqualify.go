@@ -1,13 +1,18 @@
 package referral
 
 import (
+	"cmp"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/pathmatch"
+	"lydite/lydite/internal/treesitter"
 )
 
 // Disqualification is one reason a change may not take the unattended path,
@@ -153,6 +158,29 @@ var skipTokens = []string{
 	"xdescribe(",
 }
 
+// The spellings of a Kotlin name on one line. A segment is a run in backticks, or
+// letters and digits of any script, and a dot can have spaces around it. The
+// bound on the segments keeps reading a line linear in its length.
+const (
+	kotlinWord    = `[\p{L}\p{N}_]+`
+	kotlinQuoted  = "`[^`]+`"
+	kotlinSegment = `(?:` + kotlinQuoted + `|` + kotlinWord + `)`
+	kotlinName    = kotlinSegment + `(?:\s*\.\s*` + kotlinSegment + `){0,30}`
+)
+
+var (
+	// kotlinAnnotation matches the start of an annotation, behind a use-site target
+	// or not. It captures the name as written, or nothing for the `[` of a group.
+	kotlinAnnotation = regexp.MustCompile(`@(?:\w+\s*:\s*)?(?:\[|(` + kotlinName + `))`)
+	// kotlinGrouped captures a name written anywhere.
+	kotlinGrouped = regexp.MustCompile(`(` + kotlinName + `)`)
+	// kotlinAlias matches a `typealias` on one line, and captures the name it
+	// declares and what that stands for.
+	kotlinAlias = regexp.MustCompile(`\btypealias(\s+` + kotlinWord + `|\s*` + kotlinQuoted + `)[^=]*=\s*(` + kotlinName + `)`)
+
+	kotlinSegments = regexp.MustCompile(kotlinSegment)
+)
+
 // workflowDir is the tree whose contents decide what CI runs at all. A change
 // that edits it can turn off the checks that would have judged it, so every
 // changed path under it is vetoed as disqualificationWorkflowEdited — except
@@ -194,6 +222,27 @@ var golangciConfigs = []string{
 	".golangci.json",
 }
 
+// isGradleBuild reports whether p is part of a Gradle build or its wrapper. A
+// build script or the wrapper decides what the test and coverage tasks run, so
+// an edit can turn a gate off in ways no single line can be checked for. So can a
+// version catalog, which maps an alias to a plugin, the checksums and keys
+// dependencies are verified against, and the files that choose the JVM and the
+// Android SDK a build runs on. An included build is matched only under the name
+// build-logic.
+func isGradleBuild(p string) bool {
+	switch base := path.Base(p); {
+	case base == "gradle.properties", base == "gradlew", base == "gradlew.bat",
+		base == "gradle-daemon-jvm.properties", base == "local.properties",
+		strings.HasSuffix(base, ".gradle"), strings.HasSuffix(base, ".gradle.kts"),
+		strings.HasSuffix(base, ".versions.toml"):
+		return true
+	}
+	rooted := "/" + p
+	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/build-logic/") ||
+		strings.Contains(rooted, "/gradle/wrapper/") || strings.HasSuffix(rooted, "/gradle/verification-metadata.xml") ||
+		strings.HasSuffix(rooted, "/gradle/verification-keyring.keys") || strings.HasSuffix(rooted, "/gradle/verification-keyring.gpg")
+}
+
 // testDeclarations open a test. Removing one is how a check stops failing
 // without anything being fixed, which is the same "made a verdict go away"
 // evidence a suppression is — so it is read from removed lines, and only in
@@ -203,6 +252,7 @@ var testDeclarations = []string{
 	"func Benchmark",
 	"func Fuzz",
 	"#[test]",
+	"def test",
 	"it(",
 	"test(",
 	"describe(",
@@ -224,74 +274,196 @@ var testDeclarations = []string{
 // and the alternative is matching removals against additions to decide which
 // are "really" new, which is a heuristic an agent can aim at.
 func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
-	var out []Disqualification
-	seen := map[[2]string]bool{}
-	add := func(kind, p, evidence string) {
-		key := [2]string{kind, p}
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, Disqualification{Kind: kind, Path: p, Evidence: evidence})
-	}
-
+	v := vetoes{seen: map[[2]string]bool{}}
 	for _, line := range ch.Added {
-		if tok, ok := containsAny(line.Text, suppressionTokens); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		} else if name, ok := containsCommentDirective(line.Text); ok {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
-		} else if containsShellcheckDirective(line.Text) {
-			add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
-		}
-		if tok, ok := containsAny(line.Text, skipTokens); ok {
-			add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
-		}
+		v.addedLine(line, ch.KotlinScopes[line.Path])
 	}
-	for _, p := range ch.Deleted {
-		if IsTestPath(p) {
-			add("tests removed", p, p+" deleted")
-		}
-	}
-	// A rename out of a test path takes the file out of the test runner's
-	// view exactly as a deletion does, and leaves nothing in Deleted or in
-	// Removed to notice: `git mv foo_test.go foo_disabled.go` produces a
-	// rename record and a patch with no hunks at all.
-	for _, r := range ch.Renamed {
-		if IsTestPath(r.From) && !IsTestPath(r.To) {
-			add("tests removed", r.From, r.From+" renamed to "+r.To)
-		}
-	}
+	v.lostTestFiles(ch)
 	for _, line := range ch.Removed {
-		if !IsTestPath(line.Path) {
-			continue
+		if IsTestPath(line.Path) {
+			v.removedTestLine(line, ch.KotlinScopes[line.Path])
 		}
-		if tok, ok := containsAny(line.Text, testDeclarations); ok {
-			add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
-		}
+	}
+	// The tree reads an annotation however it is spelled: aliased, split over
+	// lines, in backticks. An annotation whose name comes to stand for another is a
+	// delta too. The line checks above run over every file, and are all that
+	// covers one it cannot read.
+	inFile := map[string][]AnnotationDelta{}
+	for _, a := range ch.Annotations {
+		inFile[a.Path] = append(inFile[a.Path], a)
+	}
+	for _, a := range ch.Annotations {
+		v.annotation(a, inFile[a.Path])
+	}
+	// A gate that parses a file scores nothing in one it cannot read, so a line
+	// that breaks the parse takes every function in the file out of the gates.
+	for _, p := range ch.Unreadable {
+		v.add("source became unreadable", p, p+" parses at the merge-base and not at HEAD")
 	}
 	for _, p := range ch.Paths {
-		switch {
-		case InConfigDir(p):
-			add("lydite config edited", p, p)
-		case path.Base(p) == gitAttributes:
-			add("diff rendering edited", p, p)
-		case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
-			add("secret-scan config edited", p, p)
-		case slices.Contains(golangciConfigs, path.Base(p)):
-			add("lint config edited", p, p)
-		case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
-			add(disqualificationWorkflowEdited, p, p)
-		}
-		for _, pattern := range extra.Paths {
-			if pathmatch.Match(pattern, p) {
-				add("declared disqualifying path", p, fmt.Sprintf("%s matches %s", p, pattern))
-				break
-			}
+		v.path(p, extra)
+	}
+	return v.out
+}
+
+// vetoes collects disqualifications in the order they are added, keeping the
+// first of each kind for a file.
+type vetoes struct {
+	seen map[[2]string]bool
+	out  []Disqualification
+}
+
+func (v *vetoes) add(kind, p, evidence string) {
+	key := [2]string{kind, p}
+	if v.seen[key] {
+		return
+	}
+	v.seen[key] = true
+	v.out = append(v.out, Disqualification{Kind: kind, Path: p, Evidence: gitdiff.Reportable(evidence)})
+}
+
+// addedLine vetoes a line that turns a finding off or stops a test from running.
+// scope is that of the line's file, where it is Kotlin.
+func (v *vetoes) addedLine(line DiffLine, scope treesitter.KotlinScope) {
+	if tok, ok := containsAny(line.Text, suppressionTokens); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	} else if tok, ok := containsSubstring(line.Text, substringSuppressionTokens); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	} else if name, ok := containsCommentDirective(line.Text); ok {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces //%s", line.Path, name))
+	} else if containsShellcheckDirective(line.Text) {
+		v.add("suppression added", line.Path, fmt.Sprintf("%s introduces %s", line.Path, shellcheckDirectiveName))
+	}
+	if tok, ok := containsAny(line.Text, skipTokens); ok {
+		v.add("test disabled", line.Path, fmt.Sprintf("%s introduces %s", line.Path, tok))
+	}
+	switch {
+	case isKotlin(line.Path):
+		v.addedKotlinLine(line, scope)
+	case isJava(line.Path) && IsTestPath(line.Path):
+		// No scope is read for Java, so the path is what keeps a production
+		// annotation of the same name, such as Room's, from counting.
+		v.disablingAnnotations(line, kotlinNamesIn(line.Text), treesitter.DisablesByName)
+	}
+}
+
+// isJava reports whether p is a Java source file. Java has no grammar here, so
+// its annotations are matched by line alone.
+func isJava(p string) bool {
+	return path.Ext(p) == ".java"
+}
+
+// addedKotlinLine vetoes a disabling annotation the line writes or aliases.
+func (v *vetoes) addedKotlinLine(line DiffLine, scope treesitter.KotlinScope) {
+	names := kotlinNamesIn(line.Text)
+	if m := kotlinAlias.FindStringSubmatch(line.Text); m != nil {
+		names = append(names, kotlinPlain(m[2]))
+	}
+	v.disablingAnnotations(line, names, func(name string) bool { return scope.Standing(name).Disables })
+}
+
+// disablingAnnotations vetoes each of names, annotations the line adds, that
+// disables says stops a test.
+//
+// The evidence writes an annotation's name without its `@`, which a pull request
+// comment renders as a mention of a user, and through annotationName.
+func (v *vetoes) disablingAnnotations(line DiffLine, names []string, disables func(string) bool) {
+	for _, name := range names {
+		if disables(name) {
+			v.add("test disabled", line.Path, fmt.Sprintf("%s introduces the annotation %s", line.Path, annotationName(name)))
 		}
 	}
-	return out
+}
+
+// lostTestFiles vetoes every test file the change takes out of the suite whole.
+func (v *vetoes) lostTestFiles(ch Change) {
+	for _, p := range ch.Deleted {
+		if IsTestPath(p) {
+			v.add("tests removed", p, p+" deleted")
+		}
+	}
+	// What an entry of another type replaced is gone, in every language and
+	// whatever its lines were.
+	for _, p := range ch.TypeChanged {
+		if IsTestPath(p) {
+			v.add("tests removed", p, p+" replaced by an entry of another type")
+		}
+	}
+	// A rename out of what a test runner collects takes the file out of the suite
+	// exactly as a deletion does, and leaves nothing in Deleted or in Removed to
+	// notice: `git mv foo_test.go foo_disabled.go` produces a rename record and a
+	// patch with no hunks at all.
+	for _, r := range ch.Renamed {
+		if leavesSuite(r.From, r.To) {
+			v.add("tests removed", r.From, r.From+" renamed to "+r.To)
+		}
+	}
+}
+
+// removedTestLine vetoes a line removed from a test file that declared a test.
+// scope is that of the line's file, where it is Kotlin.
+func (v *vetoes) removedTestLine(line DiffLine, scope treesitter.KotlinScope) {
+	if tok, ok := containsAny(line.Text, testDeclarations); ok {
+		v.add("tests removed", line.Path, fmt.Sprintf("%s drops %s", line.Path, tok))
+	}
+	if !isKotlin(line.Path) && !isJava(line.Path) {
+		return
+	}
+	for _, name := range kotlinNamesIn(line.Text) {
+		// A test annotation's bare name is enough, whatever the file makes of
+		// it. An alias is a test's only in the file's scope.
+		if (treesitter.KotlinScope{}).Standing(name).Test != treesitter.KotlinNoTest ||
+			scope.Standing(name).Test != treesitter.KotlinNoTest {
+			v.add("tests removed", line.Path, fmt.Sprintf("%s drops the annotation %s", line.Path, annotationName(name)))
+		}
+	}
+}
+
+// annotation vetoes an annotation that came to disable or hide a test, or that
+// declared one and is lost. inFile is every delta of its file, a among them.
+//
+// A lost annotation is a test's only on a test path. An alias is used in files the
+// change need not touch, so where it is declared says nothing of what it declares.
+func (v *vetoes) annotation(a AnnotationDelta, inFile []AnnotationDelta) {
+	name, on := annotationName(a.Name), carrier(a.Declaration)
+	switch {
+	case a.gained() && a.Disables:
+		v.add("test disabled", a.Path, fmt.Sprintf("%s introduces the annotation %s on %s", a.Path, name, on))
+	case a.gained() && a.Hides:
+		v.add("tests removed", a.Path, fmt.Sprintf("%s introduces %s, which can hide a test framework's", a.Path, on))
+	case !a.gained() && a.Test != treesitter.KotlinNoTest && (a.Aliases || IsTestPath(a.Path)):
+		switch now, kept := standsFor(inFile, a); {
+		case !kept:
+			v.add("tests removed", a.Path, fmt.Sprintf("%s drops the annotation %s on %s", a.Path, name, on))
+		case now <= a.Test:
+			v.add("tests removed", a.Path, fmt.Sprintf("%s changes what the annotation %s on %s stands for", a.Path, name, on))
+		}
+	}
+}
+
+// path vetoes a file whose very edit can switch a gate off, or that the
+// repository declares disqualifying.
+func (v *vetoes) path(p string, extra Disqualifiers) {
+	switch {
+	case InConfigDir(p):
+		v.add("lydite config edited", p, p)
+	case path.Base(p) == gitAttributes:
+		v.add("diff rendering edited", p, p)
+	case path.Base(p) == gitleaksConfig || path.Base(p) == gitleaksIgnore:
+		v.add("secret-scan config edited", p, p)
+	case slices.Contains(golangciConfigs, path.Base(p)):
+		v.add("lint config edited", p, p)
+	case isGradleBuild(p):
+		v.add("gradle build edited", p, p)
+	case p == workflowDir || strings.HasPrefix(p, workflowDir+"/"):
+		v.add(disqualificationWorkflowEdited, p, p)
+	}
+	for _, pattern := range extra.Paths {
+		if pathmatch.Match(pattern, p) {
+			v.add("declared disqualifying path", p, fmt.Sprintf("%s matches %s", p, pattern))
+			break
+		}
+	}
 }
 
 // containsAny finds the first token present in text as a whole word.
@@ -315,6 +487,94 @@ func containsAny(text string, tokens []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// gained reports whether HEAD carries the annotation more times than the base. A
+// delta is never zero, so one that is not gained is lost.
+func (a AnnotationDelta) gained() bool {
+	return a.Delta >= 1
+}
+
+// standsFor is how surely the annotation lost declares a test at HEAD, and whether
+// it is still written there under the same name on the same declaration. One that
+// becomes surer took no test away. inFile is every delta of the lost one's file.
+func standsFor(inFile []AnnotationDelta, lost AnnotationDelta) (now treesitter.KotlinTest, kept bool) {
+	for _, a := range inFile {
+		if a.gained() && a.Scope == lost.Scope && a.Declaration == lost.Declaration && a.Name == lost.Name {
+			now, kept = max(now, a.Test), true
+		}
+	}
+	return now, kept
+}
+
+// kotlinNamesIn returns the name of every annotation in a line of Kotlin, as the
+// line qualifies it, without backticks or spaces around its dots. It says nothing
+// of what a name stands for, which is the file's scope's to answer.
+//
+// Every name after a group's `[` is returned, because an argument can hold a `]`.
+// A backtick can be a string's and not a name's, and then the run it opens can
+// hold an annotation, so reading resumes inside a run and not after it. Either
+// one can return a name that annotates nothing, which costs only a referral.
+func kotlinNamesIn(text string) []string {
+	var names []string
+	pattern := kotlinAnnotation
+	for at := 0; ; {
+		m := pattern.FindStringSubmatchIndex(text[at:])
+		if m == nil {
+			return names
+		}
+		if m[2] < 0 {
+			pattern = kotlinGrouped
+			at += m[1]
+			continue
+		}
+		written := text[at+m[2] : at+m[3]]
+		names = append(names, kotlinPlain(written))
+		if quote := strings.IndexByte(written, '`'); quote >= 0 {
+			at += m[2] + quote + 1
+		} else {
+			at += m[3]
+		}
+	}
+}
+
+// kotlinPlain is a name as the syntax tree spells it: its segments joined by dots,
+// without backticks or spaces between them.
+func kotlinPlain(written string) string {
+	segments := kotlinSegments.FindAllString(written, -1)
+	for i, segment := range segments {
+		segments[i] = strings.Trim(segment, "`")
+	}
+	return strings.Join(segments, ".")
+}
+
+// carrier names the declaration an annotation is on for a report. It keeps only
+// the leading words that name it, because a comment, an argument, an initialiser
+// or a string can hold a credential, and a report outlives the branch it was read
+// from.
+func carrier(declaration string) string {
+	if declaration == "" {
+		return "the file"
+	}
+	return cmp.Or(leadingWords(declaration, "_ .`"), "an expression")
+}
+
+// annotationName is an annotation's name for a report. A name in backticks can
+// hold any text, so what a pull request comment reads as a mention, a link or
+// HTML is cut from it, the backtick included.
+func annotationName(name string) string {
+	return cmp.Or(leadingWords(name, "_ ."), "(name withheld)")
+}
+
+// leadingWords is text up to its first rune that is not a letter, a digit or one
+// of punctuation, without the spaces around it.
+func leadingWords(text, punctuation string) string {
+	if i := strings.IndexFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(punctuation, r)
+	}); i >= 0 {
+		text = text[:i]
+	}
+	return strings.TrimSpace(text)
 }
 
 // containsSubstring finds the first token present in text anywhere, with no

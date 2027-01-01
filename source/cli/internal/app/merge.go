@@ -210,7 +210,7 @@ func addMergedTestRows(rep *ui.Report, decl component.File, cfg config.Config, r
 	rep.SetRuleset(testShardsRuleset(inputs))
 	switch {
 	case folded.measured && folded.gated:
-		composedRows(rep, folded.ms, folded.carried, folded.baseline, folded.parts, cfg)
+		composedRows(rep, folded.ms, folded.carried, folded.baseline, folded.parts, folded.doc.PatchFiles, cfg)
 	case folded.measured:
 		// The shards measured and compared nothing — the shape a run takes
 		// where HEAD is its own merge-base. A gated row here would publish a

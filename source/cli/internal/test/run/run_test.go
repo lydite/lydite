@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -588,5 +589,109 @@ func TestWithTestCountsSaysWhyAReportIsMissing(t *testing.T) {
 				t.Errorf("TestsWhy = %q, want it to say %q", m.TestsWhy, tc.why)
 			}
 		})
+	}
+}
+
+// gradleComponent writes a wrapper that runs script in place of Gradle.
+func gradleComponent(t *testing.T, root, script string) component.Component {
+	t.Helper()
+	write(t, root, "gradle/wrapper/gradle-wrapper.properties",
+		"distributionUrl=https\\://example.test/gradle-8.14.9-bin.zip\ndistributionSha256Sum=abc\n")
+	write(t, root, "gradlew", "#!/bin/sh\n"+script)
+	if err := os.Chmod(filepath.Join(root, "gradlew"), 0o700); err != nil { // #nosec G302 -- the wrapper has to be executable
+		t.Fatal(err)
+	}
+	return component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin,
+		Gradle: runner.Gradle{TestTasks: []string{"testDebugUnitTest"}}}
+}
+
+func TestAGradleSuiteIsCountedAcrossItsReportsAndIsUnmeasuredWithNoKoverReport(t *testing.T) {
+	const suite = `<testsuite><testcase name="a"/><testcase name="b"><failure/></testcase><testcase name="c"><skipped/></testcase></testsuite>`
+	root := t.TempDir()
+	write(t, root, "old/build/test-results/test/TEST-Stale.xml", suite)
+	c := gradleComponent(t, root, `
+case "$*" in *"testDebugUnitTest --rerun koverXmlReport") ;; *) exit 1 ;; esac
+for m in app lib; do
+  mkdir -p $m/build/test-results/test
+  echo '`+suite+`' > $m/build/test-results/test/TEST-$m.xml
+done
+`)
+	row, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, &FlakyGate{})
+	if row.Status != contract.StatusPass {
+		t.Fatalf("row = %+v", row)
+	}
+	if want := (contract.Counts{Total: 6, Failed: 2, Skipped: 2}); m.Tests == nil || *m.Tests != want {
+		t.Errorf("Tests = %+v (%s), want %+v", m.Tests, m.TestsWhy, want)
+	}
+	if m.Why == "" || m.Unmeasurable {
+		t.Errorf("coverage Why = %q, Unmeasurable = %v, want unmeasured by this run", m.Why, m.Unmeasurable)
+	}
+}
+
+func TestAGradleSuiteWritingNoReportCountsNothing(t *testing.T) {
+	root := t.TempDir()
+	c := gradleComponent(t, root, "exit 0\n")
+	write(t, root, "build/test-results/test/TEST-Stale.xml", `<testsuite><testcase name="a"/></testsuite>`)
+	_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, &FlakyGate{})
+	if m.Tests != nil || !strings.Contains(m.TestsWhy, "no report matches") {
+		t.Errorf("Tests = %+v, TestsWhy = %q", m.Tests, m.TestsWhy)
+	}
+}
+
+func TestAGradleSuitesCoverageIsMeasuredAndWhatItLeavesOutTakesRows(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	c := gradleComponent(t, root, `
+mkdir -p app/build/reports/kover
+echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/><line nr="4" ci="0"/></sourcefile></package></report>' > app/build/reports/kover/report.xml
+`)
+	write(t, root, "app/build.gradle.kts", "")
+	write(t, root, "app/src/main/kotlin/A.kt", "package p\n\nfun a() = 1\nfun b() = 2\n")
+	write(t, root, "lib/build.gradle.kts", "")
+	write(t, root, "lib/src/main/kotlin/B.kt", "package p\n\nfun c() = 1\n")
+
+	rows, ms := RunComponents(t.Context(), root, []Plan{planFor(t, root, c)}, nil, nil, config.Default(), nil, 1, true, &FlakyGate{})
+	if want := (contract.LineCount{Covered: 1, Total: 2}); ms[0].Lines != want || !ms[0].Measured() {
+		t.Errorf("Lines = %+v (%s), want %+v", ms[0].Lines, ms[0].Why, want)
+	}
+	last := rows[len(rows)-1]
+	if last.Label != "coverage-unreported(app)" || last.Status != contract.StatusUnmeasured || !slices.Equal(last.Detail, []string{"lib"}) {
+		t.Errorf("last row = %+v, want lib named as unreported", last)
+	}
+}
+
+func TestAJUnitReportNameCannotDrawItsOwnLine(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "report\nforged.xml", "<")
+	m := measure.Measurement{Name: "svc"}
+	withTestCounts(&m, dir, runner.Invocation{JUnitReports: []string{"report*.xml"}})
+	if strings.Contains(m.TestsWhy, "\n") || !strings.Contains(m.TestsWhy, `report\nforged.xml`) {
+		t.Errorf("TestsWhy = %q, want the name quoted", m.TestsWhy)
+	}
+}
+
+func TestAnUnreadableBuildDirectorysNameCannotDrawItsOwnLine(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := t.TempDir()
+	hidden := filepath.Join(root, "build", "x\nforged")
+	if err := os.MkdirAll(hidden, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(hidden, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(hidden, 0o700) }) // #nosec G302 -- the temp directory has to be removable
+	c := component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin}
+	patterns := []string{"**/build/*.xml"}
+	m := measure.Measure(t.Context(), root, c, runner.Invocation{CoverageReports: patterns}, config.Default(), nil, true, nil, nil)
+	withTestCounts(&m, root, runner.Invocation{JUnitReports: patterns})
+	for _, why := range []string{m.Why, m.TestsWhy} {
+		if strings.Contains(why, "\n") || !strings.Contains(why, `x\nforged`) {
+			t.Errorf("why = %q, want the directory's name quoted", why)
+		}
 	}
 }

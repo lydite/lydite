@@ -30,15 +30,18 @@ var namedFunctions = map[Grammar]map[string]bool{
 	Python: {
 		"function_definition": true,
 	},
+	Kotlin: {
+		"function_declaration": true,
+	},
 }
 
 // bindings are the node types that give an anonymous function the name it is
 // written under: `const f = () => {}` is a function called `f` to everyone who
 // calls it, and the tree keeps that name one level up.
 //
-// Rust and Python have none, because neither has an anonymous node in
-// functions to name: a closure and a `lambda` are both expressions that fold
-// into the unit whose span contains them.
+// Rust, Python and Kotlin have none, because none has an anonymous node in
+// functions to name: a closure, a `lambda`, a lambda literal and an anonymous
+// `fun` are all expressions that fold into the unit whose span contains them.
 var bindings = map[Grammar]map[string]string{
 	Rust: {},
 	TypeScript: {
@@ -48,6 +51,7 @@ var bindings = map[Grammar]map[string]string{
 		"assignment_expression":   "left",
 	},
 	Python: {},
+	Kotlin: {},
 }
 
 // receivers are the node types a method is written on, and the field holding
@@ -63,6 +67,10 @@ var receivers = map[Grammar]map[string]string{
 	Python: {
 		"class_definition": "name",
 	},
+	Kotlin: {
+		"class_declaration":  "name",
+		"object_declaration": "name",
+	},
 }
 
 // receiverSeparator is how each language writes a method's owner before its
@@ -71,6 +79,18 @@ var receiverSeparator = map[Grammar]string{
 	Rust:       "::",
 	TypeScript: ".",
 	Python:     ".",
+	Kotlin:     ".",
+}
+
+// unfieldedNames is, for a grammar that gives a declaration's name no field of
+// its own, the type of the child that holds it. Without it every Kotlin
+// function and class reads as anonymous.
+var unfieldedNames = map[Grammar]map[string]string{
+	Kotlin: {
+		"function_declaration": "simple_identifier",
+		"class_declaration":    "type_identifier",
+		"object_declaration":   "type_identifier",
+	},
 }
 
 // Func is one function a gate scores: the subtree a walk over it covers, the
@@ -157,7 +177,7 @@ func (w *funcWalk) collect(n *gotreesitter.Node, inside bool) []Func {
 	if n == nil || w.g.TestModule(n, w.src, w.language) {
 		return nil
 	}
-	if !functions[w.g.tables()][n.Type(w.language)] {
+	if !w.g.isFunction(n, w.language) {
 		return w.children(n, inside)
 	}
 	if inside && !w.named(n) {
@@ -192,7 +212,8 @@ func (w *funcWalk) named(n *gotreesitter.Node) bool {
 // Its own name where it has one, the name it is bound to where it does not,
 // and in either case qualified by the type it is declared on. Qualifying is
 // what keeps two `new` methods in one component apart, the same reason Go's
-// own scores carry a receiver.
+// own scores carry a receiver. A Kotlin extension function is qualified by the
+// type it extends as well, so `String.parse` and `Int.parse` stay apart.
 func (w *funcWalk) name(n *gotreesitter.Node) string {
 	own := w.field(n, "name")
 	if own == "" {
@@ -200,6 +221,9 @@ func (w *funcWalk) name(n *gotreesitter.Node) string {
 	}
 	if own == "" {
 		return ""
+	}
+	if extends := n.ChildByFieldName("receiver", w.language); extends != nil {
+		own = extends.Text(w.src) + receiverSeparator[w.g.tables()] + own
 	}
 	if on := w.receiver(n); on != "" {
 		return on + receiverSeparator[w.g.tables()] + own
@@ -233,7 +257,7 @@ func (w *funcWalk) receiver(n *gotreesitter.Node) string {
 		if field, ok := receivers[w.g.tables()][at.Type(w.language)]; ok {
 			return w.field(at, field)
 		}
-		if functions[w.g.tables()][at.Type(w.language)] {
+		if w.g.isFunction(at, w.language) {
 			return ""
 		}
 	}
@@ -241,8 +265,12 @@ func (w *funcWalk) receiver(n *gotreesitter.Node) string {
 }
 
 // field is the text of one of n's fields, or empty where n has no such child.
+// A name the grammar gives no field is found by the type of the child instead.
 func (w *funcWalk) field(n *gotreesitter.Node, field string) string {
 	child := n.ChildByFieldName(field, w.language)
+	if kind, ok := unfieldedNames[w.g.tables()][n.Type(w.language)]; ok && field == "name" {
+		child = childOfType(n, kind, w.language)
+	}
 	if child == nil {
 		return ""
 	}

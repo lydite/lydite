@@ -138,7 +138,7 @@ type exclusions struct {
 // there.
 //
 // A file that cannot be read is no exclusion rather than an error: the same
-// stance isGeneratedGoFile takes, and for the same reason — the safe direction
+// stance IsGeneratedGoFile takes, and for the same reason — the safe direction
 // is to keep counting a file lydite cannot classify. A file that will not
 // *parse* is treated the same way: it compiled to produce the profile being
 // read, so a parse failure here says something is wrong with the tree, and

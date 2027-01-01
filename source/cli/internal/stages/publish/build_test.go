@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/ui"
 )
 
@@ -116,6 +117,228 @@ func TestLongQuotedOutputFitsTheCommentAndKeepsBothEnds(t *testing.T) {
 		if quote := strings.Join(d.Lines, "\n"); strings.Count(quote, "the middle is left out") != 1 {
 			t.Errorf("%s does not say once that it leaves lines out:\n%s", d.Title, quote)
 		}
+	}
+}
+
+// Escaping lengthens text several times over, so a bound on what an author wrote
+// does not bound what the comment holds.
+func TestEscapedCellsFitTheComment(t *testing.T) {
+	names := strings.Repeat(strings.Repeat("@", 500)+", ", 8) + "…and 3 more"
+	doc := ui.Document{Command: "test"}
+	for _, row := range failingRows(8) {
+		row.Label, row.Value, row.Log = row.Label+" "+names, names, names
+		row.Detail = []string{strings.Repeat("x", 250), names}
+		for range 40 {
+			row.Detail = append(row.Detail, strings.Repeat("y", 250))
+		}
+		doc.Rows = append(doc.Rows, row)
+	}
+	comment := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}})
+	if body := comment.Render(); len(body) > 65536 {
+		t.Errorf("the comment is %d bytes, over the platform's limit", len(body))
+	}
+	for _, row := range comment.Sections[0].Rows {
+		for _, cell := range []string{row.Check, row.Result} {
+			if got := len(gitdiff.CommentInline(cell)); got > cellBytes {
+				t.Errorf("a cell is %d bytes, over %d", got, cellBytes)
+			}
+			if !strings.HasSuffix(cell, "…and 3 more") {
+				t.Errorf("a cell lost its trailing count: %q", cell)
+			}
+		}
+	}
+}
+
+// Claims name files, and a path is bounded by nothing.
+func TestClaimsWithLongPathsFitTheComment(t *testing.T) {
+	doc := ui.Document{Command: "scan", Rows: failingRows(detailCap)}
+	for _, row := range doc.Rows {
+		for range tailLines {
+			doc.Findings = append(doc.Findings, contract.Finding{
+				Row: row.Label, Path: strings.Repeat("d/", 2000), Message: "a claim",
+				Anchor: contract.AnchorNowhere,
+			})
+		}
+	}
+	comment := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}})
+	if body := comment.Render(); len(body) > 65536 {
+		t.Errorf("the comment is %d bytes, over the platform's limit", len(body))
+	}
+}
+
+// Claims that fit the line bound can still pass the byte bound, and the count of
+// what is left out covers both.
+func TestEveryClaimIsShownOrCounted(t *testing.T) {
+	for name, tc := range map[string]struct{ claims, bytes, shown int }{
+		"over the byte bound":    {claims: 45, bytes: 150, shown: 26},
+		"over the line bound":    {claims: 45, bytes: 20, shown: tailLines},
+		"exactly the byte bound": {claims: 40, bytes: 99, shown: 40},
+		"one byte more a claim":  {claims: 40, bytes: 100, shown: 39},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var found []contract.Finding
+			for range tc.claims {
+				found = append(found, contract.Finding{
+					Path: "a.go", Message: strings.Repeat("x", tc.bytes-len("a.go ")), Anchor: contract.AnchorNowhere,
+				})
+			}
+			lines := detailFor("", ui.Row{Status: contract.StatusFail}, found, noLog, tailLines)
+			shown, counted := 0, 0
+			for _, line := range lines {
+				if strings.HasPrefix(line, "a.go ") {
+					shown++
+				} else if _, err := fmt.Sscanf(line, "%d more finding(s)", &counted); err != nil {
+					t.Errorf("unexpected line %q", line)
+				}
+			}
+			if shown != tc.shown || shown+counted != tc.claims {
+				t.Errorf("%d shown and %d counted of %d, want %d shown", shown, counted, tc.claims, tc.shown)
+			}
+		})
+	}
+}
+
+func TestALongPathLeavesTheRestOfItsClaim(t *testing.T) {
+	got := claimLine(contract.Finding{
+		Path: strings.Repeat("d", claimRunes+1), Line: 7, Rule: strings.Repeat("r", claimRunes+1), Message: "a claim",
+	})
+	want := strings.Repeat("d", claimRunes) + "…:7 " + strings.Repeat("r", claimRunes) + "… a claim"
+	if got != want {
+		t.Errorf("claimLine = %q, want %q", got, want)
+	}
+}
+
+// leftOut is the count a section gives of its results that are not in it whole,
+// which it gives at most once.
+func leftOut(t *testing.T, s ui.CommentSection) int {
+	t.Helper()
+	if len(s.Items) == 0 {
+		return 0
+	}
+	n := 0
+	if _, err := fmt.Sscanf(s.Items[0], "%d further result(s)", &n); err != nil || len(s.Items) != 1 {
+		t.Fatalf("%s has items %q, want one count", s.Title, s.Items)
+	}
+	return n
+}
+
+// Each document is within its own bounds, and together they are not.
+func TestSeveralLongDocumentsFitTheCommentAndKeepEveryRow(t *testing.T) {
+	var dirs []ReportDir
+	for _, command := range []string{"review", "scan", "test", "mutation", "extra"} {
+		rows := failingRows(detailCap + 1)
+		for i := range rows {
+			rows[i].Detail = slices.Repeat([]string{strings.Repeat("x", 99)}, 39)
+		}
+		dirs = append(dirs, reportDirWith(command, rows...))
+	}
+	comment := buildComment(t, dirs...)
+	body := comment.Render()
+	if len(body) > commentBytes || len(body) < commentBytes-quotedBytes {
+		t.Errorf("the comment is %d bytes, want it under %d by less than one quote", len(body), commentBytes)
+	}
+	if len(comment.Sections) != len(dirs) {
+		t.Fatalf("%d sections, want %d", len(comment.Sections), len(dirs))
+	}
+	var quotes []int
+	for _, s := range comment.Sections {
+		if s.Status != contract.StatusFail || s.Summary != "6 failed" || len(s.Rows) != detailCap+1 {
+			t.Errorf("%s is %s, %q with %d rows, want it whole", s.Title, s.Status, s.Summary, len(s.Rows))
+		}
+		if got := leftOut(t, s); got != len(s.Rows)-len(s.Details) {
+			t.Errorf("%s counts %d left out and quotes %d of %d", s.Title, got, len(s.Details), len(s.Rows))
+		}
+		quotes = append(quotes, len(s.Details))
+	}
+	// Equal sections give up their output in turn, the last one first.
+	if want := []int{4, 3, 3, 3, 3}; !slices.Equal(quotes, want) {
+		t.Errorf("sections quote %v rows, want %v", quotes, want)
+	}
+}
+
+// The section quoting the most bytes gives up output, however few blocks it is in.
+func TestOutputIsDroppedFromTheSectionQuotingMost(t *testing.T) {
+	sections := []ui.CommentSection{
+		{Details: []ui.CommentDetail{{Title: "a", Lines: []string{"short"}}, {Title: "b", Lines: []string{"short"}}}},
+		{Details: []ui.CommentDetail{{Title: "c", Lines: []string{strings.Repeat("x", 100)}}}},
+		{},
+	}
+	for _, want := range [][]int{{2, 0, 0}, {1, 0, 0}, {0, 0, 0}} {
+		if !dropQuote(sections) {
+			t.Fatal("nothing was dropped while a section quotes output")
+		}
+		if got := []int{len(sections[0].Details), len(sections[1].Details), len(sections[2].Details)}; !slices.Equal(got, want) {
+			t.Fatalf("sections quote %v blocks, want %v", got, want)
+		}
+	}
+	if dropQuote(sections) {
+		t.Error("a block was dropped from sections that quote none")
+	}
+}
+
+func TestThousandsOfRowsFitTheComment(t *testing.T) {
+	for name, tc := range map[string]struct{ failing, passing int }{
+		"mostly passing": {failing: 20, passing: 4000},
+		"mostly failing": {failing: 4000, passing: 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var rows []ui.Row
+			for i := range tc.passing {
+				rows = append(rows, ui.Row{Status: contract.StatusPass, Label: fmt.Sprintf("scan(p%d)", i), Value: "passed"})
+			}
+			rows = append(rows, failingRows(tc.failing)...)
+			referred := ui.Row{Status: contract.StatusRefer, Label: "referral", Value: "referred"}
+			comment := buildComment(t, reportDirWith("review", referred), reportDirWith("scan", rows...))
+			if size := len(comment.Render()); size > commentBytes || size < commentBytes-100 {
+				t.Errorf("the comment is %d bytes, want it just under %d", size, commentBytes)
+			}
+			if len(comment.Sections) != 2 || len(comment.Sections[0].Rows) != 1 {
+				t.Fatalf("the referral is not whole: %#v", comment.Sections[0])
+			}
+			s := comment.Sections[1]
+			if want := fmt.Sprintf("%d failed, %d passed", tc.failing, tc.passing); s.Status != contract.StatusFail || s.Summary != want {
+				t.Errorf("the section is %s, %q, want failed, %q", s.Status, s.Summary, want)
+			}
+			var passing, failing int
+			for _, row := range s.Rows {
+				label := fmt.Sprintf("scan(p%d)", passing)
+				if row.Status == contract.StatusFail {
+					label = fmt.Sprintf("test(c%d)", failing)
+					failing++
+				} else {
+					passing++
+				}
+				if row.Check != label {
+					t.Fatalf("row is %q, want %q: rows go from the end", row.Check, label)
+				}
+			}
+			if failing != tc.failing && passing != 0 {
+				t.Errorf("%d failing rows were dropped while %d passing ones stayed", tc.failing-failing, passing)
+			}
+			if got, want := leftOut(t, s), tc.failing+tc.passing-passing; got != want {
+				t.Errorf("the section counts %d results left out, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestACommentOfExactlyTheLimitIsLeftWhole(t *testing.T) {
+	build := func(version int) ui.Comment {
+		out, err := BuildComment(context.Background(), BuildIn{
+			Gathered: []ReportDir{reportDirWith("test", failingRows(1)...)},
+			Version:  strings.Repeat("v", version), ReadLog: noLog, TailLines: tailLines,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Comment
+	}
+	exact := commentBytes - len(build(0).Render())
+	if got := build(exact); len(got.Render()) != commentBytes || len(got.Sections[0].Details) != 1 {
+		t.Errorf("a comment of the limit became %d bytes", len(got.Render()))
+	}
+	if got := build(exact + 1); len(got.Sections[0].Details) != 0 || leftOut(t, got.Sections[0]) != 1 {
+		t.Errorf("a comment one byte over the limit still quotes output: %#v", got.Sections[0])
 	}
 }
 
@@ -269,6 +492,47 @@ func TestADeclinedSectionDoesNotVoteOnTheVerdict(t *testing.T) {
 	comment := buildComment(t, dir)
 	if verdictOf(comment.Sections) != contract.VerdictPass {
 		t.Fatalf("verdictOf = %q, want pass", verdictOf(comment.Sections))
+	}
+}
+
+// A block's log name is part of what its section quotes.
+func TestALogNameCountsTowardsWhatASectionQuotes(t *testing.T) {
+	sections := []ui.CommentSection{
+		{Details: []ui.CommentDetail{{Title: "a", Lines: []string{"0123456789"}}}},
+		{Details: []ui.CommentDetail{{Title: "b", Log: strings.Repeat("l", 100)}}},
+	}
+	if !dropQuote(sections) || len(sections[0].Details) != 1 || len(sections[1].Details) != 0 {
+		t.Errorf("sections quote %d and %d blocks, want the longer second one dropped",
+			len(sections[0].Details), len(sections[1].Details))
+	}
+}
+
+func TestACellOfExactlyTheBoundIsLeftWhole(t *testing.T) {
+	text := strings.Repeat("x", cellBytes)
+	if got := fitCell(text, func(s string) string { return s }); got != text {
+		t.Errorf("a cell of %d bytes was cut to %d", cellBytes, len(got))
+	}
+}
+
+// Claims are quoted up to quotedBytes, each counting its line and the newline
+// that ends it.
+func TestClaimsAreQuotedUpToExactlyTheByteBudget(t *testing.T) {
+	const each = 300
+	claim := func(size int) contract.Finding {
+		// The line is "a.go " and the message, then the newline.
+		return contract.Finding{Path: "a.go", Message: strings.Repeat("x", size-len("a.go \n"))}
+	}
+	for _, total := range []int{quotedBytes, quotedBytes + 1} {
+		var found []contract.Finding
+		for range total / each {
+			found = append(found, claim(each))
+		}
+		found = append(found, claim(total%each))
+		lines := detailFor(t.TempDir(), ui.Row{Status: contract.StatusFail}, found, noLog, tailLines)
+		dropped := strings.HasPrefix(lines[len(lines)-1], "1 more finding(s)")
+		if want := total > quotedBytes; dropped != want {
+			t.Errorf("claims of %d bytes: one left out = %t, want %t", total, dropped, want)
+		}
 	}
 }
 
@@ -646,5 +910,36 @@ func TestACommentOfOnlyUnmeasuredSectionsIsIncomplete(t *testing.T) {
 	declined := buildComment(t, reportDirWith("mutation", ui.Row{Status: contract.StatusDeclined, Label: "m", Value: "declined"}))
 	if declined.Verdict != contract.VerdictPass || !strings.Contains(declined.Render(), "### ✅ Success") {
 		t.Errorf("an all-declined comment is %q, want pass", declined.Verdict)
+	}
+}
+
+// A document's command and rows can hold text the change's author chose, and
+// the command reaches the headline as well as its own section.
+func TestADocumentsOwnTextIsNeverLiveInTheComment(t *testing.T) {
+	body := buildComment(t, reportDirWith("@octocat", ui.Row{
+		Status: contract.StatusFail, Label: "[x](http://e)", Value: "<img src=x>.go introduces nosec",
+	})).Render()
+	for _, live := range []string{"@o", "[x", "://", "<img"} {
+		if strings.Contains(body, live) {
+			t.Errorf("%q is live in:\n%s", live, body)
+		}
+	}
+}
+
+// A document's command is bounded by nothing, and it reaches the section title
+// and the headline both.
+func TestALongCommandFitsTheComment(t *testing.T) {
+	doc := ui.Document{Command: strings.Repeat("$", 6000), Rows: failingRows(1)}
+	body := buildComment(t, ReportDir{Dir: "reports", Documents: []ui.Document{doc}}).Render()
+	if len(body) > commentBytes {
+		t.Errorf("the comment is %d bytes, over %d", len(body), commentBytes)
+	}
+}
+
+// A directory's missing reason can quote the document that would not decode.
+func TestALongMissingReasonFitsTheComment(t *testing.T) {
+	body := buildComment(t, ReportDir{Dir: "reports", Missing: strings.Repeat("$", 20000)}).Render()
+	if len(body) > commentBytes {
+		t.Errorf("the comment is %d bytes, over %d", len(body), commentBytes)
 	}
 }

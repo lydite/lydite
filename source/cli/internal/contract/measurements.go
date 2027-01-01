@@ -52,6 +52,13 @@ type Measurements struct {
 	// the quality history, which asks what happened rather than what the tree
 	// measures, and nothing compares them against a previous value.
 	Tests map[string]Counts `json:"tests,omitempty"`
+	// PatchFiles is every changed file this run's coverage reports owed a
+	// measurement, relative to the scan root, and whether one gave it. A fold
+	// joins them by path, and `patch(repo)` never passes over one that no run
+	// measured. It is outside Components because a component with no
+	// measurement has no entry there, and because two components may each
+	// answer for one file.
+	PatchFiles map[string]bool `json:"patch_files,omitempty"`
 	// Ruleset names the rules these measurements were taken under, and is
 	// absent when the run could not resolve it. A fold carries it only where
 	// every shard names the same one.

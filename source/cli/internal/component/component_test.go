@@ -118,7 +118,7 @@ components:
 // declarable: the scan reports what it could not do, rather than the
 // declaration being refused.
 func TestLangNeedNotHaveARunner(t *testing.T) {
-	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Python, runner.Shell} {
+	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Python, runner.Shell, runner.Kotlin} {
 		doc := "components:\n  - {name: a, dir: cli, lang: " + string(l) + "}\n"
 		f, err := Parse([]byte(doc), FileName)
 		if err != nil {
@@ -314,7 +314,7 @@ func TestParseRejects(t *testing.T) {
 		{
 			name: "unknown lang",
 			yaml: "components:\n  - {name: a, dir: cli, lang: cobol}\n",
-			want: `unknown lang "cobol" (languages: go, python, rust, shell, typescript)`,
+			want: `unknown lang "cobol" (languages: go, kotlin, python, rust, shell, typescript)`,
 		},
 		{
 			name: "unknown lang beside a command",
@@ -832,5 +832,39 @@ func TestLoadHistoricalIgnoresAnUnknownKeyAndNothingElse(t *testing.T) {
 				t.Errorf("LoadHistorical accepted %s", name)
 			}
 		})
+	}
+}
+
+func TestGradleKeys(t *testing.T) {
+	declare := func(runner, key string) error {
+		_, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: "+runner+"\n    gradle:\n      "+key+"\n"), "c.yml")
+		return err
+	}
+	f, err := Parse([]byte("components:\n  - name: a\n    dir: .\n    runner: gradle-kotlin\n    gradle:\n      test_tasks: [':app:test']\n      coverage_tasks: [k]\n      build_tasks: [b]\n      junit_reports: ['**/build/test-results/*/TEST-*.xml']\n      coverage_reports: [app/build/r.xml]\n"), "c.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := f.Components[0]; c.Lang() != runner.Kotlin || c.Gradle.TestTasks[0] != ":app:test" || c.Gradle.CoverageReports[0] != "app/build/r.xml" {
+		t.Errorf("component = %+v", c)
+	}
+	for _, key := range []string{
+		"junit_reports: [/tmp/a.xml]",
+		"junit_reports: [../a.xml]",
+		"coverage_reports: ['a/../../b.xml']",
+		"coverage_reports: ['~/b.xml']",
+		"coverage_reports: ['[']",
+		"coverage_reports: ['']",
+		"junit_reports: ['**/*.xml']",
+		"coverage_reports: ['**/build']",
+		"test_tasks: [--offline]",
+		"build_tasks: ['']",
+		"tasks: [test]",
+	} {
+		if err := declare("gradle-kotlin", key); err == nil {
+			t.Errorf("%s was accepted", key)
+		}
+	}
+	if err := declare("go-test", "test_tasks: [test]"); err == nil {
+		t.Error("gradle keys beside another runner were accepted")
 	}
 }

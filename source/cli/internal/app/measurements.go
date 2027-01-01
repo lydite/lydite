@@ -11,6 +11,7 @@ import (
 	"lydite/lydite/internal/gitstate"
 	"lydite/lydite/internal/ruleset"
 	teststages "lydite/lydite/internal/stages/test"
+	testmeasure "lydite/lydite/internal/test/measure"
 )
 
 // measurementsName is the file a run writes what it measured to, inside the
@@ -116,7 +117,7 @@ func foldMeasurements(docs []contract.Measurements) (contract.Measurements, erro
 	if len(docs) == 0 {
 		return contract.Measurements{}, fmt.Errorf("no measurements were found in any of the named report directories")
 	}
-	out := contract.Measurements{Tree: docs[0].Tree, Components: map[string]contract.ComponentMeasurement{}}
+	out := contract.Measurements{Tree: docs[0].Tree, Components: map[string]contract.ComponentMeasurement{}, PatchFiles: map[string]bool{}}
 	var reasons []string
 	ids := make([]*contract.Identity, 0, len(docs))
 	for _, doc := range docs {
@@ -148,6 +149,7 @@ func foldMeasurements(docs []contract.Measurements) (contract.Measurements, erro
 				out.Tests[name] = counts
 			}
 		}
+		testmeasure.AddPatchFiles(out.PatchFiles, doc.PatchFiles)
 		for name, e := range doc.Components {
 			if have, ok := out.Components[name]; ok && (!have.Carried || e.Carried) {
 				continue

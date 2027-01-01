@@ -762,3 +762,10 @@ func TestKillGroupOfAnAlreadyExitedGroupReportsProcessDone(t *testing.T) {
 		t.Errorf("killGroup(%d) of an already-exited group = %v, want os.ErrProcessDone", cmd.Process.Pid, err)
 	}
 }
+
+func TestRunQuietInputFeedsTheCommandItsStdin(t *testing.T) {
+	r := RunQuietInput(context.Background(), t.TempDir(), strings.NewReader("a\nb\n"), "cat")
+	if !r.Ok() || r.Output != "a\nb\n" {
+		t.Fatalf("Output = %q, Err = %v", r.Output, r.Err)
+	}
+}

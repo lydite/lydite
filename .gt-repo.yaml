@@ -15,12 +15,34 @@
 # this file stops tracking gt, which is why sync removes the ones that merely
 # restate it. Run 'gt repo config' to see the resolved spec, defaults included.
 
-gt_version: 5.2.1
+gt_version: 6.0.0
 dependabot:
   - ecosystem: gomod
     directory: /source/cli
   - ecosystem: github-actions
     directory: /
+  - ecosystem: gradle
+    directory: /source/cli/testdata/gradle/jvm
+    note: |
+      The JVM fixture the gradle-fixtures CI job runs the built lydite on: its
+      Gradle wrapper, Kotlin and Kover versions.
+
+      Gradle verifies every dependency against gradle/verification-metadata.xml,
+      so a plugin bump must regenerate it, on linux:
+      `./gradlew --write-verification-metadata sha256 test koverXmlReport testClasses`.
+      A wrapper bump must also carry the new jar's published SHA-256 into the
+      job.
+  - ecosystem: gradle
+    directory: /source/cli/testdata/gradle/android
+    note: |
+      The Android fixture of the same job, which adds the Android Gradle plugin.
+
+      Gradle verifies every dependency against gradle/verification-metadata.xml,
+      so a plugin bump must regenerate it, on linux with an Android SDK, from an
+      empty GRADLE_USER_HOME, since a cached resolution leaves files out:
+      `./gradlew --write-verification-metadata sha256 testDebugUnitTest koverXmlReportDebug compileDebugUnitTestKotlin`.
+      A wrapper bump must also carry the new jar's published SHA-256 into the
+      job.
   - ecosystem: npm
     directory: /source/cli/internal/typescript/biome-pin
     note: |

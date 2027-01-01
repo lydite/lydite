@@ -195,7 +195,7 @@ func measureBaseTree(ctx context.Context, w io.Writer, dir, base string, concurr
 	// The base tree's rows describe a run nobody asked for, and reporting them
 	// would put a second set of component rows beside the ones the reader is
 	// looking at. Only a failing row's tail is kept.
-	rows, ms := runComponents(ctx, root, decl.Components, nil, nil, baseCfg, envs, concurrency, false, true, logs, nil)
+	rows, ms := runComponents(ctx, root, decl, decl.Components, nil, nil, baseCfg, envs, concurrency, false, true, logs, nil)
 
 	// The worktree — and every log written into it — is removed on the way
 	// out, so the tail under a failing row is the only account of what went

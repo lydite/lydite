@@ -31,9 +31,9 @@ gate that starts reading files has to be right about every language it meets. Th
 exclude is where a repository says so.
 
 **A file counts only when its extension is one lydite recognises as source**: the
-`internal/runner` `Lang` constants' extension sets, which include `.py`, `.sh` and `.bash`
-(`runner.Python`, `runner.Shell`) beside Go, Rust and TypeScript. Whether a runner exists for a
-language (`runner.Runs`) is a separate question — Python has one, Shell has none: whether a component claims a file is a path
+`internal/runner` `Lang` constants' extension sets, which include `.py`, `.kt`, `.sh` and `.bash`
+(`runner.Python`, `runner.Kotlin`, `runner.Shell`) beside Go, Rust and TypeScript. Whether a runner exists for a
+language (`runner.Runs`) is a separate question — Python and Kotlin have one, Shell has none: whether a component claims a file is a path
 question that needs no runner. A component declaring a runner or a raw `command:` claims every
 file under its directory; one declaring `lang:` alone — no invocation at all — claims only the
 files of that declared language there, by `component.claims`: it runs no suite, so containment

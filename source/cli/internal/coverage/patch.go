@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -20,6 +21,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 )
 
 // LineHits maps a repo-relative file path (forward-slash, matching git's own
@@ -62,14 +64,11 @@ func ChangedLines(ctx context.Context, dir, mergeBase string, exts ...string) (m
 	// vanished from the patch gate's denominator. It also scopes the diff to
 	// dir, which is exactly the gate's remit — changes outside --dir aren't
 	// measured, so they can't be gated.
-	// core.quotePath=false as well as the prefix pin, and for the same class
-	// of reason internal/gitdiff pins it: with git's default a changed file
-	// whose name is not ASCII is emitted quoted and octal-escaped
-	// (`+++ "b/caf\303\251.go"`), the `b/` strip does not match the leading
-	// quote, and the key matches nothing in the report — so those changed
-	// lines drop silently out of the patch denominator.
+	// core.quotePath=true, as internal/gitdiff.Config pins it, writes every
+	// high byte of a header name as an octal escape, so gitdiff.HeaderPath
+	// restores the name byte for byte, UTF-8 or not.
 	args := []string{
-		"-c", "core.quotePath=false",
+		"-c", "core.quotePath=true",
 		"-c", "diff.mnemonicPrefix=false",
 		"diff", "--relative", "--unified=0", mergeBase + "..HEAD",
 	}
@@ -86,26 +85,31 @@ func ChangedLines(ctx context.Context, dir, mergeBase string, exts ...string) (m
 	if !r.Ok() {
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), r.Err)
 	}
-	return parseUnifiedDiff(r.Output), nil
+	return parseUnifiedDiff(r.Output)
 }
 
-func parseUnifiedDiff(diff string) map[string][]int {
+// parseUnifiedDiff reads the added line numbers out of a --unified=0 patch. A
+// line starting "+" while the hunk still has new-side lines to give is content,
+// whatever follows: an added source line "++ x" reads as "+++ x", and taking it
+// for a header would attribute the rest of the hunk to another file.
+func parseUnifiedDiff(diff string) (map[string][]int, error) {
 	changed := map[string][]int{}
 	var file string
 	var nextLine, remaining int
-	scanner := bufio.NewScanner(strings.NewReader(diff))
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
+	for line := range strings.Lines(diff) {
+		line = strings.TrimSuffix(line, "\n")
 		switch {
-		case strings.HasPrefix(line, "+++ "):
-			path := strings.TrimPrefix(line, "+++ ")
-			path = strings.TrimPrefix(path, "b/")
-			if path == "/dev/null" {
-				file = ""
-				continue
+		case remaining > 0 && strings.HasPrefix(line, "+"):
+			if file != "" {
+				changed[file] = append(changed[file], nextLine)
 			}
-			file = filepath.ToSlash(path)
+			nextLine++
+			remaining--
+		case strings.HasPrefix(line, "+++ "):
+			var err error
+			if file, err = gitdiff.HeaderPath(strings.TrimPrefix(line, "+++ ")); err != nil {
+				return nil, err
+			}
 		case strings.HasPrefix(line, "@@ "):
 			m := hunkHeader.FindStringSubmatch(line)
 			if m == nil {
@@ -117,15 +121,9 @@ func parseUnifiedDiff(diff string) map[string][]int {
 				length, _ = strconv.Atoi(m[2])
 			}
 			nextLine, remaining = start, length
-		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-			if file != "" && remaining > 0 {
-				changed[file] = append(changed[file], nextLine)
-				nextLine++
-				remaining--
-			}
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // ParseLCOV extracts an lcov trace file's two quantities in one pass: the
@@ -148,8 +146,8 @@ func parseUnifiedDiff(diff string) map[string][]int {
 // honouring one means parsing the source the report names. measureLCOV is
 // what does that.
 func ParseLCOV(data []byte, baseDir string) (contract.LineCount, LineHits) {
-	// No exclusions to resolve, so nothing here can fail: the only error
-	// lcovReport returns is one the callback raised.
+	// No exclusions to resolve, so the only error is a trace that is not
+	// whole, and what it does hold is the answer.
 	rep, _ := lcovReport(data, baseDir, nil)
 	return rep.Lines, rep.Hits
 }
@@ -167,10 +165,15 @@ func ParseLCOV(data []byte, baseDir string) (contract.LineCount, LineHits) {
 //
 // A nil callback excludes nothing, which is what a caller asking only about the
 // report itself wants.
+//
+// A trace that is not whole is an error beside what it does hold: one that is
+// not blank and names no file, ends inside a record, or has a line too long to
+// scan. One cut between two records cannot be told from a whole one.
 func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusions, error)) (Report, error) {
 	out := Report{Hits: LineHits{}, Executed: LineHits{}}
 	var deduct contract.LineCount
 	var file string
+	var open bool
 	var excluded exclusions
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
@@ -178,6 +181,7 @@ func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusio
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "SF:"):
+			open = true
 			file = normalizeRelPath(baseDir, strings.TrimPrefix(line, "SF:"))
 			_, seen := out.Hits[file]
 			if !seen {
@@ -247,12 +251,20 @@ func lcovReport(data []byte, baseDir string, exclude func(file string) (exclusio
 				out.Lines.Covered += n
 			}
 		case line == "end_of_record":
-			file = ""
+			file, open = "", false
 			excluded = exclusions{}
 		}
 	}
 	out.Lines.Total -= deduct.Total
 	out.Lines.Covered -= deduct.Covered
+	switch {
+	case scanner.Err() != nil:
+		return out, scanner.Err()
+	case open:
+		return out, errors.New("the lcov trace ends inside a record")
+	case len(out.Hits) == 0 && strings.TrimSpace(string(data)) != "":
+		return out, errors.New("the lcov trace names no source file")
+	}
 	return out, nil
 }
 
@@ -304,7 +316,7 @@ func goProfile(src GoModuleProfile, root string) (Report, error) {
 		// accounts for 983 of one PR's 1007 changed Go lines. Counting it
 		// would make the patch gate a measure of how much code was generated,
 		// and mutating it would ask a generator's author for an assertion.
-		if isGeneratedGoFile(abs) {
+		if IsGeneratedGoFile(abs) {
 			continue
 		}
 		// A Go profile records blocks, not statements: every line between a
@@ -409,14 +421,14 @@ func goRelPath(fileName string, src GoModuleProfile) string {
 // configured to emit.
 var generatedGoHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 
-// isGeneratedGoFile reports whether path carries the generated-code header.
+// IsGeneratedGoFile reports whether path carries the generated-code header.
 //
 // The convention puts that line before the package clause, so the scan stops
 // there rather than reading whole files — the line is only meaningful in the
 // header, and a matching string further down (this file's own doc comment,
 // say) means nothing. An unreadable file is treated as not generated: the
 // safe direction is to keep counting a file lydite can't classify.
-func isGeneratedGoFile(path string) bool {
+func IsGeneratedGoFile(path string) bool {
 	f, err := os.Open(path) // #nosec G304 -- path is derived from lydite's own coverage profile, not user input
 	if err != nil {
 		return false
