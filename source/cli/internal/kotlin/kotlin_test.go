@@ -491,3 +491,25 @@ func TestTheDefaultAPIIsOSV(t *testing.T) {
 		t.Errorf("result = %+v", r)
 	}
 }
+
+func TestASpentTimeBudgetCrashesTheCheck(t *testing.T) {
+	old := osvBudget
+	osvBudget = 200 * time.Millisecond
+	t.Cleanup(func() { osvBudget = old })
+
+	f := &fakeOSV{
+		vulns: map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},
+		intercept: func(_ http.ResponseWriter, r *http.Request) bool {
+			if r.Method != http.MethodGet {
+				return false
+			}
+			<-r.Context().Done()
+			return true
+		},
+	}
+	dir := tree(t, map[string]string{"app/build.gradle": "", "app/gradle.lockfile": locked})
+	r := run(t, f, dir, nil)
+	if !r.Crashed || r.Ok() || !strings.Contains(r.Detail, "OSV time budget of 200ms was spent") {
+		t.Errorf("result = %+v", r)
+	}
+}

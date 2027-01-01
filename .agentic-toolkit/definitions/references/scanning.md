@@ -97,6 +97,8 @@ introduced it. A module that needs a lockfile and has none naming a checked conf
 row `unmeasured`, naming the directory, and so does a component with no Gradle module. Advisories
 found in the other modules still fail the row, and its detail names the gap. An OSV answer that is
 missing or incomplete, or a lockfile that does not parse, is `Crashed` and fails the row.
+All the OSV requests of one check share a 5-minute budget, so a slow OSV ends the row `Crashed`,
+naming the budget, and does not hold the scan until its job times out and loses the whole report.
 
 **`kotlin.advisories.ignore`** accepts an advisory for one package (see
 [Configuration](configuration.md)). The row notes each accepted advisory with its reason, and each

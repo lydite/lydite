@@ -9,6 +9,7 @@ import (
 	"net/http/httptrace"
 	"slices"
 	"strings"
+	"time"
 
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
@@ -33,6 +34,12 @@ const (
 		" that locks a compile or runtime classpath, and needs none beside other modules with no Kotlin or Java source under src"
 	sentNote = "sent the names and versions of the checked dependencies to api.osv.dev"
 )
+
+// osvBudget bounds every OSV request one check makes, together. Each request is
+// bounded on its own, but the advisories are read one after another, so a slow
+// OSV would otherwise hold a scan past its job's timeout and lose the whole
+// report. A var so a test can shrink it.
+var osvBudget = 5 * time.Minute
 
 // FindingGates is the gates Kotlin's checks report their findings under.
 func FindingGates() []string { return []string{GateOSV} }
@@ -67,7 +74,16 @@ func check(ctx context.Context, osv client, dir string, ignore []config.IgnoredA
 	// A connection is what a request is sent on: with none, as when the name does
 	// not resolve, nothing leaves the machine.
 	sent := false
-	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+	bounded, cancel := context.WithTimeout(ctx, osvBudget)
+	defer cancel()
+	// failed names the budget in the error of a request it cut short.
+	failed := func(err error) executil.Result {
+		if bounded.Err() != nil && ctx.Err() == nil {
+			err = fmt.Errorf("the OSV time budget of %v was spent: %w", osvBudget, err)
+		}
+		return crashed(r, err)
+	}
+	traced := httptrace.WithClientTrace(bounded, &httptrace.ClientTrace{
 		GotConn: func(httptrace.GotConnInfo) { sent = true },
 	})
 	ids, err := osv.query(traced, coordinates(found))
@@ -75,7 +91,7 @@ func check(ctx context.Context, osv client, dir string, ignore []config.IgnoredA
 		r.Notes = append(r.Notes, sentNote)
 	}
 	if err != nil {
-		return crashed(r, err)
+		return failed(err)
 	}
 	records := map[string]advisory{}
 	for _, at := range coordinates(found) {
@@ -83,8 +99,8 @@ func check(ctx context.Context, osv client, dir string, ignore []config.IgnoredA
 			if _, ok := records[id]; ok {
 				continue
 			}
-			if records[id], err = osv.advisory(ctx, id); err != nil {
-				return crashed(r, err)
+			if records[id], err = osv.advisory(bounded, id); err != nil {
+				return failed(err)
 			}
 		}
 	}
