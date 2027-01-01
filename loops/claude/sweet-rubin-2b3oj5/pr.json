@@ -1209,10 +1209,16 @@
       ]
     }
   ],
-  "created": "2027-01-01T11:13:30Z",
+  "created": "2027-01-01T11:15:08Z",
   "entries": [],
   "max": 5,
-  "open": null,
+  "open": {
+    "head": "aede3ce488fee169921490c061710f630b20bb13",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-01T11:15:08Z",
+    "step": "pass"
+  },
   "phase": "pr",
   "steps": [],
   "unreliable": null,
