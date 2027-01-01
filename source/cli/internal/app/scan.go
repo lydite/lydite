@@ -313,6 +313,12 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 				Label:  "scan(" + name + ")",
 				Value:  "not scanned separately — its checks are covered by " + p.DuplicateOf,
 			})
+			// A gate that crashed over the covering component answered for
+			// neither name.
+			by := slices.IndexFunc(planned.Plan, func(q scanstages.Planned) bool { return q.Component.Name == p.DuplicateOf })
+			for _, crash := range checked.Checks[by].Crashes {
+				rep.AddCrashed(contract.Crash{Gate: crash.Gate, Component: name})
+			}
 		case scanstages.Scan:
 			ch := checked.Checks[i]
 			rep.AddCrashed(ch.Crashes...)

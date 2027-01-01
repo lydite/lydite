@@ -1413,6 +1413,26 @@ func scanRan(t *testing.T, plan []scanstages.Planned, checks []scanstages.Checke
 	return r
 }
 
+// A component scanned as another's duplicate has no answer of its own, so a
+// gate that crashed over the covering component is crashed under both names.
+func TestADuplicateSharesTheCoveringComponentsCrashes(t *testing.T) {
+	plan := []scanstages.Planned{
+		{Component: component.Component{Name: "app"}, Lang: runner.Kotlin, Disposition: scanstages.Scan},
+		{Component: component.Component{Name: "app-again"}, Lang: runner.Kotlin, Disposition: scanstages.Duplicate, DuplicateOf: "app"},
+	}
+	checks := []scanstages.Checked{{Crashes: []contract.Crash{{Gate: "osv", Component: "app"}}}, {}}
+
+	rep := ui.NewReport("scan")
+	if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, make([]scanstages.LicenceVerdict, 2)), false); err != nil {
+		t.Fatalf("recordComponents: %v", err)
+	}
+
+	want := []contract.Crash{{Gate: "osv", Component: "app"}, {Gate: "osv", Component: "app-again"}}
+	if got := rep.Crashed(); !slices.Equal(got, want) {
+		t.Errorf("crashes = %v, want %v", got, want)
+	}
+}
+
 // Each component's rows, crashes and claims land where it is declared, and a
 // scanned component's checks and licence verdict are read at its own index in
 // the plan. A slot the plan does not mark Scan is never read, whatever it
@@ -1488,7 +1508,7 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	for _, c := range rep.Crashed() {
 		crashes = append(crashes, c.Gate+" "+c.Component)
 	}
-	wantCrashes := []string{"govulncheck a", "gosec b", "licence b"}
+	wantCrashes := []string{"govulncheck a", "govulncheck a-again", "gosec b", "licence b"}
 	if !slices.Equal(crashes, wantCrashes) {
 		t.Errorf("crashes = %q, want %q", crashes, wantCrashes)
 	}
