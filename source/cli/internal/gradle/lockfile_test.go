@@ -74,11 +74,24 @@ func TestParseRefusesALineItCannotRead(t *testing.T) {
 		"empty=a,,b",
 		"=======",
 		"<<<<<<< HEAD",
+		"# note\rcom.example:lib:1.0.0=compileClasspath",
+		"com.example:lib:1.0.0=compileClasspath,\rcom.example:extra:1.0.0=runtimeClasspath",
 	} {
 		_, err := Parse(LockfileName, []byte("# header\n"+line+"\n"))
 		if err == nil || !strings.Contains(err.Error(), "line 2") {
 			t.Errorf("%q: err = %v", line, err)
 		}
+	}
+}
+
+func TestParseReadsCRLFLineEndings(t *testing.T) {
+	l, err := Parse(LockfileName, []byte("# header\r\ncom.example:lib:1.0.0=runtimeClasspath\r\nempty=kapt\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Pin{{Module: "com.example:lib", Version: "1.0.0", Line: 2, Configurations: []string{"runtimeClasspath"}}}
+	if !reflect.DeepEqual(l.Pins, want) || !reflect.DeepEqual(l.Empty, []string{"kapt"}) {
+		t.Errorf("lockfile = %+v", l)
 	}
 }
 

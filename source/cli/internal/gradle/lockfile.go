@@ -58,6 +58,12 @@ func Parse(name string, content []byte) (Lockfile, error) {
 	base := path.Base(name)
 	l := Lockfile{build: base == BuildscriptLockfileName || base == SettingsLockfileName}
 	for i, line := range strings.Split(string(content), "\n") {
+		// Java's line readers end a line at a bare \r, so what follows one is a
+		// line of Gradle's own, even after a `#`.
+		line = strings.TrimSuffix(line, "\r")
+		if strings.Contains(line, "\r") {
+			return Lockfile{}, fmt.Errorf("line %d holds a carriage return that does not end it", i+1)
+		}
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
