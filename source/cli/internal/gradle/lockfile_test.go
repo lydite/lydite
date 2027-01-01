@@ -81,3 +81,20 @@ func TestParseRefusesALineItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlockedIsEveryCheckedConfigurationHeadNamesNowhere(t *testing.T) {
+	base := Lockfile{
+		Pins:  []Pin{{Configurations: []string{"runtimeClasspath", "compileClasspath"}}, {Configurations: []string{"runtimeClasspath", "kapt"}}},
+		Empty: []string{"testCompileClasspath"},
+	}
+	if got, want := base.Unlocked(Lockfile{}), []string{"compileClasspath", "runtimeClasspath", "testCompileClasspath"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Unlocked = %v, want %v", got, want)
+	}
+	head := Lockfile{
+		Pins:  []Pin{{Configurations: []string{"testCompileClasspath", "compileClasspath"}}},
+		Empty: []string{"runtimeClasspath"},
+	}
+	if got := base.Unlocked(head); got != nil {
+		t.Errorf("Unlocked = %v, want none", got)
+	}
+}

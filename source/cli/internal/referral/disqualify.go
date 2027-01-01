@@ -300,6 +300,11 @@ func Disqualifications(ch Change, extra Disqualifiers) []Disqualification {
 	for _, p := range ch.Unreadable {
 		v.add("source became unreadable", p, p+" parses at the merge-base and not at HEAD")
 	}
+	// Gradle resolves a configuration no lock state names freely, and the advisory
+	// check reads only what is locked, so neither one fails over a lost lock.
+	for _, l := range ch.LostLocks {
+		v.add("dependency lock lost", l.Path, l.Path+" "+l.Reason)
+	}
 	for _, p := range ch.Paths {
 		v.path(p, extra)
 	}

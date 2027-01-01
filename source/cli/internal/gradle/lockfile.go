@@ -17,6 +17,15 @@ const (
 	SettingsLockfileName    = "settings-gradle.lockfile"
 )
 
+// IsLockfile reports whether p is, by its base name, one of the lockfiles.
+func IsLockfile(p string) bool {
+	switch path.Base(p) {
+	case LockfileName, BuildscriptLockfileName, SettingsLockfileName:
+		return true
+	}
+	return false
+}
+
 // Pin is one locked module version.
 type Pin struct {
 	// Module is `group:artifact`.
@@ -103,4 +112,31 @@ func (l Lockfile) Checked(configuration string) bool {
 // CheckedPin reports whether the pin is in any checked configuration.
 func (l Lockfile) CheckedPin(p Pin) bool {
 	return slices.ContainsFunc(p.Configurations, l.Checked)
+}
+
+// Unlocked is every checked configuration l names, in a pin or in `empty=`, that
+// head names nowhere, sorted. Gradle resolves a configuration with no lock state
+// freely and reports nothing.
+func (l Lockfile) Unlocked(head Lockfile) []string {
+	named := map[string]bool{}
+	for _, c := range head.configurations() {
+		named[c] = true
+	}
+	var out []string
+	for _, c := range l.configurations() {
+		if l.Checked(c) && !named[c] {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// configurations is every configuration the lockfile names, repeats included.
+func (l Lockfile) configurations() []string {
+	out := slices.Clone(l.Empty)
+	for _, p := range l.Pins {
+		out = append(out, p.Configurations...)
+	}
+	return out
 }
