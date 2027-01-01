@@ -499,7 +499,7 @@ it reaches the scan's checks.
 | Gate | For a `lang:`-only component |
 |---|---|
 | orphan | measured, but only for its declared language: it claims the files of that language under its directory, not every file there — a `lang: shell` component at `dir: .` would otherwise clear the gate for the whole repository |
-| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | as any scanned language: measured once lydite has a scanner for it, `unmeasured` with a reason naming the language until then (Python and Kotlin) |
+| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | as any scanned language: measured once lydite has a scanner for it, `unmeasured` with a reason naming the language until then (Python). For Kotlin, `scan` and `findings` are measured and `licence` is `unmeasured` |
 | `lydite test`, coverage, complexity (CRAP), mutation, flaky | `unmeasured`, each with the reason that the component declares no suite — a different sentence from a raw command's, because the declaration an author would change differs |
 
 It is not scheduled, sharded or locked: `test plan`'s `planItems` skips it, so it takes no
@@ -558,7 +558,8 @@ that they do.
 | complexity (CRAP) | measured (see [CRAP](crap.md)) |
 | flaky | `unmeasured`: the gate has no second run for this runner |
 | mutation | `unmeasured`: lydite has no mutation backend for Kotlin |
-| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | `unmeasured`: there is no Kotlin scanner |
+| `scan(<name>)`, `findings(<name>)` | measured: locked dependencies are checked against OSV (see [Scanning](scanning.md#kotlins-locked-dependencies-are-checked-against-osv)) |
+| `licence(<name>)` | `unmeasured`: lydite reads no licences for Kotlin |
 | Semgrep, gitleaks | root-scoped, so they cover its source |
 | referral | a disabled or removed test, a file that becomes unreadable, and a change to the Gradle build or wrapper refer (see [Referral](referral-and-clearance.md)) |
 
@@ -573,7 +574,8 @@ and the table for the `lang: kotlin` form.
 | `lydite test` | with a `command:`, measured: the command runs and its exit status is the row; alone, `unmeasured` |
 | orphan | measured: `.kt` files are source, so an unclaimed one is an orphan |
 | coverage, complexity (CRAP), flaky, mutation | `unmeasured`: the component declares no runner |
-| `scan(<name>)`, `licence(<name>)`, `findings(<name>)` | `unmeasured`: there is no Kotlin scanner |
+| `scan(<name>)`, `findings(<name>)` | measured: locked dependencies are checked against OSV (see [Scanning](scanning.md#kotlins-locked-dependencies-are-checked-against-osv)) |
+| `licence(<name>)` | `unmeasured`: lydite reads no licences for Kotlin |
 | Semgrep, gitleaks | root-scoped, so they cover its source |
 | referral | a disabled or removed test, and a file that becomes unreadable, refer (see [Referral](referral-and-clearance.md)) |
 

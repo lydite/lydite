@@ -70,6 +70,7 @@ var invalidators = []string{
 	// directory the file sits in.
 	"**/Cargo.lock", "**/go.sum", "**/go.work.sum",
 	"**/package-lock.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/bun.lockb",
+	"**/gradle.lockfile", "**/buildscript-gradle.lockfile", "**/settings-gradle.lockfile",
 
 	// Workspace and package manifests. Which members a workspace holds, and
 	// which dependencies a member declares, are both stated here — and

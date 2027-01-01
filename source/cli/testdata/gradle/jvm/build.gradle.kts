@@ -10,3 +10,9 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// lydite's advisory check reads gradle.lockfile; `./gradlew dependencies
+// --write-locks` rewrites it.
+dependencyLocking {
+    lockAllConfigurations()
+}

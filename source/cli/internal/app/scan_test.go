@@ -1089,7 +1089,6 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 				Gated:        true,
 				Err:          errors.New("the dependency graph would not load"),
 				PolicySource: rust.PolicyFromLydite,
-				Crashes:      []contract.Crash{{Gate: licence.Gate, Component: "api"}},
 			})
 
 			rows := rep.Rows()
@@ -1104,9 +1103,6 @@ func TestALicenceRowIsUnmeasuredWhereTheDependenciesCouldNotBeRead(t *testing.T)
 			}
 			if len(rep.Findings()) != 0 {
 				t.Errorf("claims = %+v, want none from a gate that decided nothing", rep.Findings())
-			}
-			if got := rep.Crashed(); !slices.Equal(got, []contract.Crash{{Gate: licence.Gate, Component: "api"}}) {
-				t.Errorf("crashed = %+v, want the licence bucket named crashed", got)
 			}
 		})
 	}
@@ -1413,6 +1409,57 @@ func scanRan(t *testing.T, plan []scanstages.Planned, checks []scanstages.Checke
 	return r
 }
 
+// A component scanned as another's duplicate has no answer of its own, so
+// whatever the covering component's scan did not answer for is crashed under
+// both names: a crashed check or licence gate, the gates a dependencies-only
+// scan leaves out, and the gates beyond the lint of a covered component. None
+// is named twice.
+func TestADuplicateSharesTheCoveringComponentsCrashes(t *testing.T) {
+	osv := []contract.Crash{{Gate: "osv", Component: "app"}}
+	crashedLicence := scanstages.LicenceVerdict{Gated: true,
+		Crashes: []contract.Crash{{Gate: licence.Gate, Component: "app"}}}
+	cases := []struct {
+		name             string
+		lang             runner.Lang
+		coveredBy        string
+		checks           []contract.Crash
+		licence          scanstages.LicenceVerdict
+		dependenciesOnly bool
+		want             []contract.Crash
+	}{
+		{name: "a crashed check", lang: runner.Kotlin, checks: osv, want: osv},
+		{name: "a crashed licence gate", lang: runner.Go, licence: crashedLicence,
+			want: []contract.Crash{{Gate: licence.Gate, Component: "app"}}},
+		{name: "dependencies only", lang: runner.Go, licence: crashedLicence, dependenciesOnly: true,
+			want: append(gatesLeftOut("app", runner.Go), contract.Crash{Gate: licence.Gate, Component: "app"})},
+		{name: "a covered component", lang: runner.Go, coveredBy: "unit",
+			want: gatesBeyondLint("app", runner.Go)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan := []scanstages.Planned{
+				{Component: component.Component{Name: "app"}, Lang: c.lang, Disposition: scanstages.Scan, CoveredBy: c.coveredBy},
+				{Component: component.Component{Name: "app-again"}, Lang: c.lang, Disposition: scanstages.Duplicate, DuplicateOf: "app"},
+			}
+			checks := []scanstages.Checked{{Crashes: c.checks}, {}}
+			licences := []scanstages.LicenceVerdict{c.licence, {}}
+
+			rep := ui.NewReport("scan")
+			if err := recordComponents(rep, t.TempDir(), scanRan(t, plan, checks, licences), c.dependenciesOnly); err != nil {
+				t.Fatalf("recordComponents: %v", err)
+			}
+
+			want := slices.Clone(c.want)
+			for _, crash := range c.want {
+				want = append(want, contract.Crash{Gate: crash.Gate, Component: "app-again"})
+			}
+			if got := rep.Crashed(); !slices.Equal(got, want) {
+				t.Errorf("crashes = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // Each component's rows, crashes and claims land where it is declared, and a
 // scanned component's checks and licence verdict are read at its own index in
 // the plan. A slot the plan does not mark Scan is never read, whatever it
@@ -1488,7 +1535,7 @@ func TestEachComponentIsRecordedWhereItIsDeclared(t *testing.T) {
 	for _, c := range rep.Crashed() {
 		crashes = append(crashes, c.Gate+" "+c.Component)
 	}
-	wantCrashes := []string{"govulncheck a", "gosec b", "licence b"}
+	wantCrashes := []string{"govulncheck a", "govulncheck a-again", "gosec b", "licence b"}
 	if !slices.Equal(crashes, wantCrashes) {
 		t.Errorf("crashes = %q, want %q", crashes, wantCrashes)
 	}
@@ -1754,5 +1801,21 @@ func TestSemgrepIsHandedTheDiffBaseOnlyWithoutAnAppToken(t *testing.T) {
 				t.Errorf("semgrep args = %q, want no --baseline-commit under `semgrep ci`", args)
 			}
 		})
+	}
+}
+
+// A comment shows a failing row's claims in place of its detail, so the value
+// is where a reader learns that part of the input went unchecked.
+func TestAFailingPartlyMeasuredResultNamesTheGapInItsValue(t *testing.T) {
+	rows := resultRows(t.TempDir(), []executil.Result{{
+		Name: "osv(app)", Detail: "a claim\n", Err: errors.New("exit status 1"),
+		Unmeasured: "app/lib has no lockfile",
+	}})
+	if len(rows) != 1 {
+		t.Fatalf("resultRows returned %d rows, want 1", len(rows))
+	}
+	want := "failed, and not all of it was measured: app/lib has no lockfile"
+	if rows[0].Status != contract.StatusFail || rows[0].Value != want {
+		t.Errorf("row = %+v, want a failing row saying %q", rows[0], want)
 	}
 }

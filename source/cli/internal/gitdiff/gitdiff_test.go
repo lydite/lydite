@@ -352,3 +352,38 @@ func TestChangedReportsTypeChanges(t *testing.T) {
 		t.Errorf("Deleted = %q, want none", got.Deleted)
 	}
 }
+
+// A change can commit the files that make git take a directory for a
+// repository of its own, with a config naming any work tree it likes.
+func TestTrackedRefusesABareLayoutInsideTheTree(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "sub/HEAD", "ref: refs/heads/main\n")
+	write(t, dir, "sub/config", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = objects\n")
+	write(t, dir, "sub/objects/planted", "")
+	write(t, dir, "sub/refs/keep", "")
+	base(t, dir)
+
+	if got, err := Tracked(context.Background(), filepath.Join(dir, "sub")); err == nil {
+		t.Errorf("Tracked = %q, want an error", join(got))
+	}
+}
+
+func TestTrackedListsASubdirectoryAndLinkedWorktrees(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "sub/a.kt", "class A\n")
+	base(t, dir)
+	bare := filepath.Join(t.TempDir(), "bare.git")
+	run(t, dir, "clone", "-q", "--bare", dir, bare)
+
+	linked := filepath.Join(t.TempDir(), "linked")
+	run(t, dir, "worktree", "add", "-q", "--detach", linked)
+	ofBare := filepath.Join(t.TempDir(), "of-bare")
+	run(t, bare, "worktree", "add", "-q", "--detach", ofBare)
+
+	for _, root := range []string{dir, linked, ofBare} {
+		got, err := Tracked(context.Background(), filepath.Join(root, "sub"))
+		if err != nil || join(got) != "a.kt" {
+			t.Errorf("Tracked(%s/sub) = %q, %v, want a.kt", root, join(got), err)
+		}
+	}
+}

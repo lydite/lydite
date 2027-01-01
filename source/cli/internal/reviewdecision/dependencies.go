@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/referral"
+	"lydite/lydite/internal/runner"
 )
 
 // ManifestDelta is what the change did to one dependency manifest, or why that
@@ -45,6 +47,11 @@ type ManifestDelta struct {
 	// is referred or exempted on everything else it does, as though the
 	// manifest had not been read.
 	NotVersionOnly string
+	// Unadvised is why no advisory check reads the pins of a Gradle lockfile
+	// that moved one, and empty when a declared Kotlin component's does and
+	// for every other manifest. It fails the versions condition and nothing
+	// else.
+	Unadvised string
 }
 
 // tagResolutionBudget bounds every tag resolution one measureDependencies call
@@ -116,6 +123,40 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string, 
 		out[i] = measureDeclared(ctx, dir, base, out[i].Path, out)
 	}
 	return out
+}
+
+// markUnadvised sets Unadvised on every Gradle lockfile with a moved pin that
+// lies under no declared Kotlin component's directory. Kotlin's advisory check
+// reads a component's own tree and nothing else, and a declaration that cannot
+// be read places no lockfile inside one.
+func markUnadvised(ctx context.Context, dir string, deltas []ManifestDelta) {
+	var moved []int
+	for i, m := range deltas {
+		if depdelta.Detect(m.Path).Ecosystem() == depdelta.EcosystemGradle && len(m.Delta.Changed) > 0 {
+			moved = append(moved, i)
+		}
+	}
+	if len(moved) == 0 {
+		return
+	}
+	file, err := component.Load(dir)
+	var prefix string
+	if err == nil {
+		prefix, err = gitdiff.Prefix(ctx, dir)
+	}
+	for _, i := range moved {
+		if err != nil {
+			deltas[i].Unadvised = "the component declaration could not be read, so no advisory check is known to read that lockfile"
+			continue
+		}
+		rel, inside := gitdiff.Rel(prefix, deltas[i].Path)
+		if !inside || !slices.ContainsFunc(file.Components, func(c component.Component) bool {
+			d := path.Clean(c.Dir)
+			return c.ScanLang() == runner.Kotlin && (d == "." || strings.HasPrefix(rel, d+"/"))
+		}) {
+			deltas[i].Unadvised = "no declared Kotlin component's advisory check reads that lockfile"
+		}
+	}
 }
 
 // lockfilesFor is every lockfile that resolves the requirements a declaring
@@ -342,6 +383,9 @@ func ineligibleVersions(deltas []ManifestDelta) []string {
 		if m.NotVersionOnly != "" {
 			add(m.Path + ": " + m.NotVersionOnly)
 			continue
+		}
+		if m.Unadvised != "" {
+			add(m.Path + ": " + m.Unadvised)
 		}
 		for _, c := range m.Delta.Changed {
 			add(c.Ineligible())

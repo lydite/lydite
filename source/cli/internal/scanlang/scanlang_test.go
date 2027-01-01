@@ -13,7 +13,7 @@ import (
 // scanner, or with neither, must answer false so its reader says what it
 // could not do rather than claiming a check ran.
 func TestOnlyALanguageWithScannersIsScanned(t *testing.T) {
-	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Shell} {
+	for _, l := range []runner.Lang{runner.Go, runner.Rust, runner.TypeScript, runner.Kotlin, runner.Shell} {
 		if !scanlang.Scanned(l) {
 			t.Errorf("Scanned(%s) = false, want the languages scan has checks for", l)
 		}
@@ -34,6 +34,7 @@ func TestEnabledReadsEachLanguagesOwnSwitch(t *testing.T) {
 		TypeScript: config.TypeScriptLanguage{Language: config.Language{Enabled: false}},
 		Go:         config.Language{Enabled: true},
 		Shell:      config.Language{Enabled: false},
+		Kotlin:     config.KotlinLanguage{Language: config.Language{Enabled: true}},
 	}
 
 	cases := []struct {
@@ -44,6 +45,7 @@ func TestEnabledReadsEachLanguagesOwnSwitch(t *testing.T) {
 		{runner.TypeScript, false},
 		{runner.Go, true},
 		{runner.Shell, false},
+		{runner.Kotlin, true},
 		{"", false},
 		{runner.Python, false},
 		{runner.Lang("cobol"), false},

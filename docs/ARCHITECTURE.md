@@ -32,7 +32,8 @@ Packages in this table are under `source/cli/internal/`. Smaller helpers are lef
 | `referral`, `reviewdecision`, `clearance`, `depdelta`, `declaration` | whether a change is referred, and who may clear it |
 | `apisurface`, `rustapisurface`, `tsapisurface` | public API comparison for Go, Rust and TypeScript |
 | `component`, `config`, `orphan`, `affected`, `scheduler`, `compose` | what a repository declares, what a run selects and in what order it runs |
-| `golang`, `rust`, `typescript`, `python`, `shell`, `semgrep`, `secrets` | one wrapper per scanner family |
+| `golang`, `rust`, `typescript`, `kotlin`, `python`, `shell`, `semgrep`, `secrets` | one wrapper per scanner family |
+| `gradle` | reading Gradle's dependency lockfiles |
 | `runner`, `test/*`, `coverage`, `crap`, `mutation` | running suites and measuring them |
 | `toolchain`, `gotool`, `cargotool`, `nodedeps`, `download` | installing the pinned tools and runtimes |
 | `contract`, `finding`, `ruleset` | the documents `lydite` writes, and their identity |
@@ -85,7 +86,7 @@ Rule files named here are in `.agentic-toolkit/definitions/rules/`.
 ## Boundaries
 
 `lydite` meets the outside at GitHub (`forge`), the relay (`relay`), git (`gitdiff`, `gitstate`), the
-scanners and test runners (`executil`) and the publishers of tools (`download`). What crosses each, and who
+scanners and test runners (`executil`), the OSV advisory API (`kotlin`) and the publishers of tools (`download`). What crosses each, and who
 is trusted, is in the [threat model](THREAT_MODEL.md).
 
 Consumers reach `lydite` through [`lydite/actions`](https://github.com/lydite/actions), a separate
