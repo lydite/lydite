@@ -291,6 +291,25 @@ func TestARetriedAnswerIsUsed(t *testing.T) {
 	}
 }
 
+func TestACutConnectionIsSentAgain(t *testing.T) {
+	cut := false
+	f := &fakeOSV{
+		vulns:   map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},
+		records: map[string]string{"GHSA-1": record("GHSA-1", "")},
+		intercept: func(http.ResponseWriter, *http.Request) bool {
+			if !cut {
+				cut = true
+				panic(http.ErrAbortHandler)
+			}
+			return false
+		},
+	}
+	r := run(t, f, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+	if r.Crashed || len(r.Findings) != 1 {
+		t.Errorf("result = %+v", r)
+	}
+}
+
 func TestAFailedOrIncompleteAnswerCrashes(t *testing.T) {
 	answer := func(body string) func(http.ResponseWriter, *http.Request) {
 		return func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) }
@@ -316,8 +335,8 @@ func TestAFailedOrIncompleteAnswerCrashes(t *testing.T) {
 			// The server sees a client hang up only once the body is read.
 			_, _ = io.Copy(io.Discard, r.Body)
 			<-r.Context().Done()
-		}, 1},
-		"batch: a cut connection": {"/v1/querybatch", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, 1},
+		}, attempts},
+		"batch: a cut connection": {"/v1/querybatch", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, attempts},
 		"batch: endless pages": {"/v1/querybatch", func(w http.ResponseWriter, r *http.Request) {
 			var in struct{ Queries []osvQuery }
 			_ = json.NewDecoder(r.Body).Decode(&in)
