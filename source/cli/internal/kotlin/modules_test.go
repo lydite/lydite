@@ -73,14 +73,25 @@ func TestModulesAndTheirLocks(t *testing.T) {
 		},
 		"source with no build script is a module": {
 			files: map[string]string{
-				"build.gradle": "", "core/src/main/java/A.java": "", "flat/src/B.kt": "",
+				"build.gradle": "sourceSets.main.java.srcDirs = ['tool']", "core/src/main/java/A.java": "", "flat/src/B.kt": "",
 				"docs/src/index.md": "", "tool/C.kt": "",
 			},
 			modules: []string{".", "core", "flat"}, unlocked: []string{".", "core", "flat"},
 		},
 		"a root with source outside src needs one beside other modules": {
-			files:   map[string]string{"build.gradle": "", "kotlin/A.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
+			files:   map[string]string{"build.gradle.kts": `kotlin.sourceSets.main { kotlin.srcDir("kotlin") }`, "kotlin/A.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
 			modules: []string{".", "app"}, unlocked: []string{"."},
+		},
+		"a sample beside a root declaring no source directory needs no root lock": {
+			files:   map[string]string{"build.gradle": "", "docs/samples/Hello.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
+			modules: []string{".", "app"},
+		},
+		"a source directory in a comment is not declared": {
+			files: map[string]string{
+				"build.gradle":          "url = 'https://example.com' // srcDir 'docs'\n/* sourceSets {\n} */\n",
+				"docs/samples/Hello.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked,
+			},
+			modules: []string{".", "app"},
 		},
 		"a package named src is not a module": {
 			files:   map[string]string{"a/src/main/kotlin/com/src/A.kt": ""},
