@@ -211,7 +211,7 @@ func TestAnswersAndFailuresAreAskedForOnce(t *testing.T) {
 
 func TestTheDeclaredEncodingIsDecoded(t *testing.T) {
 	for charset, ok := range map[string]bool{
-		"ISO-8859-1": true, "iso-8859-1": true, "US-ASCII": true, "UTF-16": false,
+		"ISO-8859-1": true, "iso-8859-1": true, "US-ASCII": true, "UTF-16": false, "windows-1252": false,
 	} {
 		r := &repos{files: map[string]string{"/central/g/a/1/a-1.pom": `<?xml version="1.0" encoding="` + charset + `"?>` +
 			project("<licenses><license><name>Libert\xe9</name></license></licenses>")}}
@@ -219,7 +219,8 @@ func TestTheDeclaredEncodingIsDecoded(t *testing.T) {
 		if ok {
 			wantAnswer(t, got, Declared{[]Licence{{Name: "Liberté"}}})
 		} else {
-			wantFailed(t, got, "unsupported charset")
+			wantUnreadable(t, got, `the POM of g:a:1 cannot be decoded`)
+			wantUnreadable(t, got, `unsupported charset "`+charset+`"`)
 		}
 	}
 }

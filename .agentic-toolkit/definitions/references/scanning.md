@@ -580,9 +580,9 @@ asks for each POM once and holds a 5-minute budget for all its requests. A reque
 transport, or is answered 429 or a server error, is sent up to four times.
 
 **The answer is one of three.** *Declared* is the licences the POM names. *Unreadable* is an
-answer that asking again does not change: a coordinate refused, no POM published, no licence
-anywhere in the parent chain, or a name and URL `maven/spdx.go`'s table does not identify or
-identifies as two licences. *Failed* is a fetch that got no usable answer, an oversized or
+answer that asking again does not change: a coordinate refused, no POM published, a POM declaring
+an encoding other than UTF-8, ISO-8859-1 or US-ASCII, no licence anywhere in the parent chain, or
+a name and URL `maven/spdx.go`'s table does not identify or identifies as two licences. *Failed* is a fetch that got no usable answer, an oversized or
 malformed POM and a refused redirect included. Several `<license>` entries are read as `OR`.
 
 **A declared licence is read where the POM's is unreadable, and only there.** The first

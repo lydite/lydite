@@ -46,8 +46,9 @@ type Answer interface{ isAnswer() }
 type Declared struct{ Licences []Licence }
 
 // Unreadable is an artifact whose licence the repositories do not state: its
-// coordinate is refused, no POM is published for it, or none in its parent chain
-// names a licence. Asking again answers the same.
+// coordinate is refused, no POM is published for it, a POM declares a charset
+// that is not decoded, or none in its parent chain names a licence. Asking again
+// answers the same.
 //
 // Reason can quote a coordinate a publisher wrote, so a caller sanitises it
 // before displaying it.
@@ -111,6 +112,9 @@ var errNotFound = errors.New("not found")
 
 // errRedirect is a redirect that is not followed.
 var errRedirect = errors.New("redirect refused")
+
+// errCharset is a POM declaring an encoding that is not decoded.
+var errCharset = errors.New("unsupported charset")
 
 // Client reads POMs for one run: it holds the time left for its requests and
 // every POM asked for, so none is asked for twice. Requests are sent one after
@@ -182,6 +186,9 @@ func (c *Client) Licence(ctx context.Context, module, version string) Answer {
 		p, err := c.pom(ctx, at)
 		if errors.Is(err, errNotFound) {
 			return Unreadable{fmt.Sprintf("the POM of %s was not found", at)}
+		}
+		if errors.Is(err, errCharset) {
+			return Unreadable{fmt.Sprintf("the POM of %s cannot be decoded: %v", at, err)}
 		}
 		if err != nil {
 			return Failed{err}
@@ -308,7 +315,7 @@ func decode(data []byte) (pom, error) {
 		case "iso-8859-1", "us-ascii":
 			return latin1(in)
 		}
-		return nil, fmt.Errorf("unsupported charset %q", charset)
+		return nil, fmt.Errorf("%w %q", errCharset, charset)
 	}
 	var p pom
 	err := dec.Decode(&p)
