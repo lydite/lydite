@@ -39,9 +39,9 @@ type GateLicencesIn struct {
 // LicenceVerdict is what one component's licence gate answered.
 type LicenceVerdict struct {
 	// Gated reports whether a licence gate exists for the component's
-	// language. It is false for a Scan entry whose language declares no
-	// dependency set to read licences from — shell — and for every entry that
-	// is not Scan, so a verdict nothing computed never reads as one that ran
+	// language. It is false for a Scan entry whose language has none — shell,
+	// which declares no dependency set, and Kotlin, whose lockfiles name no
+	// licence — and for every entry that is not Scan, so a verdict nothing computed never reads as one that ran
 	// and found nothing. Every other field is empty where it is false.
 	Gated bool
 	// Err is why the component's own dependencies could not be enumerated,
@@ -120,7 +120,7 @@ func gateLicences(ctx context.Context, in GateLicencesIn, gateFor func(runner.La
 type licenceGate func(ctx context.Context, tree *licenceBaseTree, p Planned, policy licence.Policy, changed map[string][]int) LicenceVerdict
 
 // licenceGateFor is the licence gate a language runs. Every language a scan
-// runs checks for is named — shell among them, as the language with no gate —
+// runs checks for is named — shell and Kotlin among them, with no gate —
 // and any other is refused rather than handed another language's gate: that
 // reads none of this language's manifests, and would report a dependency set
 // it never looked at.
@@ -132,15 +132,15 @@ func licenceGateFor(lang runner.Lang) (licenceGate, error) {
 		return rustLicence, nil
 	case runner.TypeScript:
 		return typescriptLicence, nil
-	case runner.Shell:
+	case runner.Kotlin, runner.Shell:
 		return noLicenceGate, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no licence gate", lang)
 	}
 }
 
-// noLicenceGate is the gate of a language that declares no dependency set to
-// read licences from: nothing, marked as not gated.
+// noLicenceGate is the gate of a language lydite reads no licences for:
+// nothing, marked as not gated.
 func noLicenceGate(context.Context, *licenceBaseTree, Planned, licence.Policy, map[string][]int) LicenceVerdict {
 	return LicenceVerdict{}
 }

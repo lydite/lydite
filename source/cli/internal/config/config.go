@@ -1,9 +1,11 @@
 // Package config loads .lydite/config.yml, an optional config file: lydite's
 // default (no file present) is to scan everything it detects with every
 // check but shell's enabled and to produce coverage itself. The file cannot tune
-// severity or suppress individual findings (that's what a fix-up pass +
-// #nosec/nosemgrep annotations in the scanned repo itself are for). What it
-// can do falls in two groups:
+// severity, and the one finding it suppresses is an advisory listed under
+// kotlin.advisories.ignore with its reason, Gradle having no in-source
+// annotation for one; every other suppression is an annotation such as #nosec
+// or nosemgrep in the scanned repository. What else it can do falls in two
+// groups:
 //
 //   - Opt in to shell's checks, or opt out: disable a language's checks
 //     entirely, exclude specific paths
@@ -87,6 +89,26 @@ type TypeScriptLanguage struct {
 	// auto-detection, falling back to no install step if no single
 	// recognized lockfile is found.
 	Install string `yaml:"install,omitempty"`
+}
+
+// KotlinLanguage extends Language with Kotlin-only advisory configuration.
+type KotlinLanguage struct {
+	Language   `yaml:",inline"`
+	Advisories Advisories `yaml:"advisories"`
+}
+
+// Advisories is the override surface for Kotlin dependency advisories.
+type Advisories struct {
+	Ignore []IgnoredAdvisory `yaml:"ignore,omitempty"`
+}
+
+// IgnoredAdvisory names one advisory accepted for one package. Every field is
+// required, so an entry cannot cover other packages or go unexplained.
+type IgnoredAdvisory struct {
+	ID string `yaml:"id"`
+	// Package is the Maven coordinate, `group:artifact`.
+	Package string `yaml:"package"`
+	Reason  string `yaml:"reason"`
 }
 
 // Semgrep is the opt-out/override surface for the Semgrep check.
@@ -225,6 +247,7 @@ type Config struct {
 	Rust       Language           `yaml:"rust"`
 	TypeScript TypeScriptLanguage `yaml:"typescript"`
 	Go         Language           `yaml:"go"`
+	Kotlin     KotlinLanguage     `yaml:"kotlin"`
 	// Shell is the one language lydite checks that is off unless a
 	// repository switches it on. A `lang: shell` component is a declaration a
 	// repository carries for the orphan gate alone — it claims the scripts
@@ -241,8 +264,8 @@ type Config struct {
 	Toolchain Toolchain `yaml:"toolchain"`
 }
 
-// Default returns lydite's zero-config behavior: Rust, TypeScript, Go, Semgrep
-// and secret scanning enabled and shell disabled, no excludes, Semgrep's ruleset set to "auto", lydite producing
+// Default returns lydite's zero-config behavior: Rust, TypeScript, Go, Kotlin,
+// Semgrep and secret scanning enabled and shell disabled, no excludes, Semgrep's ruleset set to "auto", lydite producing
 // coverage itself, every language's patch-coverage gate enabled, and
 // toolchain provisioning on with every version taken from the repo's own
 // manifests.
@@ -251,6 +274,7 @@ func Default() Config {
 		Rust:       Language{Enabled: true},
 		TypeScript: TypeScriptLanguage{Language: Language{Enabled: true}, Linter: LinterBiome},
 		Go:         Language{Enabled: true},
+		Kotlin:     KotlinLanguage{Language: Language{Enabled: true}},
 		Shell:      Language{Enabled: false},
 		Semgrep:    Semgrep{Enabled: true, Config: "auto"},
 		Secrets:    Secrets{Enabled: true},
@@ -293,6 +317,9 @@ func Load(root string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := validateLicencePolicy(cfg); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := validateIgnoredAdvisories(cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := validateTolerances(cfg); err != nil {
@@ -486,6 +513,25 @@ func validateLicencePolicy(cfg Config) error {
 	ok, invalid := spdxexp.ValidateLicensesWithOptions(cfg.Licence.Policy.Allow, spdxexp.ValidateLicensesOptions{FailComplexExpressions: true})
 	if !ok {
 		return fmt.Errorf("licence.policy.allow: not a recognized SPDX licence identifier: %s — see https://spdx.org/licenses/", strings.Join(invalid, ", "))
+	}
+	return nil
+}
+
+// validateIgnoredAdvisories rejects an ignore entry that lacks an id, a
+// `group:artifact` package or a reason.
+func validateIgnoredAdvisories(cfg Config) error {
+	for i, a := range cfg.Kotlin.Advisories.Ignore {
+		key := fmt.Sprintf("kotlin.advisories.ignore[%d]", i)
+		if strings.TrimSpace(a.ID) == "" {
+			return fmt.Errorf("%s: id is required", key)
+		}
+		group, artifact, _ := strings.Cut(a.Package, ":")
+		if group == "" || artifact == "" || strings.Contains(artifact, ":") {
+			return fmt.Errorf("%s: package must be group:artifact, got %q", key, a.Package)
+		}
+		if strings.TrimSpace(a.Reason) == "" {
+			return fmt.Errorf("%s: reason is required", key)
+		}
 	}
 	return nil
 }

@@ -943,3 +943,17 @@ func TestALongMissingReasonFitsTheComment(t *testing.T) {
 		t.Errorf("the comment is %d bytes, over %d", len(body), commentBytes)
 	}
 }
+
+func TestARowWithFindingsStillShowsWhatItDidNotMeasure(t *testing.T) {
+	const value = "failed, and not all of it was measured: app/lib has no lockfile"
+	gathered := reportDirWith("scan", ui.Row{Status: contract.StatusFail, Label: "osv(app)", Value: value})
+	gathered.Documents[0].Findings = []contract.Finding{
+		{Gate: "osv", Row: "osv(app)", Component: "app", Path: "app/gradle.lockfile", Line: 0, Rule: "GHSA-1", Message: "a claim", Site: "one", Anchor: contract.AnchorNowhere},
+	}
+	rendered := buildComment(t, gathered).Render()
+	for _, want := range []string{"GHSA-1", "not all of it was measured: app/lib has no lockfile"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("the comment lacks %q:\n%s", want, rendered)
+		}
+	}
+}

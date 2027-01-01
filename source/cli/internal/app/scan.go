@@ -18,6 +18,7 @@ import (
 	"lydite/lydite/internal/flow"
 	scanflow "lydite/lydite/internal/flows/scan"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
@@ -123,7 +124,14 @@ func newScanCmd() *spec.Command {
 			// it would be lydite refusing a configuration it was handed. What
 			// must not happen is silence, and the row and its `--json` status
 			// are what remove it.
-			if !ranAnyCheck(rep) && len(scanned.results) == 0 {
+			checked, err := flow.Output[scanstages.RunChecksOut](r, scanflow.StageRunChecks)
+			if err != nil {
+				return err
+			}
+			// A check can run and leave only an unmeasured row, which says why
+			// for itself.
+			answered := slices.ContainsFunc(checked.Checks, func(c scanstages.Checked) bool { return len(c.Results) > 0 })
+			if !answered && !ranAnyCheck(rep) && len(scanned.results) == 0 {
 				rep.Add(ui.Row{
 					Status: contract.StatusUnmeasured,
 					Label:  "scan",
@@ -159,7 +167,7 @@ func gatesLeftOut(component string, lang runner.Lang) []contract.Crash {
 	var out []contract.Crash
 	for _, gate := range scannerGates(lang) {
 		switch gate {
-		case golang.GateGovulncheck, rust.GateAudit, licence.Gate:
+		case golang.GateGovulncheck, rust.GateAudit, kotlin.GateOSV, licence.Gate:
 		default:
 			out = append(out, contract.Crash{Gate: gate, Component: component})
 		}
@@ -275,6 +283,26 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 	if err != nil {
 		return err
 	}
+	// unanswered is everything the scan of the Scan entry at i did not answer
+	// for, named under name. A recording must not resolve what is open in those
+	// buckets.
+	unanswered := func(i int, name string) []contract.Crash {
+		p := planned.Plan[i]
+		var out []contract.Crash
+		for _, crash := range checked.Checks[i].Crashes {
+			out = append(out, contract.Crash{Gate: crash.Gate, Component: name})
+		}
+		if dependenciesOnly {
+			out = append(out, gatesLeftOut(name, p.Lang)...)
+		}
+		if p.CoveredBy != "" {
+			return append(out, gatesBeyondLint(name, p.Lang)...)
+		}
+		for _, crash := range gated.Licences[i].Crashes {
+			out = append(out, contract.Crash{Gate: crash.Gate, Component: name})
+		}
+		return out
+	}
 	for i, p := range planned.Plan {
 		name := p.Component.Name
 		switch p.Disposition {
@@ -303,19 +331,17 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 			rep.Add(ui.Row{
 				Status: contract.StatusUnmeasured,
 				Label:  "scan(" + name + ")",
-				Value:  "not scanned separately — same directory and environment as " + p.DuplicateOf,
+				Value:  "not scanned separately — its checks are covered by " + p.DuplicateOf,
 			})
+			// What the covering component's scan did not answer for is unanswered
+			// under this name too.
+			by := slices.IndexFunc(planned.Plan, func(q scanstages.Planned) bool { return q.Component.Name == p.DuplicateOf })
+			rep.AddCrashed(unanswered(by, name)...)
 		case scanstages.Scan:
 			ch := checked.Checks[i]
-			rep.AddCrashed(ch.Crashes...)
-			if dependenciesOnly {
-				rep.AddCrashed(gatesLeftOut(name, p.Lang)...)
-			}
+			rep.AddCrashed(unanswered(i, name)...)
 			record(rep, root, ch.Results, ch.Findings)
 			if p.CoveredBy != "" {
-				// The gates left out did not answer under this name, so a
-				// recording must not resolve what is open in their buckets.
-				rep.AddCrashed(gatesBeyondLint(name, p.Lang)...)
 				rep.Add(ui.Row{
 					Status: contract.StatusUnmeasured,
 					Label:  "scan(" + name + ")",
@@ -335,7 +361,6 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 }
 
 // recordLicence puts one scanned component's licence verdict into the report:
-// the bucket named crashed where the gate made no claim it could stand behind,
 // the row, and the located claims a failing verdict is about.
 //
 // A Rust row names the document that decided the licences as well as the
@@ -343,13 +368,15 @@ func recordComponents(rep *ui.Report, root string, r *flow.Result, dependenciesO
 // deny.toml or by neither, and those three are answered by edits to different
 // files — or by no edit at all.
 func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.LicenceVerdict) {
-	rep.AddCrashed(v.Crashes...)
 	label := licence.Gate + "(" + name + ")"
 	if !v.Gated {
 		// A row rather than nothing: a licence row absent from a scanned
 		// component reads as a gate that ran and found nothing.
-		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label,
-			Value: "not measured — " + string(lang) + " declares no dependency set to read licences from"})
+		why := string(lang) + " declares no dependency set to read licences from"
+		if lang == runner.Kotlin {
+			why = "lydite reads no licences for Kotlin, and a Gradle lockfile names none"
+		}
+		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not measured — " + why})
 		return
 	}
 	// Asked before the comparison is read: where the dependencies could not
@@ -507,6 +534,8 @@ func scannerGates(lang runner.Lang) []string {
 		return typescript.FindingGates()
 	case runner.Go:
 		return golang.FindingGates()
+	case runner.Kotlin:
+		return kotlin.FindingGates()
 	case runner.Shell:
 		return shell.FindingGates()
 	}
@@ -593,19 +622,30 @@ func ranAnyCheck(rep *ui.Report) bool {
 // is what lets a pull-request comment reach past the tail in Detail. A passing
 // check's output is kept too: it is what a reader consults to find out what a
 // clean run actually looked at.
+//
+// A result that passed over only part of its input is unmeasured, never pass.
+// Its notes are on the row whatever the outcome. A failing one names the gap in
+// its value, because the comment shows a row's claims in place of its detail.
 func resultRows(root string, results []executil.Result) []ui.Row {
 	rows := make([]ui.Row, 0, len(results))
 	for _, r := range results {
 		status := contract.StatusPass
 		value := "passed"
 		var detail []string
-		if !r.Ok() {
+		switch {
+		case !r.Ok():
 			status, value = contract.StatusFail, "failed"
+			if r.Unmeasured != "" {
+				value = "failed, and not all of it was measured: " + r.Unmeasured
+			}
 			detail = strings.Split(strings.TrimRight(r.Detail, "\n"), "\n")
 			if len(detail) == 1 && strings.TrimSpace(detail[0]) == "" {
 				detail = nil
 			}
+		case r.Unmeasured != "":
+			status, value = contract.StatusUnmeasured, "not measured — "+r.Unmeasured
 		}
+		detail = append(detail, r.Notes...)
 		rows = append(rows, ui.Row{
 			Status: status, Label: r.Name, Value: value, Detail: detail,
 			Log: checkLog(root, r.Name, r.Output),

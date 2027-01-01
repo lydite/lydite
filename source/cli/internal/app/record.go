@@ -594,9 +594,10 @@ func unmeasurableByDeclaration(c component.Component) bool {
 }
 
 // findingCounts is recordstages.FindingCounts under `lydite scan`'s own
-// answers to which languages are checked and which gates each reports under.
+// answers to which languages are checked and which gates each reports under,
+// over a scan that names no gate as crashed.
 func findingCounts(dir string, decl component.File, cfg config.Config, found []contract.Finding, scanned bool) (map[string]map[string]int, map[string]int) {
-	return recordstages.FindingCounts(dir, decl, cfg, found, scanned, langEnabled, scannerGates)
+	return recordstages.FindingCounts(dir, decl, cfg, found, scanned, nil, langEnabled, scannerGates)
 }
 
 // declares is recordstages.Declares.

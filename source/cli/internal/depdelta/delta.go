@@ -29,6 +29,13 @@ type Change struct {
 	// fixes where it comes from.
 	BaseProvenance string
 	HeadProvenance string
+	// Maven marks versions that are Maven's, comparable only when both are
+	// plain semver: a qualifier or a fourth position orders by Maven's own
+	// rules.
+	Maven bool
+	// Unchecked marks a move to Head[0] that no advisory check reads,
+	// populated only when there is exactly one pin at HEAD.
+	Unchecked bool
 	// Requirements is every requirement HEAD declares for the package where
 	// it moved, populated only by CompareDeclared. A lockfile resolves the
 	// move only when every version it pins the package at is one each of them
@@ -66,11 +73,13 @@ func Compare(base, head Set) Delta {
 		}
 		b, h := base.Versions(name), head.Versions(name)
 		var bo, ho, bp, hp string
+		var unchecked bool
 		if len(b) == 1 {
 			bo, bp = base.Origin(name, b[0]), base.Provenance(name, b[0])
 		}
 		if len(h) == 1 {
 			ho, hp = head.Origin(name, h[0]), head.Provenance(name, h[0])
+			unchecked = head.unchecked[[2]string{name, h[0]}]
 		}
 		// A pin keeping its name AND its version while its origin or its
 		// provenance moves is a change this comparison has to see, even though
@@ -83,6 +92,7 @@ func Compare(base, head Set) Delta {
 				Name: name, Base: b, Head: h,
 				BaseOrigin: bo, HeadOrigin: ho,
 				BaseProvenance: bp, HeadProvenance: hp,
+				Maven: head.maven, Unchecked: unchecked,
 			})
 		}
 	}
@@ -146,6 +156,12 @@ func (c Change) Ineligible() string {
 	}
 	if c.Base[0] == c.Head[0] && c.BaseOrigin != c.HeadOrigin {
 		return fmt.Sprintf("%s %s names different content under the same version", c.Name, c.Base[0])
+	}
+	if c.Unchecked {
+		return pair + " is in no configuration an advisory check reads"
+	}
+	if c.Maven && (!plainSemver.MatchString(c.Base[0]) || !plainSemver.MatchString(c.Head[0])) {
+		return pair + " is not a pair of plain semver versions"
 	}
 	if reason := ineligible(c.Base[0], c.Head[0]); reason != "" {
 		return pair + " " + reason

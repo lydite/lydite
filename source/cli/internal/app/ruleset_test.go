@@ -142,6 +142,10 @@ func perturb(t *testing.T, name string, v reflect.Value) {
 		v.SetFloat(v.Float() + 1.5)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		v.SetInt(v.Int() + 1)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			perturb(t, name+"."+v.Type().Field(i).Name, v.Field(i))
+		}
 	case reflect.Slice:
 		elem := reflect.New(v.Type().Elem()).Elem()
 		perturb(t, name+"[]", elem)

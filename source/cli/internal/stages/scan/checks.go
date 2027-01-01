@@ -1,6 +1,7 @@
 package scanstages
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/shell"
@@ -68,10 +70,15 @@ type RunChecksOut struct {
 // language together: scanners stream their output live, and a reader follows
 // that stream by the declaration.
 //
+// The Kotlin checks of one call share one OSV session, so what a slow OSV costs
+// the scan does not grow with the number of components, and an advisory against
+// several of them is asked for once.
+//
 // A check's outcome is data in the Out, never this stage's error. The one
 // error is a plan entry naming a language no check here handles, which is
 // refused before any check runs.
 func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
+	osv := kotlin.NewSession()
 	checksFor := checksFor
 	if in.DependenciesOnly {
 		checksFor = advisoriesFor
@@ -80,7 +87,7 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 		if p.Disposition != Scan {
 			continue
 		}
-		if _, err := checksFor(p.Lang); err != nil {
+		if _, err := checksFor(p.Lang, osv); err != nil {
 			return RunChecksOut{}, fmt.Errorf("component %s: %w", p.Component.Name, err)
 		}
 	}
@@ -93,7 +100,7 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 			dirs, vars := in.Environment.Declared(p.Component)
 			warnDeclaredEnv(in.Diagnostics, p.Component.Name, dirs, vars, p.Env.Check)
 
-			check, _ := checksFor(p.Lang)
+			check, _ := checksFor(p.Lang, osv)
 			out[i] = checkComponent(ctx, in, p, check)
 		}
 	}
@@ -184,7 +191,7 @@ type languageChecks func(ctx context.Context, p Planned) []executil.Result
 // named, and any other is refused rather than handed another language's
 // checks: those read none of this language's source, and would report
 // finding nothing in it.
-func checksFor(lang runner.Lang) (languageChecks, error) {
+func checksFor(lang runner.Lang, osv *kotlin.Session) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -201,6 +208,8 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return typescript.Check(ctx, p.Dir, p.Env)
 		}, nil
+	case runner.Kotlin:
+		return kotlinAdvisories(osv), nil
 	case runner.Shell:
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return shell.Check(ctx, p.Dir, p.Env)
@@ -214,7 +223,7 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 // a language that has none. Every language with checks is named, as in
 // checksFor: a language with an advisory check this did not name would report
 // its dependencies as read with nothing having read them.
-func advisoriesFor(lang runner.Lang) (languageChecks, error) {
+func advisoriesFor(lang runner.Lang, osv *kotlin.Session) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -224,10 +233,21 @@ func advisoriesFor(lang runner.Lang) (languageChecks, error) {
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return rust.CheckAdvisories(ctx, p.Dir, p.Env)
 		}, nil
+	case runner.Kotlin:
+		return kotlinAdvisories(osv), nil
 	case runner.TypeScript, runner.Shell:
 		return func(context.Context, Planned) []executil.Result { return nil }, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no advisory check stated for it", lang)
+	}
+}
+
+// kotlinAdvisories is Kotlin's one check, which reads lockfiles and runs
+// nothing of the component's, so a full scan and a dependencies-only one run
+// the same. Its OSV requests are made in the session osv.
+func kotlinAdvisories(osv *kotlin.Session) languageChecks {
+	return func(ctx context.Context, p Planned) []executil.Result {
+		return []executil.Result{kotlin.Advisories(ctx, osv, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
 	}
 }
 
@@ -345,7 +365,9 @@ func declaredEnvNames(dirs, vars, composed []string) []string {
 func crashesOf(results []executil.Result, component string) []contract.Crash {
 	var out []contract.Crash
 	for _, r := range results {
-		if r.Crashed {
+		// A check that left part of its input unread has claims for the rest
+		// alone, whether or not it crashed.
+		if r.Crashed || r.Unmeasured != "" {
 			out = append(out, contract.Crash{Gate: r.Name, Component: component})
 		}
 	}

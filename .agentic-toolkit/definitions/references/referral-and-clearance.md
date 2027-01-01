@@ -184,6 +184,16 @@ These properties are load-bearing and easy to weaken by accident:
   refers as a removed test. An annotation in production Java never refers. These are not seen: a name
   split over lines or spaced from its `@`, `@Test(enabled = false)`, and an import swapped under an
   unchanged annotation.
+- **A Gradle lockfile that locks less refers**, as `dependency lock lost`. Gradle resolves a
+  configuration with no lock state freely, and the advisory check reads only what is locked, so
+  neither fails over a lost lock. Each touched `gradle.lockfile`, `buildscript-gradle.lockfile` and
+  `settings-gradle.lockfile` is read whole at both revisions, and refers when it is deleted, renamed,
+  replaced by an entry that is not a regular file, unreadable at either revision, or when HEAD names
+  a compile or runtime classpath of it nowhere that the merge-base names. An added lockfile refers
+  only when it cannot be read. The buildscript and settings lockfiles hold no such classpath, so they
+  refer for the other reasons alone. The comparison is of
+  configuration names, not of pins: a library dropped from a configuration that another pin still
+  names is a removal, which refers nothing, although the advisory check no longer reads it.
 - **A source file that stops being readable refers.** A touched `.kt` file that parses at the
   merge-base and not at HEAD is `source became unreadable`, compared across a rename, and an
   exemption does not clear it. A readable Kotlin file replaced by a submodule or a symlink counts as
@@ -312,7 +322,8 @@ with `git show <rev>:<path>`, never off the working tree or a worktree, since
 input beside the two trees: the tag its trailing comment names, resolved on both sides (below).
 Readers exist for `go.mod`/`go.sum`, `Cargo.lock`, `package-lock.json`, `pnpm-lock.yaml` (v9),
 `yarn.lock` (classic and berry), `requirements.txt` (exact `==` pins only), `poetry.lock`,
-`uv.lock`, `Pipfile.lock`, and the `uses:` references of workflows and `action.yml` files. `referDependencies` folds that
+`uv.lock`, `Pipfile.lock`, Gradle's `gradle.lockfile`, `buildscript-gradle.lockfile` and
+`settings-gradle.lockfile` (every configuration), and the `uses:` references of workflows and `action.yml` files. `referDependencies` folds that
 comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRows`
 (`review_depdelta.go`) only turns the same comparison into rows:
 
@@ -326,6 +337,15 @@ comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRo
   this added a dependency" and "it did not" must not read as the same verdict;
 - a manifest compared and found to add nothing gets its own `dependencies(<path>)` pass row, so a
   manifest the report is silent about is never confused with one nothing was measured over.
+
+**A Gradle version move is never eligible** for `versions: patch-and-minor` when the version HEAD
+pins is in no compile or runtime classpath, which covers every pin of the buildscript and settings
+lockfiles, or when either version is not plain `MAJOR.MINOR.PATCH` (`1.2.3.RELEASE`, `1.2`,
+`33.0.0-jre`): Maven orders those by its own rules. The conditions every ecosystem shares apply too.
+Nor is a move in a lockfile under no declared Kotlin component's directory, or beside a declaration
+that cannot be read: no advisory check reads it. A declared Kotlin component's licence row is
+unmeasured, so a `versions:` condition is never satisfied beside one, and a Gradle version move is
+in practice always referred.
 
 **GitHub Actions `uses:` references** are measured in `.github/workflows/*.yml|yaml` and any
 `action.yml|yaml`. A tag ref compares by version arithmetic; a floating major (`@v4`) is
@@ -403,6 +423,8 @@ Two halves have to hold together, and `internal/reviewdecision.Decide` computes 
 A scan document says what ran, not what a component is, so a row's label is taken apart into
 gate and component (`licence(cli)`, `govulncheck(cli)`) and the gates a component's rows carry
 are what name its language: `gosec` implies `govulncheck`, `cargo clippy` implies `cargo-audit`.
+A declared Kotlin component needs `osv`. Its licence row is always `unmeasured`, so a repository
+declaring one never satisfies the condition, whatever its ecosystem's bump is.
 TypeScript runs no advisory check, so an npm component's dependency evidence is its licence row
 alone — requiring one of it would make the condition unsatisfiable for every repository that has
 a TypeScript component.
