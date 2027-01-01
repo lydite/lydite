@@ -114,6 +114,7 @@ func Decide(ctx context.Context, in Input) (Result, error) {
 	}
 
 	deltas := measureDependencies(ctx, in.Dir, in.Base, change.Paths, in.Tags)
+	markUnadvised(ctx, in.Dir, deltas)
 	evidence := referral.Evidence{
 		PatchAndMinor: versionsPatchAndMinor(deltas) && in.ScanEvidence != nil && in.ScanEvidence(),
 		UsesOnly:      usesOnly(deltas),

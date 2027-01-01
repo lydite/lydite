@@ -25,8 +25,10 @@ builds by recognising the diff's paths as a manifest. Three kinds are measured:
 
 A Gradle pin's version move is never eligible when HEAD's version is in no compile or runtime
 classpath, which covers the whole of the buildscript and settings lockfiles, or when either version
-is not plain `MAJOR.MINOR.PATCH`. A Kotlin component's licence row is unmeasured, so a `versions:`
-condition is never satisfied in a repository that declares one.
+is not plain `MAJOR.MINOR.PATCH`, or when the lockfile is under no declared Kotlin component's
+directory, where no advisory check reads it. A declared Kotlin component's licence row is
+unmeasured, so a `versions:` condition is never satisfied in a repository that declares one: a
+Gradle version move is in practice always referred.
 
 A path `Detect` does not name is skipped outright rather than reported as unmeasured, so a
 `paths` entry for a file outside these kinds lets an edit to it clear with nothing compared. Do

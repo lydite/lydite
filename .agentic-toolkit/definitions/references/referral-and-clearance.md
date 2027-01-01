@@ -340,6 +340,10 @@ comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRo
 pins is in no compile or runtime classpath, which covers every pin of the buildscript and settings
 lockfiles, or when either version is not plain `MAJOR.MINOR.PATCH` (`1.2.3.RELEASE`, `1.2`,
 `33.0.0-jre`): Maven orders those by its own rules. The conditions every ecosystem shares apply too.
+Nor is a move in a lockfile under no declared Kotlin component's directory, or beside a declaration
+that cannot be read: no advisory check reads it. A declared Kotlin component's licence row is
+unmeasured, so a `versions:` condition is never satisfied beside one, and a Gradle version move is
+in practice always referred.
 
 **GitHub Actions `uses:` references** are measured in `.github/workflows/*.yml|yaml` and any
 `action.yml|yaml`. A tag ref compares by version arithmetic; a floating major (`@v4`) is

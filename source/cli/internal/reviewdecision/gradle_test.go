@@ -1,8 +1,10 @@
 package reviewdecision
 
 import (
+	"path/filepath"
 	"testing"
 
+	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/referral"
 )
 
@@ -30,5 +32,43 @@ func TestGradleLockfilesAreMeasured(t *testing.T) {
 	}
 	if got := ineligibleVersions(deltas); len(got) != 2 {
 		t.Errorf("ineligible = %q, want the buildscript move and the unmeasured lockfile", got)
+	}
+}
+
+// A Gradle pin's patch move meets the versions condition only where a declared
+// Kotlin component's advisory check reads the lockfile holding it.
+func TestDecideRefersAGradleMoveNoAdvisoryCheckReads(t *testing.T) {
+	const lock = "legacy/gradle.lockfile"
+	goOnly := "components:\n  - name: cli\n    dir: .\n    runner: go-test\n"
+	kotlin := "components:\n  - name: app\n    dir: legacy\n    runner: gradle-kotlin\n"
+	for _, c := range []struct {
+		name, root, declaration string
+		eligible                bool
+	}{
+		{"go only", "", goOnly, false},
+		{"under a Kotlin component", "", kotlin, true},
+		{"under a Kotlin component of a scan root in a subdirectory", "sub/", kotlin, true},
+		{"unreadable declaration", "", "components: 3\n", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, base := repo(t,
+				map[string]string{
+					c.root + referral.FileName:  bumpExemption(c.root + lock),
+					c.root + component.FileName: c.declaration,
+					c.root + lock:               "g:a:1.0.0=runtimeClasspath\nempty=\n",
+				},
+				map[string]string{c.root + lock: "g:a:1.0.1=runtimeClasspath\nempty=\n"})
+			got, err := Decide(t.Context(), Input{
+				Dir: filepath.Join(dir, c.root), Base: base,
+				ScanEvidence: func() bool { return true },
+			})
+			if err != nil {
+				t.Fatalf("Decide: %v", err)
+			}
+			if got.Decision.Referred == c.eligible {
+				t.Errorf("decision = %+v, ineligible = %q, want eligible %v",
+					got.Decision, ineligibleVersions(got.Dependencies), c.eligible)
+			}
+		})
 	}
 }
