@@ -264,51 +264,75 @@ func TestPartialLockingIsUnmeasuredAndStillFailsOnAFinding(t *testing.T) {
 	}
 }
 
-// What a root compiles outside src is Gradle's to say, so each of these passes
-// and states that the root went unchecked, whatever its script or files suggest.
-func TestARootExcusedFromALockfileIsStated(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"no source":                 {"build.gradle": ""},
-		"a custom source directory": {"build.gradle.kts": `kotlin.sourceSets.main { kotlin.srcDir("kotlin") }`, "kotlin/A.kt": ""},
-		"a sample":                  {"build.gradle": "", "docs/samples/Hello.kt": ""},
+// Which module compiles a file outside src, and whether a root has dependencies,
+// is Gradle's to say, whatever a script or the files suggest. Each directory in
+// doubt is named until a lockfile there answers for it.
+func TestWhatOnlyGradleKnowsIsUnmeasuredUntilALockfileStatesIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files map[string]string
+		gap   []string
+	}{
+		"a root with no source": {map[string]string{"build.gradle": ""}, []string{"."}},
+		"a custom source directory": {
+			map[string]string{"build.gradle.kts": `kotlin.sourceSets.main { kotlin.srcDir("kotlin") }`, "kotlin/A.kt": ""},
+			[]string{".", "kotlin"},
+		},
+		"a sample": {map[string]string{"build.gradle": "", "docs/samples/Hello.kt": ""}, []string{".", "docs"}},
 		"a source directory an applied script sets": {
-			"build.gradle": "apply from: 'gradle/sources.gradle'", "gradle/sources.gradle": "sourceSets.main.java.srcDirs = ['code']", "code/A.java": "",
+			map[string]string{
+				"build.gradle": "apply from: 'gradle/sources.gradle'", "gradle/sources.gradle": "sourceSets.main.java.srcDirs = ['code']", "code/A.java": "",
+			},
+			[]string{".", "code"},
 		},
 		"a comment opener in a multi-line string": {
-			"build.gradle.kts": "val a = \"\"\"\n/*\n\"\"\"\nsourceSets.main { java.srcDir(\"code\") }\n/* */", "code/A.java": "",
+			map[string]string{
+				"build.gradle.kts": "val a = \"\"\"\n/*\n\"\"\"\nsourceSets.main { java.srcDir(\"code\") }\n/* */", "code/A.java": "",
+			},
+			[]string{".", "code"},
 		},
 		"a script that reads sourceSets, and a sample": {
-			"build.gradle": "jacocoTestReport { sourceSets project(':app').sourceSets.main }", "docs/samples/Hello.kt": "",
+			map[string]string{
+				"build.gradle": "jacocoTestReport { sourceSets project(':app').sourceSets.main }", "docs/samples/Hello.kt": "",
+			},
+			[]string{".", "docs"},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			files["app/build.gradle"], files["app/gradle.lockfile"] = "", locked
-			dir := tree(t, files)
-			r := run(t, &fakeOSV{}, dir, nil)
-			if !r.Ok() || r.Unmeasured != "" || !slices.Contains(r.Notes, excusedNote) {
-				t.Errorf("result = %+v, want a pass noting the root", r)
-			}
-			if full, err := FullyLocked(t.Context(), dir); err != nil || !full {
-				t.Errorf("FullyLocked = %v, %v", full, err)
-			}
-		})
-	}
-}
-
-func TestARootThatIsCheckedOrNeedsALockfileIsNotExcused(t *testing.T) {
-	for name, tc := range map[string]struct {
-		files      map[string]string
-		unmeasured bool
-	}{
-		"locked":           {files: map[string]string{"build.gradle": "", "gradle.lockfile": locked}},
-		"source under src": {files: map[string]string{"build.gradle": "", "src/main/kotlin/A.kt": ""}, unmeasured: true},
-		"no build script":  {files: map[string]string{"settings.gradle": ""}},
+		"a renamed script and a custom source directory": {
+			map[string]string{"settings.gradle.kts": "", "lib/lib.gradle.kts": "", "lib/kotlin/Main.kt": ""}, []string{"lib"},
+		},
+		"a subproject a locked root configures": {
+			map[string]string{
+				"build.gradle":    "project(':tool') { apply plugin: 'java'; sourceSets.main.java.srcDirs = ['.'] }",
+				"gradle.lockfile": locked, "tool/C.java": "",
+			},
+			[]string{"tool"},
+		},
+		"a subproject a root stated to have no dependencies configures": {
+			map[string]string{
+				"build.gradle":    "project(':tool') { apply plugin: 'java'; sourceSets.main.java.srcDirs = ['.'] }",
+				"gradle.lockfile": none, "tool/C.java": "",
+			},
+			[]string{"tool"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.files["app/build.gradle"], tc.files["app/gradle.lockfile"] = "", locked
-			r := run(t, &fakeOSV{}, tree(t, tc.files), nil)
-			if slices.Contains(r.Notes, excusedNote) || (r.Unmeasured != "") != tc.unmeasured {
-				t.Errorf("result = %+v", r)
+			dir := tree(t, tc.files)
+			r := run(t, &fakeOSV{}, dir, nil)
+			if r.Crashed || !strings.HasSuffix(r.Unmeasured, "): "+strings.Join(tc.gap, ", ")) {
+				t.Errorf("result = %+v, want it unmeasured naming %q", r, tc.gap)
+			}
+			if full, err := FullyLocked(t.Context(), dir); err != nil || full {
+				t.Errorf("FullyLocked = %v, %v, want false", full, err)
+			}
+
+			for _, d := range tc.gap {
+				put(t, dir, d+"/gradle.lockfile", none)
+			}
+			if r := run(t, &fakeOSV{}, dir, nil); !r.Ok() || r.Unmeasured != "" {
+				t.Errorf("result = %+v, want a measured pass once each is stated", r)
+			}
+			if full, err := FullyLocked(t.Context(), dir); err != nil || !full {
+				t.Errorf("FullyLocked = %v, %v, want true", full, err)
 			}
 		})
 	}

@@ -427,25 +427,38 @@ func TestFindingCountsRecordOSVOnlyForAFullyLockedKotlinComponent(t *testing.T) 
 	decl := component.File{Components: []component.Component{{Name: "app", Dir: ".", Runner: "gradle-kotlin"}}}
 	gates := func(runner.Lang) []string { return []string{"osv"} }
 	found := []contract.Finding{{Gate: "osv", Component: "app"}}
-	for _, locked := range []bool{true, false} {
+	const lock = "com.example:lib:1.0=runtimeClasspath\nempty=\n"
+	for name, tc := range map[string]struct {
+		files  map[string]string
+		locked bool
+	}{
+		"locked":   {map[string]string{"build.gradle.kts": "", "gradle.lockfile": lock}, true},
+		"unlocked": {map[string]string{"build.gradle.kts": ""}, false},
+		"an unlocked root beside a locked module": {
+			map[string]string{"build.gradle.kts": "", "app/build.gradle.kts": "", "app/gradle.lockfile": lock}, false,
+		},
+		"a locked root and source of an unknown module": {
+			map[string]string{"build.gradle.kts": "", "gradle.lockfile": lock, "tool/C.java": ""}, false,
+		},
+	} {
 		dir := t.TempDir()
 		if out, err := exec.Command("git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
 			t.Fatalf("git init: %v: %s", err, out)
 		}
-		files := map[string]string{"build.gradle.kts": "plugins {}\n"}
-		if locked {
-			files["gradle.lockfile"] = "com.example:lib:1.0=runtimeClasspath\nempty=\n"
-		}
-		for name, content := range files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		for file, content := range tc.files {
+			p := filepath.Join(dir, file)
+			if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		perComponent, _ := FindingCounts(dir, decl, config.Default(), found, true,
 			func(runner.Lang, config.Config) bool { return true }, gates)
 		count, recorded := perComponent["app"]["osv"]
-		if recorded != locked || locked && count != 1 {
-			t.Errorf("locked=%v: counts = %v", locked, perComponent)
+		if recorded != tc.locked || tc.locked && count != 1 {
+			t.Errorf("%s: counts = %v", name, perComponent)
 		}
 	}
 }

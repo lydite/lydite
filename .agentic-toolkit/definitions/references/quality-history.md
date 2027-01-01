@@ -205,10 +205,10 @@ name is one constant shared with the row it labels. Reading the set out of the s
 answer more cases and cost what findings-as-data exists for — `gosec(cli)` parsed back into a gate
 and a component is the text-scraping the channel removed. **A recording that read no scan document
 records no count at all**, never a nought per gate: a nought says the gate ran. For the same reason a Kotlin
-component with a Gradle module that needs a lockfile and is not locked has no `osv` count, claims
+component with a Gradle module that is not locked has no `osv` count, claims
 included: what was found there is not a count of its advisories. `scan.json` also names such a gate
-in `crashed`. A root excused from a lockfile (see the Modules paragraph of
-[scanning.md](scanning.md)) does not stop the count, which then excludes the root's dependencies.
+in `crashed`. [scanning.md](scanning.md) says what counts as a module, and how one states that it has
+no dependencies.
 
 **A root-scoped gate's count sits beside the components, in `root_findings`, and is not a sum over
 them.** Semgrep runs once over the whole scan root, so its claims name no component, and nothing

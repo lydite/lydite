@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,47 +16,38 @@ import (
 	"lydite/lydite/internal/gradle"
 )
 
-// module is one Gradle module of a component.
+// module is a directory whose dependencies only a lockfile can state: a Gradle
+// module, or one that holds source whose module cannot be told from the tree.
 type module struct {
 	// dir is the module's directory relative to the component, "." for the
 	// component's own.
 	dir string
 	// lock is its gradle.lockfile, and the zero value when it has none.
 	lock gradle.Lockfile
-	// needsLock is false only for a root with no source under `src` beside other
-	// modules.
-	needsLock bool
 }
 
 func (m module) lockfile() string { return path.Join(m.dir, gradle.LockfileName) }
 
 // FullyLocked reports whether the component at dir has a Gradle module and
-// every module that needs a lockfile has one naming a checked configuration. It
-// reads the tree alone and queries nothing. A count of advisories taken over a
-// tree that is not fully locked is not a count of the component's advisories.
-// An excused root does not stop a tree being fully locked, and a count taken
-// over such a tree excludes the root's dependencies.
+// every module has a lockfile naming a checked configuration. It reads the tree
+// alone and queries nothing. A count of advisories taken over a tree that is not
+// fully locked is not a count of the component's advisories.
 func FullyLocked(ctx context.Context, dir string) (bool, error) {
 	found, err := modules(ctx, dir)
 	return len(found) > 0 && len(unlocked(found)) == 0, err
 }
 
-// unlocked is the directory of every module that needs a lockfile and has none
-// naming a checked configuration.
+// unlocked is the directory of every module with no lockfile naming a checked
+// configuration. None is excused: whether a module has dependencies of its own
+// is known only to Gradle, or from a lockfile that says it has none.
 func unlocked(found []module) []string {
 	var out []string
 	for _, m := range found {
-		if m.needsLock && !m.lock.Locks() {
+		if !m.lock.Locks() {
 			out = append(out, m.dir)
 		}
 	}
 	return out
-}
-
-// excused reports whether the root is a module that needs no lockfile and has
-// none naming a checked configuration, so that what it depends on is unchecked.
-func excused(found []module) bool {
-	return slices.ContainsFunc(found, func(m module) bool { return !m.needsLock && !m.lock.Locks() })
 }
 
 // modules finds the component's Gradle modules, sorted by directory, and reads
@@ -67,43 +59,37 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	}
 	defer func() { _ = tree.Close() }()
 
-	marked, sources, err := walk(ctx, tree, dir)
+	scripted, sources, err := walk(ctx, tree, dir)
 	if err != nil {
 		return nil, fmt.Errorf("finding the Gradle modules: %w", err)
 	}
-	sourced := map[string]bool{}
-	for _, file := range sources {
-		if m, ok := sourceModule(file, marked); ok {
-			sourced[m] = true
-		}
-	}
-	var dirs []string
-	for d := range marked {
-		dirs = append(dirs, d)
-	}
-	for d := range sourced {
-		dirs = append(dirs, d)
-	}
-	slices.Sort(dirs)
-	dirs = slices.Compact(dirs)
-
-	out := make([]module, 0, len(dirs))
-	for _, d := range dirs {
-		m := module{dir: d, needsLock: d != "." || len(dirs) == 1 || sourced[d]}
-		if m.lock, err = readLockfile(tree, m.lockfile()); err != nil {
+	marked := map[string]gradle.Lockfile{}
+	for _, d := range slices.Sorted(maps.Keys(scripted)) {
+		if marked[d], err = readLockfile(tree, path.Join(d, gradle.LockfileName)); err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+	}
+	locks := maps.Clone(marked)
+	for _, file := range sources {
+		// A directory the walk did not mark holds no lockfile.
+		if d, ok := sourceModule(file, scripted, marked); ok {
+			locks[d] = marked[d]
+		}
+	}
+	out := make([]module, 0, len(locks))
+	for _, d := range slices.Sorted(maps.Keys(locks)) {
+		out = append(out, module{dir: d, lock: locks[d]})
 	}
 	return out, nil
 }
 
-// walk returns the directories holding a build script or a lockfile, and the
-// Kotlin and Java files git lists. Either marks a module, whether git lists it or
-// not: a build may name its script anything, and its lockfile still pins what it
-// depends on. Entries are read without following symlinks.
-func walk(ctx context.Context, tree *os.Root, dir string) (marked map[string]bool, sources []string, err error) {
-	marked = map[string]bool{}
+// walk returns the directories holding a build script or a lockfile, each with
+// whether it holds a build script, and the Kotlin and Java files git lists.
+// Either marks a module, whether git lists it or not: a build may name its script
+// anything, and its lockfile still pins what it depends on. Entries are read
+// without following symlinks.
+func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]bool, sources []string, err error) {
+	scripted = map[string]bool{}
 	listed := map[string]bool{}
 	err = fs.WalkDir(tree.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -122,12 +108,16 @@ func walk(ctx context.Context, tree *os.Root, dir string) (marked map[string]boo
 		case ".git", "buildSrc", "build-logic", "node_modules":
 			return fs.SkipDir
 		}
-		mark, err := holds(tree, name, "build.gradle", "build.gradle.kts", gradle.LockfileName)
+		script, err := holds(tree, name, "build.gradle", "build.gradle.kts")
 		if err != nil {
 			return err
 		}
-		if mark {
-			marked[name] = true
+		lock, err := holds(tree, name, gradle.LockfileName)
+		if err != nil {
+			return err
+		}
+		if script || lock {
+			scripted[name] = script
 		} else if d.Name() == "build" {
 			return fs.SkipDir
 		}
@@ -148,7 +138,7 @@ func walk(ctx context.Context, tree *os.Root, dir string) (marked map[string]boo
 		}
 		return nil
 	})
-	return marked, sources, err
+	return scripted, sources, err
 }
 
 // holds reports whether dir has an entry of any of the names.
@@ -165,20 +155,24 @@ func holds(tree *os.Root, dir string, names ...string) (bool, error) {
 	return false, nil
 }
 
-// sourceModule is the module a source file belongs to, and false for a file
-// under no `src` directory. Only running Gradle tells whether a module compiles
-// such a file or it is a sample, so none is taken for a module's source.
+// sourceModule is the module a source file belongs to, and false for a script
+// under no `src` directory.
 //
 // Only `src` directories below the nearest build script or lockfile are read,
 // since that module may itself sit under one. Of those, the first laid out as
 // `src/<set>/kotlin` or `src/<set>/java` is the module's own, and failing that
 // the first: a later one is a package directory.
-func sourceModule(file string, marked map[string]bool) (string, bool) {
+//
+// Below that module but under no `src`, a file may be its source, a sample, or
+// the source of a subproject that another script configures. Only Gradle can
+// tell, so the directory next below the module is taken for one of its own,
+// which a lockfile there settles.
+func sourceModule(file string, scripted map[string]bool, marked map[string]gradle.Lockfile) (string, bool) {
 	parts := strings.Split(file, "/")
 	dirs := len(parts) - 1
 	from := 0
 	for i := dirs; i > 0; i-- {
-		if marked[path.Join(parts[:i]...)] {
+		if _, ok := marked[path.Join(parts[:i]...)]; ok {
 			from = i
 			break
 		}
@@ -196,10 +190,26 @@ func sourceModule(file string, marked map[string]bool) (string, bool) {
 			break
 		}
 	}
-	if first < 0 {
+	if first >= 0 {
+		return path.Join(".", path.Join(parts[:first]...)), true
+	}
+	if path.Ext(file) == ".kts" {
 		return "", false
 	}
-	return path.Join(".", path.Join(parts[:first]...)), true
+	nearest := path.Join(".", path.Join(parts[:from]...))
+	if from == dirs || statesNone(nearest, scripted, marked) {
+		return nearest, true
+	}
+	return path.Join(parts[:from+1]...), true
+}
+
+// statesNone reports whether the lockfile in dir states that the source below it
+// has no dependencies of its own: it pins nothing, and nothing but the lockfile
+// makes dir a module. Beside a build script, or at the component's root, such a
+// lockfile speaks for that module alone, which may have subprojects.
+func statesNone(dir string, scripted map[string]bool, marked map[string]gradle.Lockfile) bool {
+	lock := marked[dir]
+	return dir != "." && !scripted[dir] && lock.Locks() && len(lock.Pins) == 0
 }
 
 // readLockfile reads a module's lockfile, and answers the zero value for one

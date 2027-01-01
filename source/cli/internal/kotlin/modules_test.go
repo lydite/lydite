@@ -11,6 +11,9 @@ import (
 
 const locked = "com.example:lib:1.0=compileClasspath,runtimeClasspath\nempty=annotationProcessor\n"
 
+// none states that a directory has no dependencies of its own.
+const none = "empty=compileClasspath,runtimeClasspath\n"
+
 // tree writes files into a new git repository. Nothing is committed: git lists
 // an untracked file that is not ignored.
 func tree(t *testing.T, files map[string]string) string {
@@ -51,9 +54,36 @@ func TestModulesAndTheirLocks(t *testing.T) {
 			files:   map[string]string{"build.gradle.kts": ""},
 			modules: []string{"."}, unlocked: []string{"."},
 		},
-		"a root building nothing beside other modules needs none": {
+		"a root needs one beside other modules": {
 			files:   map[string]string{"build.gradle": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
+			modules: []string{".", "app"}, unlocked: []string{"."},
+		},
+		"a root with no build script is not a module": {
+			files:   map[string]string{"settings.gradle": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
+			modules: []string{"app"},
+		},
+		"source directly in a locked module is its own": {
+			files: map[string]string{
+				"build.gradle": "", "gradle.lockfile": locked, "A.java": "",
+				"app/build.gradle": "", "app/gradle.lockfile": locked, "app/B.kt": "",
+			},
 			modules: []string{".", "app"},
+		},
+		"a script under no src is not source": {
+			files:   map[string]string{"build.gradle": "", "gradle.lockfile": locked, "gradle/tasks/a.gradle.kts": ""},
+			modules: []string{"."},
+		},
+		"a lockfile that pins speaks for its own directory alone": {
+			files: map[string]string{
+				"app/app.gradle.kts": "", "app/gradle.lockfile": locked, "app/inner/kotlin/A.kt": "",
+			},
+			modules: []string{"app", "app/inner"}, unlocked: []string{"app/inner"},
+		},
+		"an empty lockfile beside a build script speaks for its own directory alone": {
+			files: map[string]string{
+				"libs/build.gradle": "", "libs/gradle.lockfile": none, "libs/tool/C.java": "",
+			},
+			modules: []string{"libs", "libs/tool"}, unlocked: []string{"libs/tool"},
 		},
 		"a root with source needs one beside other modules": {
 			files:   map[string]string{"build.gradle": "", "src/main/kotlin/A.kt": "", "app/build.gradle": "", "app/gradle.lockfile": locked},
@@ -76,7 +106,7 @@ func TestModulesAndTheirLocks(t *testing.T) {
 				"build.gradle": "", "core/src/main/java/A.java": "", "flat/src/B.kt": "",
 				"docs/src/index.md": "", "tool/C.kt": "",
 			},
-			modules: []string{".", "core", "flat"}, unlocked: []string{"core", "flat"},
+			modules: []string{".", "core", "flat", "tool"}, unlocked: []string{".", "core", "flat", "tool"},
 		},
 		"a package named src is not a module": {
 			files:   map[string]string{"a/src/main/kotlin/com/src/A.kt": ""},
@@ -87,7 +117,7 @@ func TestModulesAndTheirLocks(t *testing.T) {
 				"build.gradle": "", "src/app/build.gradle": "", "src/app/src/main/kotlin/A.kt": "",
 				"src/lib/src/main/kotlin/B.kt": "",
 			},
-			modules: []string{".", "src/app", "src/lib"}, unlocked: []string{"src/app", "src/lib"},
+			modules: []string{".", "src/app", "src/lib"}, unlocked: []string{".", "src/app", "src/lib"},
 		},
 		"a lockfile beside a renamed build script is a module": {
 			files: map[string]string{
@@ -167,7 +197,7 @@ func TestANestedRepositorysSourceIsListed(t *testing.T) {
 	dir := tree(t, map[string]string{"build.gradle": "", "libs/core/src/main/kotlin/A.kt": ""})
 	gitInit(t, filepath.Join(dir, "libs", "core"))
 	found, err := modules(t.Context(), dir)
-	if err != nil || !reflect.DeepEqual(unlocked(found), []string{"libs/core"}) {
+	if err != nil || !reflect.DeepEqual(unlocked(found), []string{".", "libs/core"}) {
 		t.Errorf("modules = %+v, %v", found, err)
 	}
 }

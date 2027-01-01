@@ -81,19 +81,26 @@ A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's l
 `gradle.lockfile`, and those owning a `src/` tree with a `.kt`, `.kts` or `.java` file git lists. A
 build may name its script anything, so the lockfile alone marks its module. `buildSrc/`,
 `build-logic/` and `node_modules/` are skipped, and so is a `build/` directory with neither a build
-script nor a lockfile. Each module's `gradle.lockfile` is read. Every module needs one, except a root with no source under
-its own `src/` beside other modules. Such a root may still compile another directory, through its own
-script, an applied one or a convention plugin. Only running Gradle would show that, so lydite does
-not guess from a listed file outside `src/` or from a script's text. When the excused root has no
-lockfile naming a checked configuration, a note on the row says its dependencies are not checked,
-and the component still counts as fully locked.
+script nor a lockfile. Each module's `gradle.lockfile` is read, and every module needs one, the root
+of a multi-module build included.
+
+A `.kt` or `.java` file git lists below a module but under no `src/` may be that module's source, a
+sample, or the source of a subproject another script configures. Only running Gradle would show
+which, and lydite does not guess from a script's text. So the directory next below the module counts
+as a module too, and needs a lockfile of its own.
+
+**A directory with no dependencies of its own states it in a lockfile**: a `gradle.lockfile` holding
+`empty=compileClasspath,runtimeClasspath`. Gradle writes none for a project with no classpath, such
+as a root that only configures its subprojects, and leaves one written by hand in place. In a
+directory with no build script, other than the component's own, it also answers for the source
+below it that is under no `src/`, so one file covers a samples folder or a custom source directory.
 
 **What is checked** is every pin in `compileClasspath`, `runtimeClasspath` or a configuration ending
 in `CompileClasspath` or `RuntimeClasspath`. `buildscript-gradle.lockfile` and
 `settings-gradle.lockfile` are not read by this check.
 
 **The row fails on every advisory that is neither withdrawn nor ignored**, whether or not the change
-introduced it. A module that needs a lockfile and has none naming a checked configuration makes the
+introduced it. A module with no lockfile naming a checked configuration makes the
 row `unmeasured`, naming the directory, and so does a component with no Gradle module. Advisories
 found in the other modules still fail the row, and its detail names the gap. An OSV answer that is
 missing or incomplete, or a lockfile that does not parse, is `Crashed` and fails the row.
@@ -107,9 +114,12 @@ entry that matched none.
 **`licence(<name>)` is `unmeasured`**: lydite reads no licences for Kotlin, and a lockfile names
 none.
 
-Three limits. A module folder outside the component's directory is not seen. A lockfile under a name
+Five limits. A module folder outside the component's directory is not seen. A lockfile under a name
 of the build's own choosing is not read, so its module reads as unlocked. A lockfile that names one
 checked configuration reads as locked, whatever other classpaths the module resolves unlocked.
+A module with no `build.gradle(.kts)`, no lockfile and no Kotlin or Java source is not seen.
+A file under a `src/` directory counts as source of the directory holding that `src/`, so an unlocked
+subproject kept under `src/` itself, with no `build.gradle(.kts)` and no `src/` of its own, is not seen.
 
 **Shell is scanned, and is the one language off by default rather than on.** A `lang: shell`
 component runs `internal/shell`'s ShellCheck over the scripts git tracks under it, failing on
