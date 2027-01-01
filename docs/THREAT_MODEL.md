@@ -56,8 +56,17 @@ wrote it. Forks, issue text and anything fetched from the network are untrusted 
 | A document written by a job that ran the change's code | `reviewdecision` | its base must match the one resolved here, and every opted-in component must have a result |
 | A path from the change | `stages/clearance` | escaped with `escapeGlob` before it becomes an exemption pattern (ADR 0049) |
 | Text a scanner or the change produced, shown in the Report | `stages/report` | inlined as JSON with HTML escaping on, so it cannot close the script element |
+| An answer from `api.osv.dev` | `kotlin` | read over HTTPS from an address the repository cannot set, bounded in size and pages. An answer that does not cover every query, or a record under another id, fails the row. Its text is passed through `gitdiff.Reportable` before it is shown, and an advisory id is escaped before it enters a URL. A complete answer that names no advisory is believed |
+| A Gradle lockfile from the change | `gradle`, `kotlin`, `referral`, `depdelta` | parsed strictly: a line that is not a pin is an error. The scan follows no symlink to one. One that is lost, unreadable or locks less is a **Disqualifier** |
 | A tool or toolchain download | `download`, `toolchain` | checksum verified before any byte is used; extraction refuses an entry that leaves its destination |
 | Workflow inputs and event fields | `.github/workflows`, `.github/actions` | passed to a script through `env:`, never as an expression inside `run:` |
+
+## What leaves the machine
+
+A scan of a Kotlin component sends the `group:artifact` and version of every dependency its lockfiles
+pin in a compile or runtime classpath to `api.osv.dev`, private coordinates included, and the ids of
+the advisories it names back. No source and no credential is sent. `kotlin.enabled: false` stops it
+(ADR 0095).
 
 ## Entry points
 
