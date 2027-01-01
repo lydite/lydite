@@ -22,7 +22,8 @@ says why it is that way and what breaks if it changes.
 | `ledger`, `junit` | [`quality-history.md`](../../../agentic/references/quality-history.md) |
 | `typescript` | [`linters.md`](../../../agentic/references/linters.md), and [`scanning.md`](../../../agentic/references/scanning.md) for the licence check and how each package manager's dependencies are read |
 | `semgrep` | [`semgrep.md`](../../../agentic/references/semgrep.md) |
-| `rust`, `golang`, `shell`, `executil` | [`scanning.md`](../../../agentic/references/scanning.md) |
+| `rust`, `golang`, `kotlin`, `shell`, `executil` | [`scanning.md`](../../../agentic/references/scanning.md) |
+| `gradle` | [`scanning.md`](../../../agentic/references/scanning.md), and [`referral-and-clearance.md`](../../../agentic/references/referral-and-clearance.md) for the lost lock and the added dependency it refers |
 | `licence` | [`scanning.md`](../../../agentic/references/scanning.md) for the merge-base delta, and [`findings.md`](../../../agentic/references/findings.md) for how a pair is identified |
 | `toolchain`, `download` | [`toolchains.md`](../../../agentic/references/toolchains.md) |
 | `pins` | [`tool-pins.md`](../../../agentic/references/tool-pins.md) |

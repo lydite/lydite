@@ -27,9 +27,10 @@ dependabot:
       The JVM fixture the gradle-fixtures CI job runs the built lydite on: its
       Gradle wrapper, Kotlin and Kover versions.
 
-      Gradle verifies every dependency against gradle/verification-metadata.xml,
-      so a plugin bump must regenerate it, on linux:
-      `./gradlew --write-verification-metadata sha256 test koverXmlReport testClasses`.
+      Gradle verifies every dependency against gradle/verification-metadata.xml
+      and locks its versions in gradle.lockfile, so a plugin bump must regenerate
+      both, on linux:
+      `./gradlew --write-locks --write-verification-metadata sha256 dependencies test koverXmlReport testClasses`.
       A wrapper bump must also carry the new jar's published SHA-256 into the
       job.
   - ecosystem: gradle

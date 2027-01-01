@@ -55,11 +55,12 @@ var scanOrderFindings = []string{
 
 // scanOrderCrashes is every gate whose claims are not a complete answer, as
 // "<gate> <component>". A licence gate given a policy and no diff base gates
-// nothing, so each scanned Go component names its licence bucket crashed, in
-// declaration order.
+// nothing, so each scanned Go component, and a duplicate of one, names its
+// licence bucket crashed, in declaration order.
 var scanOrderCrashes = []string{
 	"licence order-a",
 	"licence order-b",
+	"licence order-a-again",
 }
 
 // scanOrderWarnings is lydite's own warnings on stderr, in order: the source no
@@ -176,7 +177,7 @@ func TestADependenciesOnlyScanNamesEveryGateItLeftOut(t *testing.T) {
 	for _, c := range doc.Crashed {
 		got = append(got, c.Gate+" "+scanOrderOrDash(c.Component))
 	}
-	want := []string{"golangci-lint order-a", "gosec order-a", "licence order-a", "golangci-lint order-b", "gosec order-b", "licence order-b", "semgrep -", "gitleaks -"}
+	want := []string{"golangci-lint order-a", "gosec order-a", "licence order-a", "golangci-lint order-b", "gosec order-b", "licence order-b", "golangci-lint order-a-again", "gosec order-a-again", "licence order-a-again", "semgrep -", "gitleaks -"}
 	if !slices.Equal(got, want) {
 		t.Errorf("crashed:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

@@ -1,6 +1,10 @@
 package depdelta
 
-import "path"
+import (
+	"path"
+
+	"lydite/lydite/internal/gradle"
+)
 
 // Ecosystem is the package manager a manifest belongs to.
 type Ecosystem string
@@ -26,6 +30,10 @@ const (
 	// pins, the `poetry.lock`, `uv.lock` and `Pipfile.lock` lockfiles, and
 	// the requirements `pyproject.toml` declares.
 	EcosystemPip Ecosystem = "pip"
+	// EcosystemGradle is Gradle's `gradle.lockfile`,
+	// `buildscript-gradle.lockfile` and `settings-gradle.lockfile`, whose pins
+	// are Maven modules.
+	EcosystemGradle Ecosystem = "gradle"
 	// EcosystemActions is GitHub Actions: the `uses:` references a workflow
 	// or an action's own metadata file names.
 	EcosystemActions Ecosystem = "github-actions"
@@ -42,17 +50,20 @@ type Manifest string
 
 const (
 	// ManifestNone is a path naming no dependency manifest at all.
-	ManifestNone         Manifest = ""
-	ManifestGoMod        Manifest = "go.mod"
-	ManifestGoSum        Manifest = "go.sum"
-	ManifestCargoLock    Manifest = "Cargo.lock"
-	ManifestNPMLock      Manifest = "package-lock.json"
-	ManifestYarnLock     Manifest = "yarn.lock"
-	ManifestPnpmLock     Manifest = "pnpm-lock.yaml"
-	ManifestRequirements Manifest = "requirements.txt"
-	ManifestPoetryLock   Manifest = "poetry.lock"
-	ManifestUvLock       Manifest = "uv.lock"
-	ManifestPipfileLock  Manifest = "Pipfile.lock"
+	ManifestNone                  Manifest = ""
+	ManifestGoMod                 Manifest = "go.mod"
+	ManifestGoSum                 Manifest = "go.sum"
+	ManifestCargoLock             Manifest = "Cargo.lock"
+	ManifestNPMLock               Manifest = "package-lock.json"
+	ManifestYarnLock              Manifest = "yarn.lock"
+	ManifestPnpmLock              Manifest = "pnpm-lock.yaml"
+	ManifestRequirements          Manifest = "requirements.txt"
+	ManifestPoetryLock            Manifest = "poetry.lock"
+	ManifestUvLock                Manifest = "uv.lock"
+	ManifestPipfileLock           Manifest = "Pipfile.lock"
+	ManifestGradleLock            Manifest = gradle.LockfileName
+	ManifestGradleBuildscriptLock Manifest = gradle.BuildscriptLockfileName
+	ManifestGradleSettingsLock    Manifest = gradle.SettingsLockfileName
 	// ManifestPackageJSON, ManifestCargoToml and ManifestPyproject declare
 	// requirements rather than pin versions, and are compared by
 	// CompareDeclared (see Declares).
@@ -74,19 +85,22 @@ const (
 // lockfile instead would make a question about paths depend on component
 // loading, and would go wrong by missing a manifest no component declared.
 var manifests = map[string]Manifest{
-	string(ManifestGoMod):        ManifestGoMod,
-	string(ManifestGoSum):        ManifestGoSum,
-	string(ManifestCargoLock):    ManifestCargoLock,
-	string(ManifestNPMLock):      ManifestNPMLock,
-	string(ManifestYarnLock):     ManifestYarnLock,
-	string(ManifestPnpmLock):     ManifestPnpmLock,
-	string(ManifestRequirements): ManifestRequirements,
-	string(ManifestPoetryLock):   ManifestPoetryLock,
-	string(ManifestUvLock):       ManifestUvLock,
-	string(ManifestPipfileLock):  ManifestPipfileLock,
-	string(ManifestPackageJSON):  ManifestPackageJSON,
-	string(ManifestCargoToml):    ManifestCargoToml,
-	string(ManifestPyproject):    ManifestPyproject,
+	string(ManifestGradleLock):            ManifestGradleLock,
+	string(ManifestGradleBuildscriptLock): ManifestGradleBuildscriptLock,
+	string(ManifestGradleSettingsLock):    ManifestGradleSettingsLock,
+	string(ManifestGoMod):                 ManifestGoMod,
+	string(ManifestGoSum):                 ManifestGoSum,
+	string(ManifestCargoLock):             ManifestCargoLock,
+	string(ManifestNPMLock):               ManifestNPMLock,
+	string(ManifestYarnLock):              ManifestYarnLock,
+	string(ManifestPnpmLock):              ManifestPnpmLock,
+	string(ManifestRequirements):          ManifestRequirements,
+	string(ManifestPoetryLock):            ManifestPoetryLock,
+	string(ManifestUvLock):                ManifestUvLock,
+	string(ManifestPipfileLock):           ManifestPipfileLock,
+	string(ManifestPackageJSON):           ManifestPackageJSON,
+	string(ManifestCargoToml):             ManifestCargoToml,
+	string(ManifestPyproject):             ManifestPyproject,
 }
 
 // Detect is the manifest a repository-root-relative path names, and
@@ -122,6 +136,8 @@ func (m Manifest) Ecosystem() Ecosystem {
 		return EcosystemPnpm
 	case ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestPyproject:
 		return EcosystemPip
+	case ManifestGradleLock, ManifestGradleBuildscriptLock, ManifestGradleSettingsLock:
+		return EcosystemGradle
 	case ManifestActions:
 		return EcosystemActions
 	}
@@ -142,7 +158,8 @@ func (m Manifest) Ecosystem() Ecosystem {
 func (m Manifest) Readable() bool {
 	switch m {
 	case ManifestGoMod, ManifestGoSum, ManifestCargoLock, ManifestNPMLock, ManifestYarnLock, ManifestPnpmLock,
-		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestActions:
+		ManifestRequirements, ManifestPoetryLock, ManifestUvLock, ManifestPipfileLock, ManifestActions,
+		ManifestGradleLock, ManifestGradleBuildscriptLock, ManifestGradleSettingsLock:
 		return true
 	}
 	return false

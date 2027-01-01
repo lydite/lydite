@@ -7,6 +7,7 @@ import (
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
@@ -49,8 +50,9 @@ type ScanReader interface {
 // carries no row of any kind — is still known to need one: nothing in the
 // document could have told this apart from a component that never existed.
 var scaGateForLang = map[runner.Lang]string{
-	runner.Go:   golang.GateGovulncheck,
-	runner.Rust: rust.GateAudit,
+	runner.Go:     golang.GateGovulncheck,
+	runner.Rust:   rust.GateAudit,
+	runner.Kotlin: kotlin.GateOSV,
 }
 
 // scaGateFor is the same pairing, keyed by a gate the document itself
@@ -142,7 +144,7 @@ func ScanEvidence(dir string, reports []string, reader ScanReader) (bool, []stri
 	declaredLang := map[string]runner.Lang{}
 	names := map[string]bool{}
 	for _, c := range file.Components {
-		declaredLang[c.Name] = c.Lang()
+		declaredLang[c.Name] = c.ScanLang()
 		names[c.Name] = true
 	}
 	for name := range byComponent {
