@@ -9,11 +9,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/runner"
 )
 
@@ -78,6 +82,40 @@ func TestKotlinRunsOSVInAFullScanAndADependenciesOnlyOne(t *testing.T) {
 				t.Errorf("crashes = %+v, want none over a locked tree", got.Crashes)
 			}
 		}
+	}
+}
+
+func TestKotlinComponentsShareOneOSVTimeBudget(t *testing.T) {
+	old := kotlin.OSVBudget
+	kotlin.OSVBudget = 200 * time.Millisecond
+	t.Cleanup(func() { kotlin.OSVBudget = old })
+
+	var requests atomic.Int32
+	stalled := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		// The server notices the client leaving only once the body is read.
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(stalled.Close)
+	dir := kotlinTree(t, map[string]bool{".": true})
+	var plan []Planned
+	for _, name := range []string{"a", "b", "c"} {
+		plan = append(plan, Planned{Component: component.Component{Name: name}, Lang: runner.Kotlin,
+			Disposition: Scan, Dir: dir, OSVBaseURL: stalled.URL})
+	}
+
+	out, err := RunChecks(context.Background(), RunChecksIn{Plan: plan, Environment: testEnvironment{}, Diagnostics: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range out.Checks {
+		if r := got.Results[0]; !r.Crashed || !strings.Contains(r.Detail, "OSV time budget of 200ms was spent") {
+			t.Errorf("result = %+v, want it crashed on the spent budget", r)
+		}
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("sent %d requests, want the first component's alone", got)
 	}
 }
 

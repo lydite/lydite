@@ -70,10 +70,14 @@ type RunChecksOut struct {
 // language together: scanners stream their output live, and a reader follows
 // that stream by the declaration.
 //
+// The Kotlin checks of one call share one OSV time budget, so what a slow OSV
+// costs the scan does not grow with the number of components.
+//
 // A check's outcome is data in the Out, never this stage's error. The one
 // error is a plan entry naming a language no check here handles, which is
 // refused before any check runs.
 func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
+	osv := kotlin.NewBudget()
 	checksFor := checksFor
 	if in.DependenciesOnly {
 		checksFor = advisoriesFor
@@ -82,7 +86,7 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 		if p.Disposition != Scan {
 			continue
 		}
-		if _, err := checksFor(p.Lang); err != nil {
+		if _, err := checksFor(p.Lang, osv); err != nil {
 			return RunChecksOut{}, fmt.Errorf("component %s: %w", p.Component.Name, err)
 		}
 	}
@@ -95,7 +99,7 @@ func RunChecks(ctx context.Context, in RunChecksIn) (RunChecksOut, error) {
 			dirs, vars := in.Environment.Declared(p.Component)
 			warnDeclaredEnv(in.Diagnostics, p.Component.Name, dirs, vars, p.Env.Check)
 
-			check, _ := checksFor(p.Lang)
+			check, _ := checksFor(p.Lang, osv)
 			out[i] = checkComponent(ctx, in, p, check)
 		}
 	}
@@ -186,7 +190,7 @@ type languageChecks func(ctx context.Context, p Planned) []executil.Result
 // named, and any other is refused rather than handed another language's
 // checks: those read none of this language's source, and would report
 // finding nothing in it.
-func checksFor(lang runner.Lang) (languageChecks, error) {
+func checksFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -204,7 +208,7 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 			return typescript.Check(ctx, p.Dir, p.Env)
 		}, nil
 	case runner.Kotlin:
-		return kotlinAdvisories, nil
+		return kotlinAdvisories(osv), nil
 	case runner.Shell:
 		return func(ctx context.Context, p Planned) []executil.Result {
 			return shell.Check(ctx, p.Dir, p.Env)
@@ -218,7 +222,7 @@ func checksFor(lang runner.Lang) (languageChecks, error) {
 // a language that has none. Every language with checks is named, as in
 // checksFor: a language with an advisory check this did not name would report
 // its dependencies as read with nothing having read them.
-func advisoriesFor(lang runner.Lang) (languageChecks, error) {
+func advisoriesFor(lang runner.Lang, osv *kotlin.Budget) (languageChecks, error) {
 	switch lang {
 	case runner.Go:
 		return func(ctx context.Context, p Planned) []executil.Result {
@@ -229,7 +233,7 @@ func advisoriesFor(lang runner.Lang) (languageChecks, error) {
 			return rust.CheckAdvisories(ctx, p.Dir, p.Env)
 		}, nil
 	case runner.Kotlin:
-		return kotlinAdvisories, nil
+		return kotlinAdvisories(osv), nil
 	case runner.TypeScript, runner.Shell:
 		return func(context.Context, Planned) []executil.Result { return nil }, nil
 	default:
@@ -239,9 +243,11 @@ func advisoriesFor(lang runner.Lang) (languageChecks, error) {
 
 // kotlinAdvisories is Kotlin's one check, which reads lockfiles and runs
 // nothing of the component's, so a full scan and a dependencies-only one run
-// the same.
-func kotlinAdvisories(ctx context.Context, p Planned) []executil.Result {
-	return []executil.Result{kotlin.Advisories(ctx, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
+// the same. Its OSV requests come out of budget.
+func kotlinAdvisories(budget *kotlin.Budget) languageChecks {
+	return func(ctx context.Context, p Planned) []executil.Result {
+		return []executil.Result{kotlin.Advisories(ctx, budget, cmp.Or(p.OSVBaseURL, kotlin.DefaultBaseURL), p.Dir, p.Ignore)}
+	}
 }
 
 // warnDeclaredEnv names the environment a component's checks are composed

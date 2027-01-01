@@ -84,7 +84,7 @@ func run(t *testing.T, f *fakeOSV, dir string, ignore []config.IgnoredAdvisory, 
 	for _, fn := range tune {
 		fn(&c)
 	}
-	return check(t.Context(), c, dir, ignore)
+	return check(t.Context(), NewBudget(), c, dir, ignore)
 }
 
 func record(id, more string) string {
@@ -357,7 +357,7 @@ func TestAQueryThatNeverConnectsClaimsNothingWasSent(t *testing.T) {
 	server.Close()
 	c := newClient(server.URL)
 	c.retryDelay = time.Millisecond
-	r := check(t.Context(), c, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+	r := check(t.Context(), NewBudget(), c, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
 	if !r.Crashed || slices.Contains(r.Notes, sentNote) {
 		t.Errorf("result = %+v", r)
 	}
@@ -510,16 +510,16 @@ func TestAdvisoryTextIsReportable(t *testing.T) {
 
 func TestTheDefaultAPIIsOSV(t *testing.T) {
 	// A tree with no lockfile sends nothing, so this reaches no network.
-	r := Advisories(t.Context(), DefaultBaseURL, tree(t, map[string]string{"build.gradle": ""}), nil)
+	r := Advisories(t.Context(), NewBudget(), DefaultBaseURL, tree(t, map[string]string{"build.gradle": ""}), nil)
 	if DefaultBaseURL != "https://api.osv.dev" || r.Unmeasured == "" {
 		t.Errorf("result = %+v", r)
 	}
 }
 
 func TestASpentTimeBudgetCrashesTheCheck(t *testing.T) {
-	old := osvBudget
-	osvBudget = 200 * time.Millisecond
-	t.Cleanup(func() { osvBudget = old })
+	old := OSVBudget
+	OSVBudget = 200 * time.Millisecond
+	t.Cleanup(func() { OSVBudget = old })
 
 	f := &fakeOSV{
 		vulns: map[string][]string{"com.example:lib 1.0": {"GHSA-1"}},
