@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "probe"
+    namespace = "probe.app"
     compileSdk = 35
 
     defaultConfig {

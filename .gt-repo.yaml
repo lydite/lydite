@@ -36,8 +36,12 @@ dependabot:
     directory: /source/cli/testdata/gradle/android
     note: |
       The Android fixture of the same job, which adds the Android Gradle plugin.
-      It has no verification metadata, so its dependencies are pinned by version
-      alone. A wrapper bump must carry the new jar's published SHA-256 into the
+
+      Gradle verifies every dependency against gradle/verification-metadata.xml,
+      so a plugin bump must regenerate it, on linux with an Android SDK, from an
+      empty GRADLE_USER_HOME, since a cached resolution leaves files out:
+      `./gradlew --write-verification-metadata sha256 testDebugUnitTest koverXmlReportDebug compileDebugUnitTestKotlin`.
+      A wrapper bump must also carry the new jar's published SHA-256 into the
       job.
   - ecosystem: npm
     directory: /source/cli/internal/typescript/biome-pin
