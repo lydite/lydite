@@ -263,7 +263,11 @@ jobs:
       - name: lydite test (gradle fixture)
         env:
           FIXTURE: ${{ matrix.fixture }}
-        run: python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
+        # The fixtures' Gradle version cannot run on the runner's default JDK,
+        # and their verification metadata is recorded under this one.
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
 
   # The coverage gate, end to end, against a real repository: a baseline miss
   # measured in a worktree, a recording, a cache hit, a sharded run and the
