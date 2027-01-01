@@ -24,6 +24,7 @@ against a lazily-computed baseline — no manual setup, no "works on my machine.
 | TypeScript | [Biome](https://biomejs.dev)'s `security` and `correctness` rules, using a toolchain `lydite` bundles and pins itself — independent of whatever (if anything) the target package declares in its own `devDependencies`. Biome parses TypeScript with its own parser, so no compiler version can constrain it |
 | Go | [golangci-lint](https://golangci-lint.run) (under the nearest golangci config from the component up to the scan root, else its `standard` set), `gosec`, `govulncheck` |
 | All of the above | [Semgrep](https://semgrep.dev) |
+| Kotlin | the dependencies Gradle lockfiles pin, checked against [OSV](https://osv.dev) for advisories. No linter or licence check |
 
 Every tool is pinned to an exact version and installed into a `lydite`-managed cache directory the
 first time it's needed — nothing is ever silently run at whatever version happens to already be on
@@ -147,10 +148,19 @@ components:
 ```
 
 lydite deletes the reports matching the component's report patterns, which are under `build/`,
-before each run. Flaky, mutation, scan, licence and findings rows are `unmeasured` for Kotlin, and
-`lydite review` refers a change to the Gradle build or wrapper. A component with `lang: kotlin`,
-beside a `command:` or alone, has its command as its test row and nothing gated. Only `.kt` files
-are Kotlin source; `.kts` scripts are not. See
+before each run. Flaky, mutation and licence rows are `unmeasured` for Kotlin, and `lydite review`
+refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
+beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files
+are Kotlin source; `.kts` scripts are not.
+
+`lydite scan` checks a Kotlin component's dependencies as its modules' `gradle.lockfile` files pin
+them, so the project turns on Gradle's dependency locking. It runs no Gradle and sends each locked
+compile and runtime dependency's name and version, private ones included, to `api.osv.dev`. A module
+with no lock state makes the `osv` row `unmeasured`, and so does a folder of Kotlin or Java source
+outside `src/`, since only Gradle knows which module compiles it. Where there is nothing to lock, as
+in a root that only configures its subprojects or a folder of samples, commit a `gradle.lockfile`
+holding `empty=compileClasspath,runtimeClasspath`. A module folder outside the component is not seen, and a lockfile under
+a custom name is not read. See
 [Components](.agentic-toolkit/definitions/references/components.md#what-a-gradle-kotlin-component-gets).
 
 Components are declared rather than discovered, because the declaration is the reviewable
@@ -176,6 +186,10 @@ typescript:
   enabled: true
 go:
   enabled: true
+kotlin:
+  enabled: true
+  advisories:
+    ignore: []        # each entry: id, package (group:artifact), reason; no version scope
 semgrep:
   enabled: true
   config: auto

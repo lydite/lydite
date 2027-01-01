@@ -269,6 +269,20 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
 
+      # Against the real OSV API, over the fixture's committed lockfile. An
+      # advisory published against a pin fails the row and still measures it,
+      # so the exit code is not asserted. A crashed gate fails the row too, and
+      # is told apart by the crashed list.
+      - name: lydite scan (jvm fixture)
+        if: matrix.fixture == 'jvm'
+        run: |
+          /tmp/lydite scan --dir source/cli/testdata/gradle/jvm --dependencies-only --json > "$RUNNER_TEMP/scan.json" || true
+          cat "$RUNNER_TEMP/scan.json"
+          jq -e '
+            ([.rows[] | select(.label == "osv(jvm)") | .status] | . == ["pass"] or . == ["fail"])
+            and ([.crashed[]? | select(.gate == "osv")] | length == 0)
+          ' "$RUNNER_TEMP/scan.json"
+
   # The coverage gate, end to end, against a real repository: a baseline miss
   # measured in a worktree, a recording, a cache hit, a sharded run and the
   # fold.

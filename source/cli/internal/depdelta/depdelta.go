@@ -15,7 +15,7 @@
 // worktree, or knows where a manifest lives — a caller that read the content
 // some other way gets the same answer.
 //
-// Go, Cargo, npm, yarn, pnpm, pip and GitHub Actions have readers. A
+// Go, Cargo, npm, yarn, pnpm, pip, Gradle and GitHub Actions have readers. A
 // `package.json`, `Cargo.toml` or `pyproject.toml` declares requirements rather
 // than pins, and CompareDeclared answers only whether an edit to one moved the
 // versions of dependencies it already declares and nothing else. Detect says
@@ -36,6 +36,7 @@ import (
 	"slices"
 
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/gradle"
 	"lydite/lydite/internal/python"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/typescript"
@@ -53,6 +54,11 @@ type Set struct {
 	versions   map[string][]string
 	origins    map[[2]string]string
 	provenance map[[2]string]string
+	// maven marks pins whose versions are Maven's, which order as semver does
+	// only when they are plain semver.
+	maven bool
+	// unchecked is the (name, version) pins no advisory check reads.
+	unchecked map[[2]string]bool
 }
 
 // NewSet is the set holding the versions each named package is pinned at,
@@ -170,6 +176,8 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		return withProvenance(source)(python.UvLockDependencies(content))
 	case ManifestPipfileLock:
 		return withProvenance(source)(python.PipfileLockDependencies(content))
+	case ManifestGradleLock, ManifestGradleBuildscriptLock, ManifestGradleSettingsLock:
+		return gradleSet(m, content, source)
 	case ManifestActions:
 		refs, err := parseActions(content)
 		if err != nil {
@@ -184,6 +192,26 @@ func Extract(m Manifest, content []byte, source string) (Set, error) {
 		return Set{}, fmt.Errorf("%s: %s declares requirements, not pins, and is compared by CompareDeclared", source, m)
 	}
 	return Set{}, fmt.Errorf("%s: no dependency reader for %s", source, m)
+}
+
+// gradleSet is every pin of a Gradle lockfile, in every configuration, marking
+// the pins in no checked configuration.
+func gradleSet(m Manifest, content []byte, source string) (Set, error) {
+	lock, err := gradle.Parse(string(m), content)
+	if err != nil {
+		return Set{}, fmt.Errorf("%s: %w", source, err)
+	}
+	versions := map[string][]string{}
+	unchecked := map[[2]string]bool{}
+	for _, p := range lock.Pins {
+		versions[p.Module] = append(versions[p.Module], p.Version)
+		if !lock.CheckedPin(p) {
+			unchecked[[2]string{p.Module, p.Version}] = true
+		}
+	}
+	s := NewSet(versions)
+	s.maven, s.unchecked = true, unchecked
+	return s, nil
 }
 
 // withOrigins builds the set a reader returning origins answered, labelling

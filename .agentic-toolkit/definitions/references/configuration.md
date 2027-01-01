@@ -8,9 +8,10 @@ Every file that configures lydite lives in `.lydite/` at the scan root: `config.
 family of dotfiles beside it, because a dotfile next to a dot-directory that both configure the
 same tool is an arrangement nobody can predict the shape of from either half.
 
-`.lydite/config.yml` is optional and does one thing, and tuning severity or suppressing individual
-findings is not it (that's what a fix-up pass + inline `#nosec`/`nosemgrep` annotations in the
-scanned repo are for): it **opts out** of what lydite's default already does (run every check over
+`.lydite/config.yml` is optional. It tunes no severity, and the one finding it suppresses is an
+advisory listed under `kotlin.advisories.ignore`, Gradle having no in-source annotation for one;
+every other suppression is an inline annotation such as `#nosec` or `nosemgrep` in the scanned repo.
+Beyond that it **opts out** of what lydite's default already does (run every check over
 every declared component), and carries the numeric gate knobs
 (`coverage.tolerance`, `coverage.patch.tolerance`, `coverage.floor`). `licence.policy.allow` is
 the one **opt-in**: absent or empty, the licence gate reports "not configured" and gates nothing,
@@ -47,6 +48,15 @@ typescript:
                           # "corepack enable && yarn install --immutable"
 go:
   enabled: true
+kotlin:
+  enabled: true          # set false to run no advisory check over any Kotlin component
+  advisories:
+    ignore: []            # advisories accepted for one package each, e.g.
+                          # - id: GHSA-xxxx-xxxx-xxxx      # or an alias, such as a CVE id
+                          #   package: group:artifact
+                          #   reason: why it does not apply
+                          # All three are required. There is no version scope: an entry
+                          # accepts the advisory at every version of the package.
 shell:
   enabled: false         # off unless a repository opts in: ShellCheck fails on every
                           # diagnostic it reports, style included, so a `lang: shell`

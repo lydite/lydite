@@ -1,10 +1,14 @@
 package depdelta
 
 import (
+	"regexp"
 	"strings"
 
 	"golang.org/x/mod/semver"
 )
+
+// plainSemver is a version of three numeric positions and nothing else.
+var plainSemver = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // Level is how far a version pair moved.
 type Level string

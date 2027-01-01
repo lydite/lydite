@@ -327,6 +327,27 @@ func TestASetupDoesNotTellComponentsApartUnderDependenciesOnly(t *testing.T) {
 	}
 }
 
+// Kotlin's advisory check reads no environment, so only a setup, which runs
+// under it and can write lockfiles, tells two environments apart.
+func TestKotlinComponentsDifferingOnlyInEnvAreOneScanUnlessASetupRuns(t *testing.T) {
+	for _, tc := range []struct {
+		setup bool
+		want  []string
+	}{
+		{false, []string{"one:scan", "two:duplicate"}},
+		{true, []string{"one:scan", "two:scan"}},
+	} {
+		c := component.Component{Dir: "app", Runner: runner.GradleKotlin, SetupBeforeScan: tc.setup, Setup: []string{"make lock"}}
+		one, two := c, c
+		one.Name, one.Env = "one", map[string]string{"A": "1"}
+		two.Name, two.Env = "two", map[string]string{"A": "2"}
+		got := plan(t, "/repo", config.Default(), nil, one, two)
+		if !slices.Equal(dispositions(got), tc.want) {
+			t.Errorf("setup %v: plan = %v, want %v", tc.setup, dispositions(got), tc.want)
+		}
+	}
+}
+
 // GOFLAGS' tags reach a suite with no -tags and not one stating an empty one.
 func TestAnEmptyTagsFlagIsALintOfItsOwn(t *testing.T) {
 	got := plan(t, "/repo", config.Default(), nil,

@@ -10,7 +10,8 @@ builds by recognising the diff's paths as a manifest. Three kinds are measured:
 
 - **Lockfiles**: `go.mod`/`go.sum`, `Cargo.lock`, `package-lock.json`, `pnpm-lock.yaml`,
   `yarn.lock`, `requirements.txt` (exact `==` pins only), `poetry.lock`, `uv.lock` and
-  `Pipfile.lock`. Their pinned set is compared across the two trees.
+  `Pipfile.lock`, and Gradle's `gradle.lockfile`, `buildscript-gradle.lockfile` and
+  `settings-gradle.lockfile`. Their pinned set is compared across the two trees.
 - **GitHub Actions files**: a workflow under `.github/workflows/` and any `action.yml`/`action.yaml`.
   Their `uses:` references are compared, and a SHA pin is verified through its tag.
 - **Declaring manifests**: `package.json`, `Cargo.toml` and `pyproject.toml`, through
@@ -21,6 +22,13 @@ builds by recognising the diff's paths as a manifest. Three kinds are measured:
   measured delta must name every package the requirement moved. With no such lockfile anywhere up
   to the repository root, the version-only edit clears on its requirement move alone. Any other
   edit to one is not a version bump: the condition is false and the change is referred.
+
+A Gradle pin's version move is never eligible when HEAD's version is in no compile or runtime
+classpath, which covers the whole of the buildscript and settings lockfiles, or when either version
+is not plain `MAJOR.MINOR.PATCH`, or when the lockfile is under no declared Kotlin component's
+directory, where no advisory check reads it. A declared Kotlin component's licence row is
+unmeasured, so a `versions:` condition is never satisfied in a repository that declares one: a
+Gradle version move is in practice always referred.
 
 A path `Detect` does not name is skipped outright rather than reported as unmeasured, so a
 `paths` entry for a file outside these kinds lets an edit to it clear with nothing compared. Do
