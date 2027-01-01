@@ -1,0 +1,1220 @@
+{
+  "branch": "claude/sweet-rubin-2b3oj5",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "correctness",
+        "confidence": "medium",
+        "corroboration": 1,
+        "end_line": 197,
+        "evidence": "\tif first < 0 {\n\t\text := path.Ext(file)\n\t\treturn script, script != \"\" && (ext == \".kt\" || ext == \".java\")\n\t}",
+        "failure_scenario": "A component has settings.gradle.kts at its root and no root build script, which is a common layout. `lib/build.gradle.kts` has a lockfile. `app` uses a renamed script, `app/app.gradle.kts`, and a custom source directory holding `app/kotlin/Main.kt`, with no lockfile. walk does not recognise `app` as scripted. sourceModule finds no scripted ancestor, so it returns (\"\", false). modules returns only `lib`, gap is empty, and the osv row passes without mentioning `app`. stages/record/findings.go:127 then records a zero advisory count for the component.",
+        "fingerprint": "f1557857b4f4",
+        "id": "f2",
+        "issue": "A .kt or .java file outside `src` with no build.gradle(.kts) above it is dropped silently. The module that owns it never appears in the gap, so the osv row can pass and FullyLocked can return true while that module's dependencies are unlocked and unchecked. The documented contract is that a module without a lockfile makes the row unmeasured and is named.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/modules.go",
+        "reviewed_head": "54acbcfddd2cbef3b2baf3d484e1c5551c3d50aa",
+        "reviewer": "unified",
+        "severity": "AMBER",
+        "start_line": 194,
+        "suggestion": "When a listed .kt or .java file has no scripted ancestor, attribute it to the component root or report it in the gap, so the row is unmeasured instead of passing.",
+        "unverified": false
+      },
+      "fingerprint": "f1557857b4f4",
+      "outcome": "carried",
+      "reason": "the listed needs are documented Gradle options, so normal use; a subproject with no build script and source outside src is dropped with no note and counted as checked",
+      "redesigned_chain": "926883924261",
+      "tried": [
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "9268839242613d74d0ed138a14d29b7c4c040beb",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:84"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 84,
+            "evidence": "m := module{dir: d, needsLock: d != \".\" || len(dirs) == 1 || sourced[d]}",
+            "failure_scenario": "`lydite scan` on a gradle-kotlin component at `.`. The root `build.gradle.kts` sets `sourceSets.main { kotlin.srcDir(\"kotlin\") }` and has `implementation(\"g:vulnerable:1.0\")`, with sources in `kotlin/A.kt` and no root `gradle.lockfile`. `app/build.gradle.kts` has a clean `app/gradle.lockfile`. sourceModule(\"kotlin/A.kt\") finds no `src` segment and returns false, so sourced[\".\"] is unset. len(dirs)==2, so needsLock is false for \".\". unlocked() is then empty, gap() is \"\", OSV is asked only about app's pins, and osv(app) renders `pass`. FullyLocked also returns true, so a count of 0 is recorded.",
+            "fingerprint": "0f011ebd64a2",
+            "id": "f1",
+            "issue": "A root module that compiles source from outside a `src/` directory, or that declares dependencies without having sources, is taken as 'building nothing of its own' as soon as one other module exists. Its missing lockfile is then ignored and the osv row is a green `passed`. This breaks the docs/ARCHITECTURE.md invariant 'a gate that could not run is never shown as one that passed'. A vulnerable dependency of the root goes unreported, and a clean `osv` count is recorded for it.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "RED",
+            "start_line": 84,
+            "suggestion": "Attribute a listed .kt/.java file that is under no `src` directory to its nearest build-script directory, so that module counts as sourced. At minimum, when a scripted root is excused for having no lockfile, say so in a note on the row.",
+            "unverified": false
+          },
+          "fingerprint": "0f011ebd64a2",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/modules_test.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "line": 84,
+          "loses": "a green osv row while the root module was never checked",
+          "needs": [
+            {
+              "condition": "a multi-module root keeps its sources outside any src directory",
+              "line": "source/cli/internal/kotlin/modules.go:84"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 1,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "a source outside src now marks its nearest scripted module as sourced",
+          "risk": null,
+          "severity": "RED",
+          "test": "TestModulesAndTheirLocks",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:84"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 196,
+            "evidence": "\t\text := path.Ext(file)\n\t\treturn script, script != \"\" && (ext == \".kt\" || ext == \".java\")",
+            "failure_scenario": "A multi-module component has a root build.gradle.kts that only configures subprojects, every subproject is locked, and the repository tracks `docs/samples/Hello.kt` or `scripts/Tool.java`. sourceModule returns (\".\", true), so modules sets needsLock for \".\". The root has no gradle.lockfile naming a checked configuration, so gap reports it and the row is unmeasured. FullyLocked returns false, and stages/record/findings.go:127 skips the osv count. At the diff's base the same tree was fully measured.",
+            "fingerprint": "9770f1cdfcc9",
+            "id": "f3",
+            "issue": "Any tracked .kt or .java file outside `src` now counts as source of the nearest scripted directory, whether or not a build compiles it. One sample or helper file makes an aggregator root need a lockfile. A root that applies no JVM plugin has no compile or runtime classpath to lock, so the repository cannot satisfy the requirement. The osv row stays unmeasured, and the Ledger stops recording the component's advisory count.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 195,
+            "suggestion": "For a root beside other modules, require a sign that the file is compiled before it forces a lockfile, such as a srcDir or sourceSets declaration in that directory's build script. Otherwise give the repository a way to state that the root builds nothing.",
+            "unverified": false
+          },
+          "fingerprint": "9770f1cdfcc9",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/modules_test.go",
+            ".agentic-toolkit/definitions/references/scanning.md"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "9268839242613d74d0ed138a14d29b7c4c040beb",
+            "fingerprints": [
+              "0f011ebd64a2"
+            ]
+          },
+          "line": 195,
+          "loses": "a fully locked component stays unmeasured and records no advisory count",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": ".agentic-toolkit/definitions/references/scanning.md:83",
+          "reason": "a root is a source owner outside src only when its script declares a custom source directory",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestModulesAndTheirLocks",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:silent-pass",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:silent-pass",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 204,
+            "evidence": "\t\treturn script, custom[script] && (ext == \".kt\" || ext == \".java\")",
+            "failure_scenario": "A component root has `build.gradle` containing `apply from: 'gradle/sources.gradle'` (or a convention plugin from buildSrc, or `compileJava { source 'tool' }`), which makes `tool/A.java` compiled source. The root has dependencies and no gradle.lockfile, and `app/` has a build script and a lockfile. `lydite scan` reaches check() at source/cli/internal/kotlin/kotlin.go:50. customSource(\".\") is false, sourceModule drops tool/A.java, and modules() sets needsLock=false for \".\". gap() returns \"\" and the row passes if app's pins are clean. The root's vulnerable dependencies are never queried or mentioned. record/findings.go:179 then records the count as complete.",
+            "fingerprint": "d68b4e972efd",
+            "id": "f1",
+            "issue": "When the root's script does not itself name srcDir or sourceSets, every root source file outside `src` is discarded with no trace. A root that really compiles such files is then treated as building nothing, needs no lockfile, and the `osv` row passes. The limit is written in a Go comment and a reference document, but the scan result says nothing, so an advisory gate reports clean over dependencies it never checked. FullyLocked also returns true, so a partial advisory count is recorded as the component's count.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 204,
+            "suggestion": "Keep the heuristic but make the uncertain case visible. When an unlocked root has listed .kt/.java files outside `src` that were dropped as samples, add a note to the osv row naming the root and saying those files were assumed not to be compiled.",
+            "unverified": false
+          },
+          "fingerprint": "d68b4e972efd",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 204,
+          "loses": "a passing row that does not say the root was unchecked",
+          "needs": [
+            {
+              "condition": "the root compiles a directory outside src set by another script or plugin",
+              "line": "source/cli/internal/kotlin/modules.go:174"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no guess about sources outside src; an excused root is stated on the row",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:parsing",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:parsing",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 212,
+            "evidence": "\tscriptComment = regexp.MustCompile(`(\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*')|//[^\\n]*|(?s:/\\*.*?\\*/)`)",
+            "failure_scenario": "The root build.gradle.kts has a multi-line `description = \"\"\"` string with a line `Builds modules/* from one tree`, then the closing `\"\"\"`, then `sourceSets.main { java.srcDir(\"tool\") }`, then any later `/** ... */` comment. The regex matches `\"\"`, fails to match the third quote across the newline, and then matches `/* from one tree ... */` through the later comment's end, removing the sourceSets line. customSource returns false, tool/A.java is dropped, the root with no lockfile gets needsLock=false beside a locked `app`, and `lydite scan` (kotlin.go:50) passes without checking the root.",
+            "fingerprint": "0541f74eb72d",
+            "id": "f2",
+            "issue": "The string-literal alternatives exclude newlines, so multi-line triple-quoted strings (Kotlin and Groovy) are not recognised as literals. A `/*` inside one opens a comment that runs to the next `*/` in the file, deleting any real `sourceSets`/`srcDir` declaration between them. The root is then treated as having no source, and its missing lockfile goes unreported by the advisory gate.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 212,
+            "suggestion": "Put triple-quoted alternatives first inside the capture group, for example `(?s:\"\"\".*?\"\"\")|(?s:'''.*?''')`, and add a test case with `/*` inside a multi-line string ahead of a sourceSets block.",
+            "unverified": false
+          },
+          "fingerprint": "0541f74eb72d",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 212,
+          "loses": "a root passes unchecked without saying so",
+          "needs": [
+            {
+              "condition": "a multi-line string holding /* precedes the source declaration",
+              "line": "source/cli/internal/kotlin/modules.go:174"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no build script is parsed",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:false-positive",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:false-positive",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 213,
+            "evidence": "\tsourceSetting = regexp.MustCompile(`(?i)srcDir|sourceSets`)",
+            "failure_scenario": "A root build.gradle that compiles nothing holds `subprojects { jacocoTestReport { sourceDirectories.from(sourceSets.main.allSource) } }`. The repository has `docs/samples/Hello.kt` and a locked `app/`. sourceSetting matches `sourceSets`, so custom[\".\"] is true and sourceModule assigns Hello.kt to \".\". The root then needs a lockfile it has no reason to have. `lydite scan` reports the row unmeasured naming \".\", and FullyLocked (called at source/cli/internal/stages/record/findings.go:179) returns false, so no osv count is recorded.",
+            "fingerprint": "e073cc19a69f",
+            "id": "f3",
+            "issue": "Any mention of `sourceSets` counts as declaring a custom source directory, including reads of a source set and configuration of subprojects. Such a root still has its samples counted as source, which is the case this change sets out to fix. The osv row becomes `unmeasured`, and the component's advisory count is not recorded.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 213,
+            "suggestion": "Match the directory setting itself (`srcDir`, `srcDirs`, `setSrcDirs`) and drop the bare `sourceSets` alternative, since declaring a custom directory in a sourceSets block normally uses one of those. Add a test for a root that only reads `sourceSets.main`.",
+            "unverified": false
+          },
+          "fingerprint": "e073cc19a69f",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 213,
+          "loses": "an unmeasured row for a lockfile the root cannot need",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no build script is parsed",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:silent-pass",
+          "check_reason": "no build script text is read at HEAD",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "agree",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:silent-pass",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 225,
+            "evidence": "\t\tif errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {\n\t\t\tcontinue\n\t\t}",
+            "failure_scenario": "A repository commits the root `build.gradle` as a symlink to `gradle/root.gradle`, which contains `sourceSets.main.java.srcDirs = ['tool']`, with `tool/A.java`, no root lockfile, and a locked `app/`. walk() sets scripted[\".\"]=true through holds(). customSource(\".\") sees a non-regular file and returns false. tool/A.java belongs to no module, the root gets needsLock=false, and `lydite scan` passes with the root's dependencies unchecked. I found no such symlink in this tree; the input is the scanned repository.",
+            "fingerprint": "bd6f62948d80",
+            "id": "f4",
+            "issue": "A symlinked build script still makes its directory a module, because `holds` uses Lstat and accepts any entry type, but customSource treats the same script as declaring nothing. Gradle follows the symlink and compiles the custom source directory, while lydite drops that source and no longer asks for the root's lockfile. The unchecked root is not reported.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 223,
+            "suggestion": "Treat a build script that exists but is not a regular file as declaring a source directory (return true), so an unreadable answer asks for the lockfile instead of waiving it. Cover it in TestSymlinksAreNotFollowed.",
+            "unverified": false
+          },
+          "fingerprint": "bd6f62948d80",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 223,
+          "loses": null,
+          "needs": null,
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": "a symlinked build script that sets a source directory is a layout nobody ships or documents",
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "dismissed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": null,
+          "reason": "a symlinked build script that sets a source directory is a layout nobody ships or documents",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:test-coverage",
+          "check_reason": "the code and the case are gone",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "agree",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:test-coverage",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 91,
+            "evidence": "\t\t\t\t\"build.gradle\":          \"url = 'https://example.com' // srcDir 'docs'\\n/* sourceSets {\\n} */\\n\",",
+            "failure_scenario": "Someone simplifies scriptComment to `//[^\\n]*|(?s:/\\*.*?\\*/)`. On this fixture, `//example.com' // srcDir 'docs'` is stripped and the block comment is stripped, so customSource is still false and every test passes. In a real root script, `exclude '**/*.tmp'` followed by a sourceSets block and a later `*/` would then lose the declaration, and the root's missing lockfile would go unreported.",
+            "fingerprint": "966c3238c447",
+            "id": "f5",
+            "issue": "This case looks like it protects the string-literal handling in scriptComment, but it passes with or without it. If the `//` in the URL did open a comment, the rest of the line would be removed and the expected answer would be the same. No other case has a comment marker inside a string ahead of a real declaration, so the literal branch of the regex is untested.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules_test.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 91,
+            "suggestion": "Add a case where the literal matters, such as `\"exclude 'docs/*'\\nsourceSets.main.java.srcDirs = ['tool']\\n/* end */\\n\"` with `tool/A.java`, expecting the root to be unlocked.",
+            "unverified": false
+          },
+          "fingerprint": "966c3238c447",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 91,
+          "loses": null,
+          "needs": null,
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": "the test held what its name states; no uncovered case alone is a defect",
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "dismissed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules_test.go",
+          "reachable_by": null,
+          "reason": "the test held what its name states; no uncovered case alone is a defect",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": null,
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:36"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 39,
+            "evidence": "// An excused root does not stop a tree being fully locked.",
+            "failure_scenario": "Take a component with a root `build.gradle.kts` that sets `srcDir(\"kotlin\")`, `kotlin/A.kt`, no root lockfile, and a locked `app/`. After a scan, `findingCounts` calls `fullyLocked` (record/findings.go:127), which gets true, and sets `counts[\"osv\"] = 0`. The recorded trend says the component has zero advisories although the root's dependencies were never queried. Nothing in the ledger separates this from a fully checked component.",
+            "fingerprint": "41abd0628eeb",
+            "id": "f2",
+            "issue": "`FullyLocked` returns true for a tree whose excused root is unchecked, so the ledger records an `osv` count, including a seeded 0, for a component whose advisories were only partly looked for. The ledger holds only a number and carries no equivalent of the row's note, so the gap is silent there. This contradicts the contract in source/cli/internal/stages/record/findings.go:85-87, that the gate is not seeded \"for a component whose modules are not all locked\", and the sentence just above in this function's own comment.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 36,
+            "suggestion": "Make `FullyLocked` also require `!excused(found)`, at least when unattributed source files exist, so no count is recorded for a partly checked component. Otherwise, update the contract in record/findings.go to state the exception.",
+            "unverified": false
+          },
+          "fingerprint": "41abd0628eeb",
+          "fix_files": [
+            "source/cli/internal/stages/record/findings.go",
+            "source/cli/internal/kotlin/modules.go",
+            ".agentic-toolkit/definitions/references/quality-history.md"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+            "fingerprints": [
+              "d68b4e972efd",
+              "0541f74eb72d",
+              "e073cc19a69f"
+            ]
+          },
+          "line": 36,
+          "loses": "a history reader takes a zero as covering every module",
+          "needs": [
+            {
+              "condition": "the excused root has dependencies of its own",
+              "line": ".agentic-toolkit/definitions/references/scanning.md:84"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "carried",
+          "pass": 4,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/record/findings.go:127",
+          "reason": "its chain is already redesigned; the count's contract is documented and the number itself is unchanged",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "check_reason": "the listed needs are documented Gradle options, so normal use; a subproject with no build script and source outside src is dropped with no note and counted as checked",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "overturn",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:123-129"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 199,
+            "evidence": "\tif first < 0 {\n\t\treturn \"\", false\n\t}",
+            "failure_scenario": "`settings.gradle` includes `tool`, which has no build script. The root `build.gradle` configures it with `project(':tool') { apply plugin: 'java'; sourceSets.main.java.srcDirs = ['.']; dependencies { implementation '<vulnerable>' } }`. The source is `tool/C.java`, and the root has a `gradle.lockfile` naming `runtimeClasspath`. `tool` is not in `scripted`, and `sourceModule(\"tool/C.java\")` returns false, so the modules are only `[.]`. The root locks, `excused` is false, and the row passes without naming `tool`. `FullyLocked` is true and a 0 is recorded. The step not confirmed by running it is the Gradle configuration itself; I found no such project in the tree.",
+            "fingerprint": "f1557857b4f4",
+            "id": "f3",
+            "issue": "Source outside `src` in a subproject that has no build script of its own is dropped with no module, no `unmeasured` and no note. `excused` looks only at the root, so when the root is locked the row passes and says nothing about the unchecked subproject. The removed code attributed such files to the root when the root's script declared a source directory, which at least demanded a root lockfile. The scanning.md section does not list this among its limits.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 197,
+            "suggestion": "Collect the listed `.kt` and `.java` files that `sourceModule` assigns to no module and state on the row that their directories were not checked, whether or not the root is locked. At minimum, add this case to the limits in scanning.md.",
+            "unverified": false
+          },
+          "fingerprint": "f1557857b4f4",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+            "fingerprints": [
+              "d68b4e972efd",
+              "0541f74eb72d",
+              "e073cc19a69f"
+            ]
+          },
+          "line": 197,
+          "loses": null,
+          "needs": [
+            {
+              "condition": "a subproject with no build script of its own is configured from another script",
+              "line": "source/cli/internal/kotlin/modules.go:127"
+            },
+            {
+              "condition": "its sources are redirected outside src",
+              "line": "source/cli/internal/kotlin/modules.go:186"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "carried",
+          "pass": 4,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": null,
+          "reason": "needs two independent unusual build layouts in one subproject",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        }
+      ]
+    },
+    {
+      "finding": {
+        "category": "correctness",
+        "confidence": "high",
+        "corroboration": 1,
+        "end_line": 39,
+        "evidence": "// An excused root does not stop a tree being fully locked.",
+        "failure_scenario": "Take a component with a root `build.gradle.kts` that sets `srcDir(\"kotlin\")`, `kotlin/A.kt`, no root lockfile, and a locked `app/`. After a scan, `findingCounts` calls `fullyLocked` (record/findings.go:127), which gets true, and sets `counts[\"osv\"] = 0`. The recorded trend says the component has zero advisories although the root's dependencies were never queried. Nothing in the ledger separates this from a fully checked component.",
+        "fingerprint": "41abd0628eeb",
+        "id": "f2",
+        "issue": "`FullyLocked` returns true for a tree whose excused root is unchecked, so the ledger records an `osv` count, including a seeded 0, for a component whose advisories were only partly looked for. The ledger holds only a number and carries no equivalent of the row's note, so the gap is silent there. This contradicts the contract in source/cli/internal/stages/record/findings.go:85-87, that the gate is not seeded \"for a component whose modules are not all locked\", and the sentence just above in this function's own comment.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/modules.go",
+        "reviewed_head": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+        "reviewer": "unified",
+        "severity": "AMBER",
+        "start_line": 36,
+        "suggestion": "Make `FullyLocked` also require `!excused(found)`, at least when unattributed source files exist, so no count is recorded for a partly checked component. Otherwise, update the contract in record/findings.go to state the exception.",
+        "unverified": false
+      },
+      "fingerprint": "41abd0628eeb",
+      "outcome": "carried",
+      "reason": "its chain is already redesigned; the count's contract is documented and the number itself is unchanged",
+      "redesigned_chain": "926883924261",
+      "tried": [
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "9268839242613d74d0ed138a14d29b7c4c040beb",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:84"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 84,
+            "evidence": "m := module{dir: d, needsLock: d != \".\" || len(dirs) == 1 || sourced[d]}",
+            "failure_scenario": "`lydite scan` on a gradle-kotlin component at `.`. The root `build.gradle.kts` sets `sourceSets.main { kotlin.srcDir(\"kotlin\") }` and has `implementation(\"g:vulnerable:1.0\")`, with sources in `kotlin/A.kt` and no root `gradle.lockfile`. `app/build.gradle.kts` has a clean `app/gradle.lockfile`. sourceModule(\"kotlin/A.kt\") finds no `src` segment and returns false, so sourced[\".\"] is unset. len(dirs)==2, so needsLock is false for \".\". unlocked() is then empty, gap() is \"\", OSV is asked only about app's pins, and osv(app) renders `pass`. FullyLocked also returns true, so a count of 0 is recorded.",
+            "fingerprint": "0f011ebd64a2",
+            "id": "f1",
+            "issue": "A root module that compiles source from outside a `src/` directory, or that declares dependencies without having sources, is taken as 'building nothing of its own' as soon as one other module exists. Its missing lockfile is then ignored and the osv row is a green `passed`. This breaks the docs/ARCHITECTURE.md invariant 'a gate that could not run is never shown as one that passed'. A vulnerable dependency of the root goes unreported, and a clean `osv` count is recorded for it.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "RED",
+            "start_line": 84,
+            "suggestion": "Attribute a listed .kt/.java file that is under no `src` directory to its nearest build-script directory, so that module counts as sourced. At minimum, when a scripted root is excused for having no lockfile, say so in a note on the row.",
+            "unverified": false
+          },
+          "fingerprint": "0f011ebd64a2",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/modules_test.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "line": 84,
+          "loses": "a green osv row while the root module was never checked",
+          "needs": [
+            {
+              "condition": "a multi-module root keeps its sources outside any src directory",
+              "line": "source/cli/internal/kotlin/modules.go:84"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 1,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "a source outside src now marks its nearest scripted module as sourced",
+          "risk": null,
+          "severity": "RED",
+          "test": "TestModulesAndTheirLocks",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "check_reason": "the listed needs are documented Gradle options, so normal use; a subproject with no build script and source outside src is dropped with no note and counted as checked",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "overturn",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:116-121"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 197,
+            "evidence": "\tif first < 0 {\n\t\text := path.Ext(file)\n\t\treturn script, script != \"\" && (ext == \".kt\" || ext == \".java\")\n\t}",
+            "failure_scenario": "A component has settings.gradle.kts at its root and no root build script, which is a common layout. `lib/build.gradle.kts` has a lockfile. `app` uses a renamed script, `app/app.gradle.kts`, and a custom source directory holding `app/kotlin/Main.kt`, with no lockfile. walk does not recognise `app` as scripted. sourceModule finds no scripted ancestor, so it returns (\"\", false). modules returns only `lib`, gap is empty, and the osv row passes without mentioning `app`. stages/record/findings.go:127 then records a zero advisory count for the component.",
+            "fingerprint": "f1557857b4f4",
+            "id": "f2",
+            "issue": "A .kt or .java file outside `src` with no build.gradle(.kts) above it is dropped silently. The module that owns it never appears in the gap, so the osv row can pass and FullyLocked can return true while that module's dependencies are unlocked and unchecked. The documented contract is that a module without a lockfile makes the row unmeasured and is named.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 194,
+            "suggestion": "When a listed .kt or .java file has no scripted ancestor, attribute it to the component root or report it in the gap, so the row is unmeasured instead of passing.",
+            "unverified": false
+          },
+          "fingerprint": "f1557857b4f4",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "9268839242613d74d0ed138a14d29b7c4c040beb",
+            "fingerprints": [
+              "0f011ebd64a2"
+            ]
+          },
+          "line": 194,
+          "loses": null,
+          "needs": [
+            {
+              "condition": "the module's build script is renamed through buildFileName",
+              "line": "source/cli/internal/kotlin/modules.go:116"
+            },
+            {
+              "condition": "the same module keeps its sources outside any src directory",
+              "line": "source/cli/internal/kotlin/modules.go:183"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "carried",
+          "pass": 2,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": null,
+          "reason": "needs two independent unusual build choices in one module",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:84"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 196,
+            "evidence": "\t\text := path.Ext(file)\n\t\treturn script, script != \"\" && (ext == \".kt\" || ext == \".java\")",
+            "failure_scenario": "A multi-module component has a root build.gradle.kts that only configures subprojects, every subproject is locked, and the repository tracks `docs/samples/Hello.kt` or `scripts/Tool.java`. sourceModule returns (\".\", true), so modules sets needsLock for \".\". The root has no gradle.lockfile naming a checked configuration, so gap reports it and the row is unmeasured. FullyLocked returns false, and stages/record/findings.go:127 skips the osv count. At the diff's base the same tree was fully measured.",
+            "fingerprint": "9770f1cdfcc9",
+            "id": "f3",
+            "issue": "Any tracked .kt or .java file outside `src` now counts as source of the nearest scripted directory, whether or not a build compiles it. One sample or helper file makes an aggregator root need a lockfile. A root that applies no JVM plugin has no compile or runtime classpath to lock, so the repository cannot satisfy the requirement. The osv row stays unmeasured, and the Ledger stops recording the component's advisory count.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 195,
+            "suggestion": "For a root beside other modules, require a sign that the file is compiled before it forces a lockfile, such as a srcDir or sourceSets declaration in that directory's build script. Otherwise give the repository a way to state that the root builds nothing.",
+            "unverified": false
+          },
+          "fingerprint": "9770f1cdfcc9",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/modules_test.go",
+            ".agentic-toolkit/definitions/references/scanning.md"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "9268839242613d74d0ed138a14d29b7c4c040beb",
+            "fingerprints": [
+              "0f011ebd64a2"
+            ]
+          },
+          "line": 195,
+          "loses": "a fully locked component stays unmeasured and records no advisory count",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": ".agentic-toolkit/definitions/references/scanning.md:83",
+          "reason": "a root is a source owner outside src only when its script declares a custom source directory",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestModulesAndTheirLocks",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:silent-pass",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:silent-pass",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 204,
+            "evidence": "\t\treturn script, custom[script] && (ext == \".kt\" || ext == \".java\")",
+            "failure_scenario": "A component root has `build.gradle` containing `apply from: 'gradle/sources.gradle'` (or a convention plugin from buildSrc, or `compileJava { source 'tool' }`), which makes `tool/A.java` compiled source. The root has dependencies and no gradle.lockfile, and `app/` has a build script and a lockfile. `lydite scan` reaches check() at source/cli/internal/kotlin/kotlin.go:50. customSource(\".\") is false, sourceModule drops tool/A.java, and modules() sets needsLock=false for \".\". gap() returns \"\" and the row passes if app's pins are clean. The root's vulnerable dependencies are never queried or mentioned. record/findings.go:179 then records the count as complete.",
+            "fingerprint": "d68b4e972efd",
+            "id": "f1",
+            "issue": "When the root's script does not itself name srcDir or sourceSets, every root source file outside `src` is discarded with no trace. A root that really compiles such files is then treated as building nothing, needs no lockfile, and the `osv` row passes. The limit is written in a Go comment and a reference document, but the scan result says nothing, so an advisory gate reports clean over dependencies it never checked. FullyLocked also returns true, so a partial advisory count is recorded as the component's count.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 204,
+            "suggestion": "Keep the heuristic but make the uncertain case visible. When an unlocked root has listed .kt/.java files outside `src` that were dropped as samples, add a note to the osv row naming the root and saying those files were assumed not to be compiled.",
+            "unverified": false
+          },
+          "fingerprint": "d68b4e972efd",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 204,
+          "loses": "a passing row that does not say the root was unchecked",
+          "needs": [
+            {
+              "condition": "the root compiles a directory outside src set by another script or plugin",
+              "line": "source/cli/internal/kotlin/modules.go:174"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no guess about sources outside src; an excused root is stated on the row",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:parsing",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:parsing",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 212,
+            "evidence": "\tscriptComment = regexp.MustCompile(`(\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*')|//[^\\n]*|(?s:/\\*.*?\\*/)`)",
+            "failure_scenario": "The root build.gradle.kts has a multi-line `description = \"\"\"` string with a line `Builds modules/* from one tree`, then the closing `\"\"\"`, then `sourceSets.main { java.srcDir(\"tool\") }`, then any later `/** ... */` comment. The regex matches `\"\"`, fails to match the third quote across the newline, and then matches `/* from one tree ... */` through the later comment's end, removing the sourceSets line. customSource returns false, tool/A.java is dropped, the root with no lockfile gets needsLock=false beside a locked `app`, and `lydite scan` (kotlin.go:50) passes without checking the root.",
+            "fingerprint": "0541f74eb72d",
+            "id": "f2",
+            "issue": "The string-literal alternatives exclude newlines, so multi-line triple-quoted strings (Kotlin and Groovy) are not recognised as literals. A `/*` inside one opens a comment that runs to the next `*/` in the file, deleting any real `sourceSets`/`srcDir` declaration between them. The root is then treated as having no source, and its missing lockfile goes unreported by the advisory gate.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 212,
+            "suggestion": "Put triple-quoted alternatives first inside the capture group, for example `(?s:\"\"\".*?\"\"\")|(?s:'''.*?''')`, and add a test case with `/*` inside a multi-line string ahead of a sourceSets block.",
+            "unverified": false
+          },
+          "fingerprint": "0541f74eb72d",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 212,
+          "loses": "a root passes unchecked without saying so",
+          "needs": [
+            {
+              "condition": "a multi-line string holding /* precedes the source declaration",
+              "line": "source/cli/internal/kotlin/modules.go:174"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no build script is parsed",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:false-positive",
+          "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:false-positive",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 213,
+            "evidence": "\tsourceSetting = regexp.MustCompile(`(?i)srcDir|sourceSets`)",
+            "failure_scenario": "A root build.gradle that compiles nothing holds `subprojects { jacocoTestReport { sourceDirectories.from(sourceSets.main.allSource) } }`. The repository has `docs/samples/Hello.kt` and a locked `app/`. sourceSetting matches `sourceSets`, so custom[\".\"] is true and sourceModule assigns Hello.kt to \".\". The root then needs a lockfile it has no reason to have. `lydite scan` reports the row unmeasured naming \".\", and FullyLocked (called at source/cli/internal/stages/record/findings.go:179) returns false, so no osv count is recorded.",
+            "fingerprint": "e073cc19a69f",
+            "id": "f3",
+            "issue": "Any mention of `sourceSets` counts as declaring a custom source directory, including reads of a source set and configuration of subprojects. Such a root still has its samples counted as source, which is the case this change sets out to fix. The osv row becomes `unmeasured`, and the component's advisory count is not recorded.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 213,
+            "suggestion": "Match the directory setting itself (`srcDir`, `srcDirs`, `setSrcDirs`) and drop the bare `sourceSets` alternative, since declaring a custom directory in a sourceSets block normally uses one of those. Add a test for a root that only reads `sourceSets.main`.",
+            "unverified": false
+          },
+          "fingerprint": "e073cc19a69f",
+          "fix_files": [
+            "source/cli/internal/kotlin/modules.go",
+            "source/cli/internal/kotlin/kotlin.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 213,
+          "loses": "an unmeasured row for a lockfile the root cannot need",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": "source/cli/internal/stages/scan/checks.go:244",
+          "reason": "redesign: no build script is parsed",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestARootExcusedFromALockfileIsStated",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:silent-pass",
+          "check_reason": "no build script text is read at HEAD",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "agree",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:silent-pass",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 225,
+            "evidence": "\t\tif errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {\n\t\t\tcontinue\n\t\t}",
+            "failure_scenario": "A repository commits the root `build.gradle` as a symlink to `gradle/root.gradle`, which contains `sourceSets.main.java.srcDirs = ['tool']`, with `tool/A.java`, no root lockfile, and a locked `app/`. walk() sets scripted[\".\"]=true through holds(). customSource(\".\") sees a non-regular file and returns false. tool/A.java belongs to no module, the root gets needsLock=false, and `lydite scan` passes with the root's dependencies unchecked. I found no such symlink in this tree; the input is the scanned repository.",
+            "fingerprint": "bd6f62948d80",
+            "id": "f4",
+            "issue": "A symlinked build script still makes its directory a module, because `holds` uses Lstat and accepts any entry type, but customSource treats the same script as declaring nothing. Gradle follows the symlink and compiles the custom source directory, while lydite drops that source and no longer asks for the root's lockfile. The unchecked root is not reported.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 223,
+            "suggestion": "Treat a build script that exists but is not a regular file as declaring a source directory (return true), so an unreadable answer asks for the lockfile instead of waiving it. Cover it in TestSymlinksAreNotFollowed.",
+            "unverified": false
+          },
+          "fingerprint": "bd6f62948d80",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 223,
+          "loses": null,
+          "needs": null,
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": "a symlinked build script that sets a source directory is a layout nobody ships or documents",
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "dismissed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": null,
+          "reason": "a symlinked build script that sets a source directory is a layout nobody ships or documents",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness:test-coverage",
+          "check_reason": "the code and the case are gone",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "agree",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:174"
+          ],
+          "finding": {
+            "category": "correctness:test-coverage",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 91,
+            "evidence": "\t\t\t\t\"build.gradle\":          \"url = 'https://example.com' // srcDir 'docs'\\n/* sourceSets {\\n} */\\n\",",
+            "failure_scenario": "Someone simplifies scriptComment to `//[^\\n]*|(?s:/\\*.*?\\*/)`. On this fixture, `//example.com' // srcDir 'docs'` is stripped and the block comment is stripped, so customSource is still false and every test passes. In a real root script, `exclude '**/*.tmp'` followed by a sourceSets block and a later `*/` would then lose the declaration, and the root's missing lockfile would go unreported.",
+            "fingerprint": "966c3238c447",
+            "id": "f5",
+            "issue": "This case looks like it protects the string-literal handling in scriptComment, but it passes with or without it. If the `//` in the URL did open a comment, the rest of the line would be removed and the expected answer would be the same. No other case has a comment marker inside a string ahead of a real declaration, so the literal branch of the regex is untested.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules_test.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 91,
+            "suggestion": "Add a case where the literal matters, such as `\"exclude 'docs/*'\\nsourceSets.main.java.srcDirs = ['tool']\\n/* end */\\n\"` with `tool/A.java`, expecting the root to be unlocked.",
+            "unverified": false
+          },
+          "fingerprint": "966c3238c447",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "bb70bf5a86f8051fb2b83349029382126e97cf1a",
+            "fingerprints": [
+              "9770f1cdfcc9"
+            ]
+          },
+          "line": 91,
+          "loses": null,
+          "needs": null,
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": "the test held what its name states; no uncovered case alone is a defect",
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "dismissed",
+          "pass": 3,
+          "path": "source/cli/internal/kotlin/modules_test.go",
+          "reachable_by": null,
+          "reason": "the test held what its name states; no uncovered case alone is a defect",
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "check_reason": "the listed needs are documented Gradle options, so normal use; a subproject with no build script and source outside src is dropped with no note and counted as checked",
+          "commit": null,
+          "decision": "dismiss",
+          "dismissal_check": "overturn",
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/kotlin/modules.go:123-129"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 199,
+            "evidence": "\tif first < 0 {\n\t\treturn \"\", false\n\t}",
+            "failure_scenario": "`settings.gradle` includes `tool`, which has no build script. The root `build.gradle` configures it with `project(':tool') { apply plugin: 'java'; sourceSets.main.java.srcDirs = ['.']; dependencies { implementation '<vulnerable>' } }`. The source is `tool/C.java`, and the root has a `gradle.lockfile` naming `runtimeClasspath`. `tool` is not in `scripted`, and `sourceModule(\"tool/C.java\")` returns false, so the modules are only `[.]`. The root locks, `excused` is false, and the row passes without naming `tool`. `FullyLocked` is true and a 0 is recorded. The step not confirmed by running it is the Gradle configuration itself; I found no such project in the tree.",
+            "fingerprint": "f1557857b4f4",
+            "id": "f3",
+            "issue": "Source outside `src` in a subproject that has no build script of its own is dropped with no module, no `unmeasured` and no note. `excused` looks only at the root, so when the root is locked the row passes and says nothing about the unchecked subproject. The removed code attributed such files to the root when the root's script declared a source directory, which at least demanded a root lockfile. The scanning.md section does not list this among its limits.",
+            "origin": "introduced",
+            "path": "source/cli/internal/kotlin/modules.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 197,
+            "suggestion": "Collect the listed `.kt` and `.java` files that `sourceModule` assigns to no module and state on the row that their directories were not checked, whether or not the root is locked. At minimum, add this case to the limits in scanning.md.",
+            "unverified": false
+          },
+          "fingerprint": "f1557857b4f4",
+          "fix_files": [],
+          "gap_because": null,
+          "harm": "silent",
+          "issue": null,
+          "lands_on": {
+            "commit": "5652c27c1a5360aff6f87b5b26ed5ab87ec70923",
+            "fingerprints": [
+              "d68b4e972efd",
+              "0541f74eb72d",
+              "e073cc19a69f"
+            ]
+          },
+          "line": 197,
+          "loses": null,
+          "needs": [
+            {
+              "condition": "a subproject with no build script of its own is configured from another script",
+              "line": "source/cli/internal/kotlin/modules.go:127"
+            },
+            {
+              "condition": "its sources are redirected outside src",
+              "line": "source/cli/internal/kotlin/modules.go:186"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": true,
+          "origin": "introduced",
+          "outcome": "carried",
+          "pass": 4,
+          "path": "source/cli/internal/kotlin/modules.go",
+          "reachable_by": null,
+          "reason": "needs two independent unusual build layouts in one subproject",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": null,
+          "tracked": null
+        }
+      ]
+    }
+  ],
+  "created": "2027-01-01T11:10:25Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
