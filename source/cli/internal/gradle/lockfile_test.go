@@ -98,3 +98,26 @@ func TestUnlockedIsEveryCheckedConfigurationHeadNamesNowhere(t *testing.T) {
 		t.Errorf("Unlocked = %v, want none", got)
 	}
 }
+
+func TestLocksNeedsACheckedConfiguration(t *testing.T) {
+	for content, want := range map[string]bool{
+		"":                                     false,
+		"empty=\n":                             false,
+		"empty=annotationProcessor\n":          false,
+		"com.example:lib:1.0.0=kapt\nempty=\n": false,
+		"empty=annotationProcessor,testCompileClasspath\n": true,
+		"com.example:lib:1.0.0=kapt,runtimeClasspath\n":    true,
+	} {
+		l, err := Parse(LockfileName, []byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Locks(); got != want {
+			t.Errorf("Locks(%q) = %v", content, got)
+		}
+	}
+	l, err := Parse(BuildscriptLockfileName, []byte("empty=runtimeClasspath\n"))
+	if err != nil || l.Locks() {
+		t.Errorf("a buildscript lockfile locks a checked configuration (err %v)", err)
+	}
+}

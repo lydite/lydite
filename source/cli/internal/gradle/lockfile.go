@@ -114,6 +114,13 @@ func (l Lockfile) CheckedPin(p Pin) bool {
 	return slices.ContainsFunc(p.Configurations, l.Checked)
 }
 
+// Locks reports whether the lockfile names any checked configuration, in a pin
+// or in `empty=`. One that names none says nothing about what the module's
+// classpaths resolve.
+func (l Lockfile) Locks() bool {
+	return slices.ContainsFunc(l.configurations(), l.Checked)
+}
+
 // Unlocked is every checked configuration l names, in a pin or in `empty=`, that
 // head names nowhere, sorted. Gradle resolves a configuration with no lock state
 // freely and reports nothing.
