@@ -37,9 +37,13 @@ GitHub App, and `oauth-exchange` (`app.lydite.org`) signs a dashboard viewer in.
 - **Anyone with push permission to a repository** may clear a referral there. Push permission is a floor:
   whoever holds that person's credentials, an agent included, can clear too (ADRs 0015 and 0052).
 - **GitHub**, for the identity of a job (its signed OIDC claims), of a commenter and of a status's creator.
+- **OSV (`api.osv.dev`)**, for an answer that names no advisory: `lydite` cannot tell it from a true one.
+  This holds for the advisory check of a declared Kotlin component with a lockfile, while
+  `kotlin.enabled` is true, its default, and a repository cannot set the address asked.
 
 Trust in a party does not extend to the content of a change under review. That is untrusted whoever
-wrote it. Forks, issue text and anything fetched from the network are untrusted too.
+wrote it. Forks, issue text and anything fetched from the network are untrusted too; of OSV's answer,
+only what is stated above is believed.
 
 ## Untrusted input
 
@@ -56,7 +60,7 @@ wrote it. Forks, issue text and anything fetched from the network are untrusted 
 | A document written by a job that ran the change's code | `reviewdecision` | its base must match the one resolved here, and every opted-in component must have a result |
 | A path from the change | `stages/clearance` | escaped with `escapeGlob` before it becomes an exemption pattern (ADR 0049) |
 | Text a scanner or the change produced, shown in the Report | `stages/report` | inlined as JSON with HTML escaping on, so it cannot close the script element |
-| An answer from `api.osv.dev` | `kotlin` | read over HTTPS from an address the repository cannot set, bounded in size and pages. An answer that does not cover every query, or a record under another id, fails the row. Its text is passed through `gitdiff.Reportable` before it is shown, and an advisory id is escaped before it enters a URL. A complete answer that names no advisory is believed |
+| An answer from `api.osv.dev` | `kotlin` | read over HTTPS from an address the repository cannot set, bounded in size and pages. An answer that does not cover every query, or a record under another id, fails the row. Its text is passed through `gitdiff.Reportable` before it is shown, and an advisory id is escaped before it enters a URL. A complete answer that names no advisory is believed (see [Who is trusted](#who-is-trusted)) |
 | A Gradle lockfile from the change | `gradle`, `kotlin`, `referral`, `depdelta` | parsed strictly: a line that is not a pin is an error. The scan follows no symlink to one. One that is lost, unreadable or locks less is a **Disqualifier** |
 | A tool or toolchain download | `download`, `toolchain` | checksum verified before any byte is used; extraction refuses an entry that leaves its destination |
 | Workflow inputs and event fields | `.github/workflows`, `.github/actions` | passed to a script through `env:`, never as an expression inside `run:` |
@@ -65,8 +69,8 @@ wrote it. Forks, issue text and anything fetched from the network are untrusted 
 
 A scan of a Kotlin component sends the `group:artifact` and version of every dependency its lockfiles
 pin in a compile or runtime classpath to `api.osv.dev`, private coordinates included, and the ids of
-the advisories it names back. No source and no credential is sent. `kotlin.enabled: false` stops it
-(ADR 0095).
+the advisories it names back. No source and no credential is sent. It is on by default;
+`kotlin.enabled: false` stops it (ADR 0095; see [Accepted risks](#accepted-risks)).
 
 ## Entry points
 
@@ -142,6 +146,7 @@ Behind the relay's check:
 | What the scanned repository's own scripts print, or set for their build, can reach the log and the saved report files, and the pull request comment too when they fail, a credential included | it is often the only account of what a command did, or of what stopped it (ADR 0091) | the comment quotes that output only when the check or the command fails |
 | `lydite` checks neither a Gradle component's `gradle-wrapper.jar` nor the host its distribution URL names | the wrapper is the change's own code | a wrapper edit stays a disqualifier, and the job holds no credential it can do without |
 | A forked Gradle daemon and its workers are outside the process group `lydite` kills, and on cancel keep the job's environment until the daemon loses its client | they run the change's own code, and the daemon ends once its client is gone | the job holds no credential it can do without, and the `gradle-fixtures` CI job keeps asserting that an ordinary build leaves no process |
+| By default, a scan sends the name and version of every dependency a Kotlin component's lockfiles pin in a compile or runtime classpath, private ones included, to `api.osv.dev` | asking OSV about each pin is how the advisory check works (ADR 0095) | it happens only for a declared Kotlin component with a lockfile, `kotlin.enabled: false` stops it, and a repository cannot set the address they are sent to |
 
 ## Out of scope
 

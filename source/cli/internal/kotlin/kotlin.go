@@ -6,6 +6,7 @@ package kotlin
 import (
 	"context"
 	"fmt"
+	"net/http/httptrace"
 	"slices"
 	"strings"
 
@@ -26,6 +27,7 @@ const DefaultBaseURL = "https://api.osv.dev"
 const (
 	scopeNote  = "checked the compile and runtime classpaths Gradle lockfiles pin"
 	linterNote = "no linter or SAST check covers Kotlin"
+	sentNote   = "sent the names and versions of the checked dependencies to api.osv.dev"
 )
 
 // FindingGates is the gates Kotlin's checks report their findings under.
@@ -36,7 +38,8 @@ func FindingGates() []string { return []string{GateOSV} }
 //
 // The result fails on any advisory that is neither withdrawn nor in ignore. It
 // is unmeasured when a module has no lock state, and crashed when OSV's answer
-// is missing or incomplete. baseURL is not a repository's to choose: a server
+// is missing or incomplete. Its notes say when the dependencies were sent,
+// whether or not an answer came back. baseURL is not a repository's to choose: a server
 // it named could answer that nothing is vulnerable.
 func Advisories(ctx context.Context, baseURL, dir string, ignore []config.IgnoredAdvisory) executil.Result {
 	return check(ctx, newClient(baseURL), dir, ignore)
@@ -53,7 +56,16 @@ func check(ctx context.Context, osv client, dir string, ignore []config.IgnoredA
 		return r
 	}
 
-	ids, err := osv.query(ctx, coordinates(found))
+	// A connection is what a request is sent on: with none, as when the name does
+	// not resolve, nothing leaves the machine.
+	sent := false
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { sent = true },
+	})
+	ids, err := osv.query(traced, coordinates(found))
+	if sent {
+		r.Notes = append(r.Notes, sentNote)
+	}
 	if err != nil {
 		return crashed(r, err)
 	}

@@ -124,7 +124,7 @@ func TestAnAdvisoryIsAFindingOnItsLockfileLine(t *testing.T) {
 	if !strings.Contains(r.Detail, "app/gradle.lockfile:2  GHSA-1  Bad GHSA-1") || !strings.Contains(r.Detail, "https://osv.dev/vulnerability/GHSA-1") {
 		t.Errorf("detail = %q", r.Detail)
 	}
-	if !slices.Contains(r.Notes, scopeNote) || !slices.Contains(r.Notes, linterNote) {
+	if !slices.Contains(r.Notes, scopeNote) || !slices.Contains(r.Notes, linterNote) || !slices.Contains(r.Notes, sentNote) {
 		t.Errorf("notes = %q", r.Notes)
 	}
 }
@@ -217,7 +217,7 @@ func TestWithdrawnAndIgnoredAdvisories(t *testing.T) {
 		t.Errorf("findings = %q, want %q", got, want)
 	}
 	want := []string{
-		scopeNote, linterNote,
+		scopeNote, linterNote, sentNote,
 		"accepted GHSA-alias in com.example:lib 1.0: \"behind a\\nproxy\"",
 		"accepted GHSA-id in com.example:lib 1.0: not reachable",
 		"accepted GHSA-id in com.example:lib 2.0: not reachable",
@@ -261,6 +261,17 @@ func TestNoLockfileIsUnmeasuredAndQueriesNothing(t *testing.T) {
 		if r.Unmeasured == "" || r.Crashed || !r.Ok() || f.batches != nil || len(r.Notes) != 2 {
 			t.Errorf("%s: result = %+v after %v", name, r, f.batches)
 		}
+	}
+}
+
+func TestAQueryThatNeverConnectsClaimsNothingWasSent(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	c := newClient(server.URL)
+	c.retryDelay = time.Millisecond
+	r := check(t.Context(), c, tree(t, map[string]string{"build.gradle": "", "gradle.lockfile": locked}), nil)
+	if !r.Crashed || slices.Contains(r.Notes, sentNote) {
+		t.Errorf("result = %+v", r)
 	}
 }
 
@@ -378,7 +389,7 @@ func TestAFailedOrIncompleteAnswerCrashes(t *testing.T) {
 			if !strings.Contains(r.Detail, r.Unmeasured) || !strings.HasSuffix(r.Unmeasured, ": b") {
 				t.Errorf("detail = %q, want it to name the unlocked module", r.Detail)
 			}
-			if len(r.Notes) != 2 {
+			if !slices.Equal(r.Notes, []string{scopeNote, linterNote, sentNote}) {
 				t.Errorf("notes = %q, want no claim about the ignore list", r.Notes)
 			}
 			if requests != tc.requests {
