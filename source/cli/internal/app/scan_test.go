@@ -1756,3 +1756,19 @@ func TestSemgrepIsHandedTheDiffBaseOnlyWithoutAnAppToken(t *testing.T) {
 		})
 	}
 }
+
+// A comment shows a failing row's claims in place of its detail, so the value
+// is where a reader learns that part of the input went unchecked.
+func TestAFailingPartlyMeasuredResultNamesTheGapInItsValue(t *testing.T) {
+	rows := resultRows(t.TempDir(), []executil.Result{{
+		Name: "osv(app)", Detail: "a claim\n", Err: errors.New("exit status 1"),
+		Unmeasured: "app/lib has no lockfile",
+	}})
+	if len(rows) != 1 {
+		t.Fatalf("resultRows returned %d rows, want 1", len(rows))
+	}
+	want := "failed, and not all of it was measured: app/lib has no lockfile"
+	if rows[0].Status != contract.StatusFail || rows[0].Value != want {
+		t.Errorf("row = %+v, want a failing row saying %q", rows[0], want)
+	}
+}

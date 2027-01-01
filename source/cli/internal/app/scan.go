@@ -608,7 +608,8 @@ func ranAnyCheck(rep *ui.Report) bool {
 // clean run actually looked at.
 //
 // A result that passed over only part of its input is unmeasured, never pass.
-// Its notes are on the row whatever the outcome.
+// Its notes are on the row whatever the outcome. A failing one names the gap in
+// its value, because the comment shows a row's claims in place of its detail.
 func resultRows(root string, results []executil.Result) []ui.Row {
 	rows := make([]ui.Row, 0, len(results))
 	for _, r := range results {
@@ -618,6 +619,9 @@ func resultRows(root string, results []executil.Result) []ui.Row {
 		switch {
 		case !r.Ok():
 			status, value = contract.StatusFail, "failed"
+			if r.Unmeasured != "" {
+				value = "failed, and not all of it was measured: " + r.Unmeasured
+			}
 			detail = strings.Split(strings.TrimRight(r.Detail, "\n"), "\n")
 			if len(detail) == 1 && strings.TrimSpace(detail[0]) == "" {
 				detail = nil
