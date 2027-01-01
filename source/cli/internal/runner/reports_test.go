@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -23,6 +24,47 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAnInvocationWritesCoverageWhenItNamesAReport(t *testing.T) {
+	for _, tc := range []struct {
+		inv  Invocation
+		want bool
+	}{
+		{Invocation{}, false},
+		{Invocation{CoverageReport: "cover.out"}, true},
+		{Invocation{CoverageReports: []string{"*.xml"}}, true},
+	} {
+		if got := tc.inv.WritesCoverage(); got != tc.want {
+			t.Errorf("%+v: WritesCoverage = %v, want %v", tc.inv, got, tc.want)
+		}
+	}
+}
+
+// vanishing is a tree whose directory gone is removed between being listed and
+// being read.
+type vanishing struct {
+	fstest.MapFS
+	gone string
+}
+
+func (v vanishing) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == v.gone {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
+	}
+	return v.MapFS.ReadDir(name)
+}
+
+func TestADirectoryRemovedUnderTheWalkFailsOnlyWhenItIsTheRoot(t *testing.T) {
+	files := fstest.MapFS{"build/r/TEST-a.xml": {}, "data/file": {}}
+	patterns := []string{"**/build/r/TEST-*.xml"}
+	got, _, err := matchReports(vanishing{files, "data"}, patterns)
+	if want := []string{"build/r/TEST-a.xml"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("matchReports = %v, %v, want %v", got, err, want)
+	}
+	if _, _, err := matchReports(vanishing{files, "."}, patterns); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("err = %v, want the missing root reported", err)
 	}
 }
 
@@ -51,7 +93,8 @@ func TestReportsAreMatchedInsideTheComponentAndClearedThere(t *testing.T) {
 	if err := ClearReports(dir, patterns); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := FindReports(dir, patterns); err == nil {
+	// The first pattern matches both reports, so one left behind answers it.
+	if got, err := FindReports(dir, patterns[:1]); err == nil {
 		t.Errorf("reports left after clearing: %v", got)
 	}
 	for _, kept := range []string{filepath.Join(dir, "build/r/other.xml"), filepath.Join(outside, "build/r/TEST-c.xml")} {

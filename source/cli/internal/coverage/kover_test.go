@@ -2,6 +2,8 @@ package coverage
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -218,6 +220,9 @@ func TestKoverListsTheFilesOfAModuleNoReportMentions(t *testing.T) {
 		"app/src/main/kotlin/Api.kt":          "package p\n\ninterface Api\n",
 		"tools/Rule.kt":                       "package t\n",
 		"tools/Rule.java":                     "package t;\n",
+		"tools/a/Same.kt":                     "package t\n",
+		"tools/b/Other.kt":                    "package t\n",
+		"tools/c/Same.kt":                     "package t\n",
 		"mobile/app/build.gradle.kts":         "",
 		"mobile/app/src/main/kotlin/M.kt":     "package m\n",
 		"testdata/probe/build.gradle.kts":     "",
@@ -233,7 +238,10 @@ func TestKoverListsTheFilesOfAModuleNoReportMentions(t *testing.T) {
 	if want := []string{"android"}; !slices.Equal(rep.Gaps.Modules, want) {
 		t.Errorf("Modules = %v, want %v", rep.Gaps.Modules, want)
 	}
-	if want := []string{"android/tools/Rule.java", "android/tools/Rule.kt"}; !slices.Equal(rep.Gaps.Silent, want) {
+	// Two of the files share a name on either side of a third's, so no order the
+	// names are visited in lists them sorted.
+	if want := []string{"android/tools/Rule.java", "android/tools/Rule.kt", "android/tools/a/Same.kt",
+		"android/tools/b/Other.kt", "android/tools/c/Same.kt"}; !slices.Equal(rep.Gaps.Silent, want) {
 		t.Errorf("Silent = %v, want %v", rep.Gaps.Silent, want)
 	}
 }
@@ -373,6 +381,19 @@ func TestThePackageOfASourceFileIsReadFromItsHeader(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("packageOf(%q) = %q, %v, want %q", src, got, err, want)
 		}
+	}
+}
+
+// An answer beside an error is the empty one, so a caller that drops the error
+// reads neither a package nor a measured file.
+func TestASourceFileThatCannotBeReadDeclaresNothing(t *testing.T) {
+	root := koverTree(t, map[string]string{"A.kt": "// [lydite:exclude_from_coverage]\nfun a() = 1\n"})
+	k := newKoverReader(filepath.Join(root, "android"), "android", []string{"A.kt"}, nil)
+	if pkg, err := k.packageOf("Gone.kt"); pkg != "" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("packageOf = %q, %v, want no package and the missing file", pkg, err)
+	}
+	if _, ok, err := k.exclusions("A.kt", "android/A.kt"); ok || err == nil {
+		t.Errorf("exclusions = %v, %v, want the declaration with no reason refused", ok, err)
 	}
 }
 

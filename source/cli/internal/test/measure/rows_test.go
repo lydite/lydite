@@ -398,6 +398,38 @@ func TestEachKindOfGapTakesItsOwnUnmeasuredRow(t *testing.T) {
 	}
 }
 
+func TestAGapOfAsManySitesAsARowNamesCountsNoRest(t *testing.T) {
+	if d := gapDetail(make([]string, gapNames)); len(d) != gapNames {
+		t.Errorf("detail = %q, want %d sites and nothing after them", d, gapNames)
+	}
+}
+
+// One file the grammar cannot parse and one no source matches are two reasons
+// for a report with no line, and the row blames the files, not the report.
+func TestAComponentWhoseEveryReportedLineIsInAGapSaysSo(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "--quiet", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for name, content := range map[string]string{
+		"B.kt": "package p\n\nfun b( = {\n",
+		"report.xml": `<report name="r"><package name="p"><sourcefile name="B.kt"><line nr="3" ci="0"/></sourcefile>` +
+			`<sourcefile name="Gen.kt"><line nr="1" ci="1"/></sourcefile></package></report>`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := Measure(t.Context(), root, component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin},
+		runner.Invocation{CoverageReports: []string{"report.xml"}}, config.Default(), nil, true, nil, nil)
+	if m.Measured() || len(m.Gaps.Unreadable) != 1 || len(m.Gaps.Unattributed) != 1 {
+		t.Fatalf("measurement = %+v, want it unmeasured with one gap of each kind", m)
+	}
+	if !strings.Contains(m.Why, "in a file lydite could match and parse") {
+		t.Errorf("Why = %q, want the unmatched and unparsed files blamed", m.Why)
+	}
+}
+
 func TestAPatchRowNeverPassesOverAChangedFileInAGap(t *testing.T) {
 	m := measured("app", runner.Kotlin, 1, 1)
 	m.Hits = coverage.LineHits{"app/src/main/Seen.kt": {1: 1}}

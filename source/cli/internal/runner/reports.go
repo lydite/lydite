@@ -40,7 +40,7 @@ func FindReports(dir string, patterns []string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	found, matched, err := matchReports(root, patterns)
+	found, matched, err := matchReports(root.FS(), patterns)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func ClearReports(dir string, patterns []string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	found, _, err := matchReports(root, patterns)
+	found, _, err := matchReports(root.FS(), patterns)
 	if err != nil {
 		return err
 	}
@@ -75,13 +75,13 @@ func ClearReports(dir string, patterns []string) error {
 	return nil
 }
 
-// matchReports is the regular files under root that patterns match, and which
-// of the patterns matched one. A symlink is neither followed nor matched, so
-// nothing outside root is read or removed through it.
-func matchReports(root *os.Root, patterns []string) ([]string, []bool, error) {
+// matchReports is the regular files of tree that patterns match, and which of
+// the patterns matched one. A symlink is neither followed nor matched, so
+// nothing outside tree is read or removed through it.
+func matchReports(tree fs.FS, patterns []string) ([]string, []bool, error) {
 	var found []string
 	matched := make([]bool, len(patterns))
-	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(tree, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// A service still running may remove its own files under the walk.
 			if name != "." && errors.Is(err, fs.ErrNotExist) {

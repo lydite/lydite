@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,32 @@ func TestGradleVariants(t *testing.T) {
 	}
 }
 
+func TestAGradleDeclarationOfAnyKeyIsNotZero(t *testing.T) {
+	if !(Gradle{}).IsZero() {
+		t.Error("a declaration of no key is not zero")
+	}
+	one := []string{"x"}
+	for name, g := range map[string]Gradle{
+		"test_tasks":                      {TestTasks: one},
+		"test_tasks and coverage_tasks":   {TestTasks: one, CoverageTasks: one},
+		"test_tasks and build_tasks":      {TestTasks: one, BuildTasks: one},
+		"test_tasks and junit_reports":    {TestTasks: one, JUnitReports: one},
+		"test_tasks and coverage_reports": {TestTasks: one, CoverageReports: one},
+	} {
+		if g.IsZero() {
+			t.Errorf("declaring %s is zero", name)
+		}
+	}
+}
+
+func TestAPropertiesFileIsReadAsNamesAndValues(t *testing.T) {
+	const file = "a=1\nb: 2\nc 3\n  d = x\\:y=z \ne=\nf\n\n# g=1\n! h=1\n=i\n"
+	want := map[string]string{"a": "1", "b": "2", "c": "3", "d": "x:y=z", "e": ""}
+	if got := readProperties([]byte(file)); !maps.Equal(got, want) {
+		t.Errorf("readProperties = %q, want %q", got, want)
+	}
+}
+
 func wrapper(t *testing.T, properties string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -97,6 +124,20 @@ func TestGradleWrapperRefusal(t *testing.T) {
 	forged := wrapper(t, url("6.0\r\x1b[2KPASS")+sum)
 	if err := r.Prepare(context.Background(), Invocation{}, forged, "", "", executil.Env{}, io.Discard); err == nil || strings.ContainsAny(err.Error(), "\r\x1b") {
 		t.Errorf("err = %q, want a refusal quoting the version's control characters", err)
+	}
+}
+
+// A wrapper that cannot be read names no version and pins nothing, beside the
+// error saying why.
+func TestAGradleWrapperThatCannotBeReadAnswersNothing(t *testing.T) {
+	for name, dir := range map[string]string{
+		"no wrapper": t.TempDir(),
+		"no version": wrapper(t, "distributionSha256Sum=abc\n"),
+	} {
+		version, major, minor, pinned, err := gradleWrapper(dir)
+		if err == nil || version != "" || major != 0 || minor != 0 || pinned {
+			t.Errorf("%s: gradleWrapper = %q, %d, %d, %v, %v, want an error and nothing else", name, version, major, minor, pinned, err)
+		}
 	}
 }
 

@@ -309,7 +309,7 @@ func (k *koverReader) candidates(module, pkg, name string) ([]string, error) {
 	if len(own) > 0 {
 		files = own
 	}
-	if len(files) > 1 && k.elsewhere != nil {
+	if k.elsewhere != nil {
 		kept := slices.DeleteFunc(slices.Clone(files), func(file string) bool { return k.elsewhere(path.Join(k.prefix, file)) })
 		if len(kept) > 0 {
 			return kept, nil

@@ -386,7 +386,7 @@ func complexityKotlin(f treesitter.Func, language *gotreesitter.Language) int {
 			// `else` is the entry control reaches once every other has been
 			// decided against. A guarded `else if a ->` never arrives here: the
 			// grammar cannot parse one and refuses the file.
-			if n.ChildCount() > 0 && n.Child(0).Type(language) == "else" {
+			if n.Child(0).Type(language) == "else" {
 				return 0
 			}
 			return 1

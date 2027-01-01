@@ -274,6 +274,35 @@ func TestAKotlinPatchRowNamesAChangeInAGapAsUnmeasured(t *testing.T) {
 	}
 }
 
+// A changed file with no per-line coverage is warned about by count, and a
+// change to lines no report counts, in a file one lists, takes no row at all.
+func TestOnlyAChangeInAGapIsWarnedAbout(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"app/A.kt": "class A\n", "app/B.kt": "class B\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	commit(t, root, "app/A.kt", "class A\n// a comment\n")
+	m := testmeasure.Measurement{Name: "app", Dir: "app", Lang: runner.Kotlin,
+		Lines: contract.LineCount{Covered: 1, Total: 1}, Hits: coverage.LineHits{"app/A.kt": {1: 1}},
+		Gaps: coverage.Gaps{Unreadable: []string{"app/B.kt"}}}
+	patch := func() (int, string) {
+		t.Helper()
+		var warned strings.Builder
+		rows, _, _, _, err := patchRows(context.Background(), &warned, root, "main", component.File{},
+			[]testmeasure.Measurement{m}, gitstate.Baseline{}, config.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows), warned.String()
+	}
+
+	if rows, warned := patch(); rows != 0 || warned != "" {
+		t.Errorf("%d row(s), stderr = %q, want neither a row nor a warning", rows, warned)
+	}
+	commit(t, root, "app/B.kt", "class B2\n")
+	if rows, warned := patch(); rows != 1 || !strings.Contains(warned, `component "app" and 1 of its changed file(s) have no per-line coverage`) {
+		t.Errorf("%d row(s), stderr = %q, want one row and B.kt warned about", rows, warned)
+	}
+}
+
 // A component whose every reported line is in a gap has no measurement, and its
 // changed files still keep patch(repo) from passing.
 func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
