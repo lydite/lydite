@@ -371,6 +371,9 @@ func producerScope(p string) (toolchain, scope string) {
 // A mismatch that also moved the toolchain is not a pure scope change: the
 // instrument itself is different, and the existing "measured by X, baseline by
 // Y" wording already names that without asking a reader to parse two halves.
+//
+// A scope is the change's author's to write, so it is bounded where it is shown
+// and compared whole.
 func scopeChangeReason(current, base string) (string, bool) {
 	curTool, curScope := producerScope(current)
 	baseTool, baseScope := producerScope(base)
@@ -381,7 +384,7 @@ func scopeChangeReason(current, base string) (string, bool) {
 		if scope == "" {
 			return "the component's default scope"
 		}
-		return scope
+		return gitdiff.Reportable(scope)
 	}
 	return fmt.Sprintf("not compared — the measured scope changed, from %s to %s",
 		describe(baseScope), describe(curScope)), true
@@ -545,8 +548,10 @@ type PatchPart struct {
 	Lang  runner.Lang
 	Hit   int
 	Total int
-	// Skipped is how many of the component's changed files GapChanges named.
-	// With Total zero the component has nothing else to contribute.
+	// Skipped is how many of the component's changed files have no per-line
+	// coverage: those GapChanges named, or every one SourceChanges counts when
+	// the component has no measurement. With Total zero the component has
+	// nothing else to contribute.
 	Skipped int
 	Base    contract.LineCount
 }
@@ -572,7 +577,7 @@ type PatchPart struct {
 // component with no baseline contributes its new lines to the numerator and
 // nothing to the comparison, which would read as movement nobody caused.
 //
-// Changed files in a coverage gap are in no part's lines, and the row treats
+// Changed files with no per-line coverage are in no part's lines, and the row treats
 // them as the component's own patch row does.
 func ComposedPatchRow(label string, parts []PatchPart, tolerance float64) ui.Row {
 	skipped := 0
@@ -935,6 +940,34 @@ func GapChanges(m Measurement, scoped map[string][]int) []string {
 	return out
 }
 
+// SourceChanges counts the changed files that are not test code, which is how
+// many a component with no measurement leaves out of a patch figure. scoped is
+// ScopeToComponent's answer for m.
+func SourceChanges(m Measurement, scoped map[string][]int) int {
+	n := 0
+	for file := range scoped {
+		if !testFile(m.Lang, file) {
+			n++
+		}
+	}
+	return n
+}
+
+// testFile reports whether a file a component's report could cover is its
+// suite. Go has no grammar in treesitter, and a Kotlin component's .java files
+// sit in the same source sets as its .kt ones.
+func testFile(lang runner.Lang, file string) bool {
+	switch lang {
+	case runner.Go:
+		return strings.HasSuffix(file, "_test.go")
+	case runner.Kotlin:
+		return treesitter.Kotlin.TestFile(file)
+	default:
+		g, ok := treesitter.GrammarFor(lang, file)
+		return ok && g.TestFile(file)
+	}
+}
+
 // PatchGapRow is a component's patch row when GapChanges names a file.
 func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
 	row = patchGap(label, row, len(skipped))
@@ -942,11 +975,12 @@ func PatchGapRow(label string, row ui.Row, skipped []string) ui.Row {
 	return row
 }
 
-// patchGap is a patch row over a change with files in a coverage gap. A pass,
+// patchGap is a patch row over a change with files that have no per-line
+// coverage, in a gap or in a component with no measurement. A pass,
 // or the zero row of a change with no other coverable line, becomes unmeasured;
 // any other verdict stands and names what it leaves out.
 func patchGap(label string, row ui.Row, skipped int) ui.Row {
-	why := fmt.Sprintf("%d changed source file(s) are in a coverage gap", skipped)
+	why := fmt.Sprintf("%d changed source file(s) have no per-line coverage", skipped)
 	switch row.Status {
 	case "":
 		row = UnmeasuredRow(label, why)

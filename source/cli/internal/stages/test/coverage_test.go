@@ -305,6 +305,43 @@ func TestAPatchOverAComponentEntirelyInAGapIsUnmeasured(t *testing.T) {
 	}
 }
 
+// A component that should have been measured and was not keeps patch(repo) from
+// passing over its changed source, with no gap to name the files. One no run
+// could measure, or this run did not select, does not.
+func TestAPatchOverAComponentWithNoReportIsUnmeasured(t *testing.T) {
+	root := pushedRepo(t, map[string]string{"README.md": "base\n"})
+	git(t, root, "checkout", "-q", "-b", "change")
+	for _, file := range []string{"a/a.go", "b/b.go", "b/b_test.go", "k/src/main/K.java", "k/src/test/KTest.java", "ts/x.ts", "ts/x.test.ts"} {
+		commit(t, root, file, "changed\n")
+	}
+	a := measured("a", 1, 1)
+	a.Hits = coverage.LineHits{"a/a.go": {1: 1}}
+	for name, tc := range map[string]struct {
+		m      testmeasure.Measurement
+		status contract.Status
+	}{
+		"go":           {testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Go}, contract.StatusUnmeasured},
+		"kotlin":       {testmeasure.Measurement{Name: "k", Dir: "k", Lang: runner.Kotlin}, contract.StatusUnmeasured},
+		"typescript":   {testmeasure.Measurement{Name: "ts", Dir: "ts", Lang: runner.TypeScript}, contract.StatusUnmeasured},
+		"unmeasurable": {testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Go, Unmeasurable: true}, contract.StatusPass},
+		"unselected":   {testmeasure.Measurement{Name: "b", Dir: "b", Lang: runner.Go, Unselected: true}, contract.StatusPass},
+	} {
+		tc.m.Why = "its report could not be read"
+		rows, parts, _, err := patchRows(context.Background(), io.Discard, root, "main",
+			[]testmeasure.Measurement{a, tc.m}, gitstate.Baseline{"a": a.Entry()}, config.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows[tc.m.Name].Status != contract.StatusUnmeasured {
+			t.Errorf("%s: its own row = %+v, want unmeasured", name, rows[tc.m.Name])
+		}
+		got := testmeasure.ComposedPatchRow("patch(repo)", parts, 0)
+		if got.Status != tc.status || (tc.status == contract.StatusUnmeasured) != strings.Contains(got.Value, "1 changed source file(s)") {
+			t.Errorf("%s: patch(repo) = %+v, want %s", name, got, tc.status)
+		}
+	}
+}
+
 // A Kover report lists the Java compiled beside the Kotlin, and its lines are
 // held to the same gate.
 func TestAnUncoveredChangedJavaFileFailsAKotlinComponentsPatch(t *testing.T) {

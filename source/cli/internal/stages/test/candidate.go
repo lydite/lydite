@@ -20,7 +20,7 @@ import (
 // row finally says.
 //
 // A Candidate whose Reason is set establishes nothing, and its document names
-// only Tree, Reason, Parts and Tests. Any other is the whole document: Record, what
+// only Tree, Reason, Gated, Parts and Tests. Any other is the whole document: Record, what
 // was measured before a tolerated dip was anchored, which entries were carried
 // rather than measured, the CRAP scores, the baseline each entry was gated
 // against, the patch counts and the test counts.
@@ -116,7 +116,7 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 		}
 	}
 	if len(record) == 0 {
-		return reasonOnly(ctx, w, dir, "nothing to record", "no component produced a measurement", parts, ms)
+		return reasonOnly(ctx, w, dir, "nothing to record", "no component produced a measurement", gated, parts, ms)
 	}
 	scores := testmeasure.CRAPRecord(ms, record, carried, anchor.CRAP)
 	// Held before the anchoring, because the two are different quantities: the
@@ -192,11 +192,12 @@ func candidateThisTree(ctx context.Context, w io.Writer, dir string, decl compon
 //
 // It still carries the test counts, because a run in which every suite failed
 // is precisely the run that establishes no baseline and has the counts a
-// history most wants. The parts travel too: each is changed files in a coverage
-// gap, which patch(repo) must not pass over.
-func reasonOnly(ctx context.Context, w io.Writer, dir, prefix, reason string, parts []testmeasure.PatchPart, ms []testmeasure.Measurement) Candidate {
+// history most wants. The parts travel too: each is changed files with no
+// per-line coverage, which patch(repo) must not pass over. Gated travels with
+// them, because a fold composes patch(repo) only from shards that gated.
+func reasonOnly(ctx context.Context, w io.Writer, dir, prefix, reason string, gated bool, parts []testmeasure.PatchPart, ms []testmeasure.Measurement) Candidate {
 	tree, _ := gitstate.TreeSHA(ctx, dir, "HEAD")
-	return Candidate{Tree: tree, Reason: reason, Parts: parts, Tests: testmeasure.TestCounts(w, ms), Value: prefix + " — " + reason}
+	return Candidate{Tree: tree, Reason: reason, Gated: gated, Parts: parts, Tests: testmeasure.TestCounts(w, ms), Value: prefix + " — " + reason}
 }
 
 // crapFunctions is the functions above the CRAP threshold of each component

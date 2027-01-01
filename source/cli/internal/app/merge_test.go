@@ -16,6 +16,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/gitstate"
+	"lydite/lydite/internal/runner"
 	teststages "lydite/lydite/internal/stages/test"
 	"lydite/lydite/internal/ui"
 )
@@ -182,6 +183,44 @@ func TestMergeNeverPassesAPatchOverAComponentEntirelyInAGap(t *testing.T) {
 		if got.Status != "unmeasured" || !strings.Contains(got.Value, "3 changed source file(s)") {
 			t.Errorf("%s: patch(repo) = %+v, want it unmeasured, counting b's files", name, got)
 		}
+	}
+}
+
+// Shards that each measured nothing still gated, so the fold composes patch(repo)
+// from the changed files they skipped rather than rendering no row for it.
+func TestMergeNeverDropsThePatchWhenNoShardMeasuredAnything(t *testing.T) {
+	// The base tree declares a raw command, so measuring it runs no suite.
+	root := selfBasedRepo(t, map[string]string{
+		component.FileName: "components:\n  - name: sh\n    dir: .\n    command: [\"sh\", \"-c\", \"exit 0\"]\n"})
+	write(t, root, "moda/x.go", "package moda\n")
+	write(t, root, "modb/x.go", "package modb\n")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "-c", "user.email=t@e.com", "-c", "user.name=t", "commit", "--quiet", "-m", "change")
+	decl := component.File{Components: []component.Component{
+		{Name: "a", Dir: "moda", Runner: runner.GoTest},
+		{Name: "b", Dir: "modb", Runner: runner.GoTest},
+	}}
+	var shards []string
+	for _, c := range decl.Components {
+		out, err := teststages.Coverage(context.Background(), teststages.CoverageIn{
+			Dir: root, Decl: decl, Own: []component.Component{c}, Narrowed: true,
+			Measurements: []measurement{unmeasuredComponent(c, "the report would not parse")},
+			Config:       config.Default(), Instrument: true, Gate: true, Concurrency: 1,
+			Logs: componentLogs, Stderr: io.Discard,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Candidate == nil || out.Candidate.Reason == "" {
+			t.Fatalf("candidate = %+v, want one that establishes nothing", out.Candidate)
+		}
+		doc := candidateDoc(*out.Candidate)
+		shards = append(shards, shardDir(t, append(out.Rows,
+			ui.Row{Status: contract.StatusPass, Label: "test(" + c.Name + ")", Value: "passed"}, ungatedFlaky(c.Name)), &doc))
+	}
+	out, _ := runMergeCmd(t, mergeRepo(t), shards...)
+	if got := jsonRowByLabel(t, out, repoLabel("patch")); got.Status != "unmeasured" || !strings.Contains(got.Value, "2 changed source file(s)") {
+		t.Errorf("patch(repo) = %+v, want it unmeasured, counting both shards' files", got)
 	}
 }
 

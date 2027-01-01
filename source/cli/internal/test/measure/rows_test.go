@@ -329,6 +329,29 @@ func TestAMismatchRowBoundsAVeryLongProducer(t *testing.T) {
 	}
 }
 
+// A scope is a component's declared arguments, which the change's author writes.
+// Two that differ only past the cut are still two scopes.
+func TestAScopeChangeRowBoundsTheScope(t *testing.T) {
+	long := "go 1.27.5, scope -coverpkg=" + strings.Repeat("x", 70_000)
+	for name, producer := range map[string]string{
+		"over-long": long + "y",
+		"newline":   "go 1.27.5, scope ./a\n./b",
+	} {
+		m := measured("api", runner.Go, 50, 100)
+		m.Producer, m.CRAP = producer, crap.Report{Scored: 1}
+		coverageRow := ComponentRow(m, gitstate.Baseline{"api": producing(50, 100, long)}, 0.1)
+		crapRow, _ := CRAPRow(m, gitstate.CRAPBaseline{"api": {Producer: long}}, true)
+		for _, row := range []ui.Row{coverageRow, crapRow} {
+			if row.Status != contract.StatusNew || !strings.Contains(row.Value, "the measured scope changed") {
+				t.Errorf("%s: %s is %s, want a scope change", name, row.Label, row.Status)
+			}
+			if len(row.Value) > 3*gitdiff.ReportedRunes || strings.Contains(row.Value, "\n") {
+				t.Errorf("%s: %s is %d bytes, want one bounded line", name, row.Label, len(row.Value))
+			}
+		}
+	}
+}
+
 func TestACrapFindingCarriesItsFix(t *testing.T) {
 	m := Measurement{Name: "app", CRAP: crap.Report{Over: []crap.Function{{Name: "F", File: "a.go", Line: 3}}}}
 	findings := crapFindings("crap", m)

@@ -338,19 +338,20 @@ component with that name whose `package` declaration says that package, outside 
 preferring the report's own module (the nearest directory holding a build script). lydite never
 picks between two.
 
-An entry whose only candidate is in another module is credited when that module's own report lists
-the same lines for it, which is how an aggregating module's report adds the coverage its tests give
-a sibling. Different lines are another file's, such as one generated into a directory git ignores,
-and the entry is unattributed. When no report of the file's own module names it, there is nothing to
-compare and the entry is credited: a generated file of the same name and package as that file is
-then taken for it.
+An entry whose only candidate is in another module is credited when one of that module's own reports,
+or the union of them, lists the same lines for it; a module writing one report per variant has
+several. That is how an aggregating module's report adds the coverage its tests give a sibling.
+Different lines are another file's, such as one generated into a directory git ignores, and the
+entry is unattributed. When no report of the file's own module names it, there is nothing to compare
+and the entry is credited: a generated file of the same name and package as that file is then taken
+for it.
 
 What lydite cannot measure is listed, not scored:
 
 | Row | What is in it |
 |---|---|
 | `coverage-unreadable(<name>)` | Kotlin files a report covers and lydite cannot parse |
-| `coverage-unattributed(<name>)` | report entries matching no file, more than one, or one in another module whose own report lists other lines |
+| `coverage-unattributed(<name>)` | report entries matching no file, more than one, or one in another module whose own reports, each and together, list other lines |
 | `coverage-unreported(<name>)` | modules holding Kotlin or Java sources that no report mentions |
 
 A file under a deeper component's directory, or matching an `excludes:` pattern, puts no module in
@@ -361,7 +362,8 @@ changed `.java` files with its `.kt` ones.
 
 A changed file in one of these gaps turns a passing `patch(<name>)`, and a passing `patch(repo)`,
 into `unmeasured`. A failing or `new` row stands and counts the files it leaves out. A component
-with no report at all has unmeasured coverage.
+with no report at all has unmeasured coverage, and its changed files count against `patch(repo)` as
+[Patch coverage](#patch-coverage) says.
 
 ## Patch coverage
 
@@ -409,7 +411,10 @@ same range.
 **A component whose files the diff touched but which produced no per-line data is `unmeasured`,
 never skipped in silence.** A silent skip reads as "patch coverage passed" in the pull-request
 comment: wardnet/wardnet#957 shipped a green lydite summary that way while Codecov, fed the very
-same lcov export, failed that diff. A stderr warning names the reason. A component the diff did not
+same lcov export, failed that diff. A stderr warning names the reason. Its changed files that are not
+test code also keep `patch(repo)` from passing: the row turns `unmeasured` and counts them, as it
+does for a file in a coverage gap. A component no run could measure, and one this run did not
+select, add nothing to `patch(repo)`. A component the diff did not
 touch stays silent — a row per untouched component is the noise that trains readers to skip the
 rows that matter.
 
