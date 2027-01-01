@@ -493,13 +493,16 @@ func TestAGradleBuildOrWrapperChangeDisqualifiesAtAnyDepth(t *testing.T) {
 		"buildSrc/src/main/kotlin/Deps.kt", "a/buildSrc/notes.txt",
 		"gradle/wrapper/gradle-wrapper.jar", "a/gradle/wrapper/gradle-wrapper.properties",
 		"gradlew", "a/gradlew.bat",
+		"build-logic/convention/src/main/kotlin/TestPlugin.kt", "a/build-logic/notes.txt",
+		"gradle/verification-metadata.xml", "a/gradle/verification-metadata.xml",
 	} {
 		d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{})
 		if len(d) != 1 || d[0].Kind != "gradle build edited" || d[0].Path != p {
 			t.Errorf("%s: got %+v, want one gradle build veto", p, d)
 		}
 	}
-	for _, p := range []string{"gradle/libs.versions.toml", "docs/buildSrc.md", "mygradle/wrapper/x", "src/gradle.kt"} {
+	for _, p := range []string{"gradle/libs.versions.toml", "docs/buildSrc.md", "mygradle/wrapper/x", "src/gradle.kt",
+		"my-build-logic/src/Plugin.kt", "docs/verification-metadata.xml"} {
 		if d := Disqualifications(Change{Paths: []string{p}}, Disqualifiers{}); len(d) != 0 {
 			t.Errorf("%s tripped %+v", p, d)
 		}

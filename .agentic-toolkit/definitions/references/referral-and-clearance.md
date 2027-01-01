@@ -81,9 +81,12 @@ These properties are load-bearing and easy to weaken by accident:
   golangci config (`.golangci.yml`, `.yaml`, `.toml` or `.json`, by base name) is vetoed the
   same way, since it can switch linters off or exclude findings wholesale. So is the Gradle build
   and wrapper, at any depth: `*.gradle`, `*.gradle.kts`, `gradle.properties`, `buildSrc/`,
-  `gradle/wrapper/`, `gradlew` and `gradlew.bat` decide what a test or coverage task runs. A version
+  `build-logic/`, `gradle/wrapper/`, `gradlew` and `gradlew.bat` decide what a test or coverage task
+  runs, and `gradle/verification-metadata.xml` what its dependencies are checked against. A version
   catalog (`gradle/libs.versions.toml`) is not on the list, so a dependency or plugin version moved
-  there is not referred by this veto. The
+  there is not referred by this veto. An included build under another name than `build-logic` is not
+  matched either, since `includeBuild` is not read, so a repository using one names it in its own
+  `disqualifiers.paths`. The
   suppression list carries the whole-file and whole-crate forms
   (`#![allow(`, `#[expect(`, `@ts-nocheck`, `//nolint`, `//go:build ignore`) alongside the
   per-line ones — `gitleaks:allow` among them, clearing a secret finding outright — because the

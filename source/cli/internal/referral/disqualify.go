@@ -224,8 +224,9 @@ var golangciConfigs = []string{
 
 // isGradleBuild reports whether p is part of a Gradle build or its wrapper. A
 // build script or the wrapper decides what the test and coverage tasks run, so
-// an edit can turn a gate off in ways no single line can be checked for. A
-// version catalog is not one.
+// an edit can turn a gate off in ways no single line can be checked for, and so
+// can the checksums dependencies are verified against. A version catalog is not
+// one, and an included build is matched only under the name build-logic.
 func isGradleBuild(p string) bool {
 	switch base := path.Base(p); {
 	case base == "gradle.properties", base == "gradlew", base == "gradlew.bat",
@@ -233,7 +234,8 @@ func isGradleBuild(p string) bool {
 		return true
 	}
 	rooted := "/" + p
-	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/gradle/wrapper/")
+	return strings.Contains(rooted, "/buildSrc/") || strings.Contains(rooted, "/build-logic/") ||
+		strings.Contains(rooted, "/gradle/wrapper/") || strings.HasSuffix(rooted, "/gradle/verification-metadata.xml")
 }
 
 // testDeclarations open a test. Removing one is how a check stops failing
