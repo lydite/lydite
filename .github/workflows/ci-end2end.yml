@@ -273,14 +273,24 @@ jobs:
       # advisory published against a pin fails the row and still measures it,
       # so the exit code is not asserted. A crashed gate fails the row too, and
       # is told apart by the crashed list.
+      #
+      # The licence gate reads each pin's POM from repo1.maven.org and
+      # dl.google.com. Against a base pinning the same dependencies, it passes
+      # only when every licence was read, so a repository outage fails the job as
+      # an OSV outage does. With a base, --dependencies-only runs nothing unless
+      # a commit since it touches a dependency manifest, which the comment
+      # committed to the lockfile does.
       - name: lydite scan (jvm fixture)
         if: matrix.fixture == 'jvm'
         run: |
-          /tmp/lydite scan --dir source/cli/testdata/gradle/jvm --dependencies-only --json > "$RUNNER_TEMP/scan.json" || true
+          echo '# a change for the scan to answer for' >> source/cli/testdata/gradle/jvm/gradle.lockfile
+          git -c user.name=ci -c user.email=ci@lydite.invalid commit --quiet -m 'touch the lockfile' source/cli/testdata/gradle/jvm/gradle.lockfile
+          /tmp/lydite scan --dir source/cli/testdata/gradle/jvm --diff-base HEAD^ --dependencies-only --json > "$RUNNER_TEMP/scan.json" || true
           cat "$RUNNER_TEMP/scan.json"
           jq -e '
             ([.rows[] | select(.label == "osv(jvm)") | .status] | . == ["pass"] or . == ["fail"])
             and ([.crashed[]? | select(.gate == "osv")] | length == 0)
+            and ([.rows[] | select(.label == "licence(jvm)") | .status] == ["pass"])
           ' "$RUNNER_TEMP/scan.json"
 
   # The coverage gate, end to end, against a real repository: a baseline miss
