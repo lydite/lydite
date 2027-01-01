@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"lydite/lydite/internal/executil"
 )
@@ -127,12 +131,120 @@ func checkGradleWrapper(_ context.Context, _ Invocation, dir, _, _ string, _ exe
 	return nil
 }
 
-// gradleProducer names Kotlin, the wrapper's Gradle and the report format Kover
-// writes, or nothing when the Gradle version cannot be read.
+// gradleProducer names the Kotlin compiler and Kover plugin the build declares,
+// the wrapper's Gradle and the report format Kover writes, or nothing when any
+// version cannot be identified.
 func gradleProducer(dir string) string {
-	version, _, _, _, err := gradleWrapper(dir)
+	gradle, _, _, _, err := gradleWrapper(dir)
 	if err != nil {
 		return ""
 	}
-	return "kotlin, " + join("gradle", version) + ", kover xml"
+	kotlin, kover := gradlePlugins(dir)
+	out := both(both(join("kotlin", kotlin), join("gradle", gradle)), join("kover", kover))
+	if out == "" {
+		return ""
+	}
+	return out + ", kover xml"
+}
+
+const (
+	koverPlugin        = "org.jetbrains.kotlinx.kover"
+	kotlinPluginPrefix = "org.jetbrains.kotlin."
+	versionCatalog     = "gradle/libs.versions.toml"
+)
+
+var (
+	// scriptPlugin is a Kotlin or Kover plugin a build script declares with a
+	// version. The version groups are empty when it is not a literal.
+	scriptPlugin = regexp.MustCompile(`(?:\bkotlin\(\s*["']([\w.-]+)["']\s*\)|\bid\s*\(?\s*["'](org\.jetbrains\.kotlin\.[\w.-]+|org\.jetbrains\.kotlinx\.kover)["']\s*\)?)` +
+		`\s*\.?\s*version\b\s*\(?\s*(?:"([^"\n$]*)"|'([^'\n]*)')?`)
+	lineComment   = regexp.MustCompile(`(?m)^\s*//.*$`)
+	pluginVersion = regexp.MustCompile(`^[\w.+-]+$`)
+)
+
+// gradlePlugins reads the Kotlin and Kover plugin versions from the build
+// scripts and version catalog under dir, several of one joined. One is empty
+// when none is declared or a declaration of it is not a literal. Gradle is not
+// run, so a version declared any other way (a buildscript classpath, a
+// property, a catalog of another name) is not seen.
+func gradlePlugins(dir string) (kotlin, kover string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", ""
+	}
+	defer func() { _ = root.Close() }()
+	files, _, err := matchReports(root, []string{"**/*.gradle", "**/*.gradle.kts", versionCatalog})
+	if err != nil {
+		return "", ""
+	}
+	versions := map[bool]map[string]bool{false: {}, true: {}} // keyed by "is Kover"
+	unknown := map[bool]bool{}
+	declare := func(id, version string) {
+		isKover := id == koverPlugin
+		if !isKover && !strings.HasPrefix(id, kotlinPluginPrefix) {
+			return
+		}
+		if !pluginVersion.MatchString(version) {
+			unknown[isKover] = true
+			return
+		}
+		versions[isKover][version] = true
+	}
+	for _, file := range files {
+		if slices.Contains(strings.Split(file, "/"), "build") {
+			continue // generated
+		}
+		data, err := root.ReadFile(file)
+		if err != nil {
+			return "", ""
+		}
+		if file == versionCatalog {
+			if err := catalogPlugins(data, declare); err != nil {
+				return "", ""
+			}
+			continue
+		}
+		for _, m := range scriptPlugin.FindAllStringSubmatch(lineComment.ReplaceAllString(string(data), ""), -1) {
+			id := m[2]
+			if m[1] != "" {
+				id = kotlinPluginPrefix + m[1]
+			}
+			declare(id, m[3]+m[4])
+		}
+	}
+	named := func(isKover bool) string {
+		if unknown[isKover] {
+			return ""
+		}
+		return strings.Join(slices.Sorted(maps.Keys(versions[isKover])), "+")
+	}
+	return named(false), named(true)
+}
+
+// catalogPlugins passes declare each [plugins] entry of a version catalog, with
+// an empty version for one that names no single version.
+func catalogPlugins(data []byte, declare func(id, version string)) error {
+	var catalog struct {
+		Versions map[string]any `toml:"versions"`
+		Plugins  map[string]any `toml:"plugins"`
+	}
+	if _, err := toml.Decode(string(data), &catalog); err != nil {
+		return err
+	}
+	for _, entry := range catalog.Plugins {
+		switch e := entry.(type) {
+		case string:
+			id, version, _ := strings.Cut(e, ":")
+			declare(id, version)
+		case map[string]any:
+			id, _ := e["id"].(string)
+			version, _ := e["version"].(string)
+			if ref, ok := e["version"].(map[string]any); ok {
+				name, _ := ref["ref"].(string)
+				version, _ = catalog.Versions[name].(string)
+			}
+			declare(id, version)
+		}
+	}
+	return nil
 }

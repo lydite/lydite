@@ -7,6 +7,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/pathmatch"
@@ -84,6 +86,11 @@ func matchReports(root *os.Root, patterns []string) ([]string, []bool, error) {
 			// A service still running may remove its own files under the walk.
 			if name != "." && errors.Is(err, fs.ErrNotExist) {
 				return nil
+			}
+			// A service's data directory may belong to another user. Under a
+			// build directory, an unreadable one can hide a report.
+			if name != "." && errors.Is(err, fs.ErrPermission) && !slices.Contains(strings.Split(name, "/"), "build") {
+				return fs.SkipDir
 			}
 			return err
 		}

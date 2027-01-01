@@ -67,7 +67,12 @@ func MeasureKover(ctx context.Context, root, dir string, reports []string) (Repo
 	k := newKoverReader(unitDir, relDir(dir), tracked)
 	for _, report := range reports {
 		if err := k.read(report); err != nil {
-			return Report{}, fmt.Errorf("reading the coverage report at %s: %w", path.Join(k.prefix, report), err)
+			// The build names its reports, and an os error repeats the name.
+			var pathErr *fs.PathError
+			if errors.As(err, &pathErr) && pathErr.Path == filepath.Join(k.unitDir, filepath.FromSlash(report)) {
+				err = pathErr.Err
+			}
+			return Report{}, fmt.Errorf("reading the coverage report at %s: %w", gitdiff.Reportable(path.Join(k.prefix, report)), err)
 		}
 	}
 	return k.report(), nil

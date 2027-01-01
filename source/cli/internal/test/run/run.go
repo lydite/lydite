@@ -26,6 +26,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
@@ -569,7 +570,8 @@ func withTestCounts(m *measure.Measurement, dir string, inv runner.Invocation) {
 	}
 	counts, err := junit.ReadFiles(dir, reports)
 	if err != nil {
-		m.TestsWhy = "the test report was not written: " + err.Error()
+		// The error names the report file, which the build names.
+		m.TestsWhy = "the test report was not written: " + gitdiff.Reportable(err.Error())
 		return
 	}
 	if counts.Empty() {

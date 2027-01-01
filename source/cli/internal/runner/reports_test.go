@@ -2,7 +2,9 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,5 +71,35 @@ func TestAnInvocationWithItsOwnProcessGroupIsKilledWhole(t *testing.T) {
 	res := inv.Run(ctx, t.TempDir(), nil, io.Discard)
 	if res.Ok() || time.Since(start) > 3*time.Second {
 		t.Errorf("ok = %v after %s, want the group killed at the deadline", res.Ok(), time.Since(start))
+	}
+}
+
+func TestAnUnreadableDirectoryFailsOnlyWhereItCanHideAReport(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, "app/build/r/TEST-a.xml", "data/pg/file")
+	lock := func(name string) {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.Chmod(full, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(full, 0o700) }) // #nosec G302 -- the directory has to be removable
+	}
+	patterns := []string{"**/build/r/TEST-*.xml"}
+	lock("data/pg")
+	if got, err := FindReports(dir, patterns); err != nil || len(got) != 1 {
+		t.Errorf("FindReports = %v, %v, want the one report", got, err)
+	}
+	if err := ClearReports(dir, patterns); err != nil {
+		t.Errorf("ClearReports: %v", err)
+	}
+	lock("app/build")
+	if _, err := FindReports(dir, patterns); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("FindReports err = %v, want permission denied", err)
+	}
+	if err := ClearReports(dir, patterns); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("ClearReports err = %v, want permission denied", err)
 	}
 }

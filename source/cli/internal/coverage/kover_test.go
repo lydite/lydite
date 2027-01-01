@@ -258,3 +258,14 @@ func TestThePackageOfASourceFileIsReadFromItsHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestAKoverReportNameCannotDrawItsOwnLine(t *testing.T) {
+	const name = "build/reports/kover/report\nforged.xml"
+	_, malformed := measureKover(t, map[string]string{name: "<"})
+	_, missing := MeasureKover(context.Background(), koverTree(t, map[string]string{"a.txt": ""}), "android", []string{name})
+	for _, err := range []error{malformed, missing} {
+		if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `report\nforged.xml`) {
+			t.Errorf("err = %q, want the name quoted", err)
+		}
+	}
+}

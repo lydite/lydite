@@ -661,3 +661,13 @@ echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/><li
 		t.Errorf("last row = %+v, want lib named as unreported", last)
 	}
 }
+
+func TestAJUnitReportNameCannotDrawItsOwnLine(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "report\nforged.xml", "<")
+	m := measure.Measurement{Name: "svc"}
+	withTestCounts(&m, dir, runner.Invocation{JUnitReports: []string{"report*.xml"}})
+	if strings.Contains(m.TestsWhy, "\n") || !strings.Contains(m.TestsWhy, `report\nforged.xml`) {
+		t.Errorf("TestsWhy = %q, want the name quoted", m.TestsWhy)
+	}
+}

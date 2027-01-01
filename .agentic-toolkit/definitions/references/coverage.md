@@ -109,7 +109,12 @@ same argument that keeps a types-only TypeScript package from being reported.
 - **The producer is what wrote the report**, not what lydite believes it invoked: the Go toolchain,
   `cargo-llvm-cov` with the Rust toolchain whose LLVM wrote the line records, a JavaScript
   workspace's own runner and coverage provider read back from `node_modules` after the install, or,
-  for `gradle-kotlin`, Kotlin, the Gradle version the wrapper names and Kover's XML format. It
+  for `gradle-kotlin`, the Kotlin and Kover plugin versions the build declares, the Gradle version
+  the wrapper names and Kover's XML format. The plugin versions are read, without running Gradle,
+  from the literals in the component's `*.gradle(.kts)` scripts and `gradle/libs.versions.toml`.
+  Where either cannot be identified (a property, a buildscript classpath, a catalog of another
+  name) the producer is empty, which equals another empty one, so such a build is still compared
+  across a bump. It
   is compared verbatim, and a difference reports the component `new` rather than `regressed` — see
   [ADR 0025](../../docs/adr/0025-a-baseline-records-its-producer-and-only-record-writes-it.md).
 - **A Go producer names the package set it measured.** `runner.Producer` for `go-test` appends
