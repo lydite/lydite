@@ -2,6 +2,7 @@ package maven
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 const mit = `<licenses><license><name>MIT</name><url>https://mit.example</url></license></licenses>`
@@ -221,6 +223,20 @@ func TestTheDeclaredEncodingIsDecoded(t *testing.T) {
 		} else {
 			wantUnreadable(t, got, `the POM of g:a:1 cannot be decoded`)
 			wantUnreadable(t, got, `unsupported charset "`+charset+`"`)
+		}
+	}
+}
+
+func TestAPOMEncodedInUTF16IsUnreadable(t *testing.T) {
+	doc := `<?xml version="1.0" encoding="UTF-16"?>` + project(mit)
+	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+		for _, bom := range []string{"", "\ufeff"} {
+			var body []byte
+			for _, unit := range utf16.Encode([]rune(bom + doc)) {
+				body = order.AppendUint16(body, unit)
+			}
+			r := &repos{files: map[string]string{"/central/g/a/1/a-1.pom": string(body)}}
+			wantUnreadable(t, serve(t, r).Licence(t.Context(), "g:a", "1"), `unsupported charset "UTF-16"`)
 		}
 	}
 }

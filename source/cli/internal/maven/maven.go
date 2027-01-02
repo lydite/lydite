@@ -306,8 +306,14 @@ func (c *Client) send(req *http.Request) (status int, data []byte, err error) {
 
 // decode reads a POM. encoding/xml expands no entity a document declares and
 // fetches nothing it names. The HTML entities are known because Maven itself
-// accepts them in a POM.
+// accepts them in a POM. UTF-16 is told by its first bytes, which encoding/xml
+// rejects before it reaches any declared charset.
 func decode(data []byte) (pom, error) {
+	for _, start := range []string{"\xff\xfe", "\xfe\xff", "<\x00", "\x00<"} {
+		if bytes.HasPrefix(data, []byte(start)) {
+			return pom{}, fmt.Errorf("%w %q", errCharset, "UTF-16")
+		}
+	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Entity = xml.HTMLEntity
 	dec.CharsetReader = func(charset string, in io.Reader) (io.Reader, error) {
