@@ -22,6 +22,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/orphan"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
 	"lydite/lydite/internal/toolchain"
@@ -196,8 +197,11 @@ type RunMutantsIn struct {
 	// Dir is the scan root.
 	Dir      string
 	Selected []component.Component
-	Config   config.Config
-	Envs     toolchain.Envs
+	// File is the whole declaration, not only the Selected components: a
+	// coverage report can name a file of any component nested in one of them.
+	File   component.File
+	Config config.Config
+	Envs   toolchain.Envs
 	// Changed is every line the diff added, keyed by a path relative to the
 	// scan root, and Files every path a worker directory is copied from.
 	Changed map[string][]int
@@ -444,7 +448,7 @@ func measureCoverage(ctx context.Context, in RunMutantsIn, c component.Component
 	if err != nil {
 		return coverage.Report{}, errors.New("finding the coverage reports: " + gitdiff.Reportable(err.Error()))
 	}
-	return coverage.MeasureKover(ctx, in.Dir, c.Dir, reports, nil)
+	return coverage.MeasureKover(ctx, in.Dir, c.Dir, reports, orphan.Elsewhere(in.File, c))
 }
 
 // clearTimingReport clears the JUnit report a Go baseline's per-package times

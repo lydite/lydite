@@ -199,6 +199,32 @@ func read(t *testing.T, root, rel string) string {
 	return string(data)
 }
 
+// A report names a file by package and base name, so a nested component's or an
+// excluded path's file of the same name leaves the component's own changed file
+// mutated only when the declaration says whose the other one is.
+func TestAFileElsewhereDoesNotMakeAReportEntryAmbiguous(t *testing.T) {
+	for _, c := range []struct {
+		name, other string
+		declared    component.File
+	}{
+		{name: "a nested component", other: "kt/sample/src/main/kotlin/A.kt", declared: component.File{
+			Components: []component.Component{{Name: "sample", Dir: "kt/sample", Runner: runner.GradleKotlin}}}},
+		{name: "an excluded path", other: "kt/testdata/A.kt", declared: component.File{Excludes: []string{"kt/testdata/**"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newKotlinFixture(t, "true", failedTest)
+			writeFile(t, f.root, c.other, kotlinSource)
+			in := f.input(t)
+			in.File = c.declared
+			in.File.Components = append(in.File.Components, f.c)
+			o := only(t, in)
+			if o.Kind != KindCompleted || o.Summary.Killed == 0 {
+				t.Errorf("kind = %s (%v) with %+v, want the component's own file mutated", o.Kind, o.Err, o.Summary)
+			}
+		})
+	}
+}
+
 // The reports a baseline is measured from are its own: one an earlier run left
 // is cleared, and a baseline that writes none has no executed lines.
 func TestAKotlinBaselineIsNotMeasuredFromAnEarlierRunsReport(t *testing.T) {
