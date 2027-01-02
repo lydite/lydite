@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
@@ -104,19 +103,15 @@ func warmGradle(ctx context.Context, dir string, env []string, build runner.Invo
 	return fmt.Errorf("building the unmutated source: %w", err)
 }
 
-// gradleVersionTimeout bounds asking the wrapper which JVM it runs.
-const gradleVersionTimeout = time.Minute
-
 // gradleMachine is what a Gradle component's verdicts depend on that is the
 // machine's rather than the tree's: the JVMs the wrapper runs the build on, and
 // local.properties, as a digest because a repository may keep a key there.
 //
 // The wrapper is asked, because JAVA_HOME, PATH and org.gradle.java.home each
 // choose the JDK, and one upgraded in place keeps its path. A JDK that only a
-// build script's toolchain selects is not seen.
+// build script's toolchain selects is not seen. This can be the command that
+// downloads the Gradle distribution, so only ctx bounds it.
 func gradleMachine(ctx context.Context, dir string, env []string, inv runner.Invocation) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gradleVersionTimeout)
-	defer cancel()
 	// Ahead of the component's own arguments, since one of them can name the JDK.
 	args := append([]string{"--version"}, inv.Args...)
 	res := executil.RunOutputBounded(ctx, dir, env, io.Discard, 0, inv.Name, args...)
