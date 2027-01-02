@@ -2735,15 +2735,16 @@ func TestADeadlineIsMeasuredFromTheProcessStart(t *testing.T) {
 	}
 }
 
-// mutationIncomplete is a component the deadline stopped with measured of
-// wanted mutants decided, s counting them.
+// mutationIncomplete is a component that stopped with measured of wanted
+// mutants decided, s counting them: at the deadline, unless Err is set.
 func mutationIncomplete(name string, s mutation.Summary, results []mutation.Result, measured, wanted int) mutationstages.ComponentOutcome {
 	o := mutationCompleted(name, s, results, 7*time.Second)
 	o.Kind, o.Measured, o.Wanted = mutationstages.KindIncomplete, measured, wanted
 	return o
 }
 
-// A component the deadline stopped says how far it got. With no survivor among
+// A component that stopped part-way says how far it got, and names the error
+// that stopped it where one did. With no survivor among
 // what it decided it is unmeasured, since what it did not reach may hold one;
 // a survivor it found fails it outright, and is context under --no-gate
 // exactly as a completed component's is. Verdicts a previous run recorded are
@@ -2752,6 +2753,8 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 	survivor := mutationSurvivor()
 	logRel := mutationLogRel("app")
 	progress := "2 of 5 measured, rerun to resume"
+	inconclusive := mutationIncomplete("app", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 2, 5)
+	inconclusive.Err = errors.New("A.kt:4: gradle failed with no failed test")
 	for _, c := range []struct {
 		name         string
 		outcome      mutationstages.ComponentOutcome
@@ -2791,6 +2794,31 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 					"2 of 2 verdicts reused"}},
 			wantFindings: 1,
 		},
+		{
+			name: "nothing survived before a command said nothing",
+			outcome: func() mutationstages.ComponentOutcome {
+				o := mutationIncomplete("app", mutation.Summary{Killed: 2}, nil, 2, 5)
+				o.Err = inconclusive.Err
+				return o
+			}(),
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)", Value: progress, Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), "full output: " + logRel}},
+		},
+		{
+			name:    "a survivor was found before a command said nothing",
+			outcome: inconclusive,
+			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel}},
+			wantFindings: 1,
+		},
+		{
+			name:    "a survivor was found before a command said nothing, under --no-gate",
+			outcome: inconclusive,
+			noGate:  true,
+			want: ui.Row{Status: contract.StatusContext, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel}},
+			wantFindings: 1,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			row, out := outcomeRow(c.outcome, c.noGate)
@@ -2807,8 +2835,8 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 	}
 }
 
-// A teardown that failed after the deadline takes an incomplete component's
-// unmeasured row, and the row still says how far the run got.
+// A failed teardown takes an incomplete component's unmeasured row, and the row
+// still says how far the run got and what error stopped it.
 func TestATeardownFailureOverAnIncompleteComponentKeepsItsProgress(t *testing.T) {
 	teardown := mutationLifecycleFailure("app", "teardown failed", "docker compose down failed in app")
 	o := mutationIncomplete("app", mutation.Summary{Killed: 1}, nil, 1, 4)
@@ -2819,9 +2847,24 @@ func TestATeardownFailureOverAnIncompleteComponentKeepsItsProgress(t *testing.T)
 	if !reflect.DeepEqual(row, want) {
 		t.Errorf("row = %#v\nwant  %#v", row, want)
 	}
+	o.Err = errors.New("A.kt:4: gradle failed with no failed test")
+	row, _ = outcomeRow(o, false)
+	want.Detail = append(append([]string(nil), teardown.Detail...), o.Err.Error(), "1 of 4 measured, rerun to resume")
+	if !reflect.DeepEqual(row, want) {
+		t.Errorf("row = %#v\nwant  %#v", row, want)
+	}
 }
 
-// The exit code of a run the deadline may have stopped. Unmeasured does not
+// A component an error stopped leaves the schedule row as it is: every
+// component started, and no deadline was reached.
+func TestAScheduleRowNamesNoDeadlineTheRunDidNotReach(t *testing.T) {
+	run := mutationstages.RunMutantsOut{Suites: 1, Schedule: scheduler.Outcome{MaxConcurrent: 1, Started: 1}}
+	if got, want := mutationScheduleRow(run, 2, true), mutationScheduleRow(run, 2, false); !reflect.DeepEqual(got, want) {
+		t.Errorf("row = %+v, want %+v", got, want)
+	}
+}
+
+// The exit code of a run that may have stopped part-way. Unmeasured does not
 // vote, so an incomplete run exits 3 — under --no-gate too, since the flag
 // silences a survivor's vote and not a measurement that never finished. A
 // survivor outranks it, and a complete run exits as it always has.
@@ -2831,6 +2874,9 @@ func TestAnIncompleteRunExitsThreeAndASurvivorOutranksIt(t *testing.T) {
 	survived := mutationCompleted("a", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 4*time.Second)
 	cut := mutationIncomplete("b", mutation.Summary{Killed: 1}, nil, 1, 3)
 	cutSurvived := mutationIncomplete("b", mutation.Summary{Survived: 1}, []mutation.Result{survivor}, 1, 3)
+	inconclusive, inconclusiveSurvived := cut, cutSurvived
+	inconclusive.Err = errors.New("A.kt:4: gradle failed with no failed test")
+	inconclusiveSurvived.Err = inconclusive.Err
 	notRun := mutationstages.ComponentOutcome{Component: component.Component{Name: "b", Dir: "b"},
 		Kind: mutationstages.KindNotRun, Scheduled: true}
 	beforeBaseline := mutationstages.ComponentOutcome{Component: component.Component{Name: "b", Dir: "b"},
@@ -2848,6 +2894,9 @@ func TestAnIncompleteRunExitsThreeAndASurvivorOutranksIt(t *testing.T) {
 		{name: "incomplete beside a survivor", outcomes: []mutationstages.ComponentOutcome{survived, cut}, deadline: true, want: ui.ExitFail},
 		{name: "incomplete with its own survivor", outcomes: []mutationstages.ComponentOutcome{clean, cutSurvived}, deadline: true, want: ui.ExitFail},
 		{name: "incomplete under --no-gate", outcomes: []mutationstages.ComponentOutcome{survived, cutSurvived}, deadline: true, noGate: true, want: ui.ExitIncomplete},
+		{name: "stopped by an error", outcomes: []mutationstages.ComponentOutcome{clean, inconclusive}, want: ui.ExitIncomplete},
+		{name: "stopped by an error after a survivor", outcomes: []mutationstages.ComponentOutcome{clean, inconclusiveSurvived}, want: ui.ExitFail},
+		{name: "stopped by an error after a survivor under --no-gate", outcomes: []mutationstages.ComponentOutcome{clean, inconclusiveSurvived}, noGate: true, want: ui.ExitIncomplete},
 		{name: "a survivor under --no-gate", outcomes: []mutationstages.ComponentOutcome{survived}, noGate: true, want: ui.ExitPass},
 		{name: "not started by the deadline", outcomes: []mutationstages.ComponentOutcome{clean, notRun}, deadline: true, want: ui.ExitIncomplete},
 		{name: "stopped before its baseline by the deadline", outcomes: []mutationstages.ComponentOutcome{clean, beforeBaseline}, deadline: true, noGate: true, want: ui.ExitIncomplete},
@@ -3010,5 +3059,61 @@ func TestASurvivorsFixNamesTheOperatorAndNoSource(t *testing.T) {
 	}
 	if strings.Contains(findings[0].Fix, "secretOriginal") || strings.Contains(findings[0].Fix, "secretMutated") {
 		t.Errorf("Fix carries source text: %q", findings[0].Fix)
+	}
+}
+
+// A file lydite could not read was asked nothing, so a component holding
+// one never passes on the mutants of the rest. A teardown or a survivor that
+// fails the row still does.
+func TestAComponentWithAnUnreadFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Unread: []string{"app/A.kt: the tree carries a syntax error", "app/B\n.kt: why"}}
+	row, out := outcomeRow(o, false)
+	if row.Status != contract.StatusUnmeasured || !out.ran {
+		t.Errorf("row = %+v ran = %v, want an unmeasured row over mutants that ran", row, out.ran)
+	}
+	for _, want := range []string{"2 changed file(s)", "lydite cannot read them", "app/A.kt: the tree", `"app/B\n.kt: why"`} {
+		if !strings.Contains(strings.Join(row.Detail, "\n"), want) {
+			t.Errorf("detail = %q, want %q named", row.Detail, want)
+		}
+	}
+	o.TeardownErr = errors.New("the stack is still up")
+	if row, _ := outcomeRow(o, false); row.Status != contract.StatusFail {
+		t.Errorf("row = %+v, want the failed teardown to fail it", row)
+	}
+	o.TeardownErr, o.Summary = nil, mutation.Summary{Survived: 1}
+	o.Results = []mutation.Result{{Outcome: mutation.Survived}}
+	if row, _ := outcomeRow(o, false); row.Status != contract.StatusFail {
+		t.Errorf("row = %+v, want the survivor to fail it", row)
+	}
+}
+
+// A changed file the coverage reports leave out was asked nothing either, and
+// the row says so in its own words.
+func TestAComponentWithAnUnreportedFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Unreported: []string{"app/lib/A.kt"}}
+	row, _ := outcomeRow(o, false)
+	detail := strings.Join(row.Detail, "\n")
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(detail, "1 changed file(s)") ||
+		!strings.Contains(detail, "coverage reports") || !strings.Contains(detail, "app/lib/A.kt") {
+		t.Errorf("row = %+v, want it unmeasured and naming the file and the reports", row)
+	}
+}
+
+// A changed file no mutant is generated from was asked nothing, however many
+// mutants the other files' were killed.
+func TestAComponentWithAnUngeneratedFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Ungenerated: []string{"app/A.java", "app/B\n.java"}}
+	row, _ := outcomeRow(o, false)
+	detail := strings.Join(row.Detail, "\n")
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(detail, "2 changed file(s)") ||
+		!strings.Contains(detail, "generates no mutants") || !strings.Contains(detail, "app/A.java") ||
+		!strings.Contains(detail, `"app/B\n.java"`) {
+		t.Errorf("row = %+v, want it unmeasured and naming the files", row)
 	}
 }

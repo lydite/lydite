@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 )
 
@@ -33,16 +34,25 @@ type fake struct {
 	// with, which is the only way into either branch: both are real I/O on a
 	// real directory in every backend lydite ships.
 	closeErr, releaseErr error
+	// open is what opening the n-th worker does before it succeeds, and nil
+	// opens every one at once.
+	open func(ctx context.Context, n int) error
 
 	mu      sync.Mutex
 	workers int
+	closed  int
 	staged  []Mutant
 	// live is how many mutants were staged and not yet released at once,
 	// which is what says whether a serial component ran serially.
 	live, peak int
 }
 
-func (f *fake) Worker(context.Context, int) (Worker, error) {
+func (f *fake) Worker(ctx context.Context, n int) (Worker, error) {
+	if f.open != nil {
+		if err := f.open(ctx, n); err != nil {
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.workers++
@@ -69,7 +79,12 @@ func (w *fakeWorker) Release() error {
 	return w.f.releaseErr
 }
 
-func (w *fakeWorker) Close() error { return w.f.closeErr }
+func (w *fakeWorker) Close() error {
+	w.f.mu.Lock()
+	defer w.f.mu.Unlock()
+	w.f.closed++
+	return w.f.closeErr
+}
 
 func outcomes(results []Result) []Outcome {
 	out := make([]Outcome, len(results))
@@ -102,6 +117,28 @@ func TestAnAcknowledgedMutantIsNeverStaged(t *testing.T) {
 	}
 	if results[0].Detail != m.Reason {
 		t.Errorf("detail = %q, want the declared reason", results[0].Detail)
+	}
+}
+
+// A report's path is written by the code under test, so an error naming one
+// reaches a reader with no line break of the author's in it.
+func TestAReportClearingErrorCarriesNoControlCharacter(t *testing.T) {
+	dir := t.TempDir() + "/worker\nforged"
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{Dir: dir, Build: shell(`rmdir "$PWD"`), Phases: []runner.Invocation{
+			{Name: "true", JUnitReports: []string{"*.xml"}},
+		}}
+	}}
+
+	_, err := Execute(t.Context(), f, []Mutant{mutantAt(1)}, Options{Workers: 1})
+	if err == nil || !strings.Contains(err.Error(), "clearing the reports") {
+		t.Fatalf("err = %v, want the failure to clear the reports", err)
+	}
+	if strings.Contains(err.Error(), "\n") {
+		t.Errorf("err = %q, want no line break", err)
 	}
 }
 
@@ -337,6 +374,64 @@ func allocating() *fake {
 			{Name: os.Args[0], Args: []string{"-test.run=^TestMutationAllocatingChild$"}},
 		}}
 	}}
+}
+
+// A backend that asks for evidence is asked about a suite the bound stopped,
+// and one with none stops the run rather than scoring the mutant.
+func TestASuiteStoppedByItsBoundWithoutEvidenceIsNoVerdict(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("RLIMIT_DATA is settable only on linux")
+	}
+	f := allocating()
+	plan := f.plan
+	f.plan = func(m Mutant) Staged {
+		staged := plan(m)
+		staged.Inconclusive = func(string, runner.Invocation, executil.Result) error {
+			return errors.New("no evidence")
+		}
+		return staged
+	}
+	_, err := Execute(t.Context(), f, []Mutant{mutantAt(1)}, Options{
+		Workers: 1, MaxMemory: 1 << 30, Env: []string{allocEnv + "=1536"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "no evidence") {
+		t.Fatalf("err = %v, want the backend's own", err)
+	}
+}
+
+// A failure that says nothing about its mutant ends the run: nothing after it is
+// run to a verdict or recorded, since what stopped one command most likely
+// stops the next.
+func TestAnInconclusiveFailureStopsTheMutantsAfterIt(t *testing.T) {
+	f := passingBuild(0)
+	plan := f.plan
+	f.plan = func(m Mutant) Staged {
+		staged := plan(m)
+		if m.Line == 2 {
+			staged.Build = shell("exit 1")
+		}
+		staged.Inconclusive = func(string, runner.Invocation, executil.Result) error {
+			return errors.New("no evidence")
+		}
+		return staged
+	}
+	var rec recorder
+	results, err := Execute(t.Context(), f,
+		[]Mutant{mutantOn(1), mutantOn(2), mutantOn(3), mutantOn(4), mutantOn(5)}, Options{Workers: 1, Record: rec.record})
+	if err == nil || !strings.Contains(err.Error(), "no evidence") {
+		t.Fatalf("err = %v, want the backend's own", err)
+	}
+	if results[0].Outcome != Survived || results[0].CutShort {
+		t.Errorf("the mutant decided before the failure = %+v, want it to have survived", results[0])
+	}
+	for _, r := range results[1:] {
+		if !r.CutShort {
+			t.Errorf("line %d = %q, want it cut short", r.Mutant.Line, r.Outcome)
+		}
+	}
+	if len(rec.seen) != 1 {
+		t.Errorf("recorded %d verdict(s), want the one decided before the failure", len(rec.seen))
+	}
 }
 
 // A mutant that allocates without stopping is killed by the bound and counted
@@ -821,6 +916,90 @@ func TestAWorkerIsOpenedForEachMutantTheBoundAllows(t *testing.T) {
 	}
 	if f.workers != 3 {
 		t.Errorf("%d worker(s) opened for 3 mutants under Workers: 3", f.workers)
+	}
+}
+
+// Each opening waits for every other to have started, which workers opened one
+// after another can never satisfy.
+func TestWorkersOpenSideBySide(t *testing.T) {
+	const workers = 3
+	var started sync.WaitGroup
+	started.Add(workers)
+	all := make(chan struct{})
+	go func() {
+		started.Wait()
+		close(all)
+	}()
+	f := &fake{
+		plan: func(Mutant) Staged {
+			return Staged{Build: shell("exit 0"), Phases: []runner.Invocation{shell("exit 1")}}
+		},
+		open: func(ctx context.Context, n int) error {
+			started.Done()
+			select {
+			case <-all:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				return fmt.Errorf("worker %d opened alone", n)
+			}
+		},
+	}
+	mutants := []Mutant{mutantAt(1), mutantAt(2), mutantAt(3)}
+	results, err := Execute(t.Context(), f, mutants, Options{Workers: workers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := outcomes(results), []Outcome{Killed, Killed, Killed}; !slices.Equal(got, want) {
+		t.Errorf("outcomes %v, want %v", got, want)
+	}
+	if f.workers != workers || f.closed != workers {
+		t.Errorf("%d worker(s) opened and %d closed, want %d of each", f.workers, f.closed, workers)
+	}
+}
+
+// The failing worker is neither the first nor the last, so an error picked by
+// position would be the cancellation the failure caused in worker 1.
+func TestAWorkerThatFailsToOpenEndsTheRunWithItsOwnErrorAndClosesTheRest(t *testing.T) {
+	failure := errors.New("no space for a worker directory")
+	f := &fake{
+		plan: func(Mutant) Staged {
+			return Staged{Build: shell("exit 0"), Phases: []runner.Invocation{shell("exit 1")}}
+		},
+		open: func(ctx context.Context, n int) error {
+			switch n {
+			case 0:
+				return nil
+			case 2:
+				return failure
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(10 * time.Second):
+				return fmt.Errorf("worker %d was not cancelled", n)
+			}
+			if n == 1 {
+				return ctx.Err()
+			}
+			// Worker 3 opens in spite of the cancellation, and is still owed
+			// a Close.
+			return nil
+		},
+	}
+	mutants := []Mutant{mutantAt(1), mutantAt(2), mutantAt(3), mutantAt(4)}
+	results, err := Execute(t.Context(), f, mutants, Options{Workers: 4})
+	if !errors.Is(err, failure) {
+		t.Errorf("error %v, want the failing worker's own", err)
+	}
+	if results != nil {
+		t.Errorf("%d result(s) from a run that dispatched nothing", len(results))
+	}
+	if len(f.staged) != 0 {
+		t.Errorf("%d mutant(s) staged with a worker missing", len(f.staged))
+	}
+	if f.workers != 2 || f.closed != 2 {
+		t.Errorf("%d worker(s) opened and %d closed, want 2 of each", f.workers, f.closed)
 	}
 }
 

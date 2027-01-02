@@ -10,6 +10,7 @@ import (
 	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/coverage"
+	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
 )
 
@@ -46,7 +47,7 @@ func TestOnlyAnExecutedLineIsMutated(t *testing.T) {
 
 	// Line 4 holds the comparison; the report says it never ran.
 	hits := coverage.LineHits{"a.go": {4: 0, 5: 1}}
-	mutants, _, err := generate(root, c, runner.Go, hits, map[string][]int{"a.go": {4, 5}}, io.Discard)
+	mutants, _, _, _, _, err := generate(root, c, runner.Go, mutation.Baseline{Executed: hits}, map[string][]int{"a.go": {4, 5}}, nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,12 +63,27 @@ func TestOnlyAnExecutedLineIsMutated(t *testing.T) {
 	}
 }
 
+// A changed file that cannot be read is named as unread, by its path in the
+// repository and never by where this machine holds it.
+func TestAFileThatCannotBeReadIsNamedWithoutTheMachinesPath(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "pkg", "a file where the path needs a directory")
+	c := component.Component{Name: "app", Dir: ".", Runner: "go-test"}
+	mutants, unread, _, _, _, err := generate(root, c, runner.Go, mutation.Baseline{Executed: coverage.LineHits{"pkg/a.go": {3: 1}}}, map[string][]int{"pkg/a.go": {3}}, nil, io.Discard)
+	if err != nil || len(mutants) != 0 {
+		t.Fatalf("%d mutant(s), err = %v, want neither", len(mutants), err)
+	}
+	if want := []string{"pkg/a.go: not a directory"}; !reflect.DeepEqual(unread, want) {
+		t.Errorf("unread = %q, want %q", unread, want)
+	}
+}
+
 // A file the diff names and the tree no longer holds — deleted, or renamed —
 // has no source to mutate, and that is not an error about the declaration.
 func TestAChangedFileThatIsGoneIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	c := component.Component{Name: "app", Dir: ".", Runner: "go-test"}
-	mutants, _, err := generate(root, c, runner.Go, coverage.LineHits{"gone.go": {3: 1}}, map[string][]int{"gone.go": {3}}, io.Discard)
+	mutants, _, _, _, _, err := generate(root, c, runner.Go, mutation.Baseline{Executed: coverage.LineHits{"gone.go": {3: 1}}}, map[string][]int{"gone.go": {3}}, nil, io.Discard)
 	if err != nil {
 		t.Fatalf("a deleted file failed the run: %v", err)
 	}
@@ -82,8 +98,8 @@ func TestAChangedFileThatIsGoneIsSkipped(t *testing.T) {
 func TestAScopedFileOutsideTheComponentFailsTheRun(t *testing.T) {
 	root := t.TempDir()
 	c := component.Component{Name: "web", Dir: "web", Runner: "go-test"}
-	_, _, err := generate(root, c, runner.Go,
-		coverage.LineHits{"other/a.go": {3: 1}}, map[string][]int{"other/a.go": {3}}, io.Discard)
+	_, _, _, _, _, err := generate(root, c, runner.Go,
+		mutation.Baseline{Executed: coverage.LineHits{"other/a.go": {3: 1}}}, map[string][]int{"other/a.go": {3}}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("a file outside the component's directory generated instead of failing")
 	}
@@ -95,8 +111,8 @@ func TestALanguageWithNoGeneratorFailsTheRun(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "a.sh", "#!/bin/sh\necho hi\n")
 	c := component.Component{Name: "app", Dir: ".", Runner: "command"}
-	_, _, err := generate(root, c, runner.Shell,
-		coverage.LineHits{"a.sh": {2: 1}}, map[string][]int{"a.sh": {2}}, io.Discard)
+	_, _, _, _, _, err := generate(root, c, runner.Shell,
+		mutation.Baseline{Executed: coverage.LineHits{"a.sh": {2: 1}}}, map[string][]int{"a.sh": {2}}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("a language with no generator generated instead of failing")
 	}
@@ -113,8 +129,8 @@ func TestADeclarationCoveringNoMutantIsNamedAndCounted(t *testing.T) {
 	c := component.Component{Name: "app", Dir: "app", Runner: "go-test"}
 	hits := coverage.LineHits{"app/a.go": {5: 1}, "app/b.go": {5: 1}}
 	var diagnostics bytes.Buffer
-	mutants, unmatched, err := generate(root, c, runner.Go, hits,
-		map[string][]int{"app/a.go": {3, 5}, "app/b.go": {3, 5}}, &diagnostics)
+	mutants, _, _, _, unmatched, err := generate(root, c, runner.Go, mutation.Baseline{Executed: hits},
+		map[string][]int{"app/a.go": {3, 5}, "app/b.go": {3, 5}}, nil, &diagnostics)
 	if err != nil {
 		t.Fatal(err)
 	}

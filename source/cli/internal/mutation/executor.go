@@ -2,13 +2,17 @@ package mutation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
 )
 
@@ -28,6 +32,10 @@ type Backend interface {
 	// JavaScript worker installs the workspace's dependencies, and an
 	// interrupt that could not reach that would leave the run waiting on an
 	// `npm ci` for a component it has already stopped mutating.
+	//
+	// It is called for every slot at once, so it must be safe for concurrent
+	// use. The context ends once opening is over, and as soon as any other
+	// worker fails to open.
 	//
 	// One per slot and never one per mutant. A tree copy — and for
 	// TypeScript a dependency install — is not affordable per mutant, so a
@@ -75,6 +83,12 @@ type Staged struct {
 	// The executor reads the length rather than a flag, so a backend that
 	// narrows nothing needs no branch here.
 	Phases []runner.Invocation
+	// Inconclusive is asked about a command of this mutant's that failed, and
+	// answers why the failure says nothing about the mutant, or nil where it
+	// does. Nil for a toolchain whose every failure is the mutant's. A build
+	// tool that runs its compiler and its tests in processes of its own exits
+	// alike for a failed test and for a process it could not start.
+	Inconclusive func(dir string, inv runner.Invocation, res executil.Result) error
 	// Unit names the compilation unit the first of two phases is narrowed
 	// to, spelled as the backend narrowed it, and is empty when nothing was
 	// narrowed. It is what Options.UnitTimeout is asked about: the narrowed
@@ -225,6 +239,11 @@ func (s *Slots) release() {
 //
 // A mutant opts.Known holds a verdict for is answered from it and never
 // staged either; see Options.Known.
+//
+// A failure that says nothing about its mutant ends the run with that error:
+// what stopped one command most likely stops the next. Every verdict decided
+// before it is recorded and returned beside the error, and every mutant without
+// one is CutShort. A worker that cannot be opened returns no results.
 func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]Result, error) {
 	results := make([]Result, len(mutants))
 	var pending []int
@@ -257,7 +276,7 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	// cannot open one — no space for a worker directory, a tree it cannot
 	// copy — fails the component rather than reporting the mutants nobody
 	// could stage as evidence about its tests.
-	opened := make([]Worker, 0, workers)
+	opened, err := openWorkers(ctx, b, workers)
 	defer func() {
 		for _, w := range opened {
 			if err := w.Close(); err != nil {
@@ -265,20 +284,25 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 			}
 		}
 	}()
-	for n := range workers {
-		w, err := b.Worker(ctx, n)
-		if err != nil {
-			return nil, err
-		}
-		opened = append(opened, w)
+	if err != nil {
+		return nil, err
 	}
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var inconclusive error
+	var failOnce sync.Once
 	for _, w := range opened {
 		wg.Add(1)
 		go func(w Worker) {
 			defer wg.Done()
 			for i := range queue {
-				r := run(ctx, w, mutants[i], opts)
+				r, err := run(ctx, w, mutants[i], opts)
+				if err != nil {
+					failOnce.Do(func() { inconclusive = err })
+					stop()
+					continue
+				}
 				results[i] = r
 				if !r.CutShort && opts.Record != nil {
 					opts.Record(r)
@@ -297,11 +321,42 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	}
 	close(queue)
 	wg.Wait()
-	return results, nil
+	return results, inconclusive
+}
+
+// openWorkers opens n workers side by side, since opening one can be a whole
+// cold build, and returns once every attempt has ended.
+//
+// The workers that opened are returned beside an error too, for the caller to
+// close. The first failure cancels the rest and is the one returned: an error
+// from a worker it cancelled names the cancellation and not the cause.
+func openWorkers(ctx context.Context, b Backend, n int) ([]Worker, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	slots := make([]Worker, n)
+	var failure error
+	var failOnce sync.Once
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w, err := b.Worker(ctx, i)
+			if err != nil {
+				failOnce.Do(func() { failure = err })
+				cancel()
+				return
+			}
+			slots[i] = w
+		}()
+	}
+	wg.Wait()
+	return slices.DeleteFunc(slots, func(w Worker) bool { return w == nil }), failure
 }
 
 // run builds one mutant and, if it built, runs it against each phase in turn.
-func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
+// An error is a command whose failure says nothing about the mutant.
+func run(ctx context.Context, w Worker, m Mutant, opts Options) (Result, error) {
 	started := time.Now()
 	// Named before it runs, not only when it finishes: a run cancelled or
 	// timed out mid-mutant leaves no finish line at all, and this is the
@@ -316,10 +371,10 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	// suite that exits zero this way is not evidence its tests ran clean —
 	// it is evidence something it started outlived it.
 	heldOpen := false
-	finish := func(r Result) Result {
+	finish := func(r Result) (Result, error) {
 		r.MemoryUnbounded = unbounded
 		r.OutputHeldOpen = heldOpen
-		return log(opts, m, r, started)
+		return log(opts, m, r, started), nil
 	}
 	staged, err := w.Stage(m)
 	if err != nil {
@@ -338,6 +393,9 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	res, v := execute(ctx, staged.Dir, staged.Build, opts.Timeout, opts)
 	unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 	heldOpen = heldOpen || res.OutputHeldOpen
+	if err := staged.inconclusive(staged.Build, res, v); err != nil {
+		return Result{}, abandon(opts, m, res, err)
+	}
 	switch v {
 	case cutShort:
 		// An interrupted build is not a mutant that would not compile, and
@@ -360,10 +418,18 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	}
 
 	for i, phase := range staged.Phases {
+		// A worker is reused, and the reports a failure is read from would
+		// otherwise be an earlier mutant's.
+		if err := runner.ClearReports(staged.Dir, phase.JUnitReports); err != nil {
+			return Result{}, abandon(opts, m, executil.Result{}, errors.New("clearing the reports of an earlier mutant: "+gitdiff.Reportable(err.Error())))
+		}
 		timeout := phaseTimeout(staged, i, opts)
 		res, v := execute(ctx, staged.Dir, phase, timeout, opts)
 		unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 		heldOpen = heldOpen || res.OutputHeldOpen
+		if err := staged.inconclusive(phase, res, v); err != nil {
+			return Result{}, abandon(opts, m, res, err)
+		}
 		switch v {
 		case passed:
 			continue
@@ -390,6 +456,25 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 		}
 	}
 	return finish(Result{Mutant: m, Outcome: Survived})
+}
+
+// inconclusive asks Inconclusive about a command that failed on its own. One
+// that ran out of time or was cut short was stopped, and its output says only
+// that.
+func (s Staged) inconclusive(inv runner.Invocation, res executil.Result, v verdict) error {
+	if s.Inconclusive == nil || v != failed && v != starved {
+		return nil
+	}
+	return s.Inconclusive(s.Dir, inv, res)
+}
+
+// abandon logs what a command that said nothing about m printed, and answers
+// err naming the mutant it ran for and the way past a mutant that stops every
+// rerun the same way.
+func abandon(opts Options, m Mutant, res executil.Result, err error) error {
+	_, _ = fmt.Fprintf(logOf(opts), "%s: no verdict: %v\n%s\n", m, err, res.Output)
+	return fmt.Errorf("%s:%d: %w (if a rerun stops at this mutant again, exclude the line with %s and a reason)",
+		gitdiff.Reportable(m.Path), m.Line, err, annotation.Marker(annotation.Mutation))
 }
 
 // phaseTimeout is the budget the i-th phase of a staged mutant runs under:

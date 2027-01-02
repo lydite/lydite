@@ -39,6 +39,21 @@ type Gaps struct {
 	Silent []string
 }
 
+// Hold reports whether a gap is why the reports list no line of file, given
+// relative to the scan root. An unattributed source is known by its file name
+// alone, so every file of that name counts as in the gap, unless elsewhere says
+// it is another's or excluded.
+//
+// It answers for a file the data lacks. One the data holds may share its name
+// with an unattributed source.
+func (g Gaps) Hold(file string, elsewhere func(string) bool) bool {
+	return slices.Contains(g.Silent, file) || slices.Contains(g.Unreadable, file) ||
+		!elsewhere(file) && slices.ContainsFunc(g.Unattributed, func(entry string) bool {
+			source, _, _ := strings.Cut(entry, ": ")
+			return path.Base(source) == path.Base(file)
+		})
+}
+
 // koverSource is one <sourcefile>: a file name with no directory, and the
 // lines that hold instructions.
 type koverSource struct {

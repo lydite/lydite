@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"lydite/lydite/internal/mutation"
@@ -25,7 +26,7 @@ func backendFor(lang runner.Lang, root, dir string, build, suite runner.Invocati
 		// file wherever it is written, so every other path resolves in the
 		// component's own tree and nothing is copied.
 		return mutation.Go{Dir: filepath.Join(root, filepath.FromSlash(dir)), Build: build, Suite: suite}, nil
-	case runner.Rust, runner.TypeScript, runner.Python:
+	case runner.Rust, runner.TypeScript, runner.Python, runner.Kotlin:
 		// A scan root whose files git lists none of has nothing to copy, and
 		// a worker holding an empty tree would report every mutant unviable
 		// with a compiler error nobody could act on.
@@ -43,7 +44,14 @@ func backendFor(lang runner.Lang, root, dir string, build, suite runner.Invocati
 		// directory inside the copy: a component's build routinely reads a
 		// file above itself, and a worker holding the component alone makes
 		// every one of its mutants unviable.
-		return mutation.Tree{Root: root, Component: path.Clean(dir), Files: files, Build: build, Suite: suite, Prepare: prep}, nil
+		tree := mutation.Tree{Root: root, Component: path.Clean(dir), Files: files, Build: build, Suite: suite, Prepare: prep}
+		if lang == runner.Kotlin {
+			tree.Inconclusive = gradleInconclusive
+			if local := path.Join(tree.Component, localProperties); !slices.Contains(files, local) {
+				tree.Links = []string{local}
+			}
+		}
+		return tree, nil
 	default:
 		return nil, fmt.Errorf("lydite has no mutation backend for %s yet", lang)
 	}
@@ -154,7 +162,13 @@ func projectedCeiling(mutants, workers int, timeout time.Duration) time.Duration
 func staged(mutants, workers int) int { return min(max(workers, 1), max(mutants, 1)) }
 
 // memoryBudget is how much memory one mutant's suite may hold before it counts
-// as killed.
+// as killed, and zero for no bound.
+//
+// Kotlin has none unless an override asks for one. Every JVM already bounds its
+// own heap, so a mutant that allocates without stopping ends its own test JVM
+// and not the machine, and a JVM commits its configured heap up front, which the
+// baseline's peak does not show: under a bound derived from that peak a daemon
+// with a large -Xms never starts.
 //
 // A multiple of the component's own measured baseline, never a share of the
 // machine's memory: a bound that moved with the machine would make a mutant
@@ -164,9 +178,12 @@ func staged(mutants, workers int) int { return min(max(workers, 1), max(mutants,
 // The floor is for a suite whose own peak is small. Four times a forty-megabyte
 // baseline is a ceiling a compiler reaches on its own, and every mutant would
 // be reported as one that allocated without stopping.
-func memoryBudget(baseline, override int64) int64 {
+func memoryBudget(lang runner.Lang, baseline, override int64) int64 {
 	if override > 0 {
 		return override
+	}
+	if lang == runner.Kotlin {
+		return 0
 	}
 	// The floor as a clamp, for the reason budget's is: a conditional whose
 	// boundary returns what the other arm returns is a branch nothing can be
@@ -199,8 +216,8 @@ const minimumMemory = 2 << 30
 const memoryHeadroom = 2
 
 // memoryFits reports whether a component's baseline leaves room under the bound
-// its mutants run at.
-func memoryFits(peak, bound int64) bool { return peak*memoryHeadroom <= bound }
+// its mutants run at, which no bound always does.
+func memoryFits(peak, bound int64) bool { return bound == 0 || peak*memoryHeadroom <= bound }
 
 // budgetFactor is how much longer than the baseline a mutant may take.
 //

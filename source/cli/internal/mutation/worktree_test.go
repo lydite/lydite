@@ -170,6 +170,89 @@ func TestAWriteThatFollowsASymlinkOutOfTheWorkerIsRefused(t *testing.T) {
 	}
 }
 
+// A linked path is the original and not a copy, even for a relative scan root.
+// No write passes through it, and closing the worker leaves the original.
+func TestALinkedPathReachesTheOriginalAndIsNeverWrittenThrough(t *testing.T) {
+	tree := component(t, map[string]string{"src/less.ts": tsSrc, "machine": "original\n"})
+	tree.Files = slices.DeleteFunc(tree.Files, func(name string) bool { return name == "web/machine" })
+	tree.Links = []string{"web/machine", "web/absent"}
+	original := filepath.Join(tree.dir(), "machine")
+	t.Chdir(tree.Root)
+	tree.Root = "."
+
+	w, err := tree.Worker(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	staged, err := w.Stage(lessThan(tsSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(staged.Dir, "machine")
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the worker holds %v (%v), want a link", info, err)
+	}
+	if got := contents(t, link); got != "original\n" {
+		t.Errorf("the link reads %q, want the original", got)
+	}
+	if _, err := os.Lstat(filepath.Join(staged.Dir, "absent")); !os.IsNotExist(err) {
+		t.Errorf("a path that does not exist was linked: %v", err)
+	}
+	if err := w.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Stage(Mutant{Path: "machine", Length: 8, Original: "original", Mutated: "mutated!"}); err == nil {
+		t.Error("a write went through the link")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the link outlived the worker: %v", err)
+	}
+	if got := contents(t, original); got != "original\n" {
+		t.Errorf("the original holds %q after the worker closed", got)
+	}
+}
+
+// A link that cannot be made fails the worker with the path named: one left out
+// is a build missing a file it reads, which fails every mutant the same way.
+func TestALinkThatCannotBeMadeFailsTheWorkerNamingThePath(t *testing.T) {
+	for _, c := range []struct{ name, link, want string }{
+		{"a path outside the scan root", "../machine", "../machine"},
+		{"an original that cannot be looked up", "web/src/less.ts/machine", "not a directory"},
+		{"a directory that leads out of the worker", "web/evil/machine", "web/evil"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			outside := t.TempDir()
+			tree := component(t, map[string]string{"src/less.ts": tsSrc})
+			if err := os.WriteFile(filepath.Join(outside, "machine"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(tree.dir(), "evil")); err != nil {
+				t.Fatal(err)
+			}
+			tree.Files = append(tree.Files, "web/evil")
+			tree.Links = []string{c.link}
+			w, err := tree.Worker(t.Context(), 0)
+			if err == nil {
+				_ = w.Close()
+				t.Fatal("a worker missing a link was handed out")
+			}
+			if got := err.Error(); !strings.Contains(got, "linking "+c.link+" into the worker directory") || !strings.Contains(got, c.want) {
+				t.Errorf("err = %v, want %q and the link named", err, c.want)
+			}
+			if left, err := os.ReadDir(tree.Parent); err != nil || len(left) != 0 {
+				t.Errorf("the failed worker left %v (%v)", left, err)
+			}
+			if held, err := os.ReadDir(outside); err != nil || len(held) != 1 {
+				t.Errorf("the directory outside the worker holds %v (%v), want it untouched", held, err)
+			}
+		})
+	}
+}
+
 func TestAPathThatCannotNameAFileInTheComponentIsRefused(t *testing.T) {
 	tree := component(t, map[string]string{"src/less.ts": tsSrc})
 	w, err := tree.Worker(t.Context(), 0)

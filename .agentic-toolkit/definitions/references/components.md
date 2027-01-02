@@ -558,7 +558,7 @@ that they do.
 | coverage, patch coverage | measured from Kover's XML (see [Coverage](coverage.md#kover-reports)) |
 | complexity (CRAP) | measured (see [CRAP](crap.md)) |
 | flaky | measured: new tests are rerun once (see [below](#the-flaky-gate-on-a-gradle-kotlin-component)) |
-| mutation | `unmeasured`: lydite has no mutation backend for Kotlin |
+| mutation | measured: `.kt` files get mutants, run through the wrapper in copies of the tree (see [Mutation](mutation.md#a-failed-gradle-command-is-a-verdict-only-with-evidence)) |
 | `scan(<name>)`, `findings(<name>)` | measured: locked dependencies are checked against OSV (see [Scanning](scanning.md#kotlins-locked-dependencies-are-checked-against-osv)) |
 | `licence(<name>)` | measured: each locked dependency's POM is read under `licence.policy.allow` (see [Scanning](scanning.md#kotlin-reads-each-pins-licence-from-its-pom)) |
 | Semgrep, gitleaks | root-scoped, so they cover its source |

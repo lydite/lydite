@@ -38,9 +38,9 @@ type RecordMutantsOut struct{}
 
 // RecordMutants writes what the run made of its mutants beside its report.
 //
-// Only the components whose mutants ran to a summary, or to the deadline, are in
-// the document, and one the deadline stopped is recorded as incomplete rather
-// than among the complete. A component that did not run is absent rather than
+// Only the components whose mutants ran to a summary, or stopped part-way, are in
+// the document, and one that stopped is recorded as incomplete rather than among
+// the complete. A component that did not run is absent rather than
 // present with zeros, which is the distinction the document exists to carry: a
 // zeroed entry for a component nothing mutated reads, permanently, as a suite
 // that killed everything. A run that mutated no component still names its
@@ -68,7 +68,7 @@ func RecordMutants(ctx context.Context, in RecordMutantsIn) (RecordMutantsOut, e
 
 // countsOf is the document one run hands on: the tree it mutated, the ruleset
 // it measured under, the counts for exactly the components that ran, and those
-// of the components the deadline stopped, kept apart from them.
+// of the components that stopped part-way, kept apart from them.
 func countsOf(tree string, id *contract.Identity, outcomes []ComponentOutcome) contract.Mutants {
 	doc := contract.Mutants{Tree: tree, Ruleset: id}
 	for _, o := range outcomes {

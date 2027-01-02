@@ -16,6 +16,8 @@ checks the committed wrapper jars against Gradle's published SHA-256. The JDK an
 The JVM leg also runs `test --gate-flaky` on a copy of its fixture with Gradle's build cache switched
 on, adding one file from `source/cli/testdata/gradle/flaky/` per branch: agreeing tests pass, a test
 that answers differently the second time fails, and one the rerun gets no case of is `unmeasured`.
+It runs `lydite mutation` on another copy, over one changed comparison, and requires one mutant
+killed, one survivor failing the row, and the row to name an added file the parser refuses.
 
 **`gt CI` carries the lydite stage.** `ci-orchestration.yml`'s `lydite` job calls
 `lydite/actions`' reusable workflow through `pedromvgomes/gt`, and `lydite-clearance.yml`

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -398,17 +399,17 @@ func TestEveryWayAComponentStopsIsItsOwnOutcome(t *testing.T) {
 		},
 		{
 			// A directory where the changed file should be: the report reads
-			// as executed, and the source it names cannot be read.
+			// as executed, and the source it names is not a file.
 			name:     "a changed file that cannot be read",
 			baseline: `mkdir -p coverage && printf 'SF:src/b.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n' > coverage/lcov.info`,
 			fixture: func(t *testing.T, f *webFixture) {
 				writeFile(t, f.root, "web/src/b.ts/.keep", "")
 				f.changed = map[string][]int{"web/src/b.ts": {1}}
 			},
-			kind: KindGenerateFailed,
+			kind: KindNothingToMutate,
 			check: func(t *testing.T, o ComponentOutcome) {
-				if o.Err == nil {
-					t.Error("a source that could not be read carried no error")
+				if want := []string{"web/src/b.ts: not a regular file"}; !reflect.DeepEqual(o.Unread, want) {
+					t.Errorf("unread = %q, want %q", o.Unread, want)
 				}
 			},
 		},
@@ -450,6 +451,26 @@ func TestEveryWayAComponentStopsIsItsOwnOutcome(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An excluded file the parser cannot read is named if a changed line of it ran,
+// and passed over if none did.
+func TestAnExcludedUnparseableFileIsNamedOnlyIfAChangedLineRan(t *testing.T) {
+	for hits, want := range map[int]int{0: 0, 1: 1} {
+		f := newWebFixture(t)
+		writeFile(t, f.root, "web/gen/b.ts", "export function f( {\n")
+		f.changed["web/gen/b.ts"] = []int{1}
+		baseline := lcovExecuting + fmt.Sprintf(` && printf 'SF:gen/b.ts\nDA:1,%d\nend_of_record\n' >> coverage/lcov.info`, hits)
+		in := f.in(f.shape(t, baseline, "true", "exit 1"), f.lifecycle(t))
+		in.File = component.File{Components: []component.Component{f.c}, Excludes: []string{"web/gen/**"}}
+		o := only(t, in)
+		if o.Kind != KindCompleted || o.Summary.Killed == 0 {
+			t.Errorf("%d hit(s): kind = %s (%v) with %+v, want the other file's mutants killed", hits, o.Kind, o.Err, o.Summary)
+		}
+		if len(o.Unread) != want || want == 1 && !strings.HasPrefix(o.Unread[0], "web/gen/b.ts: ") {
+			t.Errorf("%d hit(s): unread = %q, want %d file(s) named", hits, o.Unread, want)
+		}
 	}
 }
 
@@ -731,7 +752,7 @@ func TestAComponentThatCannotBeMutatedIsRefusedFromItsDeclaration(t *testing.T) 
 		t.Run(c.name, func(t *testing.T) {
 			in := RunMutantsIn{Shape: c.shape(t), Lifecycle: &fakeLifecycle{t: t}, Dir: t.TempDir(),
 				Changed: map[string][]int{"app/a.go": {1}}, Files: c.files}
-			_, o, ok := prepareTarget(in, Planned{Component: c.c}, nil)
+			_, o, ok := prepareTarget(in, Planned{Component: c.c}, nil, nil)
 			if ok {
 				t.Fatal("a component that cannot be mutated was prepared to run")
 			}
@@ -761,7 +782,7 @@ func TestAComponentThatCanBeMutatedIsPreparedWithItsOwnDirectory(t *testing.T) {
 	c := component.Component{Name: "app", Dir: "app", Runner: "go-test"}
 	changed := map[string][]int{"app/a.go": {1}}
 	tg, _, ok := prepareTarget(RunMutantsIn{Shape: shape, Lifecycle: &fakeLifecycle{t: t}, Dir: root, Changed: changed},
-		Planned{Component: c}, nil)
+		Planned{Component: c}, nil, nil)
 	if !ok {
 		t.Fatal("a component the change touches was refused")
 	}
@@ -989,6 +1010,22 @@ func TestAChangedInputToAVerdictMeasuresEverythingAgain(t *testing.T) {
 				t.Errorf("summary = %+v, want %+v", second.Summary, first.Summary)
 			}
 		})
+	}
+}
+
+// A pattern names a coverage report or a test report by the list it is in, so
+// one that moves between the lists is another suite's state.
+func TestTheFingerprintTellsCoveragePatternsFromTestPatterns(t *testing.T) {
+	of := func(coverage, junit []string) string {
+		inv := runner.Invocation{Name: "./gradlew", CoverageReports: coverage, JUnitReports: junit}
+		return stateFingerprint(RunMutantsIn{}, component.Component{Name: "kt", Dir: "kt"}, target{inv: inv}, nil, nil, nil, "")
+	}
+	both, split := of([]string{"a.xml", "b.xml"}, nil), of([]string{"a.xml"}, []string{"b.xml"})
+	if both == split {
+		t.Error("a pattern moved from one list to the other leaves the fingerprint as it was")
+	}
+	if both != of([]string{"a.xml", "b.xml"}, nil) {
+		t.Error("the same patterns fingerprint differently")
 	}
 }
 
@@ -1454,6 +1491,30 @@ func TestADeadlineThatStopsAWorkerCountsWhatNeededNoRun(t *testing.T) {
 	if o.Measured == 0 || o.Measured >= o.Wanted || o.Summary.Acknowledged != o.Measured || len(o.Results) != o.Measured {
 		t.Errorf("measured %d of %d, summary %+v over %d result(s), want only the acknowledged mutants measured",
 			o.Measured, o.Wanted, o.Summary, len(o.Results))
+	}
+}
+
+// A worker that fails to open leaves the component incomplete, naming the
+// failure, where a mutant has a verdict that needed no run.
+func TestAWorkerThatFailsToOpenCountsWhatNeededNoRun(t *testing.T) {
+	f := newWebFixture(t)
+	f.twoComparisons(t)
+	writeFile(t, f.root, "web/src/a.ts", strings.Replace(webSource, "x < y;",
+		"x < y; // [lydite:exclude_from_mutation][the comparison is exercised by an integration suite]", 1)+
+		"export function more(x: number, y: number): boolean {\n  return x > y;\n}\n")
+	lifecycle := f.lifecycle(t)
+	lifecycle.prepare = func(_ context.Context, _ string, _ runner.Invocation, _, root string, _ config.Config, _ *toolchain.Env) error {
+		if root == "" {
+			return rowError{detail: []string{"npm ci failed"}}
+		}
+		return nil
+	}
+	o := only(t, f.in(f.shape(t, lcovBothExecuting, "true", "true"), lifecycle))
+	if o.Kind != KindIncomplete || o.Err == nil || !strings.Contains(o.Err.Error(), "npm ci failed") {
+		t.Fatalf("kind = %s (%v), want incomplete naming the failure", o.Kind, o.Err)
+	}
+	if o.Measured == 0 || o.Measured >= o.Wanted || o.Summary.Acknowledged != o.Measured {
+		t.Errorf("measured %d of %d, summary %+v, want only the acknowledged mutants measured", o.Measured, o.Wanted, o.Summary)
 	}
 }
 

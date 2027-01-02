@@ -129,10 +129,10 @@ change. Kill the mutant and merge unattended; declare it unkillable and a human 
 The bound that makes it structural rather than usually-true: a mutant exists only on a changed
 line, so a declaration acknowledging one is itself on a changed line, which referral sees as added.
 
-## Rust, TypeScript and Python are parsed with tree-sitter
+## Rust, TypeScript, Python and Kotlin are parsed with tree-sitter
 
 Go is parsed with `go/ast`, because the language ships its own parser and nothing could be more
-faithful. The other three have no parser in the standard library, and lydite must stay a single
+faithful. The other four have no parser in the standard library, and lydite must stay a single
 statically-linked `CGO_ENABLED=0` binary for four platforms — which every C-backed tree-sitter
 binding rules out. `github.com/odvcencio/gotreesitter` is a pure-Go tree-sitter runtime, so the
 grammar tables are the only input.
@@ -142,8 +142,8 @@ the `grammar_subset` build tag turns the wildcard embed off, and each `grammar_s
 turns one blob back on — 15MB against 33MB for the same binary. The tags are `grammar_subset`
 itself, `grammar_subset_rust`, `_typescript` and `_tsx` for mutation's own grammars, `_python` for
 both mutation's and crap.md's Python walk (a ~60KB blob) — a single tag serves both gates, since
-neither owns the tables — and `_kotlin`, which mutation has no catalogue for and
-[referral](referral-and-clearance.md) parses with. A build without them is correct and larger; a
+neither owns the tables — and `_kotlin`, which mutation and
+[referral](referral-and-clearance.md) both parse with. A build without them is correct and larger; a
 build with `grammar_subset` and a language's own tag missing panics at that language's first parse,
 which is why the `cli` component runs the suite under the exact tag list `go build` uses (see the
 root [`AGENTS.md`](../../AGENTS.md) Commands section).
@@ -159,8 +159,8 @@ to, the literal node types and what each holds, and the line-comment node. A tab
 traversal per language, because a language needing its own walk would be evidence the catalogue had
 stopped being one taxonomy — field and arity is as far as that catalogue has had to bend so far. Six
 operators exist today: the three shared by every grammar (`ConditionalBoundary`,
-`NegateConditional`, `ArithmeticOperator`), Python's own `ConditionalConnective` for its `and`/`or`
-swap (reported under its own kind rather than as a relational shift, since it inverts no
+`NegateConditional`, `ArithmeticOperator`), `ConditionalConnective` for Python's `and`/`or` and
+Kotlin's `&&`/`||` swap (reported under its own kind rather than as a relational shift, since it inverts no
 comparison), plus `RemoveStatement` and `ReplaceReturn`. A conjunct-removal mutant (`a and b` → `a`)
 was considered and deliberately not shipped: Python's short-circuit semantics make it equivalent far
 more often than a token swap, dominated by the operator's own semantics rather than by a coverage
@@ -183,6 +183,29 @@ and deleting one of those is a control-flow change that mostly fails to compile 
 mutant per branch, which is noise about the generator rather than evidence about the tests. It is
 the same restriction Go's own `ExprStmt`/`IncDecStmt` already imposes.
 
+**Kotlin's table reads a grammar that puts its operators in no field** and gives each precedence
+level a node type of its own. A statement is a direct child of `statements`, so a removal is matched
+by position. Where one node type spells several constructs, `tokens` narrows it: a `jump_expression`
+is a return only when it is written `return`, and a prefix or postfix expression is removed only when
+it is `++` or `--`. A literal's suffix (`0L`, `1u`, `1.5f`) is kept on its substitute, and a return's
+label is read past. What the catalogue leaves out, because the rewrite would not compile or would
+change something other than what it is reported as:
+
+- `?:` has no mutant of its own, since no other infix token takes its operands. What its operands
+  hold is still mutated.
+- An unbraced body of an `if`, a loop or a `when` branch gets no remove-statement mutant.
+- An infix call written as a statement is not removed, since it is nearly always a lambda's value.
+- `+` is not swapped where an operand reads as a `String`, or the right operand is a `Char`.
+
+**A changed file is owed an answer if a changed line of it ran, or if a coverage gap is why no
+report lists it.** Only Kover's reports have gaps. `generate` decides this once, before it opens the
+file, for every language. An owed file that cannot be examined is always listed on the row, which
+then does not pass, and the component's other files are still mutated. Any other file is passed over
+in silence, as is a Kotlin test file.
+
+**Only `.kt` files get mutants.** A `.java` file in a Kotlin component that is owed an answer is
+listed on the row and named in the diagnostics. A `.kts` script is not Kotlin source.
+
 **`.tsx` gets its own grammar.** `<T>(x) => x` is a type assertion in TypeScript and an opening JSX
 tag in TSX, so upstream ships two parse tables and a `.tsx` file read by the TypeScript tables is a
 sequence of syntax errors. The grammar is therefore chosen by file extension and not by the
@@ -191,7 +214,9 @@ component's language.
 **A tree carrying a syntax error is refused, not partly mutated.** tree-sitter recovers and returns
 a tree either way, and a mutant taken from a misreading has a byte range an author cannot tell from
 a real one. `ErrUnparsed` says so; an empty mutant set would render as a component whose suite
-killed everything.
+killed everything. The row lists an unparsed file that is owed an answer, with why. Kover's lines of a
+file the tables cannot read are not held, so a report that lists one puts it in the gaps. A changed
+file that cannot be read, or is not a regular file, such as a symlink, is listed the same way.
 
 **Rust's inline test module is excluded from the tree, not from the path.** Rust puts unit tests in
 a `#[cfg(test)] mod tests` inside the file they test, which no path rule can see; mutating one
@@ -213,7 +238,7 @@ with this one only until somebody edited it for one gate's own reason. See
 [`crap.md`](crap.md) for the other caller.
 
 **The golden fixtures are what hold the grammars.** `internal/mutation/testdata/` carries a Rust, a
-TypeScript, a TSX and a Python fixture beside the exact mutant set each produces — offsets,
+TypeScript, a TSX, a Python and a Kotlin fixture beside the exact mutant set each produces — offsets,
 operators and replaced text, because a count alone passes on tables that have started reading a
 different node. A grammar bump changes which mutants exist, and this repository declares no Rust
 component, so `TestTheGoldenMutantsAreUnchanged` in `go test` is the only place its own CI can see
@@ -296,11 +321,16 @@ takes the run's context, because for a JavaScript component it is an `npm ci`: a
 could not reach it would leave the run waiting on an install for a component it has stopped
 mutating.
 
+**Workers open side by side, and no mutant is dispatched until every one is open.** Opening one can
+be a whole cold build, so in turn they would cost one build per worker with the other slots idle. The
+first to fail cancels the rest, every worker that did open is closed, and the failure returned is its
+own rather than the cancellation it caused.
+
 ## Worker directories, and where containment is owed
 
-Cargo, every JavaScript runner and pytest read source from the filesystem and take no instruction
-about reading one file from somewhere else, so for Rust, TypeScript and Python the mutated file has
-to exist as a file. `internal/mutation.Tree` is that: **one directory per concurrency slot**, reused
+Cargo, Gradle, every JavaScript runner and pytest read source from the filesystem and take no
+instruction about reading one file from somewhere else, so for Rust, TypeScript, Python and Kotlin the
+mutated file has to exist as a file. `internal/mutation.Tree` is that: **one directory per concurrency slot**, reused
 with the original restored between mutants. Not one per mutant — a tree copy, and for a JavaScript workspace
 a dependency install, is not affordable that often. Mutating the component's own tree in place is
 faster than either and is rejected: an interrupt leaves mutated source in the tree lydite is
@@ -312,6 +342,11 @@ out of the copy without lydite holding a second copy of a judgement `.gitignore`
 copy that drifts is the one that starts copying half a gigabyte of build output per slot. The
 runner's own `Prepare` then runs **in the worker**, once — a JavaScript workspace copied without its
 `node_modules` fails at import, naming the tests rather than the absent dependencies.
+
+**A Kotlin worker also links to the component's untracked `local.properties`**, where an Android
+project names the machine's SDK: git ignores it and the build cannot run without it. It is a link to
+the original and not a copy because it may hold keys, and a run killed outright leaves its workers
+behind. Closing a worker removes the link alone, and the worker's `os.Root` refuses a write through it.
 
 **A worker holds the whole scan root, and the component's commands run at its own directory inside
 the copy.** A component's build routinely reads a file above itself — the proving ground's npm
@@ -368,11 +403,42 @@ stated rather than chosen because this repository declares no Rust component and
 it; the proving ground ([#95](https://github.com/lydite/lydite/issues/95)) is where a number could
 come from.
 
-**Rust, TypeScript and Python get one phase, not two.** None of the three has a unit both cheaper
+**A Kotlin worker's first build is not a mutant's.** `build/` is not copied either and every command
+runs with `--no-build-cache`, while the budget comes from a baseline run where the component was
+already built, so a mutant left to compile everything could outrun it and be recorded unviable.
+`warmGradle` (`internal/stages/mutation/gradle.go`) therefore runs the build tasks over the unmutated
+source once as each worker opens, under one of the run's slots and bounded only by the run's own
+context. A build that fails there ends the component `unmeasured` with the cause, incomplete where
+some mutants already have a verdict, and one the deadline cuts short leaves it incomplete.
+
+**Rust, TypeScript, Python and Kotlin get one phase, not two.** A Kotlin mutant runs the build tasks,
+then the plain variant's test tasks. None of the four has a unit both cheaper
 than the component and derivable from a file path the way a Go package directory is: a crate needs
 its manifest read, a JavaScript test file is related to the source it exercises by convention rather
-than by structure, and Python has no compiled unit narrower than the component either. A second
-phase that narrowed wrongly would cost the run it exists to save.
+than by structure, Python has no compiled unit narrower than the component either, and which Gradle
+module compiles a file is settled by the build's own scripts. A second phase that narrowed wrongly
+would cost the run it exists to save.
+
+## A failed Gradle command is a verdict only with evidence
+
+Gradle exits 1 for a failed test, a compiler error, a JVM that would not start and a dependency it
+could not fetch alike, so `gradleInconclusive` (`internal/stages/mutation/gradle.go`) asks a failed
+command for evidence that the mutant failed it
+([ADR 0097](../../docs/adr/0097-a-failed-gradle-command-is-a-verdict-only-with-evidence-and-kotlin-derives-no-memory-bound.md)):
+
+| Command | Evidence | Verdict |
+|---|---|---|
+| tests | a failed test in the JUnit reports, which are cleared before each run | killed |
+| tests | a test JVM that exits with a status outside 129 to 159 | killed |
+| build | a Kotlin `e: ` diagnostic that names a source location, or `-Werror` | unviable |
+
+A JVM that could not start or have its memory outweighs the last two. Anything else is no verdict:
+`Execute` stops, and the verdicts already decided stand and stay recorded. A survivor among them fails
+the component's row (`context` under `--no-gate`), with the file, line and cause and "N of M measured,
+rerun to resume" first in its detail. Without one the row is `unmeasured`, "N of M measured, rerun to
+resume", naming the same cause. Either way the component is incomplete, so the run exits 3 unless a
+survivor fails it. A command that ran out of time is not asked.
+A mutant that stops every rerun the same way is got past by excluding its line, which the error names.
 
 ## One concurrency bound, and serial where services are shared
 
@@ -454,6 +520,7 @@ recorded verdicts were decided under, and leaves the report on disk alone.
 
 The cost-projection line states the whole budget per mutant. Each of a mutant's commands (its build
 and each phase) runs under a timer of its own, so the figure is a projection, not a strict ceiling.
+It also leaves out preparing the workers: an install, or a Kotlin worker's first build.
 
 **A mutant's suite runs as the leader of a process group of its own, and a timed-out context kills
 the whole group, not only the process the executor started.** A suite is a tree — npx, node, its own
@@ -464,7 +531,11 @@ signal goes to the negative pgid, reaching every member at once, and `WaitDelay`
 descendant that ignores the signal cannot hang the mutant executor forever either.
 
 **The per-mutant memory ceiling is derived the same way, off the same baseline run, and bounds a
-different failure.** It is four times the baseline's own peak — `Result.MaxRSS` — with a 2GiB
+different failure.** Kotlin is the exception: it derives none, and only `--memory` bounds its mutants,
+since a JVM bounds its own heap and commits it up front, which the baseline's peak does not show. A Kotlin suite that dies at the
+bound leaving no failed test stops the component rather than counting as killed
+([ADR 0097](../../docs/adr/0097-a-failed-gradle-command-is-a-verdict-only-with-evidence-and-kotlin-derives-no-memory-bound.md)).
+For the others it is four times the baseline's own peak — `Result.MaxRSS` — with a 2GiB
 floor and `--memory` overriding. The multiplier is larger than the timeout's three because memory
 is the less elastic of the two: a suite is routinely slower under a mutation and is rarely much
 larger, so a ceiling this close to the baseline is still generous. It also has to be, because the
@@ -490,7 +561,8 @@ A run keeps a **mutation state** per component and a rerun measures only what is
 [`a-state-consulted-to-skip-work-is-a-cache-never-a-ledger.md`](../rules/a-state-consulted-to-skip-work-is-a-cache-never-a-ledger.md).
 
 **What it holds.** The baseline (pass or fail, elapsed time, peak RSS, the executed lines that
-select where mutants go) and one line per mutant verdict, appended the moment it is decided
+select where mutants go, and the coverage reports' gaps, from which a Kotlin row names the changed
+`.kt` and `.java` files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
 (`internal/mutation/state.go`). A component's directory under the state root is its escaped name
 (`mutation.StateDir`), so a name containing `/` or `..` never escapes the root.
 
@@ -504,7 +576,10 @@ digest (`internal/treedigest`, the contents of every path git knows under the sc
 component and its three runner variants, the provisioned toolchains' key, lydite's version (a
 dev build is named by a hash of its executable), `--timeout`, `--memory`, the platform, and the
 environment the baseline and the suite run under, hashed and never written. Every field is
-length-framed. The base is left out: it decides which mutants are wanted, never what one answers.
+length-framed. Each variant's report patterns are part of it. Kotlin adds what is the machine's rather
+than the tree's: the JVMs `./gradlew --version` names and a digest of `local.properties`. A JDK that
+only a build script's toolchain selects is not seen, and a wrapper that names no JVM leaves the
+component without a state. The base is left out: it decides which mutants are wanted, never what one answers.
 A component keeps only its latest fingerprint, so a state never needs pruning.
 
 **The tree digest's scope is deliberate.** It covers every file git lists under the scan root —
@@ -531,10 +606,14 @@ written is reported and the component measures everything, as it would with no s
 
 **An incomplete run exits 3.** A component `--deadline` stopped before every mutant had a verdict
 renders `unmeasured`, "N of M measured, rerun to resume", and so does one the deadline reached
-before its baseline or before it started. `unmeasured` does not vote, so `internal/app` marks the
+before its baseline or before it started. A component stopped by a command that says nothing about
+its mutant, or by a worker that fails to open when some mutants already have a verdict, is
+incomplete too (`KindIncomplete` with `Err` set) and names that cause instead of the deadline. A
+worker that fails to open with no mutant decided is `KindExecuteFailed`, plain `unmeasured`, and
+does not make the run incomplete. `unmeasured` does not vote, so `internal/app` marks the
 report incomplete (`ui.Report.MarkIncomplete`) and the verdict becomes `ui.VerdictIncomplete`,
 exit `ui.ExitIncomplete` (3) — under `--no-gate` too, since that flag silences a survivor's vote,
-not a measurement that never finished. A failure outranks it: a survivor found before the deadline
+not a measurement that never finished. A failure outranks it: a survivor found before the stop
 fails its row, is never withdrawn (a deadline is not an interrupt), and the run exits 1. Exit 3 is
 a public contract a workflow reads to tell a run cut short, which a rerun resumes, from one that
 failed.
@@ -569,7 +648,7 @@ rendered, the same trade `foldedScheduleRow` already makes for `max N concurrent
 together, since a wording change would otherwise be a fold that silently stops counting a shard
 with no document to fall back on.
 
-**A component the deadline stopped is written apart from the complete ones.** `mutants.json` holds
+**A component that stopped part-way is written apart from the complete ones.** `mutants.json` holds
 it under `incomplete_components`, never under `components`, with its counts over the verdicts it
 reached and `incomplete: {measured, wanted}` beside them. The separate key is the compatibility
 decision: every reader of the document ignores keys it does not know, so a marker alone on an entry
@@ -584,7 +663,7 @@ component finished, which is every document an older lydite wrote.
 `incomplete_components` wherever a complete entry for it stands, keeping the first incomplete entry
 whole rather than summing a second — two entries for one component are the same mutants measured
 twice. The component's row is the one its shard rendered: `unmeasured` "N of M measured, rerun to
-resume", or `fail` on a survivor found before the deadline (context under that shard's
+resume", or `fail` on a survivor found before it stopped (context under that shard's
 `--no-gate`), with the progress beneath; a row reading `pass` beside counts saying the component did
 not finish is replaced by the unmeasured one. The `mutation` summary leaves every such component out
 of its total and says how many it left out. `mutation merge` marks its report incomplete —

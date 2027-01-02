@@ -241,6 +241,7 @@ func New() (*flow.Flow, error) {
 		With("Lifecycle", flow.FromInput(InputLifecycle)).
 		With("Dir", dir).
 		With("Selected", selected).
+		With("File", flow.FromStage(StageLoadDeclaration, "File")).
 		With("Config", cfg).
 		With("Envs", flow.FromStage(StageProvisionToolchains, "Envs")).
 		With("Changed", flow.FromStage(StageScopeChange, "Changed")).

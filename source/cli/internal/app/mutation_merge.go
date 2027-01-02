@@ -284,7 +284,7 @@ func neverPassingIncomplete(inputs []shardInput, counts contract.Mutants) []shar
 func foldedIncompleteRow(label string, p contract.IncompleteCounts) ui.Row {
 	return ui.Row{Status: contract.StatusUnmeasured, Label: label,
 		Value:  incompleteProgress(mutationstages.ComponentOutcome{Measured: p.Measured, Wanted: p.Wanted}),
-		Detail: []string{"the run reached its deadline before every mutant had a verdict"}}
+		Detail: []string{"the run stopped before every mutant had a verdict"}}
 }
 
 // mutationRows is componentRowsNoting over the declaration, with every

@@ -908,8 +908,7 @@ func gapDetail(sites []string) []string {
 //
 // A report that was read answers for the whole component. A changed file it
 // does not list holds nothing to cover, a declaration alone, unless a gap is
-// why: an unattributed source is known by its file name alone, so every changed
-// file of that name the data lacks counts as in the gap. Nor does it where the
+// why, which coverage.Gaps.Hold decides. Nor does it where the
 // report may list only what the tests loaded, which is any TypeScript report
 // and a Rust one listing no coverable line: there the file is owed when it
 // holds a function.
@@ -923,11 +922,6 @@ func gapDetail(sites []string) []string {
 //
 // scoped is ScopeToComponent's answer for m.
 func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere func(string) bool) map[string]bool {
-	unattributed := map[string]bool{}
-	for _, entry := range m.Gaps.Unattributed {
-		source, _, _ := strings.Cut(entry, ": ")
-		unattributed[path.Base(source)] = true
-	}
 	owed := func(file string) bool {
 		switch {
 		case m.Unmeasurable, m.Unselected, testFile(m.Lang, file):
@@ -937,8 +931,7 @@ func PatchFiles(root string, m Measurement, scoped map[string][]int, elsewhere f
 				(m.Lang != runner.Go || !coverage.IsGeneratedGoFile(filepath.Join(root, filepath.FromSlash(file))))
 		default:
 			loadedOnly := m.Lang == runner.TypeScript || m.Lang == runner.Rust && !m.Lines.Measured()
-			return slices.Contains(m.Gaps.Silent, file) || slices.Contains(m.Gaps.Unreadable, file) ||
-				!elsewhere(file) && (unattributed[path.Base(file)] || loadedOnly && holdsFunction(root, m.Lang, file))
+			return m.Gaps.Hold(file, elsewhere) || !elsewhere(file) && loadedOnly && holdsFunction(root, m.Lang, file)
 		}
 	}
 	files := map[string]bool{}

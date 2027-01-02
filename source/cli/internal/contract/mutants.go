@@ -32,9 +32,9 @@ type Mutants struct {
 	// record a perfect suite into a permanent history, and win any fold they
 	// were part of.
 	Components map[string]MutantCounts `json:"components,omitempty"`
-	// IncompleteComponents is the counts for each component a deadline stopped
-	// before every one of its mutants had a verdict: the verdicts it did reach,
-	// and how many of how many that was. A component is in this or in
+	// IncompleteComponents is the counts for each component that stopped before
+	// every one of its mutants had a verdict, at a deadline or at an error: the
+	// verdicts it did reach, and how many of how many that was. A component is in this or in
 	// Components, never both.
 	//
 	// A key of its own rather than an entry under `components` carrying a
@@ -107,7 +107,7 @@ type MutantCounts struct {
 	// report can say a resume happened. Nought is a run that measured every
 	// mutant, and a document an older lydite wrote.
 	Reused int `json:"reused,omitempty"`
-	// Incomplete is how far a component the deadline stopped got, and is set
+	// Incomplete is how far a component that stopped part-way got, and is set
 	// exactly on the entries under IncompleteComponents. Absent is a component
 	// whose every mutant has a verdict, which is also every entry an older
 	// lydite wrote, since no older lydite stopped a component part-way and kept

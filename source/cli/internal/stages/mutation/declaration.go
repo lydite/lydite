@@ -384,7 +384,7 @@ func withoutState(files []string, dir, stateDir string) []string {
 func needsWorktree(shape Shape, selected []component.Component) bool {
 	for _, c := range selected {
 		switch shape.Lang(c) {
-		case runner.Rust, runner.TypeScript, runner.Python:
+		case runner.Rust, runner.TypeScript, runner.Python, runner.Kotlin:
 			return true
 		}
 	}

@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/annotation"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
 )
 
@@ -174,9 +175,10 @@ const displayLimit = 48
 // whatever the source holds — including a newline, and text shaped like one of
 // lydite's own status rows — and an unquoted copy of it could begin a line in
 // a report that a reader would take for a verdict.
+// The path is the change author's text, so it is made reportable.
 func (m Mutant) String() string {
 	return fmt.Sprintf("%s:%d:%d: %s (%s -> %s)",
-		m.Path, m.Line, m.Column, m.Operator, clip(m.Original), clip(m.Mutated))
+		gitdiff.Reportable(m.Path), m.Line, m.Column, m.Operator, clip(m.Original), clip(m.Mutated))
 }
 
 func clip(s string) string {
@@ -377,7 +379,7 @@ type UnmatchedDeclaration struct {
 }
 
 func (u UnmatchedDeclaration) String() string {
-	return fmt.Sprintf("%s:%d: %s covers no mutant", u.Path, u.Line, annotation.Marker(annotation.Mutation))
+	return fmt.Sprintf("%s:%d: %s covers no mutant", gitdiff.Reportable(u.Path), u.Line, annotation.Marker(annotation.Mutation))
 }
 
 // ErrPathEscapes reports a source path that is not inside the tree it is
@@ -417,15 +419,23 @@ func checkPath(p string) error {
 	return nil
 }
 
-// ErrNoGenerator reports a language lydite parses no source for.
+// ErrNoGenerator reports source lydite generates no mutants from: a language it
+// has no generator for, or, where Path is set, a file the language's generator
+// does not read, such as a .java file in a Kotlin component.
 //
 // It is an error rather than an empty mutant set, because the two are
 // indistinguishable to a caller and mean opposite things: no mutants is a
 // change nothing could be asked about, and no generator is a component lydite
 // examined nothing of. The second must never render as the first.
-type ErrNoGenerator struct{ Lang runner.Lang }
+type ErrNoGenerator struct {
+	Lang runner.Lang
+	Path string
+}
 
 func (e ErrNoGenerator) Error() string {
+	if e.Path != "" {
+		return fmt.Sprintf("%s: lydite generates no %s mutants from this file", e.Path, e.Lang)
+	}
 	return fmt.Sprintf("lydite generates no mutants for %s yet", e.Lang)
 }
 
@@ -440,7 +450,7 @@ func Generate(lang runner.Lang, path string, src []byte, lines map[int]bool) ([]
 	switch lang {
 	case runner.Go:
 		return GenerateGo(path, src, lines)
-	case runner.Rust, runner.TypeScript, runner.Python:
+	case runner.Rust, runner.TypeScript, runner.Python, runner.Kotlin:
 		return GenerateTreeSitter(lang, path, src, lines)
 	default:
 		return nil, nil, ErrNoGenerator{Lang: lang}

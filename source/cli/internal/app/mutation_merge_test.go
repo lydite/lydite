@@ -507,6 +507,16 @@ func TestAnIncompleteShardMakesTheFoldIncomplete(t *testing.T) {
 			wantExit: ui.ExitIncomplete, wantStatus: contract.StatusContext, wantCut: true,
 		},
 		{
+			name: "a shard an error stopped after a survivor under --no-gate",
+			shard: func(t *testing.T) string {
+				o := mutationIncomplete("a", survived, []mutation.Result{survivor}, 2, 5)
+				o.Err = errors.New("A.kt:4: gradle failed with no failed test")
+				row, _ := kindRow(o, true)
+				return incompleteShard(t, incompleteCountsOf(survived, 2, 5), row)
+			},
+			wantExit: ui.ExitIncomplete, wantStatus: contract.StatusContext, wantCut: true,
+		},
+		{
 			name: "a shard the deadline stopped before its baseline",
 			shard: func(t *testing.T) string {
 				return incompleteShard(t, &contract.Mutants{Tree: "abc"}, unmeasuredRow(mutationLabel("a"),

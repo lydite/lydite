@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 )
 
@@ -17,7 +18,7 @@ import (
 // component's own commands run at its directory inside that copy, for a
 // toolchain with no equivalent of Go's build overlay.
 //
-// Cargo and every JavaScript runner read source from the filesystem and take
+// Cargo, Gradle and every JavaScript runner read source from the filesystem and take
 // no instruction about reading one file from somewhere else, so the mutated
 // file has to exist as a file. Writing it into the component's own tree is
 // rejected: it is faster than either alternative and an interrupt leaves
@@ -62,9 +63,16 @@ type Tree struct {
 	// copy that drifts is the one that starts copying half a gigabyte of
 	// build output per slot.
 	Files []string
+	// Links are scan-root-relative paths, listed by git nowhere, that the
+	// worker holds as links to the originals. One that does not exist is
+	// skipped. They may hold keys, and a copy would outlive the original in a
+	// worker that a killed run never closed.
+	Links []string
 	// Build and Suite are the component's own build-only and plain
 	// invocations.
 	Build, Suite runner.Invocation
+	// Inconclusive is Staged.Inconclusive for every mutant staged here.
+	Inconclusive func(dir string, inv runner.Invocation, res executil.Result) error
 	// Prepare puts in place what the runner needs in a fresh worker — a
 	// JavaScript workspace's node_modules, a pinned cargo subcommand — or is
 	// nil for a runner that needs nothing. It runs once per worker rather
@@ -134,14 +142,43 @@ type treeWorker struct {
 	original []byte
 }
 
-// populate copies the scan root's files into the worker.
+// populate copies the scan root's files into the worker and makes its links.
 func (w *treeWorker) populate() error {
 	for _, rel := range w.tree.Files {
 		if err := w.copy(rel); err != nil {
 			return fmt.Errorf("copying %s into the worker directory: %w", rel, err)
 		}
 	}
+	for _, rel := range w.tree.Links {
+		if err := w.link(rel); err != nil {
+			return fmt.Errorf("linking %s into the worker directory: %w", rel, err)
+		}
+	}
 	return nil
+}
+
+// link points the worker's path at the original. The target is absolute, since
+// a relative one resolves against the worker. It leaves the worker, so w.root
+// refuses every write through it, and removing the worker removes only the link.
+func (w *treeWorker) link(rel string) error {
+	if err := checkPath(rel); err != nil {
+		return err
+	}
+	target, err := filepath.Abs(filepath.Join(w.tree.Root, filepath.FromSlash(rel)))
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(target); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	to := path.Clean(rel)
+	if err := w.root.MkdirAll(path.Dir(to), 0o750); err != nil {
+		return err
+	}
+	return w.root.Symlink(target, to)
 }
 
 // copy reproduces one file, keeping its mode and reproducing a symlink as a
@@ -249,7 +286,8 @@ func (w *treeWorker) Stage(m Mutant) (Staged, error) {
 		// a JavaScript test file is related to the source it exercises by
 		// convention rather than by structure. A second phase that narrowed
 		// wrongly would cost the run it exists to save.
-		Phases: []runner.Invocation{w.tree.Suite},
+		Phases:       []runner.Invocation{w.tree.Suite},
+		Inconclusive: w.tree.Inconclusive,
 	}, nil
 }
 

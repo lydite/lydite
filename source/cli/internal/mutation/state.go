@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"lydite/lydite/internal/coverage"
 )
 
 // The files one component's mutation state is kept in, inside its own
@@ -94,6 +96,10 @@ type Baseline struct {
 	// selects where mutants go, so a resumed run that re-measured it could
 	// want a different set of mutants from the verdicts it is resuming.
 	Executed map[string]map[int]int `json:"executed,omitempty"`
+	// Gaps is the source the coverage reports left out of Executed. A resumed
+	// run reads no report, so without it a changed file in a gap would go
+	// unnamed.
+	Gaps coverage.Gaps `json:"gaps,omitzero"`
 	// MemoryUnbounded reports that a memory ceiling was asked for and could
 	// not be set.
 	MemoryUnbounded bool `json:"memory_unbounded,omitempty"`

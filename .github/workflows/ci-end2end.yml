@@ -305,6 +305,53 @@ jobs:
             ' "$RUNNER_TEMP/flaky.json"
           done
 
+      # Mutation over the JVM fixture, on a change to its one `if (n > 0)`. Its
+      # test takes 1 and -1, so negating the comparison is killed and moving its
+      # boundary to `>=` survives, which fails the row. The change also adds a
+      # file of valid Kotlin the parser refuses, which the row lists as not
+      # measured. Maven Central answers 429 at times, so the dependencies are
+      # fetched with retries first: a fetch that fails under a mutant leaves the
+      # component unmeasured.
+      - name: lydite mutation (jvm fixture)
+        if: matrix.fixture == 'jvm'
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          testdata="$PWD/source/cli/testdata/gradle"
+          repo="$RUNNER_TEMP/mutation"
+          source="src/main/kotlin/probe/Calculator.kt"
+          git init --quiet --initial-branch=main "$repo"
+          git -C "$repo" config user.name ci
+          git -C "$repo" config user.email ci@lydite.invalid
+          git -C "$testdata/jvm" ls-files -z | tar -C "$testdata/jvm" --null -T - -cf - | tar -C "$repo" -xf -
+          sed -i 's/if (n > 0)/if (0 < n)/' "$repo/$source"
+          git -C "$repo" add -A
+          git -C "$repo" commit --quiet -m base
+          sed -i 's/if (0 < n)/if (n > 0)/' "$repo/$source"
+          cp "$testdata/mutation/Unparsed.kt" "$repo/src/main/kotlin/probe/"
+          git -C "$repo" add -A
+          git -C "$repo" commit --quiet -m change
+          cd "$repo"
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon --no-build-cache -Pkotlin.compiler.execution.strategy=in-process testClasses test koverXmlReport && break
+            [ "$attempt" -lt 3 ]
+            sleep 60
+          done
+          status=0
+          /tmp/lydite mutation --dir . --base-sha HEAD~1 --json > "$RUNNER_TEMP/mutation.json" || status=$?
+          cat "$RUNNER_TEMP/mutation.json" .lydite-reports/jvm/mutation.log
+          test "$status" -eq 1
+          jq -e '
+            [.rows[] | select(.label == "mutation(jvm)")]
+            | length == 1 and (.[0]
+              | .status == "fail"
+              and (.value | startswith("1 of 2 mutant(s) survived"))
+              and any(.detail[]; contains("Calculator.kt:4:11: conditional-boundary"))
+              and any(.detail[]; contains("Unparsed.kt: the tree carries a syntax error")))
+          ' "$RUNNER_TEMP/mutation.json"
+          jq -e '.components.jvm | .killed == 1 and .survived == 1' .lydite-reports/mutants.json
+          grep -E 'negate-conditional .*: killed in ' .lydite-reports/jvm/mutation.log
+
       # Against the real OSV API, over the fixture's committed lockfile. An
       # advisory published against a pin fails the row and still measures it,
       # so the exit code is not asserted. A crashed gate fails the row too, and
