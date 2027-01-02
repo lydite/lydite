@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,7 +58,7 @@ func goldensOf(mutants []Mutant) []golden {
 	return out
 }
 
-// Rust, TypeScript and Python are parsed through a pre-1.0 dependency whose
+// Rust, TypeScript, Python and Kotlin are parsed through a pre-1.0 dependency whose
 // grammar tables are regenerated on a schedule, and a bump changes which
 // mutants exist. This repository declares no Rust component, so its own CI cannot
 // otherwise see that change and it would reach a consumer unobserved: a mutant
@@ -75,6 +76,7 @@ func TestTheGoldenMutantsAreUnchanged(t *testing.T) {
 		{"typescript.ts", runner.TypeScript},
 		{"component.tsx", runner.TypeScript},
 		{"python.py", runner.Python},
+		{"kotlin.kt", runner.Kotlin},
 	} {
 		t.Run(c.file, func(t *testing.T) {
 			src := fixture(t, c.file)
@@ -149,6 +151,9 @@ func TestAFileThatDoesNotParseIsRefused(t *testing.T) {
 	}{
 		{runner.Rust, "broken.rs", "fn f( {"},
 		{runner.TypeScript, "broken.ts", "function f( {"},
+		{runner.Kotlin, "broken.kt", "fun f( {"},
+		// No error node: the tables read the function as an assignment.
+		{runner.Kotlin, "misread.kt", "var hits = 0\n    private set\n\nprivate fun List<Int>.total() = if (size > 3) sum() else 0\n"},
 	} {
 		src := []byte(c.src)
 		_, _, err := GenerateTreeSitter(c.lang, c.file, src, everyLine(src))
@@ -225,6 +230,8 @@ func TestTheSuiteIsNotMutated(t *testing.T) {
 		{runner.TypeScript, "src/grade.test.ts", "function f(x: number) { return x < 1; }\n", true},
 		{runner.TypeScript, "src/__tests__/grade.ts", "function f(x: number) { return x < 1; }\n", true},
 		{runner.TypeScript, "src/grade.ts", "function f(x: number) { return x < 1; }\n", false},
+		{runner.Kotlin, "src/test/kotlin/Grade.kt", "fun f(x: Int) = x < 1\n", true},
+		{runner.Kotlin, "src/main/kotlin/Grade.kt", "fun f(x: Int) = x < 1\n", false},
 	} {
 		src := []byte(c.src)
 		mutants, _, err := GenerateTreeSitter(c.lang, c.path, src, everyLine(src))
@@ -263,6 +270,11 @@ func TestASubstituteIsADifferentValueAndNotADifferentSpelling(t *testing.T) {
 		// A literal whose value cannot be read is treated as non-zero, which
 		// is the answer that holds for every literal anyone writes.
 		{intLiteral, "1u32", "0"},
+		// A Kotlin suffix is the literal's type, so the substitute keeps it.
+		{intLiteral, "0L", "1L"},
+		{intLiteral, "7u", "0u"},
+		{floatLiteral, "0f", "1.0f"},
+		{floatLiteral, "1.5f", "0.0f"},
 	} {
 		got, ok := substituteLiteral(c.kind, c.from)
 		if !ok || got != c.want {
@@ -402,6 +414,59 @@ func TestAnUnparsedFileSaysWhichAndWhy(t *testing.T) {
 	got := err.Error()
 	if !strings.Contains(got, "src/lib.rs") || !strings.Contains(got, "syntax error") {
 		t.Errorf("Error() = %q, want it to name the file and the reason", got)
+	}
+}
+
+// Kotlin writes concatenation, an exception and a null assertion as the same
+// nodes as an addition, a return and an increment, and a rewrite of any of them
+// does not compile.
+func TestAKotlinShapeWithNoCompilingRewriteIsLeftAlone(t *testing.T) {
+	for _, c := range []struct {
+		body string
+		want []string
+	}{
+		{`val x = "n=" + n`, nil},
+		{`val x = name + "!"`, nil},
+		{`val x = ("a" + name) + n + other`, nil},
+		{`val x = "n=" + (n + 1)`, []string{"+ -> -"}},
+		{`val x = names - "a"`, []string{"- -> +"}},
+		{`val x = c - '0'`, nil},
+		{`val x = c - '0' + 1`, []string{"+ -> -"}},
+		{`val x = a ?: b`, nil},
+		{`val x = a ?: (n + 1)`, []string{"+ -> -"}},
+		{`throw E`, nil},
+		{`a!!`, nil},
+		{`!a`, nil},
+		{`a to b`, nil},
+		{`if (a) log(1)`, nil},
+		{`return`, nil},
+		{`return@f`, nil},
+		{`return@f /* why */ true`, []string{"true -> false"}},
+	} {
+		src := []byte("fun f() {\n    " + c.body + "\n}\n")
+		mutants, _, err := Generate(runner.Kotlin, "Shape.kt", src, everyLine(src))
+		if err != nil {
+			t.Fatalf("%s: %v", c.body, err)
+		}
+		var got []string
+		for _, m := range mutants {
+			got = append(got, m.Original+" -> "+m.Mutated)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: mutants %q, want %q", c.body, got, c.want)
+		}
+	}
+}
+
+// A Kotlin component's coverage scope holds Java, which the Kotlin tables do not
+// read. The error names the file, and is told from one the tables refused.
+func TestAFileOfAnotherLanguageInAKotlinComponentHasNoGenerator(t *testing.T) {
+	for _, file := range []string{"src/main/java/A.java", "build.gradle.kts"} {
+		_, _, err := Generate(runner.Kotlin, file, []byte("class A {}\n"), map[int]bool{1: true})
+		var none ErrNoGenerator
+		if !errorsAs(err, &none) || none.Path != file || !strings.Contains(err.Error(), file) {
+			t.Errorf("%s: err = %v, want ErrNoGenerator naming it", file, err)
+		}
 	}
 }
 

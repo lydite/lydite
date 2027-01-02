@@ -2,6 +2,7 @@ package mutation
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/odvcencio/gotreesitter"
 
@@ -10,21 +11,21 @@ import (
 	"lydite/lydite/internal/treesitter"
 )
 
-// Rust, TypeScript and Python are parsed with tree-sitter, through a pure-Go
-// runtime.
+// Rust, TypeScript, Python and Kotlin are parsed with tree-sitter, through a
+// pure-Go runtime.
 //
 // Which parse tables read a file, and how a tree that will not parse is
 // reported, are internal/treesitter's — the coverage gates ask the same two
-// questions of the same three languages, and .ts and .tsx being one language
+// questions of the same four languages, and .ts and .tsx being one language
 // to lydite and two grammars to tree-sitter is a rule that must not be written
 // down twice. What stays here is the operator catalogue: the node types each
 // of the five operators rewrites.
 //
-// The grammar tables are the reason the operator catalogue survives three
+// The grammar tables are the reason the operator catalogue survives four
 // languages: each operator is a rewrite of a syntax node, and the node types
 // below are the whole of what lydite has to know per language. What it must
 // not do is read the bytes itself — a scan that decided for itself what a
-// comment or an operator is would have to lex three languages correctly to be
+// comment or an operator is would have to lex four languages correctly to be
 // right once, and every case it got wrong would either honour a declaration
 // nobody made or mutate the inside of a string.
 //
@@ -38,8 +39,8 @@ import (
 var boundaryOps = map[string]string{"<": "<=", "<=": "<", ">": ">=", ">=": ">"}
 
 // negateOps inverts a test, so a branch is taken exactly when it should not
-// be. The strict forms are TypeScript's alone and are harmless in one table:
-// no Rust program produces them, so a shared map cannot mistranslate one.
+// be. The strict forms are TypeScript's and Kotlin's and are harmless in one
+// table: no Rust program produces them, so a shared map cannot mistranslate one.
 var negateOps = map[string]string{
 	"<": ">=", "<=": ">", ">": "<=", ">=": "<",
 	"==": "!=", "!=": "==", "===": "!==", "!==": "===",
@@ -65,8 +66,9 @@ var arithmeticOps = map[string]string{"+": "-", "-": "+", "*": "/", "/": "*", "%
 // The table is reached only from a node type written for it. Rust's and
 // TypeScript's `&&` and `||` are tokens of the same `binary_expression` a
 // relational comparison is, so that node is offered the comparison tables and
-// this one is Python's `boolean_operator` alone.
-var booleanOps = map[string]string{"and": "or", "or": "and"}
+// this one is for Python's `boolean_operator` and Kotlin's
+// `conjunction_expression` and `disjunction_expression`.
+var booleanOps = map[string]string{"and": "or", "or": "and", "&&": "||", "||": "&&"}
 
 // swap is one operator's rewrite table: which Operator the mutant is reported
 // as, and the tokens it replaces.
@@ -140,6 +142,10 @@ type grammar struct {
 	// instead of wrapped. A grammar whose wrapper always survives leaves this
 	// nil, and a removable node is then only ever reached through `statement`.
 	statementParents []string
+	// tokens narrows a node type to the nodes spelled with one of these
+	// anonymous children, for a grammar that writes several constructs as one
+	// node. A type it does not name is never narrowed.
+	tokens map[string][]string
 	// literals maps a literal's node type to what it holds.
 	literals map[string]literalKind
 }
@@ -156,11 +162,18 @@ type grammar struct {
 // The swaps are per node type because a token's meaning is the node's: `and`
 // is not a relational bound and `<` is not a conjunction, so neither is looked
 // up in the other's table.
+//
+// Kotlin's grammar puts its operators in no field. An empty field read as
+// multiple is every child without one, and only the operator token's text is in
+// a swap table: an operand is never spelled as a bare operator.
 type binaryKind struct {
 	nodeType string
 	field    string
 	multiple bool
 	swaps    []swap
+	// skip reports a node whose swaps are not offered, because its operands
+	// read as ones that compile with no other operator. Nil skips none.
+	skip func(n *gotreesitter.Node, lang *gotreesitter.Language) bool
 }
 
 // infixKind is the rule for one node type, when the language writes an infix
@@ -174,8 +187,8 @@ func (g grammar) infixKind(nodeType string) (binaryKind, bool) {
 	return binaryKind{}, false
 }
 
-// rustGrammar, tsGrammar and pythonGrammar are the tables, verified against
-// the grammars themselves rather than read off documentation.
+// rustGrammar, tsGrammar, pythonGrammar and kotlinGrammar are the tables,
+// verified against the grammars themselves rather than read off documentation.
 var rustGrammar = grammar{
 	tables:  treesitter.Rust,
 	comment: "line_comment",
@@ -279,6 +292,93 @@ var pythonGrammar = grammar{
 	},
 }
 
+// kotlinGrammar is the catalogue read under the Kotlin tables, which give each
+// precedence level a node type of its own and wrap no statement: a statement is
+// a direct child of `statements`.
+//
+// Left out, because a rewrite would not compile or would change something other
+// than what it is reported as:
+//   - `elvis_expression`, since no other infix token takes `?:`'s operands.
+//     What its operands hold is still mutated.
+//   - `infix_expression` as a statement, which is nearly always the value of a
+//     lambda, as in `associate { it to 1 }`.
+//   - a statement that is the unbraced body of an `if`, a loop or a `when`
+//     branch, since deleting it makes the next statement the body or leaves
+//     none.
+var kotlinGrammar = grammar{
+	tables:  treesitter.Kotlin,
+	comment: "line_comment",
+	binary: []binaryKind{
+		{nodeType: "conjunction_expression", multiple: true, swaps: booleanSwaps},
+		{nodeType: "disjunction_expression", multiple: true, swaps: booleanSwaps},
+		{nodeType: "comparison_expression", multiple: true, swaps: comparisonSwaps},
+		{nodeType: "equality_expression", multiple: true, swaps: comparisonSwaps},
+		{nodeType: "additive_expression", multiple: true, swaps: comparisonSwaps, skip: kotlinOneWay},
+		{nodeType: "multiplicative_expression", multiple: true, swaps: comparisonSwaps},
+	},
+	returns:          []string{"jump_expression"},
+	statementParents: []string{"statements"},
+	removable: map[string]bool{
+		"call_expression":    true,
+		"assignment":         true,
+		"prefix_expression":  true,
+		"postfix_expression": true,
+	},
+	// `throw`, `break` and `continue` are jumps too, and `-x`, `!x` and `x!!`
+	// are prefix and postfix expressions.
+	tokens: map[string][]string{
+		"jump_expression":    {"return", "return@"},
+		"prefix_expression":  {"++", "--"},
+		"postfix_expression": {"++", "--"},
+	},
+	literals: map[string]literalKind{
+		"boolean_literal":  boolLiteral,
+		"integer_literal":  intLiteral,
+		"hex_literal":      intLiteral,
+		"bin_literal":      intLiteral,
+		"long_literal":     intLiteral,
+		"unsigned_literal": intLiteral,
+		"real_literal":     floatLiteral,
+		"string_literal":   stringLiteral,
+	},
+}
+
+// kotlinOneWay reports an additive expression whose operands allow only the
+// operator it has: a concatenation, since String has no minus, and one whose
+// right operand is a Char, since Char takes another away and never adds one.
+// A collection gaining a literal, `names + "x"`, reads as a concatenation and is
+// left alone too, since the tree carries no types to tell them apart.
+func kotlinOneWay(n *gotreesitter.Node, lang *gotreesitter.Language) bool {
+	if kotlinString(n, lang) {
+		return true
+	}
+	right := n.Child(n.ChildCount() - 1)
+	return right != nil && right.Type(lang) == "character_literal"
+}
+
+// kotlinString reports whether an expression is readably a String: a literal,
+// or a `+` with one for an operand. A `-` is not, because `names - "x"` is a
+// collection losing an element.
+func kotlinString(n *gotreesitter.Node, lang *gotreesitter.Language) bool {
+	switch n.Type(lang) {
+	case "string_literal":
+		return true
+	case "parenthesized_expression", "additive_expression":
+	default:
+		return false
+	}
+	for i := range n.ChildCount() {
+		c := n.Child(i)
+		if c.Type(lang) == "-" {
+			return false
+		}
+		if kotlinString(c, lang) {
+			return true
+		}
+	}
+	return false
+}
+
 // grammarFor picks the operator catalogue for one file, off the same tables
 // answer every other reader of a tree-sitter tree resolves.
 //
@@ -300,6 +400,8 @@ func grammarFor(lang runner.Lang, file string) (grammar, bool) {
 		return tsxGrammar, true
 	case treesitter.Python:
 		return pythonGrammar, true
+	case treesitter.Kotlin:
+		return kotlinGrammar, true
 	default:
 		// Tables with no catalogue beside them. A grammar added below and not
 		// here must yield no mutants rather than the last catalogue written.
@@ -320,20 +422,24 @@ func grammarFor(lang runner.Lang, file string) (grammar, bool) {
 // could read exactly once.
 type ErrUnparsed = treesitter.ErrUnparsed
 
-// GenerateTreeSitter produces every mutant for one Rust, TypeScript or Python
-// file, restricted to the given 1-indexed lines.
+// GenerateTreeSitter produces every mutant for one Rust, TypeScript, Python or
+// Kotlin file, restricted to the given 1-indexed lines.
 //
 // The same contract GenerateGo has, and the same bounds: the lines are the
 // intersection of the change and what coverage reports as executed, and the
 // restriction covers every line a mutant *edits* rather than only the line it
 // is reported at.
+//
+// A file with no catalogue is ErrNoGenerator, and one the tables cannot read is
+// ErrUnparsed. Both are about this file alone: a Kotlin component's .java and
+// .kts files are the first.
 func GenerateTreeSitter(lang runner.Lang, path string, src []byte, lines map[int]bool) ([]Mutant, []UnmatchedDeclaration, error) {
 	if err := checkPath(path); err != nil {
 		return nil, nil, err
 	}
 	g, ok := grammarFor(lang, path)
 	if !ok {
-		return nil, nil, ErrNoGenerator{Lang: lang}
+		return nil, nil, ErrNoGenerator{Lang: lang, Path: path}
 	}
 	if g.tables.TestFile(path) {
 		return nil, nil, nil
@@ -407,6 +513,7 @@ func (t *tsGen) visit(n *gotreesitter.Node) {
 	}
 	typ := n.Type(t.lang)
 	switch kind, infix := t.g.infixKind(typ); {
+	case !t.spelled(n, typ):
 	case infix:
 		t.binary(n, kind)
 	case slicesContains(t.g.returns, typ):
@@ -419,6 +526,21 @@ func (t *tsGen) visit(n *gotreesitter.Node) {
 	for i := range n.ChildCount() {
 		t.visit(n.Child(i))
 	}
+}
+
+// spelled reports whether n holds one of the tokens its node type is narrowed
+// to, and is true of a type that is not narrowed.
+func (t *tsGen) spelled(n *gotreesitter.Node, typ string) bool {
+	tokens, narrowed := t.g.tokens[typ]
+	if !narrowed {
+		return true
+	}
+	for i := range n.ChildCount() {
+		if slicesContains(tokens, n.Child(i).Type(t.lang)) {
+			return true
+		}
+	}
+	return false
 }
 
 // inStatementPosition reports whether n is a direct child of a node named in
@@ -443,6 +565,9 @@ func (t *tsGen) inStatementPosition(n *gotreesitter.Node) bool {
 // replaced — and what makes a chained comparison one mutant per token rather
 // than one mutant over a span covering both.
 func (t *tsGen) binary(n *gotreesitter.Node, kind binaryKind) {
+	if kind.skip != nil && kind.skip(n, t.lang) {
+		return
+	}
 	for _, op := range t.operators(n, kind) {
 		text := op.Text(t.src)
 		for _, swap := range kind.swaps {
@@ -513,11 +638,12 @@ func (t *tsGen) removeStatement(n *gotreesitter.Node) {
 // Comments are extra nodes in tree-sitter and may appear anywhere, including
 // between `return` and its value. Taking the first named child blindly would
 // read one as the returned expression, so a `return /* why */ true` would be
-// left alone and a comment would be reported as the thing replaced.
+// left alone and a comment would be reported as the thing replaced. A label is
+// passed over for the same reason: `return@map true` names one first.
 func (t *tsGen) namedChild(n *gotreesitter.Node) *gotreesitter.Node {
 	for i := range n.NamedChildCount() {
 		c := n.NamedChild(i)
-		if c != nil && !c.IsExtra() {
+		if c != nil && !c.IsExtra() && c.Type(t.lang) != "label" {
 			return c
 		}
 	}
@@ -545,6 +671,10 @@ func (t *tsGen) emit(op Operator, n *gotreesitter.Node, mutated string) {
 // type suffix, a raw or byte string — is treated as non-zero and non-empty,
 // which is the answer that holds for every literal anyone writes and is wrong
 // only about a spelling of zero the parser also refuses.
+//
+// A Kotlin suffix (`0L`, `1u`, `1.5f`) decides the literal's type, so it is read
+// past and kept on the substitute: `0L` for `0` is the same value again, and a
+// Double does not compile where a Float is returned.
 func substituteLiteral(kind literalKind, text string) (string, bool) {
 	switch kind {
 	case boolLiteral:
@@ -562,15 +692,19 @@ func substituteLiteral(kind literalKind, text string) (string, bool) {
 		}
 		return "false", true
 	case intLiteral:
-		if f, err := strconv.ParseFloat(text, 64); err == nil && f == 0 {
-			return "1", true
+		digits := strings.TrimRight(text, "uUL")
+		suffix := text[len(digits):]
+		if f, err := strconv.ParseFloat(digits, 64); err == nil && f == 0 {
+			return "1" + suffix, true
 		}
-		return "0", true
+		return "0" + suffix, true
 	case floatLiteral:
-		if f, err := strconv.ParseFloat(text, 64); err == nil && f == 0 {
-			return "1.0", true
+		digits := strings.TrimRight(text, "fF")
+		suffix := text[len(digits):]
+		if f, err := strconv.ParseFloat(digits, 64); err == nil && f == 0 {
+			return "1.0" + suffix, true
 		}
-		return "0.0", true
+		return "0.0" + suffix, true
 	case stringLiteral:
 		if s, err := strconv.Unquote(text); err == nil && s == "" {
 			return `"lydite"`, true

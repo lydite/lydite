@@ -1,0 +1,444 @@
+[
+  {
+    "path": "kotlin.kt",
+    "line": 9,
+    "column": 9,
+    "operator": "remove-statement",
+    "offset": 286,
+    "length": 12,
+    "original": "seen = score",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 10,
+    "column": 9,
+    "operator": "remove-statement",
+    "offset": 307,
+    "length": 9,
+    "original": "seen += 1",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 11,
+    "column": 9,
+    "operator": "remove-statement",
+    "offset": 325,
+    "length": 6,
+    "original": "seen++",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 12,
+    "column": 9,
+    "operator": "remove-statement",
+    "offset": 340,
+    "length": 6,
+    "original": "--seen",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 13,
+    "column": 35,
+    "operator": "arithmetic-operator",
+    "offset": 381,
+    "length": 1,
+    "original": "-",
+    "mutated": "+"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 13,
+    "column": 27,
+    "operator": "arithmetic-operator",
+    "offset": 373,
+    "length": 1,
+    "original": "+",
+    "mutated": "-"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 14,
+    "column": 19,
+    "operator": "conditional-boundary",
+    "offset": 403,
+    "length": 1,
+    "original": "\u003c",
+    "mutated": "\u003c="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 14,
+    "column": 19,
+    "operator": "negate-conditional",
+    "offset": 403,
+    "length": 1,
+    "original": "\u003c",
+    "mutated": "\u003e="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 15,
+    "column": 13,
+    "operator": "remove-statement",
+    "offset": 423,
+    "length": 10,
+    "original": "log(total)",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 16,
+    "column": 20,
+    "operator": "replace-return",
+    "offset": 453,
+    "length": 1,
+    "original": "0",
+    "mutated": "1"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 26,
+    "operator": "conditional-connective",
+    "offset": 490,
+    "length": 2,
+    "original": "||",
+    "mutated": "\u0026\u0026"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 19,
+    "operator": "negate-conditional",
+    "offset": 483,
+    "length": 2,
+    "original": "==",
+    "mutated": "!="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 44,
+    "operator": "conditional-connective",
+    "offset": 508,
+    "length": 2,
+    "original": "\u0026\u0026",
+    "mutated": "||"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 35,
+    "operator": "negate-conditional",
+    "offset": 499,
+    "length": 2,
+    "original": "!=",
+    "mutated": "=="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 53,
+    "operator": "conditional-boundary",
+    "offset": 517,
+    "length": 2,
+    "original": "\u003c=",
+    "mutated": "\u003c"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 18,
+    "column": 53,
+    "operator": "negate-conditional",
+    "offset": 517,
+    "length": 2,
+    "original": "\u003c=",
+    "mutated": "\u003e"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 19,
+    "column": 20,
+    "operator": "replace-return",
+    "offset": 548,
+    "length": 3,
+    "original": "100",
+    "mutated": "0"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 25,
+    "column": 9,
+    "operator": "remove-statement",
+    "offset": 632,
+    "length": 26,
+    "original": "scores.forEach { log(it) }",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 25,
+    "column": 26,
+    "operator": "remove-statement",
+    "offset": 649,
+    "length": 7,
+    "original": "log(it)",
+    "mutated": ""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 30,
+    "column": 15,
+    "operator": "conditional-boundary",
+    "offset": 716,
+    "length": 2,
+    "original": "\u003e=",
+    "mutated": "\u003e"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 30,
+    "column": 15,
+    "operator": "negate-conditional",
+    "offset": 716,
+    "length": 2,
+    "original": "\u003e=",
+    "mutated": "\u003c"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 31,
+    "column": 16,
+    "operator": "replace-return",
+    "offset": 740,
+    "length": 4,
+    "original": "true",
+    "mutated": "false"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 33,
+    "column": 15,
+    "operator": "conditional-boundary",
+    "offset": 765,
+    "length": 1,
+    "original": "\u003e",
+    "mutated": "\u003e=",
+    "reason": "the two spellings of this bound agree for every score"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 33,
+    "column": 15,
+    "operator": "negate-conditional",
+    "offset": 765,
+    "length": 1,
+    "original": "\u003e",
+    "mutated": "\u003c=",
+    "reason": "the two spellings of this bound agree for every score"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 34,
+    "column": 16,
+    "operator": "replace-return",
+    "offset": 877,
+    "length": 5,
+    "original": "false",
+    "mutated": "true"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 36,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 900,
+    "length": 5,
+    "original": "false",
+    "mutated": "true"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 39,
+    "column": 45,
+    "operator": "conditional-connective",
+    "offset": 953,
+    "length": 2,
+    "original": "||",
+    "mutated": "\u0026\u0026"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 39,
+    "column": 39,
+    "operator": "negate-conditional",
+    "offset": 947,
+    "length": 3,
+    "original": "===",
+    "mutated": "!=="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 39,
+    "column": 50,
+    "operator": "negate-conditional",
+    "offset": 958,
+    "length": 3,
+    "original": "!==",
+    "mutated": "==="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 41,
+    "column": 45,
+    "operator": "arithmetic-operator",
+    "offset": 1009,
+    "length": 1,
+    "original": "%",
+    "mutated": "*"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 41,
+    "column": 41,
+    "operator": "arithmetic-operator",
+    "offset": 1005,
+    "length": 1,
+    "original": "/",
+    "mutated": "*"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 41,
+    "column": 37,
+    "operator": "arithmetic-operator",
+    "offset": 1001,
+    "length": 1,
+    "original": "*",
+    "mutated": "/"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 44,
+    "column": 32,
+    "operator": "replace-return",
+    "offset": 1092,
+    "length": 2,
+    "original": "\"\"",
+    "mutated": "\"lydite\""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 45,
+    "column": 15,
+    "operator": "conditional-boundary",
+    "offset": 1109,
+    "length": 1,
+    "original": "\u003e",
+    "mutated": "\u003e="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 45,
+    "column": 15,
+    "operator": "negate-conditional",
+    "offset": 1109,
+    "length": 1,
+    "original": "\u003e",
+    "mutated": "\u003c="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 48,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1167,
+    "length": 6,
+    "original": "\"none\"",
+    "mutated": "\"\""
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 52,
+    "column": 12,
+    "operator": "conditional-boundary",
+    "offset": 1247,
+    "length": 1,
+    "original": "\u003c",
+    "mutated": "\u003c="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 52,
+    "column": 12,
+    "operator": "negate-conditional",
+    "offset": 1247,
+    "length": 1,
+    "original": "\u003c",
+    "mutated": "\u003e="
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 52,
+    "column": 28,
+    "operator": "replace-return",
+    "offset": 1263,
+    "length": 5,
+    "original": "false",
+    "mutated": "true"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 57,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1311,
+    "length": 2,
+    "original": "0L",
+    "mutated": "1L"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 61,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1349,
+    "length": 4,
+    "original": "1.5f",
+    "mutated": "0.0f"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 65,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1391,
+    "length": 3,
+    "original": "0.0",
+    "mutated": "1.0"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 69,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1427,
+    "length": 4,
+    "original": "0xFF",
+    "mutated": "0"
+  },
+  {
+    "path": "kotlin.kt",
+    "line": 73,
+    "column": 12,
+    "operator": "replace-return",
+    "offset": 1469,
+    "length": 2,
+    "original": "1u",
+    "mutated": "0u"
+  }
+]

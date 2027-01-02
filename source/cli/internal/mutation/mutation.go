@@ -417,15 +417,23 @@ func checkPath(p string) error {
 	return nil
 }
 
-// ErrNoGenerator reports a language lydite parses no source for.
+// ErrNoGenerator reports source lydite generates no mutants from: a language it
+// has no generator for, or, where Path is set, a file the language's generator
+// does not read, such as a .java file in a Kotlin component.
 //
 // It is an error rather than an empty mutant set, because the two are
 // indistinguishable to a caller and mean opposite things: no mutants is a
 // change nothing could be asked about, and no generator is a component lydite
 // examined nothing of. The second must never render as the first.
-type ErrNoGenerator struct{ Lang runner.Lang }
+type ErrNoGenerator struct {
+	Lang runner.Lang
+	Path string
+}
 
 func (e ErrNoGenerator) Error() string {
+	if e.Path != "" {
+		return fmt.Sprintf("%s: lydite generates no %s mutants from this file", e.Path, e.Lang)
+	}
 	return fmt.Sprintf("lydite generates no mutants for %s yet", e.Lang)
 }
 
@@ -440,7 +448,7 @@ func Generate(lang runner.Lang, path string, src []byte, lines map[int]bool) ([]
 	switch lang {
 	case runner.Go:
 		return GenerateGo(path, src, lines)
-	case runner.Rust, runner.TypeScript, runner.Python:
+	case runner.Rust, runner.TypeScript, runner.Python, runner.Kotlin:
 		return GenerateTreeSitter(lang, path, src, lines)
 	default:
 		return nil, nil, ErrNoGenerator{Lang: lang}
