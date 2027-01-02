@@ -314,9 +314,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The dismissal holds against the code at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/mutation/run.go:664",
@@ -624,9 +625,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The dismissal holds against the code at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/mutation/gradle.go:63",
@@ -1134,9 +1136,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:isolation",
+      "check_reason": "The dismissal holds against the code at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/mutation/worktree.go:181",
@@ -1191,9 +1194,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The dismissal holds against the code at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/mutation/gradle.go:127",
@@ -1318,9 +1322,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "The dismissal holds against the code at HEAD.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/testdata/gradle/jvm/build.gradle.kts:10",
@@ -1382,13 +1387,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "5370f178b7e0ce7349d39a5946502a7fcaa594c3",
-    "pass": 5,
-    "review_base": null,
-    "started": "2027-01-02T17:40:14Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "166f42e76eff858a5fa4e5701110979e517f1f74",
   "phase": "pr",
   "steps": [
@@ -1498,6 +1497,23 @@
       "pass": 5,
       "recorded": "2027-01-02T17:39:55Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "352d52154887",
+        "5a6a3d845e9c",
+        "606d41fa9e8d",
+        "6080170897f8",
+        "971338af7734"
+      ],
+      "head_after": "5370f178b7e0ce7349d39a5946502a7fcaa594c3",
+      "head_before": "5370f178b7e0ce7349d39a5946502a7fcaa594c3",
+      "pass": 5,
+      "recorded": "2027-01-02T17:41:12Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
