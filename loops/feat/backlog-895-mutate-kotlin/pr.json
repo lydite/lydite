@@ -400,16 +400,303 @@
       "path": "source/cli/internal/stages/mutation/generate.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "57b78ee435deab01f98a2150506c1085920cec1e",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/app/mutation.go:687"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Run `lydite mutation --no-gate` on a gradle-kotlin component. Mutant 1 survives, then mutant 2's Gradle command fails on a dependency fetch. Execute returns the verdicts plus an error, so the kind is KindExecuteFailed with Survived=1. kindRow calls incompleteRow with noGate, and the row is `context` with \"1 of 5 measured, rerun to resume\" in its detail. leftIncomplete (mutation.go:687-697) returns false because the kind is not KindIncomplete, so the process exits 0 with 4 mutants never run. Folding that shard with `lydite mutation merge` makes rowIncomplete (mutation_merge.go:237-247) match the detail line, foldIncomplete returns true, and the merge exits 3.\n\nMake both paths agree. Either have leftIncomplete also return true for a KindExecuteFailed outcome that has a survivor and Measured < Wanted, or give this row a progress line that rowIncomplete does not match. Add an exit-code test for the --no-gate case and one for the fold.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "094bee4d808c",
+        "issue": "A component stopped by an inconclusive command that already holds a survivor is rendered through incompleteRow, so its detail says \"N of M measured, rerun to resume\". leftIncomplete only recognises KindIncomplete (and deadline-stopped components), so the run is not marked incomplete. Under --no-gate the command exits 0 with mutants unmeasured. The command's own help says a component reading that line makes it exit 3, \"under --no-gate too\". `mutation merge` reads the same line off the row through rowIncomplete, marks the fold incomplete and exits 3. The same result is therefore green unsharded and incomplete when folded.",
+        "origin": "introduced",
+        "path": "source/cli/internal/app/mutation.go",
+        "reviewed_head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+        "roots": [
+          5123406634
+        ],
+        "severity": "AMBER",
+        "start_line": 847
+      },
+      "fingerprint": "094bee4d808c",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "lands_on": {
+        "commit": "0996062e0ee79d5508abd3ce9e0a46c9e4ea4d4c",
+        "fingerprints": [
+          "4d51d2eddee2"
+        ]
+      },
+      "line": 847,
+      "loses": "A --no-gate run exits 0 with mutants never run.",
+      "needs": [
+        {
+          "condition": "A Gradle command fails for a reason that is not the mutant's",
+          "line": "source/cli/internal/stages/mutation/gradle.go:77"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/app/mutation.go",
+      "reachable_by": "source/cli/internal/app/mutation.go:244",
+      "reason": "Every partly measured component is KindIncomplete.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "app/mutation_test.go and mutation_merge_test.go: exit 3 under --no-gate",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "57b78ee435deab01f98a2150506c1085920cec1e",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/record.go:77"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Kotlin component has one survivor, then a test JVM dies with exit value 137. The row fails with \"1 of 1 mutant(s) survived\". kept() is true because incomplete is set, and the outcome reaches countsOf with Kind == KindExecuteFailed. Neither switch case matches, so mutants.json holds the component under neither `components` nor `incomplete_components`. contract.Mutants documents that absence as \"nothing measured this component\".\n\nIn countsOf, record a KindExecuteFailed outcome that has verdicts under IncompleteComponents with its Measured and Wanted, and update the comments in record.go. If the omission is intended, do not pass the outcome to the recording.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "62a52aa041b6",
+        "issue": "componentMutation now treats a KindExecuteFailed component with a survivor as kept, so addMutationRows hands it to RecordMutants. countsOf (stages/mutation/record.go:77-83) only writes outcomes that Ran() or are KindIncomplete, and it has no default case. The component is dropped from mutants.json without a warning, although its row fails the run with a survivor and its partial counts are known. Consumers of the document see a component that nothing measured.",
+        "origin": "introduced",
+        "path": "source/cli/internal/app/mutation.go",
+        "reviewed_head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+        "roots": [
+          5123406745
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "62a52aa041b6",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "mutants.json says nothing measured a component holding a survivor.",
+      "needs": [
+        {
+          "condition": "A Gradle command fails for a reason that is not the mutant's",
+          "line": "source/cli/internal/stages/mutation/gradle.go:77"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/app/mutation.go",
+      "reachable_by": "source/cli/internal/app/mutation.go:256",
+      "reason": "The same single kind reaches mutants.json.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "countsOf on an inconclusive stage run holds the component as incomplete",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "fbaa811e9604490d0ca627d933eb65234ece0a0d",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/executor.go:463"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Run `lydite mutation --memory 4GiB` on a gradle-kotlin component on Linux. A mutant allocates native memory without stopping, the test JVM hits RLIMIT_DATA, prints \"There is insufficient memory for the Java Runtime Environment to continue\" and aborts before writing a report. HitMemoryLimit is true, so execute returns starved. Staged.inconclusive calls gradleInconclusive, which finds no failed test, matches jvmFailure and returns an error. The `case starved` branch that reports OutOfMemory is never reached, and the component ends as KindExecuteFailed with its remaining mutants unmeasured.\n\nDecide what an explicit --memory bound means for Kotlin. If reaching it is a kill, do not ask Inconclusive about a `starved` suite. If it is not, say so in the --memory help, along with the fact that Kotlin derives no bound by default.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "5a6a3d845e9c",
+        "issue": "`--memory` is documented as how much memory a mutant's suite may hold \"before it counts as killed\", and for Kotlin it is the only memory bound. The `starved` verdict is now sent to Inconclusive first. A Gradle command that dies at the bound normally leaves no failed test and prints an out-of-memory or JVM start message, which gradleInconclusive treats as no verdict. Reaching the requested bound then stops the whole component instead of counting that mutant as OutOfMemory. The flag's help also still says the bound is derived from the baseline by default, which is untrue for Kotlin.",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/executor.go",
+        "reviewed_head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+        "roots": [
+          5123406647
+        ],
+        "severity": "AMBER",
+        "start_line": 436
+      },
+      "fingerprint": "5a6a3d845e9c",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 436,
+      "loses": "A Kotlin user reads --memory as counting a kill.",
+      "needs": [
+        {
+          "condition": "A mutant allocates until its suite reaches the bound",
+          "line": "source/cli/internal/mutation/executor.go:429"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/mutation/executor.go",
+      "reachable_by": "source/cli/internal/app/mutation.go:85",
+      "reason": "The verdict stands as ADR 0097 chose it; the --memory help says what it does to Kotlin.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestASuiteStoppedByItsBoundWithoutEvidenceIsNoVerdict",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": "2d181f0377afef7bde27f35e32dadd8f1461da7f",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/executor.go:292"
+      ],
+      "finding": {
+        "category": "performance",
+        "failure_scenario": "A multi-module Kotlin component takes 4 minutes for a cold `testClasses`, and the change yields 4 mutants with a limit of 4. Execute's loop `for n := range workers { w, err := b.Worker(ctx, n) ... }` (executor.go:281-287) runs four 4-minute builds back to back. That is 16 minutes with three slots idle before the first mutant starts, where concurrent warming would take about 4. Under a 15-minute --deadline the run ends with no mutant measured, and a rerun repeats the same warm-up because workers are not kept.\n\nOpen the workers concurrently, since warmGradle already takes a slot and the run's bound would still hold. Alternatively warm each worker in its own goroutine just before its first mutant, so the first ready worker starts measuring. Include the warm-up in the projection, or word the line so it does not claim a ceiling.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "baa606a1b798",
+        "issue": "warmGradle runs a full cold Gradle build inside Tree.Prepare. Execute opens its workers one after another in a plain loop before any mutant is dispatched. A Kotlin component therefore pays one complete compilation per worker, serially, with --no-build-cache and while using only one of the run's slots. Raising --concurrency lengthens this phase instead of shortening it. The cost projection printed just before, \"at most\" some duration, does not include these builds, so for Kotlin it is not a ceiling.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/mutation/run.go",
+        "reviewed_head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+        "roots": [
+          5123406652
+        ],
+        "severity": "AMBER",
+        "start_line": 420
+      },
+      "fingerprint": "baa606a1b798",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "49bf9d5a080509a4fb3d2d62419fc052f68c63c9",
+        "fingerprints": [
+          "9be20309b633"
+        ]
+      },
+      "line": 420,
+      "loses": "One cold build per worker runs serially before any mutant.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 2,
+      "path": "source/cli/internal/stages/mutation/run.go",
+      "reachable_by": "source/cli/internal/stages/mutation/run.go:401",
+      "reason": "Workers open concurrently; other languages still prepare one at a time.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "executor_test.go: workers whose opening waits for one another all open",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/gradle.go:63",
+        "source/cli/internal/mutation/executor.go:297"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Kotlin component's test task sets `jvmArgs(\"-XX:+ExitOnOutOfMemoryError\")`, a case the ADR names. A changed `while` loop contains `i++` beside an `add`. The remove-statement mutant on `i++` fills the heap, the test JVM prints \"Terminating due to java.lang.OutOfMemoryError\" and exits before writing a report. gradleInconclusive matches jvmFailure and returns an error, and Execute calls stop(). The rerun answers the earlier mutants from Known, dispatches the same `i++` mutant first and stops again. A later mutant in the file that would survive is never run, and the command exits 0.\n\nLet a rerun get past the mutant. For example, record in the state that this mutant was inconclusive and dispatch it last on the next run, so the remaining mutants are measured before the component stops. Otherwise state in the row and the ADR that rerunning does not help when the mutant itself is the cause.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "606d41fa9e8d",
+        "issue": "A mutant whose failure is inconclusive is never recorded, and the run stops at it. Pending mutants are dispatched in a fixed order, so if the mutant itself causes the inconclusive failure, every rerun reaches it first and stops again. The mutants after it are never measured. With no earlier survivor the row is `unmeasured`, which does not vote, so the gate stays green however often it is rerun. ADR 0097 accepts stopping the component and says a rerun \"resumes from the recorded verdicts\", which does not hold for a deterministic cause.",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/executor.go",
+        "reviewed_head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+        "roots": [
+          5123406640
+        ],
+        "severity": "AMBER",
+        "start_line": 303
+      },
+      "fingerprint": "606d41fa9e8d",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 303,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The mutant allocates until the test JVM heap is full",
+          "line": "source/cli/internal/mutation/executor.go:120"
+        },
+        {
+          "condition": "The test JVM dies before writing a report when its heap fills",
+          "line": "source/cli/internal/stages/mutation/gradle.go:66"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 2,
+      "path": "source/cli/internal/mutation/executor.go",
+      "reachable_by": null,
+      "reason": "Needs a mutant that exhausts the heap and a build whose test JVM then dies with no report; the row names the file, line and cause each time, and the run now exits 3.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "conventions:comment-accuracy",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "6c7c030f98c1",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 2,
+      "path": "source/cli/internal/stages/mutation/declaration_test.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
-    "pass": 2,
-    "review_base": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
-    "started": "2027-01-02T16:56:22Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "166f42e76eff858a5fa4e5701110979e517f1f74",
   "phase": "pr",
   "steps": [
@@ -438,6 +725,29 @@
       "unfixed": [],
       "warnings": [
         "9be20309b633: fixed by 49bf9d5a0805, which touches none of source/cli/internal/stages/mutation/budget.go"
+      ]
+    },
+    {
+      "commits": [
+        "57b78ee435deab01f98a2150506c1085920cec1e",
+        "2d181f0377afef7bde27f35e32dadd8f1461da7f",
+        "fbaa811e9604490d0ca627d933eb65234ece0a0d"
+      ],
+      "fingerprints": [
+        "094bee4d808c",
+        "5a6a3d845e9c",
+        "606d41fa9e8d",
+        "62a52aa041b6",
+        "baa606a1b798"
+      ],
+      "head_after": "fbaa811e9604490d0ca627d933eb65234ece0a0d",
+      "head_before": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+      "pass": 2,
+      "recorded": "2027-01-02T17:09:32Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": [
+        "5a6a3d845e9c: fixed by fbaa811e9604, which touches none of source/cli/internal/mutation/executor.go"
       ]
     }
   ],
