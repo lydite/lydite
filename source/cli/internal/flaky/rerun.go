@@ -336,13 +336,11 @@ func casesOf(t Test, batch []Test, run1, run2 map[string]junit.Outcome) []string
 // method's. When run 1 recorded such a key with differing outcomes, the one
 // kept may be the other method's, so it is not compared.
 func compareCases(t Test, batch []Test, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
-	if why == "" {
-		why = "the rerun's report records no case of it"
-	}
-	worst := Result{Test: t, Command: command, Verdict: Unmeasured, Why: why}
+	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
+		Why: cmp.Or(why, "the rerun's report records no case of it")}
 	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
 	for i, k := range casesOf(t, batch, opts.Run1, run2) {
-		r := compare(t, k, opts, run2, "", command)
+		r := compare(t, k, opts, run2, why, command)
 		if opts.Mixed[k] && !carries(k, t) {
 			r.Verdict, r.Why = Unmeasured, "several cases of its class share one name in run 1, with different outcomes"
 		}

@@ -868,6 +868,29 @@ func TestOneScopesGradleRerunsAreBounded(t *testing.T) {
 	}
 }
 
+// A case run 1 recorded is unmeasured for the reason the rerun gave no
+// outcomes, not as one a readable report left out.
+func TestAnUnreadableGradleRerunReportIsTheReasonGiven(t *testing.T) {
+	const report = "app/build/test-results/test/TEST-p.T.xml"
+	dir := t.TempDir()
+	writeReport(t, dir, report, gradleReport("p.T", "ships()"))
+	run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+			Build: gradleRun(t, dir, &asked, map[string]string{report: "<testsuite><testcase"})})
+	if err != nil {
+		t.Fatalf("Rerun: %v", err)
+	}
+	if len(got) != 1 || got[0].Verdict != Unmeasured ||
+		!strings.HasPrefix(got[0].Why, "the rerun wrote no report lydite could read: ") {
+		t.Errorf("Rerun = %+v, want unmeasured because the report could not be read", got)
+	}
+}
+
 // Two modules can hold one class, and each module's outcome is compared with
 // its own: a swap between them would otherwise read as an agreement.
 func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
