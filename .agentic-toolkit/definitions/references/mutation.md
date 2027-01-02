@@ -197,8 +197,9 @@ change something other than what it is reported as:
 - An infix call written as a statement is not removed, since it is nearly always a lambda's value.
 - `+` is not swapped where an operand reads as a `String`, or the right operand is a `Char`.
 
-**Only `.kt` files get mutants.** A `.java` file in a Kotlin component is named in the diagnostics
-and asked nothing, and a `.kts` script is not Kotlin source.
+**Only `.kt` files get mutants.** A `.java` file in a Kotlin component, outside its test source
+sets, is named in the diagnostics and asked nothing, whether or not a coverage report mentions it,
+and a `.kts` script is not Kotlin source.
 
 **`.tsx` gets its own grammar.** `<T>(x) => x` is a type assertion in TypeScript and an opening JSX
 tag in TSX, so upstream ships two parse tables and a `.tsx` file read by the TypeScript tables is a
@@ -536,7 +537,7 @@ A run keeps a **mutation state** per component and a rerun measures only what is
 
 **What it holds.** The baseline (pass or fail, elapsed time, peak RSS, the executed lines that
 select where mutants go, and the coverage reports' gaps, from which a Kotlin row names the changed
-files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
+`.kt` files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
 (`internal/mutation/state.go`). A component's directory under the state root is its escaped name
 (`mutation.StateDir`), so a name containing `/` or `..` never escapes the root.
 

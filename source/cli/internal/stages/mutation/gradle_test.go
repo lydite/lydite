@@ -277,9 +277,9 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 	}
 
 	var said bytes.Buffer
-	mutants, unread, _, err := generate(f.root, f.c, runner.Kotlin,
-		map[string]map[int]int{"kt/src/main/java/J.java": {2: 1}},
-		map[string][]int{"kt/src/main/java/J.java": {2}}, &said)
+	mutants, unread, _, _, err := generate(f.root, f.c, runner.Kotlin,
+		mutation.Baseline{Executed: map[string]map[int]int{"kt/src/main/java/J.java": {2: 1}}},
+		map[string][]int{"kt/src/main/java/J.java": {2}}, nil, &said)
 	if err != nil || len(mutants)+len(unread) != 0 || !strings.Contains(said.String(), "J.java") {
 		t.Errorf("a .java file gave %d mutant(s), unread %q, %v, and said %q", len(mutants), unread, err, said.String())
 	}
@@ -288,7 +288,9 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 // A changed file in a module no report mentions is named on the outcome, by a
 // run that read the reports and by one that resumes from its state. Test files,
 // files the parser cannot read, files with no grammar and another component's are
-// not.
+// not. A file with no grammar is named on the diagnostics instead, whether its
+// module is in a gap or reported with no line of it, unless it is a test file or
+// another component's.
 func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/build.gradle.kts", "")
@@ -299,6 +301,9 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		"kt/lib/src/main/kotlin/B.kt":       kotlinSource,
 		"kt/lib/src/main/kotlin/Broken.kt":  "package probe\n\nfun f() {\n",
 		"kt/lib/src/main/java/J.java":       "package probe;\nclass J {}\n",
+		"kt/lib/src/test/java/JTest.java":   "package probe;\nclass JTest {}\n",
+		"kt/src/main/java/K.java":           "package probe;\ninterface K {}\n",
+		"kt/sample/src/main/java/S.java":    "package probe;\nclass S {}\n",
 		"kt/src/main/kotlin/Twin.kt":        kotlinSource,
 		"kt/src/main/kotlin/Plain.kt":       kotlinSource,
 		"kt/src/test/kotlin/Twin.kt":        kotlinSource,
@@ -312,6 +317,8 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		in := f.input(t)
 		in.StateDir, in.TreeDigest = state, "tree"
 		in.File.Components = []component.Component{f.c, {Name: "sample", Dir: "kt/sample", Runner: runner.GradleKotlin}}
+		var said bytes.Buffer
+		in.Diagnostics = &said
 		o := only(t, in)
 		if o.Kind != KindCompleted || (o.Reused > 0) != resumed {
 			t.Fatalf("resumed %v: kind = %s (%v), reused %d", resumed, o.Kind, o.Err, o.Reused)
@@ -321,6 +328,11 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		}
 		if len(o.Unread) != 1 {
 			t.Errorf("resumed %v: unread = %q, want the broken file alone", resumed, o.Unread)
+		}
+		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0} {
+			if got := strings.Count(said.String(), file+": lydite generates no"); got != want {
+				t.Errorf("resumed %v: %s named %d time(s), want %d, in %q", resumed, file, got, want, said.String())
+			}
 		}
 	}
 }

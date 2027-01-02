@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,7 +26,6 @@ import (
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
 	"lydite/lydite/internal/toolchain"
-	"lydite/lydite/internal/treesitter"
 )
 
 // OutcomeKind is what became of one component: the step it stopped at, or
@@ -627,14 +625,13 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		st.saveBaseline(recorded)
 	}
 
-	mutants, unread, unmatched, err := generate(in.Dir, c, t.lang, coverage.LineHits(recorded.Executed), t.scoped, in.Diagnostics)
+	mutants, unread, unreported, unmatched, err := generate(in.Dir, c, t.lang, recorded, t.scoped, orphan.Elsewhere(in.File, c), in.Diagnostics)
 	if err != nil {
 		return finish(KindGenerateFailed, err)
 	}
 	// Before the empty case, because a declaration covering no mutant is most
 	// likely exactly where nothing was generated at all.
-	out.Summary.Unmatched, out.Unread = unmatched, unread
-	out.Unreported = unreported(recorded, t.scoped, unread, orphan.Elsewhere(in.File, c))
+	out.Summary.Unmatched, out.Unread, out.Unreported = unmatched, unread, unreported
 	if len(mutants) == 0 {
 		// Nothing to mutate is its own outcome and never a pass: a gate that
 		// examined nothing must not read as one that examined everything.
@@ -688,26 +685,6 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		out.Measured, out.Wanted = len(results), len(mutants)
 	}
 	return finish(kind, nil)
-}
-
-// unreported is the changed files a gap in the baseline's coverage reports
-// holds, sorted, less test files and those unread already names. A file with no
-// grammar, such as .java, is left out, because no report would get it a mutant.
-// Only Kotlin's reports have gaps, so its rules are the ones that say which
-// files have a grammar and which are tests.
-func unreported(b mutation.Baseline, scoped map[string][]int, unread []string, elsewhere func(string) bool) []string {
-	var files []string
-	for _, file := range sortedFiles(scoped) {
-		if _, ok := treesitter.GrammarFor(runner.Kotlin, file); !ok {
-			continue
-		}
-		_, listed := b.Executed[file]
-		named := slices.ContainsFunc(unread, func(u string) bool { return strings.HasPrefix(u, file+": ") })
-		if !listed && !named && !treesitter.Kotlin.TestFile(file) && b.Gaps.Hold(file, elsewhere) {
-			files = append(files, file)
-		}
-	}
-	return files
 }
 
 // withVerdicts is results less every one the run was cut short before

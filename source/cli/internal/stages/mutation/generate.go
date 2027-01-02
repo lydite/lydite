@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"lydite/lydite/internal/component"
-	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/treesitter"
 )
 
 // generate produces every mutant for one component: from the lines this change
@@ -26,16 +26,24 @@ import (
 // that cannot be killed by construction, and reporting one would only restate
 // what patch coverage already said about the same line.
 //
-// A file the parser cannot read is returned by name, with why, and a file the
-// language's generator does not read, a .java file beside the Kotlin, is named
-// on diagnostics. Neither stops the rest of the component.
+// Every scoped file is decided here, once, so none goes unasked with nothing
+// said where something is owed. A file the parser cannot read is returned in
+// unread, with why. A Kotlin file whose lines a gap in the coverage reports
+// leaves unknown is returned in unreported. A file the language's generator does
+// not read, a .java file beside the Kotlin, is named on diagnostics whatever
+// coverage says of it. None stops the rest of the component. A test file, and a
+// file the reports account for with no changed line that ran, are passed over in
+// silence.
+//
+// elsewhere says whether a file is a nested component's or excluded, and is asked
+// only about a Kotlin component's files.
 //
 // A declaration that matched no mutant is named on diagnostics, one line each,
 // and counted across every file in the component: the count is what reaches the
 // component's row, where a reader who never sees the stream still learns of it.
-func generate(root string, c component.Component, lang runner.Lang, executed coverage.LineHits, scoped map[string][]int, diagnostics io.Writer) (mutants []mutation.Mutant, unread []string, unmatchedCount int, err error) {
+func generate(root string, c component.Component, lang runner.Lang, baseline mutation.Baseline, scoped map[string][]int, elsewhere func(string) bool, diagnostics io.Writer) (mutants []mutation.Mutant, unread, unreported []string, unmatchedCount int, err error) {
 	for _, file := range sortedFiles(scoped) {
-		ran := executed[file]
+		ran, listed := baseline.Executed[file]
 		lines := map[int]bool{}
 		for _, l := range scoped[file] {
 			// Reported *and* executed. A line the report lists with a hit
@@ -45,8 +53,8 @@ func generate(root string, c component.Component, lang runner.Lang, executed cov
 				lines[l] = true
 			}
 		}
-		// Kotlin coverage holds no line of a file the parser cannot read, so
-		// that file is found by parsing it rather than by what ran in it.
+		// Only Kotlin's coverage can lack a file for a reason a reader is owed:
+		// the parser cannot read it, it is Java, or it is in a gap.
 		if len(lines) == 0 && lang != runner.Kotlin {
 			continue
 		}
@@ -55,7 +63,12 @@ func generate(root string, c component.Component, lang runner.Lang, executed cov
 		// diff and the coverage report are both scan-root relative.
 		rel, err := componentRelative(c.Dir, file)
 		if err != nil {
-			return nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+		}
+		// Asked before the grammar is, because a .java test file is no more
+		// owed a mutant than a .kt one.
+		if lang == runner.Kotlin && treesitter.Kotlin.TestFile(rel) {
+			continue
 		}
 		// Joined onto the scan root, which is what a component's dir is
 		// relative to. Resolving it against this process's working directory
@@ -69,7 +82,7 @@ func generate(root string, c component.Component, lang runner.Lang, executed cov
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			return nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
 		}
 		found, unmatched, err := mutation.Generate(lang, rel, src, lines)
 		var unparsed mutation.ErrUnparsed
@@ -78,13 +91,18 @@ func generate(root string, c component.Component, lang runner.Lang, executed cov
 		case errors.As(err, &unparsed):
 			unread = append(unread, file+": "+unparsed.Reason)
 			continue
-		case len(lines) == 0:
-			continue
 		case errors.As(err, &none) && none.Path != "":
-			_, _ = fmt.Fprintf(diagnostics, "lydite: %s: %s\n", c.Name, gitdiff.Reportable(err.Error()))
+			if len(lines) > 0 || !elsewhere(file) {
+				_, _ = fmt.Fprintf(diagnostics, "lydite: %s: %s\n", c.Name, gitdiff.Reportable(err.Error()))
+			}
+			continue
+		case len(lines) == 0:
+			if !listed && baseline.Gaps.Hold(file, elsewhere) {
+				unreported = append(unreported, file)
+			}
 			continue
 		case err != nil:
-			return nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
 		}
 		// Named, because their author believes they have answered a survivor
 		// and nothing they can see says otherwise: the comment is well
@@ -96,7 +114,7 @@ func generate(root string, c component.Component, lang runner.Lang, executed cov
 		unmatchedCount += len(unmatched)
 		mutants = append(mutants, found...)
 	}
-	return mutants, unread, unmatchedCount, nil
+	return mutants, unread, unreported, unmatchedCount, nil
 }
 
 // componentRelative maps a scan-root-relative path onto the component it is
