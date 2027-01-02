@@ -778,6 +778,7 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 		"two display names, one ran nothing": {"each other", []string{"[1] a"}, [][]string{{"[1] a"}, nil}, 2, []Verdict{Agreed, Unmeasured}},
 		"an overload no name accounts for":   {"ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
 		"one name, differing outcomes":       {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Unmeasured}},
+		"one name, an outcome run 1 never":   {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a!failure"}}, 1, []Verdict{Disagreed}},
 		"one name, equal outcomes":           {"each", []string{"[1] a", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Agreed}},
 		"its own name, differing outcomes":   {"ships", []string{"ships", "ships!skipped"}, [][]string{{"ships", "ships!skipped"}}, 1, []Verdict{Skipped}},
 	} {

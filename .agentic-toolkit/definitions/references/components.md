@@ -592,7 +592,8 @@ These make the row `unmeasured`, unless another test disagrees:
   lydite reruns separately, which includes a class the suite recorded only `initializationError`
   for;
 - a test with a case that does not carry its method name, when the suite's report records several
-  cases of the class under that case's name with different outcomes.
+  cases of the class under that case's name with different outcomes, and the rerun gives that name
+  no outcome or one of those. An outcome the suite recorded for none of them is a disagreement.
 
 **Known limit:** where a test's cases do not carry its method name, only those the rerun reports
 are compared, so a parameterised or display-named test with fewer cases in the rerun is not

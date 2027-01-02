@@ -152,7 +152,8 @@ before each run. With `--gate-flaky`, the tests a change adds are rerun once, an
 outcomes disagree fails. A new top-level test function, a changed test file declaring no `@Test` or
 other test annotation (a helper, a Kotest spec), a file lydite cannot parse and a test the rerun
 reports no case of leave the row `unmeasured`. So does a parameterised or display-named test whose
-case shares its name with another case of the class, when the first run gave them different outcomes.
+case shares its name with another case of the class, when the first run gave them different outcomes
+and the rerun reports one of those, or none; an outcome none of them had is a disagreement.
 Tests of one class reported under other names than their methods are rerun one per Gradle run, at
 most three runs for a scope, and the rest are `unmeasured`.
 A parameterised or display-named test that runs fewer

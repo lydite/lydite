@@ -582,6 +582,9 @@ func TestAKeyIsMixedWhenItsTestcasesDiffer(t *testing.T) {
   <testcase classname="C" name="differs"><skipped/></testcase>
   <testcase classname="C" name="repeats"/>
   <testcase classname="C" name="repeats"/>
+  <testcase classname="C" name="widens"><failure/></testcase>
+  <testcase classname="C" name="widens"/>
+  <testcase classname="C" name="widens"><skipped/></testcase>
   <testcase classname="C" name="once"><skipped/><failure/></testcase>
 </testsuite>`), 0o600); err != nil {
 		t.Fatal(err)
@@ -590,11 +593,16 @@ func TestAKeyIsMixedWhenItsTestcasesDiffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{ClassKey("C", "differs"): true}; !maps.Equal(mixed, want) {
+	want := map[string]map[Outcome]bool{
+		ClassKey("C", "differs"): {Pass: true, Skip: true},
+		ClassKey("C", "widens"):  {Pass: true, Skip: true, Fail: true},
+	}
+	if !maps.EqualFunc(mixed, want, maps.Equal) {
 		t.Errorf("mixed = %v, want %v", mixed, want)
 	}
-	want := map[string]Outcome{ClassKey("C", "differs"): Skip, ClassKey("C", "repeats"): Pass, ClassKey("C", "once"): Fail}
-	if !maps.Equal(outcomes, want) {
-		t.Errorf("outcomes = %v, want %v", outcomes, want)
+	worst := map[string]Outcome{ClassKey("C", "differs"): Skip, ClassKey("C", "widens"): Fail,
+		ClassKey("C", "repeats"): Pass, ClassKey("C", "once"): Fail}
+	if !maps.Equal(outcomes, worst) {
+		t.Errorf("outcomes = %v, want %v", outcomes, worst)
 	}
 }
