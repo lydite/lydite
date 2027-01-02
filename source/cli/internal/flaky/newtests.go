@@ -167,7 +167,8 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		if err != nil {
 			return nil, err
 		}
-		if src != nil {
+		atHead := src != nil
+		if atHead {
 			now, err = l.read(lang, s, p, src)
 			if l.unmeasuredFile(err) {
 				head[s] = append(head[s], wholeFile("lydite could not parse this file"))
@@ -192,8 +193,11 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		}
 		declared, err := l.read(lang, s, p, src)
 		if l.unmeasuredFile(err) {
-			// Nothing in the file can be called new or not new.
-			head[s] = append(head[s], wholeFile("lydite could not parse this file at the merge-base, so none of its tests can be called new"))
+			// Nothing in the file can be called new or not new, and a file
+			// absent at HEAD holds no test to call either.
+			if atHead {
+				head[s] = append(head[s], wholeFile("lydite could not parse this file at the merge-base, so none of its tests can be called new"))
+			}
 			continue
 		}
 		if err != nil {

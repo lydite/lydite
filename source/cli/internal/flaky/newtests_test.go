@@ -766,16 +766,25 @@ func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
 		"unreadable at head": {good, broken, "lydite could not parse this file"},
 		"unreadable at base": {broken, good, "lydite could not parse this file at the merge-base, so none of its tests can be called new"},
 		"no annotated test":  {good, spec, "lydite found no @Test function in this file"},
+		// An empty head deletes the file, and an empty why wants no entry.
+		"unreadable at base, deleted at head": {broken, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)
 			r.write(map[string]string{file: c.base})
 			rev := r.commit("base")
-			r.write(map[string]string{file: c.head})
+			if c.head == "" {
+				r.remove(file)
+			} else {
+				r.write(map[string]string{file: c.head})
+			}
 			r.commit("head")
 
 			got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
-			want := []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true, Why: c.why}}
+			var want []Test
+			if c.why != "" {
+				want = []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true, Why: c.why}}
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("NewTests = %+v, want %+v", got, want)
 			}
