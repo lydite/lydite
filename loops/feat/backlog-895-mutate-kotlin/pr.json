@@ -971,7 +971,7 @@
       "category": "correctness",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "superseded",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/mutation/gradle.go:63",
@@ -1022,40 +1022,73 @@
       "severity": "AMBER",
       "test": null,
       "tracked": null
-    }
-  ],
-  "max": 5,
-  "open": {
-    "findings": {
-      "352d52154887": {
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/gradle.go:65",
+        "source/cli/internal/mutation/executor.go:472"
+      ],
+      "finding": {
         "category": "correctness",
-        "failure_scenario": "The launcher JDK comes from JAVA_HOME, and gradle.properties sets org.gradle.java.home=/usr/lib/jvm/java-17-openjdk. A run records verdicts. The distribution's package manager then upgrades that directory from 17.0.9 to 17.0.13. `gradlew --version` prints the same launcher version and the same daemon path, so stateFingerprint (run.go:809) is identical and st.baseline()/st.verdicts() answer from the old JDK. gradle_test.go's TestAKotlinRunResumesOnlyOnTheSameMachine does not catch this, because its fake wrapper prints only a `Launcher JVM:` line with a version.\n\nWhere the Daemon JVM line names a path, also hash that JDK's `release` file, which holds JAVA_VERSION and the build. If that is not wanted, correct the comment and mutation.md to say that an in-place upgrade of a JDK chosen by org.gradle.java.home is not seen.\n\n<sub>reported by unified</sub>",
-        "fingerprint": "352d52154887",
-        "issue": "The state fingerprint relies on the `JVM:` lines of `gradlew --version` to notice a JDK upgraded in place, and gradleMachine's comment gives that as the reason for asking the wrapper. In Gradle 8 output, only the `Launcher JVM:` line carries a version. The `Daemon JVM:` line, which names the JVM that compiles and tests, gives a path and where it was configured. When org.gradle.java.home selects a JDK other than the launcher's, upgrading that JDK in place leaves both lines unchanged, so verdicts decided on the old JDK are silently reused. The person who can cause this already controls the machine, so the cost is a wrong cached result and not extra access. The gap is worth closing where the fingerprint is built.",
+        "failure_scenario": "A PR changes a Kotlin loop such as `while (i < n) { out.add(i); i++ }` in a component tested with JUnit 5. remove-statement deletes `i++`, so the list grows until the test JVM throws OutOfMemoryError. Jupiter rethrows that error as unrecoverable instead of recording a failed test; a JVM run with -XX:+ExitOnOutOfMemoryError dies the same way. counts.Failed is 0 and the output holds `java.lang.OutOfMemoryError`, so gradleInconclusive returns an error at the quoted lines. executor.go:300-303 stops the run without calling Record. The next `lydite mutation` (app/mutation.go reaching mutateComponent) loads the recorded verdicts, dispatches the same mutant again and stops again. Runs keep exiting 3 until the author annotates the line or changes the code. The same happens for a mutant that makes the code call exitProcess(0) or exit with a status from 129 to 159.\n\nRecord the mutant that had no verdict, and on a resumed run dispatch it last. Alternatively, when the same mutant is inconclusive twice while the unmutated tree still passes, leave it out as unviable with its reason and carry on. At minimum, have the row name the mutant as one a rerun may not clear and point to the exclusion annotation.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "f9d711519533",
+        "issue": "A mutant that itself exhausts the test JVM's heap, or ends it some other way this code does not accept as evidence, gives the same 'no verdict' on every run. Execute then stops the whole component. No verdict is recorded for that mutant, and pending mutants are dispatched in the same order on a rerun, so the rerun reaches the same mutant and stops again. The row says 'N of M measured, rerun to resume', but rerunning cannot get past it. Every run exits 3 and the mutants after it are left largely unmeasured. ADR 0097 accepts stopping the component, but describes it as lasting only 'until a rerun, which resumes from the recorded verdicts'. That holds for a network fault, not for a deterministic mutant.",
         "origin": "introduced",
         "path": "source/cli/internal/stages/mutation/gradle.go",
         "reviewed_head": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
         "roots": [
-          5123526771
+          5123526773
         ],
         "severity": "AMBER",
-        "start_line": 43
+        "start_line": 69
       },
-      "6080170897f8": {
-        "category": "security:isolation",
-        "failure_scenario": "A developer runs `lydite mutation` on an Android or Kotlin component with an untracked kt/local.properties. backendFor (stages/mutation/budget.go) sets tree.Links to that path and populate() creates an absolute symlink in every worker. The component has code or a build task that loads local.properties, edits it and stores it back to the project directory. A mutant removes the statement that loads or sets a property, or flips the guard that skips the write. The mutated process opens <worker>/kt/local.properties for writing, follows the link and truncates or rewrites the developer's real file. Several workers can do this at once through the same target. With any other file the damage would stay in the worker copy and be deleted by Close. I found no component in this tree whose code writes local.properties; the trigger is a scanned repository that does.\n\nKeep mutant processes from reaching the original. For example, write a 0600 copy inside the 0700 worker directory and accept or clean up the leftover after a hard kill. Otherwise, state in the Tree and mutation.md text that only lydite's own writes are refused and that the component's processes can modify the original.\n\n<sub>reported by security</sub>",
-        "fingerprint": "6080170897f8",
-        "issue": "The worker's local.properties is a writable symlink to the developer's original file, so code run under a mutant can write straight through it. w.root only confines lydite's own writes. Gradle, the build scripts and the mutated suite are separate processes that os.Root does not constrain. This breaks the Tree guarantee that the scan root 'is read and never written'. The target is a git-ignored file that may hold signing keys and that git cannot restore. The writer is the component's own build or test code, which already runs as this user and could write the path directly. So this is accidental corruption of the operator's file, not a privilege gain. The question for the owner is whether the shared writable link is worth closing where it is created.",
-        "origin": "introduced",
-        "path": "source/cli/internal/mutation/worktree.go",
-        "reviewed_head": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
-        "roots": [
-          5123526767
-        ],
-        "severity": "AMBER",
-        "start_line": 181
-      },
-      "de6ea0e16b76": {
+      "fingerprint": "f9d711519533",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 69,
+      "loses": "Every run exits 3 telling the author to rerun, which never gets past the mutant.",
+      "needs": [
+        {
+          "condition": "The mutant exhausts the test JVM heap leaving no failed test",
+          "line": "source/cli/internal/stages/mutation/gradle.go:65"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/cli/internal/stages/mutation/gradle.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/mutation.md:189",
+      "reason": "The stop stands as ADR 0097 chose it; the error now names the way past a mutant no rerun gets past.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "gradle_test.go: every inconclusive stop names the marker",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "7d99da8a4c6e96592f01f7dfe8b3fdb0ec545e75",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/gradle.go:117"
+      ],
+      "finding": {
         "category": "correctness",
         "failure_scenario": "A CI job on a fresh runner with a slow link or a throttled services.gradle.org runs `lydite mutation --deadline ...` on a gradle-kotlin component. run.go:576 calls openComponentState, which calls gradleMachine. The wrapper starts downloading the distribution (over 100MB) and is killed after 60 seconds. gradleMachine returns an error, so the state is nil. The baseline command then downloads the distribution with no limit and the mutants run. The deadline arrives with 30 of 80 decided, and the row reads '30 of 80 measured, rerun to resume'. The rerun finds no state and starts from zero.\n\nBound this call by the run's own context, as the warm build is, or use a limit that allows for a cold distribution download. Another option is to ask for the version after the baseline has run, when the distribution is known to be present.\n\n<sub>reported by unified</sub>",
         "fingerprint": "de6ea0e16b76",
@@ -1069,77 +1102,168 @@
         "severity": "AMBER",
         "start_line": 120
       },
-      "f9d711519533": {
+      "fingerprint": "de6ea0e16b76",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 120,
+      "loses": "A run on a machine with no cached distribution saves no state.",
+      "needs": [
+        {
+          "condition": "Downloading the distribution takes over a minute",
+          "line": "source/cli/internal/stages/mutation/gradle.go:117"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 4,
+      "path": "source/cli/internal/stages/mutation/gradle.go",
+      "reachable_by": "source/cli/internal/stages/mutation/run.go:874",
+      "reason": "Only the run context bounds the call, as for the baseline.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "existing resume and fresh-state tests; the limit itself is deleted",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:isolation",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/worktree.go:181",
+        "source/cli/internal/stages/mutation/budget.go:50",
+        "source/cli/internal/stages/mutation/run.go:591"
+      ],
+      "finding": {
+        "category": "security:isolation",
+        "failure_scenario": "A developer runs `lydite mutation` on an Android or Kotlin component with an untracked kt/local.properties. backendFor (stages/mutation/budget.go) sets tree.Links to that path and populate() creates an absolute symlink in every worker. The component has code or a build task that loads local.properties, edits it and stores it back to the project directory. A mutant removes the statement that loads or sets a property, or flips the guard that skips the write. The mutated process opens <worker>/kt/local.properties for writing, follows the link and truncates or rewrites the developer's real file. Several workers can do this at once through the same target. With any other file the damage would stay in the worker copy and be deleted by Close. I found no component in this tree whose code writes local.properties; the trigger is a scanned repository that does.\n\nKeep mutant processes from reaching the original. For example, write a 0600 copy inside the 0700 worker directory and accept or clean up the leftover after a hard kill. Otherwise, state in the Tree and mutation.md text that only lydite's own writes are refused and that the component's processes can modify the original.\n\n<sub>reported by security</sub>",
+        "fingerprint": "6080170897f8",
+        "issue": "The worker's local.properties is a writable symlink to the developer's original file, so code run under a mutant can write straight through it. w.root only confines lydite's own writes. Gradle, the build scripts and the mutated suite are separate processes that os.Root does not constrain. This breaks the Tree guarantee that the scan root 'is read and never written'. The target is a git-ignored file that may hold signing keys and that git cannot restore. The writer is the component's own build or test code, which already runs as this user and could write the path directly. So this is accidental corruption of the operator's file, not a privilege gain. The question for the owner is whether the shared writable link is worth closing where it is created.",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/worktree.go",
+        "reviewed_head": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
+        "roots": [
+          5123526767
+        ],
+        "severity": "AMBER",
+        "start_line": 181
+      },
+      "fingerprint": "6080170897f8",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "lands_on": {
+        "commit": "b5919b89a7fdf74ca2d1c431754c6e60b6a74573",
+        "fingerprints": [
+          "9278116cb580",
+          "9038149a44d3"
+        ]
+      },
+      "line": 181,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "A repository whose code rewrites local.properties is only possible, not shown.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/cli/internal/mutation/worktree.go",
+      "reachable_by": null,
+      "reason": "The link is writable, but no component or build shown rewrites its own local.properties, and one that did would write the original on every baseline run already. A copy would leave keys in the temporary directory after a hard kill.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/gradle.go:127",
+        "source/cli/internal/stages/mutation/run.go:802"
+      ],
+      "finding": {
         "category": "correctness",
-        "failure_scenario": "A PR changes a Kotlin loop such as `while (i < n) { out.add(i); i++ }` in a component tested with JUnit 5. remove-statement deletes `i++`, so the list grows until the test JVM throws OutOfMemoryError. Jupiter rethrows that error as unrecoverable instead of recording a failed test; a JVM run with -XX:+ExitOnOutOfMemoryError dies the same way. counts.Failed is 0 and the output holds `java.lang.OutOfMemoryError`, so gradleInconclusive returns an error at the quoted lines. executor.go:300-303 stops the run without calling Record. The next `lydite mutation` (app/mutation.go reaching mutateComponent) loads the recorded verdicts, dispatches the same mutant again and stops again. Runs keep exiting 3 until the author annotates the line or changes the code. The same happens for a mutant that makes the code call exitProcess(0) or exit with a status from 129 to 159.\n\nRecord the mutant that had no verdict, and on a resumed run dispatch it last. Alternatively, when the same mutant is inconclusive twice while the unmutated tree still passes, leave it out as unviable with its reason and carry on. At minimum, have the row name the mutant as one a rerun may not clear and point to the exclusion annotation.\n\n<sub>reported by unified</sub>",
-        "fingerprint": "f9d711519533",
-        "issue": "A mutant that itself exhausts the test JVM's heap, or ends it some other way this code does not accept as evidence, gives the same 'no verdict' on every run. Execute then stops the whole component. No verdict is recorded for that mutant, and pending mutants are dispatched in the same order on a rerun, so the rerun reaches the same mutant and stops again. The row says 'N of M measured, rerun to resume', but rerunning cannot get past it. Every run exits 3 and the mutants after it are left largely unmeasured. ADR 0097 accepts stopping the component, but describes it as lasting only 'until a rerun, which resumes from the recorded verdicts'. That holds for a network fault, not for a deterministic mutant.",
+        "failure_scenario": "The launcher JDK comes from JAVA_HOME, and gradle.properties sets org.gradle.java.home=/usr/lib/jvm/java-17-openjdk. A run records verdicts. The distribution's package manager then upgrades that directory from 17.0.9 to 17.0.13. `gradlew --version` prints the same launcher version and the same daemon path, so stateFingerprint (run.go:809) is identical and st.baseline()/st.verdicts() answer from the old JDK. gradle_test.go's TestAKotlinRunResumesOnlyOnTheSameMachine does not catch this, because its fake wrapper prints only a `Launcher JVM:` line with a version.\n\nWhere the Daemon JVM line names a path, also hash that JDK's `release` file, which holds JAVA_VERSION and the build. If that is not wanted, correct the comment and mutation.md to say that an in-place upgrade of a JDK chosen by org.gradle.java.home is not seen.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "352d52154887",
+        "issue": "The state fingerprint relies on the `JVM:` lines of `gradlew --version` to notice a JDK upgraded in place, and gradleMachine's comment gives that as the reason for asking the wrapper. In Gradle 8 output, only the `Launcher JVM:` line carries a version. The `Daemon JVM:` line, which names the JVM that compiles and tests, gives a path and where it was configured. When org.gradle.java.home selects a JDK other than the launcher's, upgrading that JDK in place leaves both lines unchanged, so verdicts decided on the old JDK are silently reused. The person who can cause this already controls the machine, so the cost is a wrong cached result and not extra access. The gap is worth closing where the fingerprint is built.",
         "origin": "introduced",
         "path": "source/cli/internal/stages/mutation/gradle.go",
         "reviewed_head": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
         "roots": [
-          5123526773
+          5123526771
         ],
         "severity": "AMBER",
-        "start_line": 69
-      }
+        "start_line": 43
+      },
+      "fingerprint": "352d52154887",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 43,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "The daemon JDK is replaced in place between runs over an identical tree",
+          "line": "source/cli/internal/stages/mutation/run.go:802"
+        },
+        {
+          "condition": "The replacement changes whether a mutant is killed",
+          "line": "source/cli/internal/mutation/executor.go:254"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 4,
+      "path": "source/cli/internal/stages/mutation/gradle.go",
+      "reachable_by": null,
+      "reason": "A stale verdict needs the daemon JDK replaced in place between two runs over an identical tree, and the replacement changing a verdict; reading the JDK out of Gradle text is more to get wrong than that loses.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     },
-    "head": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
-    "locks": {
-      "352d52154887": {
-        "category": "correctness",
-        "finding": "yes",
-        "harm": "silent",
-        "needs": "The daemon JDK is replaced in place between runs over an identical tree (source/cli/internal/stages/mutation/run.go:802); The replacement changes whether a mutant is killed (source/cli/internal/mutation/executor.go:254)",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "6080170897f8": {
-        "category": "security:isolation",
-        "finding": "yes",
-        "harm": "data",
-        "needs": "The component build or test code rewrites its own local.properties (source/cli/internal/stages/mutation/budget.go:50); A mutant changes what it writes there (source/cli/internal/mutation/worktree.go:181)",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "c3c925eeba22": {
-        "category": "security:output-injection",
-        "finding": "yes",
-        "origin": "introduced",
-        "severity": "GREEN"
-      },
-      "de6ea0e16b76": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "Downloading the distribution takes over a minute (source/cli/internal/stages/mutation/gradle.go:117)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      },
-      "f9d711519533": {
-        "category": "correctness",
-        "finding": "yes",
-        "needs": "The mutant exhausts the test JVM heap leaving no failed test (source/cli/internal/stages/mutation/gradle.go:65)",
-        "not_dismissed": "yes",
-        "origin": "introduced",
-        "severity": "AMBER"
-      }
-    },
-    "pass": 4,
-    "review_base": "fbaa811e9604490d0ca627d933eb65234ece0a0d",
-    "started": "2027-01-02T17:24:31Z",
-    "step": "pass",
-    "violations": [
-      {
-        "at": "2027-01-02T17:31:24Z",
-        "errors": [
-          "6080170897f8: dismissed on its unlikely conditions with harm 'data'; only harm none or silent may be",
-          "352d52154887: evidence 'source/cli/internal/stages/mutation/gradle.go:128' is outside source/cli/internal/stages/mutation/gradle.go's 127 lines at HEAD"
-        ],
-        "head": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8"
-      }
-    ]
-  },
+    {
+      "category": "security:output-injection",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "c3c925eeba22",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 4,
+      "path": "source/cli/internal/app/mutation.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
+  "max": 5,
+  "open": null,
   "origin_base": "166f42e76eff858a5fa4e5701110979e517f1f74",
   "phase": "pr",
   "steps": [
@@ -1214,6 +1338,27 @@
       "step": "pass",
       "unfixed": [],
       "warnings": []
+    },
+    {
+      "commits": [
+        "7d99da8a4c6e96592f01f7dfe8b3fdb0ec545e75",
+        "fa85be7377d868a4f7adea85a98e6cdaee5d54b8"
+      ],
+      "fingerprints": [
+        "352d52154887",
+        "6080170897f8",
+        "de6ea0e16b76",
+        "f9d711519533"
+      ],
+      "head_after": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
+      "head_before": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
+      "pass": 4,
+      "recorded": "2027-01-02T17:31:47Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": [
+        "f9d711519533: fixed by fa85be7377d8, which touches none of source/cli/internal/stages/mutation/gradle.go"
+      ]
     }
   ],
   "unreliable": null,
