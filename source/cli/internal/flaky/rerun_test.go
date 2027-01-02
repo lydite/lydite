@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ var probeTests = []Test{
 func TestTwoRunsOfTheProbeDisagreeAboutOneTest(t *testing.T) {
 	dir, env := probe(t)
 	run1 := suiteRun(t, dir, env)
-	if got := run1["TestFlakyNew"]; got != junit.Pass {
+	if got := run1["TestFlakyNew"]; !slices.Equal(got, []junit.Outcome{junit.Pass}) {
 		t.Fatalf("run 1 recorded TestFlakyNew as %v, and the probe passes in the process that leaves the marker", got)
 	}
 
@@ -133,7 +134,7 @@ func TestTheRerunDefeatsTheTestCache(t *testing.T) {
 		if strings.Contains(out, "(cached)") {
 			t.Errorf("the %s rerun was served from the test cache, so it sampled nothing:\n%s", pass, out)
 		}
-		if got["TestDeterministicNew"] != junit.Pass {
+		if !slices.Equal(got["TestDeterministicNew"], []junit.Outcome{junit.Pass}) {
 			t.Errorf("the %s rerun recorded %v for TestDeterministicNew", pass, got)
 		}
 	}
@@ -157,7 +158,7 @@ func TestATestAbsentFromRunOneIsUnmeasured(t *testing.T) {
 	dir, env := probe(t)
 	got, err := Rerun(t.Context(), probeTests, Options{
 		Root: dir, Dir: ".", Env: env, Build: goRerun(nil),
-		Run1: map[string]junit.Outcome{"TestDeterministicNew": junit.Pass},
+		Run1: map[string][]junit.Outcome{"TestDeterministicNew": {junit.Pass}},
 	})
 	if err != nil {
 		t.Fatalf("Rerun: %v", err)
@@ -184,7 +185,7 @@ func TestATestAbsentFromTheRerunIsUnmeasured(t *testing.T) {
 	absent := []Test{{Scope: ".", Name: "TestNotThere", Path: "probe_test.go", Line: 1}}
 	got, err := Rerun(t.Context(), absent, Options{
 		Root: dir, Dir: ".", Env: env, Build: goRerun(nil),
-		Run1: map[string]junit.Outcome{"TestNotThere": junit.Pass},
+		Run1: map[string][]junit.Outcome{"TestNotThere": {junit.Pass}},
 	})
 	if err != nil {
 		t.Fatalf("Rerun: %v", err)
@@ -201,7 +202,7 @@ func TestARerunThatWroteNoReportIsUnmeasured(t *testing.T) {
 	dir := t.TempDir()
 	got, err := Rerun(t.Context(), probeTests, Options{
 		Root: dir, Dir: ".", Build: goRerun(nil),
-		Run1: map[string]junit.Outcome{"TestFlakyNew": junit.Pass},
+		Run1: map[string][]junit.Outcome{"TestFlakyNew": {junit.Pass}},
 	})
 	if err != nil {
 		t.Fatalf("Rerun: %v", err)
@@ -247,13 +248,13 @@ func TestWhatTwoOutcomesEstablish(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := Test{Scope: ".", Name: "TestX"}
 			got := compare(test, "TestX",
-				Options{Run1: map[string]junit.Outcome{"TestX": tc.one}},
-				map[string]junit.Outcome{"TestX": tc.two},
+				Options{Run1: map[string][]junit.Outcome{"TestX": {tc.one}}},
+				map[string][]junit.Outcome{"TestX": {tc.two}},
 				"", "gotestsum ...")
 			if got.Verdict != tc.want {
 				t.Errorf("%v then %v = %s, want %s", tc.one, tc.two, got.Verdict, tc.want)
 			}
-			if got.Run1 == nil || got.Run2 == nil || *got.Run1 != tc.one || *got.Run2 != tc.two {
+			if !slices.Equal(got.Run1, []junit.Outcome{tc.one}) || !slices.Equal(got.Run2, []junit.Outcome{tc.two}) {
 				t.Errorf("the outcomes recorded are %v and %v, want %v and %v",
 					show(got.Run1), show(got.Run2), tc.one, tc.two)
 			}
@@ -266,8 +267,8 @@ func TestWhatTwoOutcomesEstablish(t *testing.T) {
 // first is one defect reported twice.
 func TestATestThatFailedTwiceAgrees(t *testing.T) {
 	got := compare(Test{Name: "TestX"}, "TestX",
-		Options{Run1: map[string]junit.Outcome{"TestX": junit.Fail}},
-		map[string]junit.Outcome{"TestX": junit.Fail}, "", "")
+		Options{Run1: map[string][]junit.Outcome{"TestX": {junit.Fail}}},
+		map[string][]junit.Outcome{"TestX": {junit.Fail}}, "", "")
 	if got.Verdict != Agreed {
 		t.Errorf("two failures = %s, want %s", got.Verdict, Agreed)
 	}
@@ -326,7 +327,7 @@ func probe(t *testing.T) (dir string, env []string) {
 
 // suiteRun is run 1: the plain variant through the wrapper, which is what
 // asking for the gate makes a run do whichever variant it ran.
-func suiteRun(t *testing.T, dir string, env []string) map[string]junit.Outcome {
+func suiteRun(t *testing.T, dir string, env []string) map[string][]junit.Outcome {
 	t.Helper()
 	inv, ok := runner.GoJUnitPlain(nil)
 	if !ok {
@@ -340,7 +341,7 @@ func suiteRun(t *testing.T, dir string, env []string) map[string]junit.Outcome {
 // output beside it. A non-zero exit is not a failure here: `go test` writes a
 // valid report for a suite whose tests failed, and that is the run this gate
 // most wants to read.
-func execute(t *testing.T, dir string, env []string, inv runner.Invocation) (map[string]junit.Outcome, string) {
+func execute(t *testing.T, dir string, env []string, inv runner.Invocation) (map[string][]junit.Outcome, string) {
 	t.Helper()
 	report := filepath.Join(dir, filepath.FromSlash(inv.JUnitReport))
 	if err := os.MkdirAll(filepath.Dir(report), 0o750); err != nil {
@@ -350,7 +351,7 @@ func execute(t *testing.T, dir string, env []string, inv runner.Invocation) (map
 		t.Fatal(err)
 	}
 	res := executil.RunOutput(t.Context(), dir, env, io.Discard, inv.Name, inv.Args...)
-	out, err := junit.ReadOutcomesFile(report)
+	out, err := ByName.ReadRun(dir, inv)
 	if err != nil {
 		t.Fatalf("reading %s: %v\n%s", inv.JUnitReport, err, res.Output)
 	}
@@ -370,12 +371,12 @@ func result(t *testing.T, results []Result, name string) Result {
 	return Result{}
 }
 
-// show names an outcome a report may not have recorded at all.
-func show(o *junit.Outcome) string {
-	if o == nil {
+// show names the outcomes a run recorded, which may be none.
+func show(outcomes []junit.Outcome) string {
+	if len(outcomes) == 0 {
 		return "absent"
 	}
-	return o.String()
+	return strings.Trim(fmt.Sprint(outcomes), "[]")
 }
 
 // without is argv with one argument removed, which is what dropping a flag
@@ -400,7 +401,7 @@ func TestATestNeitherReportRecordsIsUnmeasured(t *testing.T) {
 		Test{Scope: ".", Name: "TestGhost", Path: "probe_test.go", Line: 1})
 	got, err := Rerun(t.Context(), ghost, Options{
 		Root: dir, Dir: ".", Env: env, Build: goRerun(nil),
-		Run1: map[string]junit.Outcome{"TestDeterministicNew": junit.Pass, "TestNewSubtests": junit.Pass},
+		Run1: map[string][]junit.Outcome{"TestDeterministicNew": {junit.Pass}, "TestNewSubtests": {junit.Pass}},
 	})
 	if err != nil {
 		t.Fatalf("Rerun: %v", err)
@@ -624,9 +625,9 @@ func TestScopeRelativeTreatsEmptyAndDotAsTheComponentsOwnRoot(t *testing.T) {
 
 // captured is one of the reports internal/junit holds, read in the key space a
 // language whose names collide is compared in.
-func captured(t *testing.T, name string) map[string]junit.Outcome {
+func captured(t *testing.T, name string) map[string][]junit.Outcome {
 	t.Helper()
-	out, err := junit.ReadOutcomesByClass(strings.NewReader(capture(t, name)))
+	out, err := ByClassAndName.ReadRun(filepath.Join("..", "junit", "testdata"), runner.Invocation{JUnitReport: name})
 	if err != nil {
 		t.Fatalf("reading %s: %v", name, err)
 	}
@@ -782,6 +783,14 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 		"an overload no name accounts for":   {"ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
 		"one name, differing outcomes":       {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Unmeasured}},
 		"one name, an outcome run 1 never":   {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a!failure"}}, 1, []Verdict{Disagreed}},
+		"one name, a new one behind a worse": {"each", []string{"[1] a!failure", "[1] a!skipped"}, [][]string{{"[1] a", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
+		"one name, a new one behind a skip":  {"each", []string{"[1] a!failure", "[1] a!skipped"}, [][]string{{"[1] a", "[1] a!skipped"}}, 1, []Verdict{Disagreed}},
+		"one name, a new one and a repeat":   {"each", []string{"[1] a!failure"}, [][]string{{"[1] a", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
+		"one name, an outcome too often":     {"each", []string{"[1] a!failure", "[1] a!skipped"}, [][]string{{"[1] a!skipped", "[1] a!skipped"}}, 1, []Verdict{Disagreed}},
+		"one name, a case run 1 never":       {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a", "[1] a", "[1] a"}}, 1, []Verdict{Unmeasured}},
+		"one name, every outcome repeated":   {"each", []string{"[1] a!failure", "[1] a"}, [][]string{{"[1] a", "[1] a!failure"}}, 1, []Verdict{Unmeasured}},
+		"its own name, one outcome gone":     {"ships", []string{"ships!failure", "ships"}, [][]string{{"ships"}}, 1, []Verdict{Disagreed}},
+		"its own name, one outcome moved":    {"ships", []string{"ships!failure", "ships", "ships"}, [][]string{{"ships!failure", "ships!failure", "ships"}}, 1, []Verdict{Disagreed}},
 		"one name, equal outcomes":           {"each", []string{"[1] a", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Agreed}},
 		"its own name, differing outcomes":   {"ships", []string{"ships", "ships!skipped"}, [][]string{{"ships", "ships!skipped"}}, 1, []Verdict{Skipped}},
 	} {
@@ -789,7 +798,7 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 			const report = "app/build/test-results/test/TEST-p.ShipsTest.xml"
 			dir := t.TempDir()
 			writeReport(t, dir, report, gradleReport(class, tc.one...))
-			run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -806,7 +815,7 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 				runs = append(runs, map[string]string{report: gradleReport(class, cases...)})
 			}
 			var asked []string
-			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
 				Build: gradleRun(t, dir, &asked, runs...)})
 			if err != nil {
 				t.Fatalf("Rerun: %v", err)
@@ -900,7 +909,7 @@ func TestEveryIdentityReportsTheRerunAsShellWords(t *testing.T) {
 	} {
 		got, err := Rerun(t.Context(), []Test{test}, Options{
 			Root: t.TempDir(), Dir: ".", Identity: identity,
-			Run1: map[string]junit.Outcome{key: junit.Pass},
+			Run1: map[string][]junit.Outcome{key: {junit.Pass}},
 			Build: func(string, []Test) (runner.Invocation, bool) {
 				return runner.Invocation{Name: "true", Args: []string{arg}}, true
 			},
@@ -927,7 +936,7 @@ func TestOneScopesGradleRerunsAreBounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeReport(t, dir, report, gradleReport(class, first, "ships()"))
-			run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -938,7 +947,7 @@ func TestOneScopesGradleRerunsAreBounded(t *testing.T) {
 			tests = append(tests, Test{Scope: ".", Classname: class, Name: "ships"})
 			rerun := map[string]string{report: gradleReport(class, first, "ships()")}
 			var asked []string
-			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
 				Build: gradleRun(t, dir, &asked, rerun, rerun, rerun)})
 			if err != nil {
 				t.Fatalf("Rerun: %v", err)
@@ -966,13 +975,13 @@ func TestAnUnreadableGradleRerunReportIsTheReasonGiven(t *testing.T) {
 	const report = "app/build/test-results/test/TEST-p.T.xml"
 	dir := t.TempDir()
 	writeReport(t, dir, report, gradleReport("p.T", "ships()"))
-	run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
 	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
-		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
 			Build: gradleRun(t, dir, &asked, map[string]string{report: "<testsuite><testcase"})})
 	if err != nil {
 		t.Fatalf("Rerun: %v", err)
@@ -996,13 +1005,13 @@ func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
 	for name, doc := range reports("ships()", "ships()!failure") {
 		writeReport(t, dir, name, doc)
 	}
-	run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
 	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
-		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
 			Build: gradleRun(t, dir, &asked, reports("ships()!failure", "ships()"))})
 	if err != nil || len(got) != 1 || got[0].Verdict != Disagreed {
 		t.Errorf("Rerun = %+v, %v, want a disagreement", got, err)
@@ -1012,7 +1021,7 @@ func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
 // A test run 1 holds no class for, and a file nothing was read from, cost no
 // Gradle run, and overloads of one method are one test.
 func TestWhatAGradleRerunNeverAsksFor(t *testing.T) {
-	run1 := map[string]junit.Outcome{"TEST-p.T.xml\x00" + junit.ClassKey("p.T", "ships()"): junit.Pass}
+	run1 := map[string][]junit.Outcome{"TEST-p.T.xml\x00" + junit.ClassKey("p.T", "ships()"): {junit.Pass}}
 	var asked []string
 	got, err := Rerun(t.Context(), []Test{
 		{Scope: ".", Name: "topLevel", Path: "T.kt", Line: 3},

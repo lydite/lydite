@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -572,9 +573,9 @@ func TestASuiteTimeFileThatIsNotXMLNamesItsPath(t *testing.T) {
 	}
 }
 
-// Only testcases that disagree make a key mixed: a repeat with one outcome does
-// not, and neither do two children of one testcase.
-func TestAKeyIsMixedWhenItsTestcasesDiffer(t *testing.T) {
+// Every testcase under a key keeps its own outcome, and two children of one
+// testcase are one.
+func TestEveryTestcaseUnderAKeyKeepsItsOutcome(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "junit.xml")
 	if err := os.WriteFile(path, []byte(`<testsuite>
   <testcase classname="C" name="differs"><skipped/></testcase>
@@ -589,16 +590,22 @@ func TestAKeyIsMixedWhenItsTestcasesDiffer(t *testing.T) {
 </testsuite>`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outcomes, mixed, err := ReadMixedByClassFile(path)
+	cases, err := ReadCasesByClassFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]map[Outcome]bool{
-		ClassKey("C", "differs"): {Pass: true, Skip: true},
-		ClassKey("C", "widens"):  {Pass: true, Skip: true, Fail: true},
+	want := map[string][]Outcome{
+		ClassKey("C", "differs"): {Skip, Pass, Skip},
+		ClassKey("C", "widens"):  {Fail, Pass, Skip},
+		ClassKey("C", "repeats"): {Pass, Pass},
+		ClassKey("C", "once"):    {Fail},
 	}
-	if !maps.EqualFunc(mixed, want, maps.Equal) {
-		t.Errorf("mixed = %v, want %v", mixed, want)
+	if !maps.EqualFunc(cases, want, slices.Equal) {
+		t.Errorf("cases = %v, want %v", cases, want)
+	}
+	outcomes, err := ReadOutcomesByClassFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
 	worst := map[string]Outcome{ClassKey("C", "differs"): Skip, ClassKey("C", "widens"): Fail,
 		ClassKey("C", "repeats"): Pass, ClassKey("C", "once"): Fail}

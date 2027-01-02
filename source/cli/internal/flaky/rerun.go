@@ -43,17 +43,16 @@ const (
 
 // Result is what the gate established about one new test.
 //
-// Run1 and Run2 are nil for a run whose report does not record the test, which
-// is why they are pointers: an Outcome that could mean either "passed" or
-// "nothing ran it" is exactly what would let an unexamined test render as a
-// passing one. Command is the rerun's argv, which a finding carries so the
-// author can reproduce a disagreement with one command rather than being told
-// their test is haunted.
+// Run1 and Run2 are every outcome a run recorded under the key the verdict was
+// reached on, and empty for a run whose report does not record it: an unexamined
+// test must not render as a passing one. Command is the rerun's argv, which a
+// finding carries so the author can reproduce a disagreement with one command
+// rather than being told their test is haunted.
 type Result struct {
 	Test    Test
 	Verdict Verdict
-	Run1    *junit.Outcome
-	Run2    *junit.Outcome
+	Run1    []junit.Outcome
+	Run2    []junit.Outcome
 	// Why names the cause of an Unmeasured verdict, and is empty for every
 	// other one. A gate that could not run never renders as one that passed,
 	// so the reason travels with the count.
@@ -99,32 +98,35 @@ func (i Identity) ReadOutcomes(path string) (map[string]junit.Outcome, error) {
 // names or from every report its patterns match. A pattern matching nothing
 // leaves its tests out of the answer, where each is unmeasured.
 //
-// Under ByCase, mixed holds, for each key one report records more than once
-// with differing outcomes, the set of those outcomes. It is nil for every other
-// identity.
-func (i Identity) ReadRun(dir string, inv runner.Invocation) (out map[string]junit.Outcome, mixed map[string]map[junit.Outcome]bool, err error) {
+// Under ByCase a key holds the outcome of every case reported under it, since
+// several tests can share one. Under every other identity a key is one test and
+// holds one outcome.
+func (i Identity) ReadRun(dir string, inv runner.Invocation) (map[string][]junit.Outcome, error) {
+	out := map[string][]junit.Outcome{}
 	if i != ByCase {
-		out, err = i.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
-		return out, nil, err
+		outcomes, err := i.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+		if err != nil {
+			return nil, err
+		}
+		for k, o := range outcomes {
+			out[k] = []junit.Outcome{o}
+		}
+		return out, nil
 	}
 	reports, err := runner.MatchReports(dir, inv.JUnitReports)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	out, mixed = map[string]junit.Outcome{}, map[string]map[junit.Outcome]bool{}
 	for _, report := range reports {
-		outcomes, repeats, err := junit.ReadMixedByClassFile(filepath.Join(dir, filepath.FromSlash(report)))
+		cases, err := junit.ReadCasesByClassFile(filepath.Join(dir, filepath.FromSlash(report)))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		for k, o := range outcomes {
-			out[report+"\x00"+k] = o
-		}
-		for k, set := range repeats {
-			mixed[report+"\x00"+k] = set
+		for k, outcomes := range cases {
+			out[report+"\x00"+k] = outcomes
 		}
 	}
-	return out, mixed, nil
+	return out, nil
 }
 
 // caseOf is the classname and the name in a key ReadRun gave a ByCase report.
@@ -160,14 +162,11 @@ type Options struct {
 	// the toolchain a component resolved are both things only the caller
 	// holds.
 	Env []string
-	// Run1 is what run 1's report recorded, in Identity's key space. It is read
+	// Run1 is what ReadRun read of run 1, in Identity's key space. It is read
 	// from the report the suite already wrote rather than by running anything
 	// again: a run 1 performed here would be a third process, and the outcome
 	// being compared against has to be the one the suite row reported.
-	Run1 map[string]junit.Outcome
-	// Mixed is, for each key ReadRun found run 1 recording with differing
-	// outcomes, the set of those outcomes.
-	Mixed map[string]map[junit.Outcome]bool
+	Run1 map[string][]junit.Outcome
 	// Identity is how a test in this language is addressed in both reports.
 	Identity Identity
 	// Build turns one scope's new tests into the invocation that reruns them.
@@ -333,7 +332,7 @@ func batches(tests []Test, opts Options) [][]Test {
 
 // named reports whether run 1 recorded a case of t's class that carries t's
 // name.
-func named(t Test, run1 map[string]junit.Outcome) bool {
+func named(t Test, run1 map[string][]junit.Outcome) bool {
 	for k := range run1 {
 		if carries(k, t) {
 			return true
@@ -357,7 +356,7 @@ func carries(key string, t Test) bool {
 //
 // A class whose tests are all named shares such a case between them, since it
 // is something the filter selected and none of them accounts for.
-func casesOf(t Test, batch []Test, run1, run2 map[string]junit.Outcome) []string {
+func casesOf(t Test, batch []Test, run1, run2 map[string][]junit.Outcome) []string {
 	var out []string
 	for k := range run1 {
 		if carries(k, t) {
@@ -384,21 +383,12 @@ func casesOf(t Test, batch []Test, run1, run2 map[string]junit.Outcome) []string
 // compareCases is what a test's cases establish together: a disagreement in
 // any is the test's, and one that could not be compared leaves the test
 // unmeasured. Skipped is a test none of whose cases ran.
-//
-// A case that does not carry the test's name can share its key with another
-// method's. When run 1 recorded such a key with differing outcomes, a rerun
-// outcome among them may be a repeat of either method's, so it establishes
-// nothing. One that is none of them is a disagreement whichever method owns the
-// case.
-func compareCases(t Test, batch []Test, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
+func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
 	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
 		Why: cmp.Or(why, "the rerun's report records no case of it")}
 	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
 	for i, k := range casesOf(t, batch, opts.Run1, run2) {
 		r := compare(t, k, opts, run2, why, command)
-		if set := opts.Mixed[k]; set != nil && !carries(k, t) && (r.Run2 == nil || set[*r.Run2]) {
-			r.Verdict, r.Why = Unmeasured, "several cases of its class share one name in run 1, with different outcomes"
-		}
 		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
 			worst = r
 		}
@@ -502,7 +492,7 @@ func scopeRelative(scope, p string) string {
 // puts a NUL between the halves and no producer can write one into either, so
 // a key ending in ClassKey("", name) is that name under some classname and
 // nothing else can be.
-func classnamesOf(run1 map[string]junit.Outcome, name string) []string {
+func classnamesOf(run1 map[string][]junit.Outcome, name string) []string {
 	if name == "" {
 		return nil
 	}
@@ -538,7 +528,7 @@ func undecidable(t Test, opts Options) (Result, bool) {
 
 // classRan reports whether run 1 recorded any case of a class. No case has an
 // empty classname, so a top-level function's never did.
-func classRan(run1 map[string]junit.Outcome, classname string) bool {
+func classRan(run1 map[string][]junit.Outcome, classname string) bool {
 	for k := range run1 {
 		if c, _ := caseOf(k); c == classname {
 			return true
@@ -569,7 +559,7 @@ func runnableIn(units []Test, scope string, opts Options) []Test {
 // overwritten. It is one path for every scope a component reruns, so a scope
 // whose rerun wrote nothing would otherwise be measured from the last one that
 // did — which is the gate reading one scope's outcomes as another's.
-func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Options) (map[string]junit.Outcome, string) {
+func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Options) (map[string][]junit.Outcome, string) {
 	if inv.JUnitReport != "" {
 		report := filepath.Join(dir, filepath.FromSlash(inv.JUnitReport))
 		if err := os.MkdirAll(filepath.Dir(report), 0o750); err != nil {
@@ -587,42 +577,74 @@ func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Opt
 		out = io.Discard
 	}
 	inv.Run(ctx, dir, opts.Env, out)
-	outcomes, _, err := opts.Identity.ReadRun(dir, inv)
+	outcomes, err := opts.Identity.ReadRun(dir, inv)
 	if err != nil {
 		return nil, "the rerun wrote no report lydite could read: " + gitdiff.Reportable(err.Error())
 	}
 	return outcomes, ""
 }
 
-// compare is the two outcomes recorded under one key of a test and what they
+// compare is what the outcomes two runs recorded under one key of a test
 // establish.
-func compare(t Test, k string, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
-	r := Result{Test: t, Command: command}
-	one, ok1 := opts.Run1[k]
-	two, ok2 := run2[k]
-	if ok1 {
-		r.Run1 = &one
-	}
-	if ok2 {
-		r.Run2 = &two
-	}
+//
+// The key is the test's own unless it is a case not carrying the test's name.
+// Another test of the class may have recorded some of run 1's outcomes under
+// such a key, and where those differ nothing says which were this test's: a
+// rerun they can account for establishes nothing.
+func compare(t Test, k string, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
+	one, two := opts.Run1[k], run2[k]
+	own := opts.Identity != ByCase || carries(k, t)
+	r := Result{Test: t, Command: command, Run1: one, Run2: two}
 	switch {
-	case !ok2 && why != "":
+	case len(two) == 0 && why != "":
 		r.Verdict, r.Why = Unmeasured, why
-	case !ok1 && !ok2:
+	case len(one) == 0 && len(two) == 0:
 		r.Verdict, r.Why = Unmeasured, "neither run's report records it"
-	case !ok1:
+	case len(one) == 0:
 		r.Verdict, r.Why = Unmeasured, "run 1's report does not record it"
-	case !ok2:
+	case len(two) == 0:
 		r.Verdict, r.Why = Unmeasured, "the rerun's report does not record it"
-	case one == junit.Skip && two == junit.Skip:
-		r.Verdict = Skipped
-	case one == two:
-		r.Verdict = Agreed
-	default:
+	case disagree(one, two, own):
 		r.Verdict = Disagreed
+	case !own && len(slices.Compact(slices.Sorted(slices.Values(one)))) > 1:
+		r.Verdict, r.Why = Unmeasured, "several cases of its class share one name in run 1, with different outcomes"
+	case slices.Contains(two, junit.Skip) && !slices.Contains(two, junit.Fail):
+		// A pass beside the skip may be of either case, so it does not show
+		// that the skipped one ran.
+		r.Verdict = Skipped
+	default:
+		r.Verdict = Agreed
 	}
 	return r
+}
+
+// disagree reports whether run 1's outcomes under a key cannot account for the
+// rerun's, whichever of them are the test's.
+//
+// They cannot when the rerun recorded an outcome run 1 did not, or recorded one
+// more often than run 1 in no more cases: some case then changed its outcome.
+// In more cases, the extra one may be a case run 1 did not have. Every one of
+// run 1's outcomes is the test's under its own key, so there one the rerun did
+// not record is a disagreement too.
+func disagree(one, two []junit.Outcome, own bool) bool {
+	for _, o := range []junit.Outcome{junit.Pass, junit.Fail, junit.Skip} {
+		n1, n2 := count(one, o), count(two, o)
+		if n1 == 0 && n2 > 0 || own && n1 > 0 && n2 == 0 || n2 > n1 && len(two) <= len(one) {
+			return true
+		}
+	}
+	return false
+}
+
+// count is how many of the outcomes are o.
+func count(outcomes []junit.Outcome, o junit.Outcome) int {
+	n := 0
+	for _, have := range outcomes {
+		if have == o {
+			n++
+		}
+	}
+	return n
 }
 
 // scopes is the rerun units the tests sit in, first-seen order, each once. The

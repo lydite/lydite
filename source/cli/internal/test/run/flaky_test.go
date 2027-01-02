@@ -248,13 +248,13 @@ func TestOutcomeOfNamesAnAbsentOutcome(t *testing.T) {
 // so in the same voice a passing suite does — a count and what was done, not
 // a claim about anything that disagreed.
 func TestTheFlakyRowPassesWhenEveryNewTestAgrees(t *testing.T) {
-	pass := junit.Pass
+	pass := []junit.Outcome{junit.Pass}
 	c := component.Component{Name: "svc", Dir: "svc"}
 	results := []flaky.Result{
 		{Test: flaky.Test{Scope: "svc", Name: "TestA", Path: "svc/x_test.go", Line: 3},
-			Verdict: flaky.Agreed, Run1: &pass, Run2: &pass},
+			Verdict: flaky.Agreed, Run1: pass, Run2: pass},
 		{Test: flaky.Test{Scope: "svc", Name: "TestB", Path: "svc/x_test.go", Line: 9},
-			Verdict: flaky.Agreed, Run1: &pass, Run2: &pass},
+			Verdict: flaky.Agreed, Run1: pass, Run2: pass},
 	}
 	row, found := flakyRow(FlakyLabel(c.Name), c, results)
 	if row.Status != contract.StatusPass {
@@ -272,13 +272,13 @@ func TestTheFlakyRowPassesWhenEveryNewTestAgrees(t *testing.T) {
 // holding both a disagreement and a test nothing could examine fails, with the
 // unexamined count in the detail.
 func TestTheFlakyRowReportsTheStrongestVerdictAndSaysTheRest(t *testing.T) {
-	pass, fail := junit.Pass, junit.Fail
+	pass, fail := []junit.Outcome{junit.Pass}, []junit.Outcome{junit.Fail}
 	c := component.Component{Name: "svc", Dir: "svc"}
 	results := []flaky.Result{
 		{Test: flaky.Test{Scope: "svc", Name: "TestAgrees", Path: "svc/x_test.go", Line: 3},
-			Verdict: flaky.Agreed, Run1: &pass, Run2: &pass},
+			Verdict: flaky.Agreed, Run1: pass, Run2: pass},
 		{Test: flaky.Test{Scope: "svc", Name: "TestDisagrees", Path: "svc/x_test.go", Line: 9},
-			Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail, Command: "gotestsum -- -run '^(TestDisagrees)$' -count=1 ."},
+			Verdict: flaky.Disagreed, Run1: pass, Run2: fail, Command: "gotestsum -- -run '^(TestDisagrees)$' -count=1 ."},
 		{Test: flaky.Test{Scope: "svc", Name: "TestUnrun", Path: "svc/x_test.go", Line: 15},
 			Verdict: flaky.Unmeasured, Why: "run 1's report does not record it"},
 	}
@@ -525,13 +525,13 @@ func TestRelPackageNamesAPathItCannotRelate(t *testing.T) {
 // component are two lines an author can tell apart — and a declaration no
 // parser could name is called by the only thing identifying it, where it sits.
 func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
-	pass, fail := junit.Pass, junit.Fail
+	pass, fail := []junit.Outcome{junit.Pass}, []junit.Outcome{junit.Fail}
 	c := component.Component{Name: "crate", Dir: "."}
 	results := []flaky.Result{
 		{Test: flaky.Test{Scope: ".", Classname: "nextestprobe::a", Name: "shared_name", Path: "tests/a.rs", Line: 2},
-			Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail, Command: "cargo nextest run --profile rerun"},
+			Verdict: flaky.Disagreed, Run1: pass, Run2: fail, Command: "cargo nextest run --profile rerun"},
 		{Test: flaky.Test{Scope: ".", Classname: "nextestprobe::b", Name: "shared_name", Path: "tests/a.rs", Line: 2},
-			Verdict: flaky.Disagreed, Run1: &fail, Run2: &pass, Command: "cargo nextest run --profile rerun"},
+			Verdict: flaky.Disagreed, Run1: fail, Run2: pass, Command: "cargo nextest run --profile rerun"},
 		{Test: flaky.Test{Scope: ".", Path: "src/one.test.ts", Line: 28, Unreadable: true},
 			Verdict: flaky.Unmeasured, Why: "a test is declared here whose name a parser could not read"},
 		{Test: flaky.Test{Scope: ".", Path: "src/test/kotlin/Spec.kt", Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"},
@@ -565,19 +565,38 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 	}
 }
 
+// A key several cases share names every outcome each run recorded, since one of
+// them alone need not be the one that changed.
+func TestADisagreementNamesEveryOutcomeBothRunsRecorded(t *testing.T) {
+	c := component.Component{Name: "app", Dir: "."}
+	row, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{{
+		Test: flaky.Test{Scope: ".", Classname: "p.T", Name: "each"}, Verdict: flaky.Disagreed,
+		Run1: []junit.Outcome{junit.Skip, junit.Fail}, Run2: []junit.Outcome{junit.Pass, junit.Skip, junit.Pass},
+	}})
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want one", found)
+	}
+	if want := "p.T each: run 1 failed and skipped, run 2 skipped and passed (2 cases)"; row.Detail[0] != want {
+		t.Errorf("row says %q, want %q", row.Detail[0], want)
+	}
+	if want := "run 1: failed and skipped, run 2: skipped and passed (2 cases)"; found[0].Detail[0] != want {
+		t.Errorf("finding says %q, want %q", found[0].Detail[0], want)
+	}
+}
+
 // A path is the change author's to write, so a line break or escape sequence in
 // one must not draw lines of its own in the row or the finding. The site is the
 // test's identity and keeps the path as it is.
 func TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport(t *testing.T) {
 	const path = "src/test/kotlin/x\n\x1b[32m forged.kt"
-	pass, fail := junit.Pass, junit.Fail
+	pass, fail := []junit.Outcome{junit.Pass}, []junit.Outcome{junit.Fail}
 	c := component.Component{Name: "app", Dir: "."}
 	unread := flaky.Test{Scope: ".", Path: path, Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"}
 	named := flaky.Test{Scope: ".", Classname: path, Name: "ships", Path: path, Line: 2}
 	row, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
 		{Test: unread, Verdict: flaky.Unmeasured, Why: unread.Why},
 		{Test: named, Verdict: flaky.Skipped},
-		{Test: named, Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail},
+		{Test: named, Verdict: flaky.Disagreed, Run1: pass, Run2: fail},
 	})
 	if len(found) != 1 {
 		t.Fatalf("findings = %+v, want one", found)
@@ -595,10 +614,10 @@ func TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport(t *testing.T) {
 // A component's dir is the change author's to declare, so a line break or escape
 // sequence in it must not draw lines of its own where a rerun is described.
 func TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport(t *testing.T) {
-	pass, fail := junit.Pass, junit.Fail
+	pass, fail := []junit.Outcome{junit.Pass}, []junit.Outcome{junit.Fail}
 	c := component.Component{Name: "app", Dir: "x\n\x1b[32m forged"}
 	row, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
-		{Test: flaky.Test{Scope: ".", Name: "TestShips"}, Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail},
+		{Test: flaky.Test{Scope: ".", Name: "TestShips"}, Verdict: flaky.Disagreed, Run1: pass, Run2: fail},
 	})
 	if len(found) != 1 {
 		t.Fatalf("findings = %+v, want one", found)

@@ -187,7 +187,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 	}
 	// Run 1's report is read in the same key space the rerun's will be. Two
 	// runs compared across two key spaces agree about nothing.
-	run1, mixed, err := identity.ReadRun(dir, inv)
+	run1, err := identity.ReadRun(dir, inv)
 	if err != nil {
 		return unexaminedRow(label, "the suite's own report could not be read: "+gitdiff.Reportable(err.Error())), nil
 	}
@@ -218,7 +218,6 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		// environment that found it is the environment that finds it again.
 		Env:      ChildEnv(tc, c, inv),
 		Run1:     run1,
-		Mixed:    mixed,
 		Identity: identity,
 		Build:    build,
 		Log:      out.W,
@@ -469,12 +468,27 @@ func flakyName(t flaky.Test) string {
 	return t.Name
 }
 
-// outcomeOf names an outcome a report may not have recorded at all.
-func outcomeOf(o *junit.Outcome) string {
-	if o == nil {
+// outcomeOf names the outcomes one run recorded, which may be none. Several are
+// listed worst first, with how many cases had each.
+func outcomeOf(outcomes []junit.Outcome) string {
+	if len(outcomes) == 0 {
 		return "absent"
 	}
-	return o.String()
+	counts := map[junit.Outcome]int{}
+	for _, o := range outcomes {
+		counts[o]++
+	}
+	var parts []string
+	for _, o := range []junit.Outcome{junit.Fail, junit.Skip, junit.Pass} {
+		switch n := counts[o]; n {
+		case 0:
+		case 1:
+			parts = append(parts, o.String())
+		default:
+			parts = append(parts, fmt.Sprintf("%s (%d cases)", o, n))
+		}
+	}
+	return strings.Join(parts, " and ")
 }
 
 // flakyGap says why a component's runner is one the gate cannot examine.

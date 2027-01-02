@@ -133,8 +133,8 @@ func ReadOutcomesFile(path string) (map[string]Outcome, error) {
 // A parent's own record already aggregates its children, so a caller keyed on
 // top-level names reads the aggregate and never has to roll one up.
 func ReadOutcomes(r io.Reader) (map[string]Outcome, error) {
-	out, _, err := readOutcomes(r, func(_, name string) string { return name })
-	return out, err
+	cases, err := readCases(r, func(_, name string) string { return name })
+	return worst(cases), err
 }
 
 // ClassKey is the key ReadOutcomesByClass records a test under: the classname
@@ -145,25 +145,25 @@ func ClassKey(classname, name string) string { return classname + "\x00" + name 
 // ReadOutcomesByClassFile reads one JUnit report's per-test outcomes, keyed by
 // classname and name together.
 func ReadOutcomesByClassFile(path string) (map[string]Outcome, error) {
-	out, _, err := ReadMixedByClassFile(path)
-	return out, err
+	cases, err := ReadCasesByClassFile(path)
+	return worst(cases), err
 }
 
-// ReadMixedByClassFile is ReadOutcomesByClassFile, and beside it, for each key
-// the report records more than once with differing outcomes, the set of those
-// outcomes. The outcome under such a key is the worst of several testcases, so a
-// caller that cannot tell them apart does not know whose it is.
-func ReadMixedByClassFile(path string) (outcomes map[string]Outcome, mixed map[string]map[Outcome]bool, err error) {
+// ReadCasesByClassFile reads the outcome of every testcase one JUnit report
+// holds, in document order, under ClassKey of its classname and name. Where
+// several tests can report under one key, which of them an outcome belongs to
+// is not in the report, so a caller needs all of them and not the worst.
+func ReadCasesByClassFile(path string) (map[string][]Outcome, error) {
 	f, err := os.Open(path) // #nosec G304 -- the path is one a runner declared it writes to
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	outcomes, mixed, err = readOutcomes(f, classKeyOf)
+	cases, err := readCases(f, classKeyOf)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return outcomes, mixed, nil
+	return cases, nil
 }
 
 // ReadOutcomesByClass maps each test the report holds to what became of it,
@@ -186,8 +186,8 @@ func ReadMixedByClassFile(path string) (outcomes map[string]Outcome, mixed map[s
 // over Pass. A testcase missing either half is not addressable by a caller
 // holding both, and is recorded under neither.
 func ReadOutcomesByClass(r io.Reader) (map[string]Outcome, error) {
-	out, _, err := readOutcomes(r, classKeyOf)
-	return out, err
+	cases, err := readCases(r, classKeyOf)
+	return worst(cases), err
 }
 
 // classKeyOf is ClassKey, or empty for a testcase missing either half.
@@ -198,14 +198,13 @@ func classKeyOf(classname, name string) string {
 	return ClassKey(classname, name)
 }
 
-// readOutcomes walks the <testcase> elements and records each under the key
-// keyOf gives it, empty meaning a case no caller can address. The two readers
-// differ only in that key: one document, one bound on what counts as a test's
-// outcome, so a fix to either is a fix to both. mixed holds, for each key two
-// testcases recorded with differing outcomes, every outcome recorded under it.
-func readOutcomes(r io.Reader, keyOf func(classname, name string) string) (out map[string]Outcome, mixed map[string]map[Outcome]bool, err error) {
+// readCases walks the <testcase> elements and records the outcome of each under
+// the key keyOf gives it, empty meaning a case no caller can address. Every
+// reader of outcomes goes through it: one document, one bound on what counts as
+// a test's outcome, so a fix to one is a fix to all.
+func readCases(r io.Reader, keyOf func(classname, name string) string) (map[string][]Outcome, error) {
 	dec := xml.NewDecoder(r)
-	out, mixed = map[string]Outcome{}, map[string]map[Outcome]bool{}
+	out := map[string][]Outcome{}
 	// The key of the <testcase> currently open, empty outside one, so that an
 	// element named `failure` elsewhere in the document cannot be read as some
 	// test's outcome — the bound Read already keeps.
@@ -219,7 +218,7 @@ func readOutcomes(r io.Reader, keyOf func(classname, name string) string) (out m
 			break
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -236,20 +235,26 @@ func readOutcomes(r io.Reader, keyOf func(classname, name string) string) (out m
 				continue
 			}
 			if key != "" {
-				prev, repeated := out[key]
-				if repeated && prev != outcome && mixed[key] == nil {
-					// Every earlier case under the key recorded prev.
-					mixed[key] = map[Outcome]bool{prev: true}
-				}
-				if set := mixed[key]; set != nil {
-					set[outcome] = true
-				}
-				out[key] = worse(prev, outcome)
+				out[key] = append(out[key], outcome)
 			}
 			key = ""
 		}
 	}
-	return out, mixed, nil
+	return out, nil
+}
+
+// worst is the worst outcome recorded under each key, and nil for no cases read.
+func worst(cases map[string][]Outcome) map[string]Outcome {
+	if cases == nil {
+		return nil
+	}
+	out := make(map[string]Outcome, len(cases))
+	for key, outcomes := range cases {
+		for _, o := range outcomes {
+			out[key] = worse(out[key], o)
+		}
+	}
+	return out
 }
 
 // worse is the worse of two outcomes: Fail over Skip over Pass.
