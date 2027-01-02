@@ -17,9 +17,11 @@ machine's or the network's must not count as one. A status from 129 to 159 is a 
 code under test does not send. A test that calls `exitProcess` ends the JVM with the status it
 passes, which is read the same way.
 
-A JVM bounds its own heap, so a mutant that allocates without stopping fails its test. A bound derived
-from the baseline's peak stops a daemon that commits more than it uses: measured, a JVM started with
-`-Xms3g` does not start under a 2GiB `RLIMIT_DATA`, the floor of the derived bound.
+A JVM bounds its own heap, so a mutant that allocates without stopping usually fails its test. Where
+the test JVM dies before it writes a report, on a heap that stays full or under
+`-XX:+ExitOnOutOfMemoryError`, the component ends unmeasured. A bound derived from the baseline's peak
+stops a daemon that commits more than it uses: measured, a JVM started with `-Xms3g` does not start
+under a 2GiB `RLIMIT_DATA`, the floor of the derived bound.
 
 ## Considered Options
 

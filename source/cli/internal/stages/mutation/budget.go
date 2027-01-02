@@ -166,10 +166,10 @@ func staged(mutants, workers int) int { return min(max(workers, 1), max(mutants,
 // as killed, and zero for no bound.
 //
 // Kotlin has none unless an override asks for one. Every JVM already bounds its
-// own heap, so a mutant that allocates without stopping fails its test, and a
-// JVM commits its configured heap up front, which the baseline's peak does not
-// show: under a bound derived from that peak a daemon with a large -Xms never
-// starts.
+// own heap, so a mutant that allocates without stopping ends its own test JVM
+// and not the machine, and a JVM commits its configured heap up front, which the
+// baseline's peak does not show: under a bound derived from that peak a daemon
+// with a large -Xms never starts.
 //
 // A multiple of the component's own measured baseline, never a share of the
 // machine's memory: a bound that moved with the machine would make a mutant
