@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -123,7 +124,7 @@ func (g *FlakyGate) gates(c component.Component) bool {
 	return g != nil && g.requested && len(c.Command) == 0 && gatedRunner(c.Runner)
 }
 
-// gatedRunner is the runners the gate can examine: the four that write a
+// gatedRunner is the runners the gate can examine: the five that write a
 // JUnit report lydite installs nothing into the repository to obtain, and
 // whose new tests a parser can enumerate statically.
 //
@@ -132,7 +133,7 @@ func (g *FlakyGate) gates(c component.Component) bool {
 // about to gate is a scanner changing what the repository resolves to.
 func gatedRunner(name runner.Name) bool {
 	switch name {
-	case runner.GoTest, runner.CargoNextest, runner.CargoLLVMCovNextest, runner.Vitest:
+	case runner.GoTest, runner.CargoNextest, runner.CargoLLVMCovNextest, runner.Vitest, runner.GradleKotlin:
 		return true
 	}
 	return false
@@ -154,7 +155,7 @@ func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Compo
 // examine is one component's verdict: which of its tests the change
 // introduced, what a second run of them says, and the finding each
 // disagreement makes.
-func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (ui.Row, []contract.Finding) {
+func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (row ui.Row, found []contract.Finding) {
 	label := FlakyLabel(c.Name)
 	// What the component is comes before what the run could resolve: a Rust
 	// component is outside this slice whatever the checkout looks like, and a
@@ -181,15 +182,34 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		return unexaminedRow(label, "the tests this change introduces could not be read: "+err.Error()), nil
 	case len(tests) == 0:
 		return ui.Row{Status: contract.StatusPass, Label: label, Value: "no new tests"}, nil
-	case inv.JUnitReport == "":
+	case inv.JUnitReport == "" && len(inv.JUnitReports) == 0:
 		return unexaminedRow(label, "the suite wrote no test report, so no first outcome could be read"), nil
 	}
 	// Run 1's report is read in the same key space the rerun's will be. Two
 	// runs compared across two key spaces agree about nothing.
-	run1, err := identity.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+	run1, err := identity.ReadRun(dir, inv)
 	if err != nil {
-		return unexaminedRow(label, "the suite's own report could not be read: "+err.Error()), nil
+		return unexaminedRow(label, "the suite's own report could not be read: "+gitdiff.Reportable(err.Error())), nil
 	}
+	// A runner whose reports are patterns writes the rerun's over run 1's, and a
+	// build can write its coverage report again behind any test task. Both are
+	// measured after this gate, and have to still describe the whole suite.
+	restore, err := runner.SetAsideReports(dir, slices.Concat(inv.JUnitReports, inv.CoverageReports))
+	if err != nil {
+		return unexaminedRow(label, "the suite's own reports could not be set aside: "+gitdiff.Reportable(err.Error())), nil
+	}
+	defer func() {
+		err := restore()
+		if err == nil {
+			return
+		}
+		why := "the suite's own reports could not be put back: " + gitdiff.Reportable(err.Error())
+		if row.Status == contract.StatusFail {
+			row.Detail = append(row.Detail, why)
+			return
+		}
+		row, found = unexaminedRow(label, why), nil
+	}()
 	results, err := flaky.Rerun(ctx, tests, flaky.Options{
 		Root: root,
 		Dir:  c.Dir,
@@ -212,9 +232,9 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 // scope's new tests become a second invocation.
 //
 // The build closure is what keeps internal/flaky ignorant of any runner's
-// argv: the three runners filter on entirely different things — a relative
-// package pattern, an OR-ed exact-name expression, a file list and a title
-// regexp — and an interface per call would say the same thing in more words.
+// argv: the runners filter on entirely different things — a relative package
+// pattern, an OR-ed exact-name expression, a file list and a title regexp, a
+// class and method — and an interface per call would say the same thing in more words.
 func flakyRerunner(c component.Component) (flaky.Identity, func(string, []flaky.Test) (runner.Invocation, bool)) {
 	switch c.Runner {
 	case runner.CargoNextest, runner.CargoLLVMCovNextest:
@@ -228,6 +248,14 @@ func flakyRerunner(c component.Component) (flaky.Identity, func(string, []flaky.
 	case runner.Vitest:
 		return flaky.ByClassAndName, func(_ string, tests []flaky.Test) (runner.Invocation, bool) {
 			return runner.VitestRerun(c.Args, flakyFiles(tests), flakyNames(tests))
+		}
+	case runner.GradleKotlin:
+		return flaky.ByCase, func(_ string, tests []flaky.Test) (runner.Invocation, bool) {
+			filters := make([]string, len(tests))
+			for i, t := range tests {
+				filters[i] = t.Classname + "." + t.Name
+			}
+			return runner.GradleRerun(c.Args, c.Gradle, filters)
 		}
 	default:
 		return flaky.ByName, func(scope string, tests []flaky.Test) (runner.Invocation, bool) {
@@ -337,7 +365,11 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 	var disagreed, unexamined, skipped int
 	var detail []string
 	var found []contract.Finding
+	counted := "new test(s)"
 	for _, r := range results {
+		if r.Test.Why != "" {
+			counted = "new test(s) and unread test file(s)"
+		}
 		switch r.Verdict {
 		case flaky.Disagreed:
 			disagreed++
@@ -370,10 +402,10 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 	switch {
 	case disagreed > 0:
 		row.Status = contract.StatusFail
-		row.Value = fmt.Sprintf("%d of %d new test(s) disagreed between two runs", disagreed, len(results))
+		row.Value = fmt.Sprintf("%d of %d %s disagreed between two runs", disagreed, len(results), counted)
 	case unmeasured == len(results):
 		row.Status = contract.StatusUnmeasured
-		row.Value = fmt.Sprintf("not examined — none of the %d new test(s) could be measured", len(results))
+		row.Value = fmt.Sprintf("not examined — none of the %d %s could be measured", len(results), counted)
 	case unmeasured > 0:
 		// Some agreed and none disagreed, but a test this run could not run
 		// twice — whether because nothing recorded it or because it skipped
@@ -382,7 +414,7 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 		// that were, and a gate that examined part of the change must not
 		// render as one that examined all of it.
 		row.Status = contract.StatusUnmeasured
-		row.Value = fmt.Sprintf("%d of %d new test(s) could not be measured", unmeasured, len(results))
+		row.Value = fmt.Sprintf("%d of %d %s could not be measured", unmeasured, len(results), counted)
 	default:
 		row.Status = contract.StatusPass
 		row.Value = fmt.Sprintf("%d new test(s), 2 runs each", len(results))
@@ -422,9 +454,12 @@ func flakyFinding(label string, c component.Component, r flaky.Result) contract.
 // same-named tests in one component apart — `nextestprobe::a shared_name` and
 // `nextestprobe::b shared_name` are two tests, and a row naming both
 // `shared_name` says one thing twice. A declaration no parser could name is
-// called by the only thing that identifies it: where it sits.
+// called by the only thing that identifies it: where it sits. An entry for a
+// whole file is called by its path, since no one test is what was not read.
 func flakyName(t flaky.Test) string {
 	switch {
+	case t.Why != "":
+		return t.Path
 	case t.Unreadable:
 		return fmt.Sprintf("the test declared at %s:%d", t.Path, t.Line)
 	case t.Classname != "":

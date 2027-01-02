@@ -1,6 +1,7 @@
 package flaky
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
 )
@@ -75,6 +76,12 @@ const (
 	// component, and `shared_name` under two nextest binaries is two tests —
 	// merged under one key, a flake in one is masked by a pass in the other.
 	ByClassAndName
+	// ByCase is a language whose report names the cases a test produced and not
+	// always the test. Gradle reports a display name, and each run of a
+	// parameterised test, under text the method's name is not in, so a test is
+	// compared through every case the rerun attributes to it. The report a case
+	// came from is part of its key: two modules can hold one class name.
+	ByCase
 )
 
 // ReadOutcomes reads one report's per-test outcomes in this key space.
@@ -83,6 +90,37 @@ func (i Identity) ReadOutcomes(path string) (map[string]junit.Outcome, error) {
 		return junit.ReadOutcomesByClassFile(path)
 	}
 	return junit.ReadOutcomesFile(path)
+}
+
+// ReadRun reads what one run reported, from the single report its invocation
+// names or from every report its patterns match. A pattern matching nothing
+// leaves its tests out of the answer, where each is unmeasured.
+func (i Identity) ReadRun(dir string, inv runner.Invocation) (map[string]junit.Outcome, error) {
+	if i != ByCase {
+		return i.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+	}
+	reports, err := runner.MatchReports(dir, inv.JUnitReports)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]junit.Outcome{}
+	for _, report := range reports {
+		outcomes, err := junit.ReadOutcomesByClassFile(filepath.Join(dir, filepath.FromSlash(report)))
+		if err != nil {
+			return nil, err
+		}
+		for k, o := range outcomes {
+			out[report+"\x00"+k] = o
+		}
+	}
+	return out, nil
+}
+
+// caseOf is the classname and the name in a key ReadRun gave a ByCase report.
+func caseOf(key string) (classname, name string) {
+	_, k, _ := strings.Cut(key, "\x00")
+	classname, name, _ = strings.Cut(k, "\x00")
+	return classname, name
 }
 
 // key is how a test is looked up in a map this identity produced.
@@ -132,8 +170,9 @@ type Options struct {
 //
 // One invocation per scope holding a new test — not one per test, which would
 // pay for a process per test, and not one for the component where the language
-// groups more finely than that, which would rerun the whole suite. A scope with
-// no test the rerun can address is never reached, since a filter matching
+// groups more finely than that, which would rerun the whole suite. ByCase takes
+// several where one report could not say which test a case belongs to. A scope
+// with no test the rerun can address is never reached, since a filter matching
 // nothing reports a pass for a run that ran nothing.
 //
 // The results are not one per test given. Under ByClassAndName a new name that
@@ -164,26 +203,123 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 		if len(runnable) == 0 {
 			continue
 		}
-		inv, ok := opts.Build(scope, runnable)
-		if !ok {
-			return nil, fmt.Errorf("no rerun invocation for %d tests in %s", len(runnable), scope)
-		}
-		command := strings.Join(append([]string{inv.Name}, inv.Args...), " ")
-		outcomes, why := rerunScope(ctx, dir, inv, opts)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		for i, u := range units {
-			if u.Scope != scope {
-				continue
+		for _, batch := range batches(runnable, opts) {
+			inv, ok := opts.Build(scope, batch)
+			if !ok {
+				return nil, fmt.Errorf("no rerun invocation for %d tests in %s", len(batch), scope)
 			}
-			if _, decided := undecidable(u, opts); decided {
-				continue
+			command := strings.Join(append([]string{inv.Name}, inv.Args...), " ")
+			outcomes, why := rerunScope(ctx, dir, inv, opts)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
-			out[i] = compare(u, opts, outcomes, why, command)
+			for i, u := range units {
+				if !slices.Contains(batch, u) {
+					continue
+				}
+				if opts.Identity == ByCase {
+					out[i] = compareCases(u, batch, opts, outcomes, why, command)
+				} else {
+					out[i] = compare(u, opts.Identity.key(u), opts, outcomes, why, command)
+				}
+			}
 		}
 	}
 	return out, nil
+}
+
+// batches splits one scope's tests into the sets that are rerun together.
+//
+// Under ByCase a set holds at most one test per class whose cases do not carry
+// its name, so a case no other test's name accounts for is that test's. Two of
+// them in one run would leave a test that ran nothing looking like one that
+// ran, on the other's cases.
+func batches(tests []Test, opts Options) [][]Test {
+	if opts.Identity != ByCase {
+		return [][]Test{tests}
+	}
+	var out [][]Test
+	unnamed := map[string]int{}
+	for _, t := range tests {
+		i := 0
+		if !named(t, opts.Run1) {
+			i = unnamed[t.Classname]
+			unnamed[t.Classname]++
+		}
+		if i == len(out) {
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], t)
+	}
+	return out
+}
+
+// named reports whether run 1 recorded a case of t's class that carries t's
+// name.
+func named(t Test, run1 map[string]junit.Outcome) bool {
+	for k := range run1 {
+		if carries(k, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// carries reports whether a case is spelled with the test's own name: the
+// method bare as JUnit 4 reports it, with its parameter list as JUnit 5 does,
+// or with the index a parameterised runner appends.
+func carries(key string, t Test) bool {
+	classname, name := caseOf(key)
+	rest, ok := strings.CutPrefix(name, t.Name)
+	return ok && classname == t.Classname && (rest == "" || rest[0] == '(' || rest[0] == '[')
+}
+
+// casesOf is every case that is t's, in order: those carrying its name in
+// either run, and those of the rerun carrying no name in the batch when t is
+// the class's unnamed test.
+//
+// A class whose tests are all named shares such a case between them, since it
+// is something the filter selected and none of them accounts for.
+func casesOf(t Test, batch []Test, run1, run2 map[string]junit.Outcome) []string {
+	var out []string
+	for k := range run1 {
+		if carries(k, t) {
+			out = append(out, k)
+		}
+	}
+	shared := !slices.ContainsFunc(batch, func(b Test) bool {
+		return b.Classname == t.Classname && !named(b, run1)
+	})
+	takesRest := shared || !named(t, run1)
+	for k := range run2 {
+		if classname, _ := caseOf(k); classname != t.Classname {
+			continue
+		}
+		claimed := slices.ContainsFunc(batch, func(b Test) bool { return carries(k, b) })
+		if carries(k, t) || takesRest && !claimed {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// compareCases is what a test's cases establish together: a disagreement in
+// any is the test's, and one that could not be compared leaves the test
+// unmeasured. Skipped is a test none of whose cases ran.
+func compareCases(t Test, batch []Test, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
+	if why == "" {
+		why = "the rerun's report records no case of it"
+	}
+	worst := Result{Test: t, Command: command, Verdict: Unmeasured, Why: why}
+	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
+	for i, k := range casesOf(t, batch, opts.Run1, run2) {
+		r := compare(t, k, opts, run2, "", command)
+		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
+			worst = r
+		}
+	}
+	return worst
 }
 
 // expand is the tests the gate will examine, one per test the rerun can
@@ -200,8 +336,11 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 // A name run 1 recorded under no classname at all is kept once, with none, and
 // is what undecidable answers for.
 func expand(tests []Test, opts Options) []Test {
-	if opts.Identity != ByClassAndName {
+	switch opts.Identity {
+	case ByName:
 		return tests
+	case ByCase:
+		return distinct(tests)
 	}
 	var out []Test
 	seen := map[string]bool{}
@@ -228,6 +367,21 @@ func expand(tests []Test, opts Options) []Test {
 			seen[key(u)] = true
 			out = append(out, u)
 		}
+	}
+	return out
+}
+
+// distinct is tests with the overloads of one method kept once: one filter
+// selects them all and one identity names them.
+func distinct(tests []Test) []Test {
+	var out []Test
+	seen := map[string]bool{}
+	for _, t := range tests {
+		if !t.Unreadable && seen[key(t)] {
+			continue
+		}
+		seen[key(t)] = true
+		out = append(out, t)
 	}
 	return out
 }
@@ -290,11 +444,23 @@ func undecidable(t Test, opts Options) (Result, bool) {
 	switch {
 	case t.Unreadable:
 		return Result{Test: t, Verdict: Unmeasured,
-			Why: "a test is declared here whose name a parser could not read"}, true
-	case opts.Identity == ByClassAndName && t.Classname == "":
+			Why: cmp.Or(t.Why, "a test is declared here whose name a parser could not read")}, true
+	case opts.Identity == ByClassAndName && t.Classname == "",
+		opts.Identity == ByCase && !classRan(opts.Run1, t.Classname):
 		return Result{Test: t, Verdict: Unmeasured, Why: "run 1's report does not record it"}, true
 	}
 	return Result{}, false
+}
+
+// classRan reports whether run 1 recorded any case of a class. No case has an
+// empty classname, so a top-level function's never did.
+func classRan(run1 map[string]junit.Outcome, classname string) bool {
+	for k := range run1 {
+		if c, _ := caseOf(k); c == classname {
+			return true
+		}
+	}
+	return false
 }
 
 // runnableIn is the tests of one scope the rerun can address, in order.
@@ -315,34 +481,39 @@ func runnableIn(units []Test, scope string, opts Options) []Test {
 // rerunScope executes one scope's rerun and reads the report it wrote,
 // answering the reason there is none instead.
 //
-// The report path is cleared before the run rather than trusted to be
+// Each report path is cleared before the run rather than trusted to be
 // overwritten. It is one path for every scope a component reruns, so a scope
 // whose rerun wrote nothing would otherwise be measured from the last one that
 // did — which is the gate reading one scope's outcomes as another's.
 func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Options) (map[string]junit.Outcome, string) {
-	report := filepath.Join(dir, filepath.FromSlash(inv.JUnitReport))
-	if err := os.MkdirAll(filepath.Dir(report), 0o750); err != nil {
-		return nil, "the rerun's report directory could not be made: " + err.Error()
+	if inv.JUnitReport != "" {
+		report := filepath.Join(dir, filepath.FromSlash(inv.JUnitReport))
+		if err := os.MkdirAll(filepath.Dir(report), 0o750); err != nil {
+			return nil, "the rerun's report directory could not be made: " + err.Error()
+		}
+		if err := os.Remove(report); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, "a report left by an earlier rerun could not be removed: " + err.Error()
+		}
 	}
-	if err := os.Remove(report); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, "a report left by an earlier rerun could not be removed: " + err.Error()
+	if err := runner.ClearReports(dir, inv.JUnitReports); err != nil {
+		return nil, "the reports of an earlier run could not be removed: " + gitdiff.Reportable(err.Error())
 	}
 	out := opts.Log
 	if out == nil {
 		out = io.Discard
 	}
-	executil.RunOutput(ctx, dir, opts.Env, out, inv.Name, inv.Args...)
-	outcomes, err := opts.Identity.ReadOutcomes(report)
+	inv.Run(ctx, dir, opts.Env, out)
+	outcomes, err := opts.Identity.ReadRun(dir, inv)
 	if err != nil {
-		return nil, "the rerun wrote no report lydite could read: " + err.Error()
+		return nil, "the rerun wrote no report lydite could read: " + gitdiff.Reportable(err.Error())
 	}
 	return outcomes, ""
 }
 
-// compare is one test's two outcomes and what they establish.
-func compare(t Test, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
+// compare is the two outcomes recorded under one key of a test and what they
+// establish.
+func compare(t Test, k string, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
 	r := Result{Test: t, Command: command}
-	k := opts.Identity.key(t)
 	one, ok1 := opts.Run1[k]
 	two, ok2 := run2[k]
 	if ok1 {

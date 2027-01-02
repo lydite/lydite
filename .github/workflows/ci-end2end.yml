@@ -269,6 +269,42 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           python3 .github/assert-gradle-fixture.py "source/cli/testdata/gradle/$FIXTURE" /tmp/lydite
 
+      # The flaky gate over the JVM fixture: each test file is added to a copy of
+      # it on a branch of its own. Tests that agree pass, whatever name the
+      # report gives them; one that answers differently the second time fails;
+      # and one the rerun selects and runs nothing of is unmeasured. The build
+      # cache is on in the copy, so a rerun answered from it would agree with
+      # the run it was copied from.
+      - name: lydite test --gate-flaky (jvm fixture)
+        if: matrix.fixture == 'jvm'
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          testdata="$PWD/source/cli/testdata/gradle"
+          repo="$RUNNER_TEMP/flaky"
+          git init --quiet --bare --initial-branch=main "$RUNNER_TEMP/flaky-origin.git"
+          git init --quiet --initial-branch=main "$repo"
+          git -C "$repo" config user.name ci
+          git -C "$repo" config user.email ci@lydite.invalid
+          git -C "$repo" remote add origin "$RUNNER_TEMP/flaky-origin.git"
+          git -C source/cli/testdata/gradle/jvm ls-files -z | tar -C "$testdata/jvm" --null -T - -cf - | tar -C "$repo" -xf -
+          echo 'org.gradle.caching=true' >> "$repo/gradle.properties"
+          git -C "$repo" add -A
+          git -C "$repo" commit --quiet -m base
+          git -C "$repo" push --quiet origin main
+          for expected in Stable:pass Flaky:fail Empty:unmeasured; do
+            file="${expected%%:*}Test.kt"
+            git -C "$repo" switch --quiet -c "${expected%%:*}" main
+            cp "$testdata/flaky/$file" "$repo/src/test/kotlin/probe/"
+            git -C "$repo" add "src/test/kotlin/probe/$file"
+            git -C "$repo" commit --quiet -m "$file"
+            /tmp/lydite test --dir "$repo" --gate-flaky --json > "$RUNNER_TEMP/flaky.json" || true
+            cat "$RUNNER_TEMP/flaky.json"
+            jq -e --arg want "${expected##*:}" '
+              [.rows[] | select(.label == "test(jvm)" or .label == "flaky(jvm)") | .status] == ["pass", $want]
+            ' "$RUNNER_TEMP/flaky.json"
+          done
+
       # Against the real OSV API, over the fixture's committed lockfile. An
       # advisory published against a pin fails the row and still measures it,
       # so the exit code is not asserted. A crashed gate fails the row too, and

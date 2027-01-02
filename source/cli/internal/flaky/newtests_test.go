@@ -748,7 +748,7 @@ class ShipsTest {
 	want := []Test{
 		{Scope: ".", Classname: "com.example.ShipsTest", Name: "does a thing", Path: file, Line: 10},
 		{Scope: ".", Classname: "com.example.ShipsTest", Name: "each", Path: file, Line: 13},
-		{Scope: ".", Classname: "com.example.ShipsTest.Inner", Name: "old", Path: file, Line: 17},
+		{Scope: ".", Classname: "com.example.ShipsTest$Inner", Name: "old", Path: file, Line: 17},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("NewTests = %+v, want %+v", got, want)
@@ -762,10 +762,10 @@ func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
 		spec   = "class A : StringSpec({ \"ships\" { } })\n"
 		file   = "src/test/kotlin/A.kt"
 	)
-	for name, c := range map[string]struct{ base, head string }{
-		"unreadable at head": {good, broken},
-		"unreadable at base": {broken, good},
-		"no annotated test":  {good, spec},
+	for name, c := range map[string]struct{ base, head, why string }{
+		"unreadable at head": {good, broken, "lydite could not parse this file"},
+		"unreadable at base": {broken, good, "lydite could not parse this file at the merge-base, so none of its tests can be called new"},
+		"no annotated test":  {good, spec, "lydite found no @Test function in this file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)
@@ -775,7 +775,7 @@ func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
 			r.commit("head")
 
 			got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
-			want := []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true}}
+			want := []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true, Why: c.why}}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("NewTests = %+v, want %+v", got, want)
 			}

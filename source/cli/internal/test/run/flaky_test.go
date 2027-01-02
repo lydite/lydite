@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/fixture"
@@ -367,7 +368,7 @@ func examineWithInvocation(t *testing.T, root, base string, c component.Componen
 	return g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, inv, nil, openFile(t, root, c.Name))
 }
 
-// The gate covers the four runners that write a JUnit report lydite installs
+// The gate covers the five runners that write a JUnit report lydite installs
 // nothing into the repository to obtain. jest is outside it by decision, an
 // unknown runner by absence, and a raw `command:` by opting out of the
 // derived variants entirely.
@@ -382,6 +383,7 @@ func TestTheFlakyGateGatesTheRunnersItCanExamine(t *testing.T) {
 		{component.Component{Runner: runner.Vitest}, true},
 		{component.Component{Runner: runner.Jest}, false},
 		{component.Component{Runner: runner.CargoLLVMCovNextest}, true},
+		{component.Component{Runner: runner.GradleKotlin}, true},
 		{component.Component{Runner: "bogus"}, false},
 		{component.Component{Runner: runner.Vitest, Command: []string{"make", "test"}}, false},
 	} {
@@ -531,9 +533,11 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 			Verdict: flaky.Disagreed, Run1: &fail, Run2: &pass, Command: "cargo nextest run --profile rerun"},
 		{Test: flaky.Test{Scope: ".", Path: "src/one.test.ts", Line: 28, Unreadable: true},
 			Verdict: flaky.Unmeasured, Why: "a test is declared here whose name a parser could not read"},
+		{Test: flaky.Test{Scope: ".", Path: "src/test/kotlin/Spec.kt", Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"},
+			Verdict: flaky.Unmeasured, Why: "lydite found no @Test function in this file"},
 	}
 	row, found := flakyRow(FlakyLabel(c.Name), c, results)
-	if row.Status != contract.StatusFail || !strings.Contains(row.Value, "2 of 3") {
+	if row.Status != contract.StatusFail || !strings.Contains(row.Value, "2 of 4 new test(s) and unread test file(s)") {
 		t.Fatalf("row = %+v, want both disagreements counted against every new test", row)
 	}
 	detail := strings.Join(row.Detail, "\n")
@@ -541,6 +545,7 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 		"nextestprobe::a shared_name: run 1 passed, run 2 failed",
 		"nextestprobe::b shared_name: run 1 failed, run 2 passed",
 		"the test declared at src/one.test.ts:28 was not examined",
+		"src/test/kotlin/Spec.kt was not examined: lydite found no @Test function in this file",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail = %q, want %q", detail, want)
@@ -556,5 +561,69 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 	}
 	if found[0].Site != ". nextestprobe::a shared_name" {
 		t.Errorf("site = %q, want the scope, the binary and the name", found[0].Site)
+	}
+}
+
+// A Kotlin component's gate end to end, with a wrapper standing in for Gradle:
+// it writes the report of the whole suite, and under --tests what the case's
+// own rerun left. run 1's reports are measured after the gate, so they have to
+// be back whatever the rerun wrote.
+func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const (
+		results = "build/test-results/testDebugUnitTest"
+		kover   = "build/reports/kover/report.xml"
+		suite   = `<testsuite><testcase name="old()" classname="p.ShipsTest"/><testcase name="ships()" classname="p.ShipsTest"/></testsuite>`
+		failing = `<testsuite><testcase name="ships()" classname="p.ShipsTest"><failure/></testcase></testsuite>`
+		agreed  = `<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>`
+	)
+	for name, tc := range map[string]struct {
+		rerun  string
+		status contract.Status
+		value  string
+	}{
+		"the rerun disagrees":                {"echo '" + failing + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusFail, "1 of 1 new test(s) disagreed"},
+		"the rerun agrees":                   {"echo '" + agreed + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusPass, "1 new test(s), 2 runs each"},
+		"the rerun is answered with nothing": {"true", contract.StatusUnmeasured, "none of the 1 new test(s)"},
+		"the rerun cannot build":             {"exit 1", contract.StatusUnmeasured, "none of the 1 new test(s)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, origin := t.TempDir(), t.TempDir()
+			c := gradleComponent(t, root, `
+mkdir -p `+results+` build/reports/kover
+case "$*" in
+*"testDebugUnitTest --rerun --tests p.ShipsTest.ships") echo partial > `+kover+`; `+tc.rerun+` ;;
+*--tests*) exit 1 ;;
+*) echo '`+suite+`' > `+results+`/TEST-p.ShipsTest.xml; echo whole > `+kover+` ;;
+esac
+`)
+			write(t, root, ".gitignore", "build/\n.lydite-reports/\n")
+			const file = "src/test/kotlin/ShipsTest.kt"
+			write(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n}\n")
+			gitIn(t, origin, "init", "--quiet", "--bare", "-b", "main")
+			gitIn(t, root, "init", "--quiet", "-b", "main")
+			gitIn(t, root, "config", "user.email", "t@example.com")
+			gitIn(t, root, "config", "user.name", "t")
+			gitIn(t, root, "remote", "add", "origin", origin)
+			commitChange(t, root, "", "")
+			gitIn(t, root, "push", "--quiet", "origin", "main")
+			commitChange(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n\n    @Test\n    fun ships() {}\n}\n")
+
+			gate := NewFlakyGate(t.Context(), root, "main", true)
+			_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, gate)
+			rows, found := gate.Report([]component.Component{c})
+			if rows[0].Status != tc.status || !strings.Contains(rows[0].Value, tc.value) {
+				t.Errorf("row = %+v, want %s saying %q", rows[0], tc.status, tc.value)
+			}
+			if (len(found) == 1) != (tc.status == contract.StatusFail) {
+				t.Errorf("findings = %+v", found)
+			}
+			if m.Tests == nil || m.Tests.Total != 2 {
+				t.Errorf("Tests = %+v (%s), want run 1's two", m.Tests, m.TestsWhy)
+			}
+			if body, err := os.ReadFile(filepath.Join(root, kover)); err != nil || string(body) != "whole\n" { // #nosec G304 -- under the test's own temporary directory
+				t.Errorf("the coverage report holds %q (%v), want run 1's", body, err)
+			}
+		})
 	}
 }

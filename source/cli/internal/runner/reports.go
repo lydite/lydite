@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -73,6 +74,67 @@ func ClearReports(dir string, patterns []string) error {
 		}
 	}
 	return nil
+}
+
+// MatchReports is FindReports for a caller to whom a pattern matching nothing is
+// an answer: a filtered run writes reports for the modules it ran a test in.
+func MatchReports(dir string, patterns []string) ([]string, error) {
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	found, _, err := matchReports(root.FS(), patterns)
+	return found, err
+}
+
+// SetAsideReports takes every file under dir that patterns match out of the
+// way of a second run writing to the same paths. restore puts them back in
+// place of whatever that run wrote there.
+//
+// They are held in memory, since a copy in the tree could itself match a
+// pattern and be read as the second run's.
+func SetAsideReports(dir string, patterns []string) (restore func() error, err error) {
+	names, err := MatchReports(dir, patterns)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	held := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if held[name], err = root.ReadFile(name); err != nil {
+			return nil, err
+		}
+	}
+	if err := ClearReports(dir, patterns); err != nil {
+		return nil, err
+	}
+	return func() error {
+		if err := ClearReports(dir, patterns); err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = root.Close() }()
+		for name, data := range held {
+			if err := root.MkdirAll(path.Dir(name), 0o750); err != nil {
+				return err
+			}
+			if err := root.WriteFile(name, data, 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, nil
 }
 
 // matchReports is the regular files of tree that patterns match, and which of

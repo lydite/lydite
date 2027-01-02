@@ -74,9 +74,9 @@ type Test struct {
 	// reimplementing cargo's and vitest's naming rules against workspace
 	// crates, `[[test]] name =` overrides and vitest config nobody here sees.
 	//
-	// Kotlin is the exception: it is the package and every enclosing class,
-	// joined with ".", which the source states and `gradle test --tests` takes.
-	// It is empty for a top-level function.
+	// Kotlin is the exception: it is the class's JVM name, Outer$Inner for a
+	// nested one, which the source states and both Gradle's report and its
+	// `--tests` filter spell. It is empty for a top-level function.
 	Classname string
 	Name      string
 	Path      string
@@ -87,6 +87,9 @@ type Test struct {
 	// Kotlin file lydite cannot read, or finds no test in, is one such entry
 	// at line 1.
 	Unreadable bool
+	// Why says what stopped lydite reading a whole file, and is set on the
+	// entry that stands for one and on no other.
+	Why string
 }
 
 // NewTests is every test declared at HEAD that base did not declare, over the
@@ -156,7 +159,9 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 	was := map[string]map[string]bool{}
 	for _, p := range files {
 		s := l.scopeOf(p, scope)
-		wholeFile := Test{Scope: s, Path: p, Line: 1, Unreadable: true}
+		wholeFile := func(why string) Test {
+			return Test{Scope: s, Path: p, Line: 1, Unreadable: true, Why: why}
+		}
 		var now []Test
 		src, err := readWorkTree(root, p)
 		if err != nil {
@@ -165,14 +170,14 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		if src != nil {
 			now, err = l.read(lang, s, p, src)
 			if l.unmeasuredFile(err) {
-				head[s] = append(head[s], wholeFile)
+				head[s] = append(head[s], wholeFile("lydite could not parse this file"))
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
 			if l.listsEmptyFiles && len(now) == 0 {
-				now = []Test{wholeFile}
+				now = []Test{wholeFile("lydite found no @Test function in this file")}
 			}
 		}
 		src, err = readBlob(ctx, dir, base, path.Join(prefix, p))
@@ -188,7 +193,7 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		declared, err := l.read(lang, s, p, src)
 		if l.unmeasuredFile(err) {
 			// Nothing in the file can be called new or not new.
-			head[s] = append(head[s], wholeFile)
+			head[s] = append(head[s], wholeFile("lydite could not parse this file at the merge-base, so none of its tests can be called new"))
 			continue
 		}
 		if err != nil {
@@ -381,7 +386,7 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 		// A JVM identifier holds no ".", backticked or not, so the last one
 		// separates the classes from the method.
 		if dot := strings.LastIndexByte(t.Name, '.'); dot >= 0 {
-			t.Classname, t.Name = t.Name[:dot], t.Name[dot+1:]
+			t.Classname, t.Name = strings.ReplaceAll(t.Name[:dot], ".", "$"), t.Name[dot+1:]
 			if pkg != "" {
 				t.Classname = pkg + "." + t.Classname
 			}

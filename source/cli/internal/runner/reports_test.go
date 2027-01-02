@@ -146,3 +146,43 @@ func TestAnUnreadableDirectoryFailsOnlyWhereItCanHideAReport(t *testing.T) {
 		t.Errorf("ClearReports err = %v, want permission denied", err)
 	}
 }
+
+func TestReportsSetAsideComeBackInPlaceOfTheSecondRuns(t *testing.T) {
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	put := func(name, body string) {
+		t.Helper()
+		writeFiles(t, dir, name)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("app/build/a.xml", "run 1")
+	restore, err := SetAsideReports(dir, patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := MatchReports(dir, patterns); err != nil || len(left) != 0 {
+		t.Fatalf("%v (%v) left for the second run to be read from", left, err)
+	}
+	// The second run drops run 1's directory and writes a report of its own.
+	if err := os.RemoveAll(filepath.Join(dir, "app")); err != nil {
+		t.Fatal(err)
+	}
+	put("lib/build/b.xml", "run 2")
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"app/build/a.xml"}) {
+		t.Errorf("reports = %v (%v), want run 1's alone", got, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, "app/build/a.xml")); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+		t.Errorf("the report holds %q (%v), want run 1's", body, err)
+	}
+}
+
+func TestReportsInADirectoryThatIsGoneCannotBeSetAside(t *testing.T) {
+	if _, err := SetAsideReports(filepath.Join(t.TempDir(), "gone"), []string{"*.xml"}); err == nil {
+		t.Error("a directory that is not there reported nothing wrong")
+	}
+}

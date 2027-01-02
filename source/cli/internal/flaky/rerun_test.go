@@ -242,7 +242,7 @@ func TestWhatTwoOutcomesEstablish(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := Test{Scope: ".", Name: "TestX"}
-			got := compare(test,
+			got := compare(test, "TestX",
 				Options{Run1: map[string]junit.Outcome{"TestX": tc.one}},
 				map[string]junit.Outcome{"TestX": tc.two},
 				"", "gotestsum ...")
@@ -261,7 +261,7 @@ func TestWhatTwoOutcomesEstablish(t *testing.T) {
 // already failed on that test, and a second red row whose remedy is to fix the
 // first is one defect reported twice.
 func TestATestThatFailedTwiceAgrees(t *testing.T) {
-	got := compare(Test{Name: "TestX"},
+	got := compare(Test{Name: "TestX"}, "TestX",
 		Options{Run1: map[string]junit.Outcome{"TestX": junit.Fail}},
 		map[string]junit.Outcome{"TestX": junit.Fail}, "", "")
 	if got.Verdict != Agreed {
@@ -698,4 +698,176 @@ func byClassname(t *testing.T, results []Result, classname string) Result {
 	}
 	t.Fatalf("no result under %s", classname)
 	return Result{}
+}
+
+// gradleReport is the report Gradle writes for one class, with each case's
+// name and, after a "!", what became of it when it did not pass.
+func gradleReport(classname string, cases ...string) string {
+	var b strings.Builder
+	b.WriteString("<testsuite>")
+	for _, c := range cases {
+		name, outcome, _ := strings.Cut(c, "!")
+		b.WriteString(`<testcase name="` + name + `" classname="` + classname + `">`)
+		if outcome != "" {
+			b.WriteString("<" + outcome + "/>")
+		}
+		b.WriteString("</testcase>")
+	}
+	return b.String() + "</testsuite>"
+}
+
+// gradleRun is a Build closure whose nth invocation leaves the nth set of
+// reports, by path, recording the tests each was asked for.
+func gradleRun(t *testing.T, dir string, asked *[]string, runs ...map[string]string) func(string, []Test) (runner.Invocation, bool) {
+	t.Helper()
+	return func(_ string, tests []Test) (runner.Invocation, bool) {
+		var names []string
+		for _, test := range tests {
+			names = append(names, test.Classname+"."+test.Name)
+		}
+		*asked = append(*asked, strings.Join(names, " "))
+		src := t.TempDir()
+		if n := len(*asked) - 1; n < len(runs) {
+			for name, doc := range runs[n] {
+				writeReport(t, src, name, doc)
+			}
+		}
+		return runner.Invocation{Name: "cp", Args: []string{"-r", src + "/.", dir}, JUnitReports: gradleReports}, true
+	}
+}
+
+var gradleReports = []string{"**/build/test-results/*/TEST-*.xml"}
+
+func writeReport(t *testing.T, dir, name, doc string) {
+	t.Helper()
+	file := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What a Gradle rerun establishes is read off the cases it produced, which
+// carry a display name or an index and not always the method's name. The case
+// names are the ones Gradle 8.14 writes.
+func TestWhatAGradleRerunEstablishes(t *testing.T) {
+	const class = "p.ShipsTest"
+	for name, tc := range map[string]struct {
+		tests string
+		one   []string
+		two   [][]string
+		runs  int
+		want  []Verdict
+	}{
+		"a method passed twice":              {"ships", []string{"ships()"}, [][]string{{"ships()"}}, 1, []Verdict{Agreed}},
+		"a JUnit 4 method":                   {"ships", []string{"ships"}, [][]string{{"ships!failure"}}, 1, []Verdict{Disagreed}},
+		"a method failed once":               {"ships", []string{"ships()"}, [][]string{{"ships()!failure"}}, 1, []Verdict{Disagreed}},
+		"skipped twice":                      {"ships", []string{"ships()!skipped"}, [][]string{{"ships()!skipped"}}, 1, []Verdict{Skipped}},
+		"the rerun ran nothing":              {"ships", []string{"ships()"}, nil, 1, []Verdict{Unmeasured}},
+		"a longer name is another test":      {"ships", []string{"shipsAll()", "ships()"}, [][]string{{"shipsAll()"}}, 1, []Verdict{Unmeasured}},
+		"the class never started":            {"ships", []string{"ships()"}, [][]string{{"initializationError!failure"}}, 1, []Verdict{Unmeasured}},
+		"a display name":                     {"each", []string{"ships()", "[1] a", "[2] b"}, [][]string{{"[1] a", "[2] b!failure"}}, 1, []Verdict{Disagreed}},
+		"a case run 1 did not have":          {"each", []string{"[1] a"}, [][]string{{"[1] a", "[2] b"}}, 1, []Verdict{Unmeasured}},
+		"a case the rerun did not repeat":    {"each", []string{"each[0]", "each[1]"}, [][]string{{"each[0]"}}, 1, []Verdict{Unmeasured}},
+		"one of several cases skipped":       {"each", []string{"[1] a", "[2] b!skipped"}, [][]string{{"[1] a", "[2] b!skipped"}}, 1, []Verdict{Agreed}},
+		"a display name beside a method":     {"each ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed, Agreed}},
+		"a method beside an empty factory":   {"each ships", []string{"ships()"}, [][]string{{"ships()"}}, 1, []Verdict{Unmeasured, Agreed}},
+		"two display names, one ran nothing": {"each other", []string{"[1] a"}, [][]string{{"[1] a"}, nil}, 2, []Verdict{Agreed, Unmeasured}},
+		"an overload no name accounts for":   {"ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const report = "app/build/test-results/test/TEST-p.ShipsTest.xml"
+			dir := t.TempDir()
+			writeReport(t, dir, report, gradleReport(class, tc.one...))
+			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tests []Test
+			for _, n := range strings.Fields(tc.tests) {
+				tests = append(tests, Test{Scope: ".", Classname: class, Name: n})
+			}
+			var runs []map[string]string
+			for _, cases := range tc.two {
+				if cases == nil {
+					runs = append(runs, nil)
+					continue
+				}
+				runs = append(runs, map[string]string{report: gradleReport(class, cases...)})
+			}
+			var asked []string
+			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+				Build: gradleRun(t, dir, &asked, runs...)})
+			if err != nil {
+				t.Fatalf("Rerun: %v", err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("Rerun = %+v, want %v", got, tc.want)
+			}
+			for i, r := range got {
+				if r.Verdict != tc.want[i] || (r.Why != "") != (r.Verdict == Unmeasured) {
+					t.Errorf("%s = %s (%q), want %s", r.Test.Name, r.Verdict, r.Why, tc.want[i])
+				}
+			}
+			if len(asked) != tc.runs {
+				t.Errorf("reran %q, want %d run(s)", asked, tc.runs)
+			}
+		})
+	}
+}
+
+// Two modules can hold one class, and each module's outcome is compared with
+// its own: a swap between them would otherwise read as an agreement.
+func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
+	reports := func(app, lib string) map[string]string {
+		return map[string]string{
+			"app/build/test-results/test/TEST-p.T.xml": gradleReport("p.T", app),
+			"lib/build/test-results/test/TEST-p.T.xml": gradleReport("p.T", lib),
+		}
+	}
+	dir := t.TempDir()
+	for name, doc := range reports("ships()", "ships()!failure") {
+		writeReport(t, dir, name, doc)
+	}
+	run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+			Build: gradleRun(t, dir, &asked, reports("ships()!failure", "ships()"))})
+	if err != nil || len(got) != 1 || got[0].Verdict != Disagreed {
+		t.Errorf("Rerun = %+v, %v, want a disagreement", got, err)
+	}
+}
+
+// A test run 1 holds no class for, and a file nothing was read from, cost no
+// Gradle run, and overloads of one method are one test.
+func TestWhatAGradleRerunNeverAsksFor(t *testing.T) {
+	run1 := map[string]junit.Outcome{"TEST-p.T.xml\x00" + junit.ClassKey("p.T", "ships()"): junit.Pass}
+	var asked []string
+	got, err := Rerun(t.Context(), []Test{
+		{Scope: ".", Name: "topLevel", Path: "T.kt", Line: 3},
+		{Scope: ".", Classname: "p.Excluded", Name: "ships", Path: "T.kt", Line: 9},
+		{Scope: ".", Path: "Spec.kt", Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"},
+	}, Options{Root: t.TempDir(), Dir: ".", Identity: ByCase, Run1: run1, Build: gradleRun(t, t.TempDir(), &asked)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"run 1's report does not record it", "run 1's report does not record it", "lydite found no @Test function in this file"} {
+		if got[i].Verdict != Unmeasured || got[i].Why != want {
+			t.Errorf("%+v, want unmeasured because %q", got[i], want)
+		}
+	}
+	if len(asked) != 0 {
+		t.Errorf("reran %q, want nothing", asked)
+	}
+
+	overloads := []Test{{Scope: ".", Classname: "p.T", Name: "ships", Line: 3}, {Scope: ".", Classname: "p.T", Name: "ships", Line: 6}}
+	if got := distinct(overloads); len(got) != 1 || got[0].Line != 3 {
+		t.Errorf("distinct = %+v, want the first overload alone", got)
+	}
 }

@@ -55,6 +55,41 @@ func TestGradleVariants(t *testing.T) {
 	}
 }
 
+func TestTheGradleRerunFiltersEveryTestTask(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	inv, ok := GradleRerun([]string{"-Px"}, Gradle{TestTasks: []string{"testDebugUnitTest", ":lib:test"}, JUnitReports: []string{"app/build/*.xml"}},
+		[]string{"p.T$In.ships it", "p.T.each"})
+	if !ok || !inv.OwnProcessGroup {
+		t.Fatalf("ok=%v, own group=%v", ok, inv.OwnProcessGroup)
+	}
+	i := slices.Index(inv.Args, "--init-script")
+	if i < 0 {
+		t.Fatalf("args = %q, want an init script", inv.Args)
+	}
+	script := inv.Args[i+1]
+	if body, err := os.ReadFile(script); err != nil || string(body) != gradleRerunScript { // #nosec G304 -- a path this package composed under a temp cache
+		t.Errorf("the init script holds %q (%v)", body, err)
+	}
+	const filter = " --rerun --tests p.T$In.ships it --tests p.T.each"
+	if want := "./gradlew -Px " + gradleFlags + " --continue --init-script " + script + " testDebugUnitTest" + filter + " :lib:test" + filter; line(inv) != want {
+		t.Errorf("rerun = %q, want %q", line(inv), want)
+	}
+	if !slices.Equal(inv.JUnitReports, []string{"app/build/*.xml"}) {
+		t.Errorf("reports = %v, want the declared ones", inv.JUnitReports)
+	}
+	if _, ok := GradleRerun(nil, Gradle{}, nil); ok {
+		t.Error("a rerun of no test was built, which runs the whole suite")
+	}
+	blocked := filepath.Join(t.TempDir(), "file")
+	writeFiles(t, filepath.Dir(blocked), "file")
+	t.Setenv("HOME", blocked)
+	t.Setenv("XDG_CACHE_HOME", blocked)
+	if _, ok := GradleRerun(nil, Gradle{}, []string{"p.T.each"}); ok {
+		t.Error("a rerun was built on an init script that was not staged")
+	}
+}
+
 func TestAGradleDeclarationOfAnyKeyIsNotZero(t *testing.T) {
 	if !(Gradle{}).IsZero() {
 		t.Error("a declaration of no key is not zero")
