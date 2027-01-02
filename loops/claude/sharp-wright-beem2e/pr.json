@@ -1,0 +1,356 @@
+{
+  "branch": "claude/sharp-wright-beem2e",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "correctness",
+        "confidence": "high",
+        "corroboration": 1,
+        "end_line": 286,
+        "evidence": "\t\treturn \"'\" + strings.ReplaceAll(arg, \"'\", `'\\''`) + \"'\"",
+        "failure_scenario": "A pull request adds a vitest test titled \"ships ```; id; ```\" that passes in run 1 and fails in run 2. VitestRerun (runner.go:1263) passes `-t` the pattern `^(ships ```; id; ```)$`, because regexp.QuoteMeta does not escape backticks or semicolons. shellWord returns '^(ships ```; id; ```)$'. flakyFinding (test/run/flaky.go:445) puts the command in Finding.Detail, and threads.writeDetail posts it as '^(ships '''; id; ''')$'. Bash reads that as the word `^(ships `, then `; id;` as a separate command, then another word. A reviewer who copies the command from the thread runs `id`, or whatever the author wrote there, and reruns the wrong filter. A harmless title that mentions a ``` fence also yields a wrong command.",
+        "fingerprint": "16aa4386c6ec",
+        "id": "f1",
+        "issue": "The reported word is meant to be read back by bash as exactly the argument, but the review thread that publishes it rewrites every run of three backticks to three single quotes (source/cli/internal/threads/threads.go:362, `safe := strings.ReplaceAll(line, fence, fenceEscape)`). shellWord leaves backticks literal inside '...' and $'...', so the rewrite closes the quoting. The command shown in the thread then selects another test, and the text after the backticks becomes shell syntax that runs on the machine of whoever pastes it. The writer is the pull request author. Their test code already runs on that machine when the rerun command is used as intended in a checkout of the change, so the access largely overlaps, which is why this is AMBER and not RED. The owner should decide whether the gap is worth closing where the word is built.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/rerun.go",
+        "reviewed_head": "65936a2621b1f06307471d76756afdad09573bbb",
+        "reviewer": "unified",
+        "severity": "AMBER",
+        "start_line": 286,
+        "suggestion": "Make shellWord's output free of three-backtick runs, so that the fence rewrite never changes it. For example, take the $'...' form when the argument contains \"```\" and write each backtick as \\x60. Add a test that passes a command with such a title through threads.Body and has bash read it back.",
+        "unverified": false
+      },
+      "fingerprint": "16aa4386c6ec",
+      "outcome": "carried",
+      "reason": "The thread and comment renderers rewrite a three-backtick fence inside a shell word.",
+      "redesigned_chain": "f1626e1357fd",
+      "tried": [
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security",
+          "commit": "f1626e1357fdcc2119a1b97d47c455d2deb0feb8",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/test/run/flaky.go:461-462",
+            "source/cli/internal/ui/row.go:90-91"
+          ],
+          "finding": {
+            "category": "security",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 462,
+            "evidence": "\tcase t.Why != \"\":\n\t\treturn t.Path",
+            "failure_scenario": "A pull request author, who needs no push access, adds a Kotlin helper under src/test/kotlin/ whose file name contains a newline or an ESC sequence followed by text that looks like a passing row. It declares no @Test, so NewTests lists it with Why set. flakyRow appends flakyName(r.Test)+\" was not examined: \"+r.Why, and flakyName returns the raw path. In the CI log and the saved report, the file name draws a line of its own or recolours the lines around the verdict.",
+            "fingerprint": "536da16bdaea",
+            "id": "f6",
+            "issue": "The new whole-file entry puts a path the change's author chose into the row's detail without gitdiff.Reportable. This breaks .agentic-toolkit/definitions/rules/render-author-written-text-in-a-report-through-gitdiff-reportable.md, which covers any row value or detail carrying a file name. Paths come from `git diff -z`, so control characters arrive intact. The change already uses Reportable for the error text beside it. The harm is forged output lines or terminal escapes beside the verdict, not code execution.",
+            "origin": "introduced",
+            "path": "source/cli/internal/test/run/flaky.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 461,
+            "suggestion": "Return gitdiff.Reportable(t.Path) here, and use it for the path in the Unreadable case below, which has the same gap.",
+            "unverified": false
+          },
+          "fingerprint": "536da16bdaea",
+          "fix_files": [
+            "source/cli/internal/test/run/flaky.go",
+            "source/cli/internal/flaky/rerun.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "line": 461,
+          "loses": "Whoever reads the log: a file name can draw a forged line beside the verdict.",
+          "needs": [
+            {
+              "condition": "A changed Kotlin test file name holds a control character",
+              "line": "source/cli/internal/gitdiff/gitdiff.go:159"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 1,
+          "path": "source/cli/internal/test/run/flaky.go",
+          "reachable_by": "source/cli/internal/gitdiff/gitdiff.go:94",
+          "reason": "A path read with git diff -z reaches the row detail unescaped.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:output-injection",
+          "commit": "f1626e1357fdcc2119a1b97d47c455d2deb0feb8",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/test/run/flaky.go:461-462",
+            "source/cli/internal/ui/row.go:90-91"
+          ],
+          "finding": {
+            "category": "security:output-injection",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 462,
+            "evidence": "\tcase t.Why != \"\":\n\t\treturn t.Path",
+            "failure_scenario": "A pull request adds a file whose git path is `src/test/kotlin/x<newline>\u2713 flaky(app) ...... 12 new test(s), 2 runs each<newline>.kt` and which holds no `@Test`, for example only a helper function. Paths come from `git diff -z`, so the newlines reach `g.changed` intact. `treesitter.Kotlin.TestFile` accepts the path because it has `src/test/` and a following segment, and the extension is `.kt`. `NewTests` lists it through `listsEmptyFiles` with `Why` set. `undecidable` returns Unmeasured, `flakyRow` appends `flakyName(r.Test)+\" was not examined: \"+r.Why`, and `flakyName` returns `t.Path` unescaped. The CI log of `lydite test --gate-flaky` then shows a forged passing `flaky(app)` line under the real unmeasured row. An ESC sequence in the name could instead erase or recolour the real row.",
+            "fingerprint": "6a854c4f3bce",
+            "id": "f8",
+            "issue": "A changed Kotlin test file's path is put raw into the flaky row's detail. The change's author picks that path, and git allows newlines and escape sequences in it. This breaks the repo rule `.agentic-toolkit/definitions/rules/render-author-written-text-in-a-report-through-gitdiff-reportable.md`, which covers any row detail carrying a file name. The terminal renderer (`source/cli/internal/ui/row.go:90-91`) appends each detail verbatim, so the name can draw rows that look like lydite's own beside the verdict. An over-long name is not cut either. The same missing escape applies to the Kotlin class and method names `flakyName` returns, to `r.Command` (now built from those names through `--tests`), and to the `NewTests` error at line 182, which quotes the path. The pull request author already runs code in this job through the suite, so this grants no new execution. What it does is silently falsify the gate's output for its reader. The question for the owner is whether to close that gap here, where the path enters the row. The pull request comment is not affected, because `gitdiff.CommentText` collapses it to one line.",
+            "origin": "introduced",
+            "path": "source/cli/internal/test/run/flaky.go",
+            "reviewer": "security",
+            "severity": "AMBER",
+            "start_line": 461,
+            "suggestion": "Use the existing mechanism when building display text. Wrap the name in `gitdiff.Reportable(flakyName(r.Test))`, and likewise `r.Command`, where `flakyRow` and `flakyFinding` put them in Detail and Message. Wrap the error at line 182 as the neighbouring branches already do. Keep the raw values for `Site` and for matching.",
+            "unverified": false
+          },
+          "fingerprint": "6a854c4f3bce",
+          "fix_files": [
+            "source/cli/internal/test/run/flaky.go",
+            "source/cli/internal/flaky/rerun.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "line": 461,
+          "loses": "Whoever reads the log: a file name can draw a forged line beside the verdict.",
+          "needs": [
+            {
+              "condition": "A changed Kotlin test file name holds a control character",
+              "line": "source/cli/internal/gitdiff/gitdiff.go:159"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 1,
+          "path": "source/cli/internal/test/run/flaky.go",
+          "reachable_by": "source/cli/internal/gitdiff/gitdiff.go:94",
+          "reason": "A path read with git diff -z reaches the row detail unescaped.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "security:output-forging",
+          "commit": "a5f4150bca079a390563a477c42b326422df26bb",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/flaky/rerun.go:259-267",
+            "source/cli/internal/runner/runner.go:1256-1265"
+          ],
+          "finding": {
+            "category": "security:output-forging",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 266,
+            "evidence": "\tif identity == ByCase {\n\t\tfor i, a := range args {\n\t\t\targs[i] = gitdiff.Reportable(a)\n\t\t}\n\t}\n\treturn strings.Join(args, \" \")",
+            "failure_scenario": "A pull request adds a vitest file whose name contains a newline followed by text shaped like a passing row, holding a new test that disagrees between runs. flakyFiles (test/run/flaky.go:299) takes the classname, which is the file path, and VitestRerun (runner/runner.go:1262) appends it to argv. commandText with ByClassAndName joins argv unmodified. flakyRow appends \"rerun in \"+c.Dir+\": \"+r.Command and flakyFinding adds the same command to Detail. ui.Row.render and threads.writeDetail print the line break as is, so the forged line appears in the terminal report and the review thread. The unconfirmed step is that vitest's report keeps the newline in the classname.",
+            "fingerprint": "9c9e83dcb842",
+            "id": "f2",
+            "issue": "The change makes test names and paths printable in the flaky row and finding, but the command line beside them stays raw for every identity except ByCase. For vitest the command holds the test file's path as a positional argument, and the change's author chooses that path. A line break or other control character in it still draws lines of its own in the row detail and in the finding's detail. The writer is a pull request author, and what they gain is forged report lines that a reviewer reads as lydite's own. The new test TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport leaves Result.Command empty, so it passes despite this.",
+            "origin": "preexisting",
+            "path": "source/cli/internal/flaky/rerun.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 261,
+            "suggestion": "Make every argument printable for all identities and skip only the length cut where one argument holds all the filters, for example by splitting the quoting half out of gitdiff.Reportable and using it here. Set Command in the forging test.",
+            "unverified": false
+          },
+          "fingerprint": "9c9e83dcb842",
+          "fix_files": [
+            "source/cli/internal/gitdiff/gitdiff.go",
+            "source/cli/internal/flaky/rerun.go"
+          ],
+          "gap_because": null,
+          "harm": "security",
+          "issue": null,
+          "lands_on": {
+            "commit": "f1626e1357fdcc2119a1b97d47c455d2deb0feb8",
+            "fingerprints": [
+              "536da16bdaea",
+              "6a854c4f3bce"
+            ]
+          },
+          "line": 261,
+          "loses": "A reader of the report or review thread: forged lines.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "preexisting",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/cli/internal/flaky/rerun.go",
+          "reachable_by": "source/cli/internal/test/run/flaky.go:251",
+          "reason": "commandText escaped argv only under ByCase.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAReportedRerunCommandStaysWholeAndPrintable",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "a5f4150bca079a390563a477c42b326422df26bb",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/flaky/rerun.go:259-267",
+            "source/cli/internal/test/run/flaky.go:257"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "high",
+            "corroboration": 1,
+            "end_line": 266,
+            "evidence": "\treturn strings.Join(args, \" \")",
+            "failure_scenario": "A change adds ``@Test fun `ships an order`()`` to p.ShipsTest and its two runs disagree. flakyRerunner builds the filter `p.ShipsTest.ships an order` (test/run/flaky.go:257). Every character prints, so Reportable leaves it unquoted, and the finding shows `--tests p.ShipsTest.ships an order`. Pasted into a shell, Gradle receives the filter `p.ShipsTest.ships` plus the task names `an` and `order`, and fails with an unknown task. For a nested class, `p.Outer$Inner.ships` loses `$Inner` to variable expansion and the filter selects the wrong thing.",
+            "fingerprint": "45aac841fffc",
+            "id": "f3",
+            "issue": "The rerun command shown for a Gradle disagreement is argv joined with spaces and no shell quoting. Kotlin test names written in backticks usually contain spaces, and nested classes are spelled Outer$Inner. The command an author is told to run is therefore split or expanded by the shell and does not reproduce the disagreement. Result.Command is documented as letting the author 'reproduce a disagreement with one command', and the new test says it 'is meant to be copied'.",
+            "origin": "introduced",
+            "path": "source/cli/internal/flaky/rerun.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 266,
+            "suggestion": "Shell-quote each argument that holds a space, `$`, or another shell metacharacter when building the displayed command, for example with single quotes, and cover a backticked name and a nested class in the test.",
+            "unverified": false
+          },
+          "fingerprint": "45aac841fffc",
+          "fix_files": [
+            "source/cli/internal/flaky/rerun.go",
+            "source/cli/internal/toolchain/provision.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "f1626e1357fdcc2119a1b97d47c455d2deb0feb8",
+            "fingerprints": [
+              "536da16bdaea",
+              "6a854c4f3bce"
+            ]
+          },
+          "line": 266,
+          "loses": "The author: the reproduce command fails.",
+          "needs": [],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 2,
+          "path": "source/cli/internal/flaky/rerun.go",
+          "reachable_by": "source/cli/testdata/gradle/flaky/FlakyTest.kt:11",
+          "reason": "The shown command is not shell-quoted.",
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAReportedRerunCommandQuotesWhatAShellWouldSplitOrExpand",
+          "tracked": null
+        },
+        {
+          "acceptance": null,
+          "accepted_by": null,
+          "category": "correctness",
+          "commit": "65936a2621b1f06307471d76756afdad09573bbb",
+          "decision": "fix",
+          "dismissal_check": null,
+          "escalation": null,
+          "evidence": [
+            "source/cli/internal/flaky/rerun.go:270-277",
+            "source/cli/internal/gitdiff/gitdiff.go:218-223"
+          ],
+          "finding": {
+            "category": "correctness",
+            "confidence": "medium",
+            "corroboration": 1,
+            "end_line": 275,
+            "evidence": "\t\ta = printable(a)\n\t\tif a == \"\" || strings.ContainsFunc(a, shellSpecial) {\n\t\t\ta = toolchain.ShellQuote(a)",
+            "failure_scenario": "A change adds two vitest tests, one titled with a no-break space (U+00A0) or an emoji joined by U+200D; strconv.IsPrint is false for both. VitestRerun is given both names for its title regexp (test/run/flaky.go:251). The other test disagrees between the runs. commandText turns the whole title argument into `'\"...\\u00a0...\"'`, with every regexp backslash doubled. The author pastes the command from the finding (flaky.go:445) and the filter now requires literal quote characters around the titles, so it does not select the flaky test and the disagreement is not reproduced. The step not confirmed by running it is vitest's behaviour on the altered pattern.",
+            "fingerprint": "079fcfd13b3c",
+            "id": "f2",
+            "issue": "An argument holding a non-printing character is rewritten by strconv.Quote, and that Go literal is then wrapped in shell single quotes. Pasted into a shell, the command passes literal double quotes and Go escapes, with existing backslashes doubled, instead of the argument that ran. For vitest, Go and nextest one argument holds every new test's filter, so one such name breaks the filter for all of them. The reported command, which Result.Command documents as the way to reproduce a disagreement, then selects different tests or none.",
+            "origin": "introduced",
+            "path": "source/cli/internal/flaky/rerun.go",
+            "reviewer": "unified",
+            "severity": "AMBER",
+            "start_line": 272,
+            "suggestion": "For an argument with non-printing characters, emit one shell word that is both printable and equivalent, such as ANSI-C quoting (`$'...\\u00a0...'`) with backslashes and single quotes escaped, rather than wrapping a Go string literal in single quotes.",
+            "unverified": false
+          },
+          "fingerprint": "079fcfd13b3c",
+          "fix_files": [
+            "source/cli/internal/flaky/rerun.go"
+          ],
+          "gap_because": null,
+          "harm": "none",
+          "issue": null,
+          "lands_on": {
+            "commit": "a5f4150bca079a390563a477c42b326422df26bb",
+            "fingerprints": [
+              "9c9e83dcb842",
+              "45aac841fffc"
+            ]
+          },
+          "line": 272,
+          "loses": "The author: the reproduce command selects other tests or none.",
+          "needs": [
+            {
+              "condition": "A rerun argument holds a character strconv.IsPrint rejects",
+              "line": "source/cli/internal/gitdiff/gitdiff.go:219"
+            }
+          ],
+          "no_gain": false,
+          "no_gain_because": null,
+          "not_worth_because": null,
+          "not_worth_fixing": false,
+          "origin": "introduced",
+          "outcome": "fixed",
+          "pass": 3,
+          "path": "source/cli/internal/flaky/rerun.go",
+          "reachable_by": "source/cli/internal/test/run/flaky.go:251",
+          "reason": "A Go string literal inside shell quotes does not decode to the argument.",
+          "redesign": true,
+          "risk": null,
+          "severity": "AMBER",
+          "test": "TestAShellReadsAReportedWordBackAsTheArgument",
+          "tracked": null
+        }
+      ]
+    }
+  ],
+  "created": "2027-01-02T11:05:42Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
