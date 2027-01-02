@@ -52,3 +52,6 @@ and never replaces a licence that was read.
   package moves to a readable version or an entry states its licence, and a
   `versions: patch-and-minor` exemption does not apply beside it.
 - A repository outage leaves the row `unmeasured`, which does not fail the scan.
+- A module locked for the first time has nothing at the merge-base, so its dependencies count as
+  introduced: a repository turning on dependency locking resolves its disallowed and unreadable
+  licences in that change.

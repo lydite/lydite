@@ -13,7 +13,6 @@ import (
 	"lydite/lydite/internal/contract"
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/gitdiff"
-	"lydite/lydite/internal/gradle"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/maven"
 )
@@ -96,9 +95,7 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 // The comparison fails on a pair the change introduces, an unreadable licence
 // among them. Its Reason names everything that was not decided: a fetch that
 // failed, a licence unreadable at the merge-base too, a module with no lock
-// state, a base that could not be read. A pair the base lacks, pinned only by
-// modules that were there with no lock state, is not decided either: it may be
-// older than the change. Any of them keeps the gate from passing.
+// state, a base that could not be read. Any of them keeps the gate from passing.
 // Findings accompany a failing verdict alone. The error is a component whose
 // lockfiles could not be read.
 //
@@ -140,13 +137,11 @@ func (s *LicenceSession) LicenceCheck(
 		rejected[d.Package] = true
 	}
 	baseFailed := map[string]string{}
-	var baseUnlocked []string
 	base := baseOf(func(dir string) (licence.Set, error) {
 		found, err := modules(ctx, dir)
 		if err != nil {
 			return licence.Set{}, errors.New(gitdiff.Reportable(err.Error()))
 		}
-		baseUnlocked = unlocked(found)
 		var deps []licence.Dependency
 		for _, at := range coordinates(found) {
 			if !rejected[at.module] {
@@ -164,7 +159,7 @@ func (s *LicenceSession) LicenceCheck(
 	})
 
 	var introduced licence.Set
-	var grandfathered, undecided, uncompared []string
+	var grandfathered, undecided []string
 	if base.State() == licence.Measured {
 		for _, d := range current.Dependencies() {
 			why, unfetched := baseFailed[d.Package]
@@ -176,15 +171,10 @@ func (s *LicenceSession) LicenceCheck(
 			case unfetched:
 				undecided = append(undecided, why)
 			default:
-				if dirs := onlyIn(found, head, d.Key(), baseUnlocked); len(dirs) > 0 {
-					uncompared = append(uncompared, dirs...)
-				} else {
-					introduced.Add(d)
-				}
+				introduced.Add(d)
 			}
 		}
 	}
-	slices.Sort(uncompared)
 
 	c := licence.Comparison{
 		Reason: reason(
@@ -192,7 +182,6 @@ func (s *LicenceSession) LicenceCheck(
 			condition("a licence could not be fetched", failed),
 			condition("a licence is unreadable, as at the merge-base", grandfathered),
 			condition("a licence could not be fetched at the merge-base", undecided),
-			unlockedAtBase(slices.Compact(uncompared)),
 			unmeasuredBase(base),
 		),
 		Notes: s.notes(asked, head, declared),
@@ -216,37 +205,6 @@ func (s *LicenceSession) LicenceCheck(
 		c.Verdict = licence.VerdictPass
 	}
 	return c, nil, nil
-}
-
-// onlyIn is the directory of every module pinning pair, and nil unless each of
-// them is one of dirs.
-func onlyIn(found []module, head map[coordinate]stated, pair licence.Pair, dirs []string) []string {
-	var out []string
-	for _, m := range found {
-		if !slices.ContainsFunc(m.lock.Pins, func(pin gradle.Pin) bool {
-			at := coordinate{pin.Module, pin.Version}
-			return m.lock.CheckedPin(pin) && head[at].dependency(at).Key() == pair
-		}) {
-			continue
-		}
-		if !slices.Contains(dirs, m.dir) {
-			return nil
-		}
-		out = append(out, m.dir)
-	}
-	return out
-}
-
-// unlockedAtBase is the condition for dependencies that could not be compared
-// because the modules in dirs had no lock state at the merge-base.
-func unlockedAtBase(dirs []string) string {
-	if len(dirs) == 0 {
-		return ""
-	}
-	for i, d := range dirs {
-		dirs[i] = gitdiff.Reportable(d)
-	}
-	return "not compared, for want of lock state at the merge-base: " + strings.Join(dirs, ", ")
 }
 
 // notes is whether any coordinate asked for was sent, and what became of each
