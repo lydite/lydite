@@ -1,0 +1,17 @@
+{
+  "branch": "feat/backlog-895-mutate-kotlin",
+  "created": "2027-01-02T16:34:30Z",
+  "entries": [],
+  "max": 5,
+  "open": {
+    "head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+    "pass": 1,
+    "review_base": null,
+    "started": "2027-01-02T16:34:30Z",
+    "step": "pass"
+  },
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
