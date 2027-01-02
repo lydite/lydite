@@ -1,5 +1,5 @@
 plugins {
-    kotlin("jvm") version "2.2.21"
+    kotlin("jvm") version "2.5.0"
     id("org.jetbrains.kotlinx.kover") version "0.9.11"
 }
 
