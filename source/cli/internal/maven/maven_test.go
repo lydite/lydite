@@ -414,3 +414,16 @@ func TestTheDefaultRepositoriesAreTheTwoFixedHosts(t *testing.T) {
 		t.Errorf("the defaults are %s and %s", DefaultCentralURL, DefaultGoogleURL)
 	}
 }
+
+func TestAnAttemptThatReachesNoServerAnswersNoStatus(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, data, err := New(server.URL, server.URL).send(req)
+	if err == nil || status != 0 || data != nil {
+		t.Errorf("send = %d, %q, %v, want an error and nothing else", status, data, err)
+	}
+}

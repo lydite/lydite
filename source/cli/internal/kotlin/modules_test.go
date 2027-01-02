@@ -272,3 +272,23 @@ func TestATreeThatCannotBeReadIsNotLocked(t *testing.T) {
 		t.Errorf("FullyLocked of no directory = %v, %v", full, err)
 	}
 }
+
+// A directory the walk does not enter, or cannot examine, marks no module.
+func TestADirectoryNotReadHoldsNeitherScriptNorLockfile(t *testing.T) {
+	tree, err := os.OpenRoot(tree(t, map[string]string{
+		"buildSrc/build.gradle": "", "buildSrc/gradle.lockfile": locked, "file": "",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tree.Close() }()
+
+	enter, script, lock, err := entry(tree, "buildSrc")
+	if enter || script || lock || err != nil {
+		t.Errorf("entry(buildSrc) = %v, %v, %v, %v, want skipped", enter, script, lock, err)
+	}
+	enter, script, lock, err = entry(tree, "file")
+	if enter || script || lock || err == nil {
+		t.Errorf("entry(file) = %v, %v, %v, %v, want only an error", enter, script, lock, err)
+	}
+}

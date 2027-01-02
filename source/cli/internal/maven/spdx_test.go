@@ -112,3 +112,23 @@ func TestExpressionRefusesWhatItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// A caller that reads the id beside an error would take it for a licence, so an
+// unreadable entry answers none.
+func TestAnUnreadableEntryHasNoID(t *testing.T) {
+	for name, l := range map[string]Licence{
+		"unrecognised":               {Name: "Nobody's Licence"},
+		"name and URL that disagree": {Name: "MIT", URL: "https://www.apache.org/licenses/LICENSE-2.0"},
+	} {
+		if id, err := l.id(); err == nil || id != "" {
+			t.Errorf("%s: id() = %q, %v, want an error and no id", name, id, err)
+		}
+	}
+}
+
+// An address that is nothing but an ending names no page, as its empty key says.
+func TestAnEndingAloneIsNoAddress(t *testing.T) {
+	if got := urlKey(".txt"); got != "" {
+		t.Errorf("urlKey(\".txt\") = %q, want empty", got)
+	}
+}
