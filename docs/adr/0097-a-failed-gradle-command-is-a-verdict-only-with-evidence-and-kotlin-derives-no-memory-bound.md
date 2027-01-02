@@ -1,0 +1,42 @@
+# A failed Gradle command is a verdict only with evidence, and Kotlin derives no memory bound
+
+Gradle exits 1 for a failed test, a compiler error, a JVM that would not start and a dependency it
+could not fetch alike. Its compiler and its tests also run on a JVM that commits the heap its build
+declares, which the baseline's peak memory does not show.
+
+**A failed Gradle command decides a mutant only when something shows the mutant failed it. Its suite
+kills it with a failed test in JUnit reports cleared just before the run, or a test JVM that exits
+with a status below 128. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
+could not start or could not have the memory it asked for is no evidence. Any other failure ends the
+component unmeasured, and the verdicts already decided stay recorded.**
+
+**Kotlin derives no memory bound from its baseline. `--memory` sets one.**
+
+A mutant counted as killed raises the score and is never looked at again, so a failure that was the
+machine's or the network's must not count as one. A status of 128 and above is a signal's, which the
+code under test does not send. A test that calls `exitProcess` ends the JVM with the status it
+passes, which is read the same way.
+
+A JVM bounds its own heap, so a mutant that allocates without stopping fails its test. A bound derived
+from the baseline's peak stops a daemon that commits more than it uses: measured, a JVM started with
+`-Xms3g` does not start under a 2GiB `RLIMIT_DATA`, the floor of the derived bound.
+
+## Considered Options
+
+- **Count every failed command as a kill.** An outage of a Maven repository, or a daemon that did not
+  start, scores as tests that noticed.
+- **Leave the one mutant without a verdict and carry on.** What stopped one command most likely stops
+  the next, and the run pays for every remaining mutant to learn nothing.
+- **Derive the bound from the baseline's peak, as for the other languages.** The peak does not show
+  what the JVM commits up front, so a component with a large `-Xms` has every mutant die of the bound.
+- **Derive the bound from the JVM arguments the build declares.** `gradle.properties`, environment
+  variables and build scripts all set them, so a figure read from any of them is a guess.
+
+## Consequences
+
+- One flaky network fetch under a mutant leaves its component unmeasured until a rerun, which resumes
+  from the recorded verdicts.
+- A compiler or test failure Gradle words in a way none of this reads leaves the component unmeasured
+  rather than scored.
+- A mutant that exhausts memory outside a test JVM's heap is bounded only by the machine, unless
+  `--memory` is set.

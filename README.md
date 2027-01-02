@@ -161,7 +161,9 @@ most three runs for a scope, and the rest are `unmeasured`.
 A parameterised test that runs fewer
 cases the second time is not noticed. A test declared through any other annotation, such as a
 project's own composed one, is not seen as new when its file also declares a recognised test
-or is outside the test source sets, and the row can pass without examining it. The mutation row is `unmeasured` for Kotlin, and `lydite review`
+or is outside the test source sets, and the row can pass without examining it. `lydite mutation` mutates the
+changed lines of `.kt` files; a changed file it cannot parse is named on the row, which then does not
+pass. `lydite review`
 refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
 beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files
 are Kotlin source; `.kts` scripts are not.
