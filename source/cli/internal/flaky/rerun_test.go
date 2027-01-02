@@ -870,7 +870,8 @@ func TestAReportedRerunCommandQuotesWhatAShellWouldSplitOrExpand(t *testing.T) {
 }
 
 // What a shell reads out of a reported word is the argument the rerun was
-// given, whatever an author put in it, and the word itself always prints.
+// given, whatever an author put in it, and the word itself always prints. So is
+// what it reads once a comment has rewritten the fences in it.
 func TestAShellReadsAReportedWordBackAsTheArgument(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -882,6 +883,7 @@ func TestAShellReadsAReportedWordBackAsTheArgument(t *testing.T) {
 		"a\u00a0b", "a\u200db", `^ships\u00a0it's \(now\)$` + "\u00a0", "\u00a0\\", "\u00a0'",
 		"a\nPASS", "trailing\n", "\x1b[32m", "\u202eforged", "\x01f", "\x7f9", "\t\r",
 		"\xff", "\xc3(", "\ufffd", strings.Repeat("ships\u00a0", 1000),
+		"```", "ships ```; id; ```", "a`f", "it's `````",
 	}
 	words := make([]string, len(args))
 	for i, arg := range args {
@@ -889,7 +891,8 @@ func TestAShellReadsAReportedWordBackAsTheArgument(t *testing.T) {
 		if strings.ContainsFunc(words[i], func(r rune) bool { return !strconv.IsPrint(r) }) || !utf8.ValidString(words[i]) {
 			t.Errorf("shellWord(%q) = %q, which does not all print", arg, words[i])
 		}
-		out, err := exec.Command(bash, "-c", "printf %s "+words[i]).Output() // #nosec G204 -- the quoting under test
+		quoted := strings.ReplaceAll(words[i], "```", "'''")
+		out, err := exec.Command(bash, "-c", "printf %s "+quoted).Output() // #nosec G204 -- the quoting under test
 		if err != nil || string(out) != arg {
 			t.Errorf("bash reads %s as %q (%v), want %q", words[i], out, err, arg)
 		}

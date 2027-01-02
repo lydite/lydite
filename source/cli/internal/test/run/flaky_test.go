@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"lydite/lydite/internal/flaky"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/threads"
 	"lydite/lydite/internal/ui"
 )
 
@@ -713,5 +715,41 @@ func TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule(t *testing.T) {
 	})
 	if len(found) != 2 || found[0].Fingerprint() == found[1].Fingerprint() {
 		t.Errorf("findings = %+v, want two claims", found)
+	}
+}
+
+// A review thread quotes the rerun command in a fence and rewrites any fence
+// inside it. A title holding one still reaches the shell as the one argument it
+// was, and nothing in it runs.
+func TestARerunCommandCopiedFromAReviewThreadIsTheOneThatRan(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on PATH")
+	}
+	c := component.Component{Name: "web", Dir: ".", Runner: runner.Vitest}
+	test := flaky.Test{Scope: ".", Classname: "src/a.test.ts", Name: "ships ```; id; ```", Path: "src/a.test.ts", Line: 3}
+	var argv []string
+	results, err := flaky.Rerun(t.Context(), []flaky.Test{test}, flaky.Options{
+		Root: t.TempDir(), Dir: ".", Identity: flaky.ByClassAndName,
+		Run1: map[string][]junit.Outcome{junit.ClassKey(test.Classname, test.Name): {junit.Pass}},
+		Build: func(_ string, tests []flaky.Test) (runner.Invocation, bool) {
+			inv, ok := runner.VitestRerun(nil, flakyFiles(tests), flakyNames(tests))
+			argv = append([]string{inv.Name}, inv.Args...)
+			inv.Name, inv.Args = "true", argv
+			return inv, ok
+		},
+	})
+	if err != nil || len(results) != 1 {
+		t.Fatalf("Rerun = %+v, %v", results, err)
+	}
+	body := threads.Body(flakyFinding(FlakyLabel(c.Name), c, results[0]))
+	_, command, ok := strings.Cut(body, "in .: true ")
+	command, _, _ = strings.Cut(command, "\n")
+	if !ok || command == "" {
+		t.Fatalf("no command in %q", body)
+	}
+	out, err := exec.Command(bash, "-c", `printf '%s\0' `+command).Output() // #nosec G204 -- the quoting under test
+	if want := strings.Join(argv, "\x00") + "\x00"; err != nil || string(out) != want {
+		t.Errorf("bash reads %s as %q (%v), want %q", command, out, err, want)
 	}
 }
