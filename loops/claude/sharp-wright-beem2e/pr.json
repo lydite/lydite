@@ -2333,6 +2333,41 @@
   "open": null,
   "origin_base": "165fe70f0e53346573961fb0771d79f025e1ffca",
   "phase": "pr",
+  "questions": [
+    {
+      "closed": false,
+      "finding": "9ffe2009a053",
+      "id": "5xpkne33duct",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 4
+    },
+    {
+      "closed": false,
+      "finding": "f01cb91fbef4",
+      "id": "joy2pa6hhfs7",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    },
+    {
+      "closed": false,
+      "finding": "88106f97abdb",
+      "id": "d5cr5rehyvuh",
+      "options": [
+        "defer",
+        "direct",
+        "stop"
+      ],
+      "pass": 5
+    }
+  ],
   "steps": [
     {
       "commits": [
