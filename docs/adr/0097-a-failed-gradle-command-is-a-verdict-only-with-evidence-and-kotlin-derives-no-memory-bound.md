@@ -7,8 +7,9 @@ declares, which the baseline's peak memory does not show.
 **A failed Gradle command decides a mutant only when something shows the mutant failed it. Its suite
 kills it with a failed test in JUnit reports cleared just before the run, or a test JVM that exits
 with a status outside 129 to 159. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
-could not start or could not have the memory it asked for is no evidence. Any other failure ends the
-component unmeasured, and the verdicts already decided stay recorded.**
+could not start or could not have the memory it asked for is no evidence. Any other failure stops
+the component, and the verdicts already decided stand and stay recorded. A survivor among them fails
+the component's row, and without one the row is unmeasured.**
 
 **Kotlin derives no memory bound from its baseline. `--memory` sets one.**
 
@@ -19,9 +20,13 @@ passes, which is read the same way.
 
 A JVM bounds its own heap, so a mutant that allocates without stopping usually fails its test. Where
 the test JVM dies before it writes a report, on a heap that stays full or under
-`-XX:+ExitOnOutOfMemoryError`, the component ends unmeasured. A bound derived from the baseline's peak
+`-XX:+ExitOnOutOfMemoryError`, the component stops there. A bound derived from the baseline's peak
 stops a daemon that commits more than it uses: measured, a JVM started with `-Xms3g` does not start
 under a 2GiB `RLIMIT_DATA`, the floor of the derived bound.
+
+A survivor needs no further evidence: its suite passed with the code changed, and no rerun takes that
+back. Leaving it out of an unmeasured row, which does not vote, lets one failed command turn a run
+that proved a gap in the tests green.
 
 ## Considered Options
 
@@ -36,9 +41,9 @@ under a 2GiB `RLIMIT_DATA`, the floor of the derived bound.
 
 ## Consequences
 
-- One flaky network fetch under a mutant leaves its component unmeasured until a rerun, which resumes
-  from the recorded verdicts.
-- A compiler or test failure Gradle words in a way none of this reads leaves the component unmeasured
-  rather than scored.
+- One flaky network fetch under a mutant leaves its component unmeasured, or failing on a survivor
+  already found, until a rerun, which resumes from the recorded verdicts.
+- A compiler or test failure Gradle words in a way none of this reads stops the component the same
+  way rather than being scored.
 - A mutant that exhausts memory outside a test JVM's heap is bounded only by the machine, unless
   `--memory` is set.

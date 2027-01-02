@@ -382,13 +382,15 @@ type componentMutation struct {
 	ran      bool
 	findings []contract.Finding
 	// incomplete is a component the deadline stopped before every one of its
-	// mutants had a verdict. Its outcome is recorded, and its partial counts
+	// mutants had a verdict, or one whose mutants could not all be executed and
+	// that holds a survivor. Its outcome stands, and its partial counts
 	// are not part of the summary: a run's total over components whose
 	// mutants were not all measured is a figure about nothing in particular.
 	incomplete bool
 }
 
-// kept reports whether the component's outcome stands and is recorded.
+// kept reports whether the component's outcome stands and is handed to the
+// recording.
 func (m componentMutation) kept() bool { return m.ran || m.incomplete }
 
 // recordMutants writes what this run made of its mutants beside its report.
@@ -759,7 +761,7 @@ func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, compone
 	row, out := kindRow(o, noGate)
 	if o.TeardownErr != nil && teardownFailureReplaces(o.Kind, row.Status) {
 		row = lifecycleRow(row.Label, o.TeardownErr)
-		if o.Kind == mutationstages.KindIncomplete {
+		if out.incomplete {
 			row.Detail = append(row.Detail, incompleteProgress(o))
 		}
 	}
@@ -839,6 +841,9 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 			o.Peak, o.Bound)), log), componentMutation{}
 	case mutationstages.KindNoBackend, mutationstages.KindMeasureFailed,
 		mutationstages.KindGenerateFailed, mutationstages.KindExecuteFailed:
+		if o.Summary.Survived > 0 {
+			return incompleteRow(label, log, o, noGate)
+		}
 		// The error's own text, never unwrapped: an executor's error that
 		// carries a worker's failed preparation already says everything the
 		// row has to.
@@ -869,7 +874,8 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 }
 
 // incompleteRow is the row of a component the deadline stopped before every
-// one of its mutants had a verdict.
+// one of its mutants had a verdict, or of one holding a survivor whose mutants
+// could not all be executed, which also names the error that stopped it.
 //
 // Unmeasured, because the mutants it has no verdict for may hold a survivor,
 // and a green row over them would claim a gate cleared what it never ran. The
@@ -884,7 +890,11 @@ func incompleteRow(label string, log *componentLog, o mutationstages.ComponentOu
 	if o.Summary.Survived > 0 {
 		c := o.Component
 		row, out.findings = mutationRow(label, c.Name, c.Dir, log, o.Summary, o.Results, o.Scoped, o.Elapsed)
-		row.Detail = append([]string{progress}, row.Detail...)
+		first := []string{progress}
+		if o.Err != nil {
+			first = []string{o.Err.Error(), progress}
+		}
+		row.Detail = append(first, row.Detail...)
 		row = completedRow(row, noGate)
 	} else {
 		row = ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: progress,

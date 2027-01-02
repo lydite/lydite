@@ -417,8 +417,10 @@ command for evidence that the mutant failed it
 | build | a Kotlin `e: ` diagnostic | unviable |
 
 A JVM that could not start or have its memory outweighs the last two. Anything else is no verdict:
-`Execute` stops, the component ends `unmeasured` naming the file, line and cause, and the verdicts
-already decided stay recorded. A command that ran out of time is not asked.
+`Execute` stops, and the verdicts already decided stand and stay recorded. A survivor among them fails
+the component's row (`context` under `--no-gate`), with the file, line and cause and "N of M measured,
+rerun to resume" first in its detail. Without one the row is `unmeasured` naming the same cause. A
+command that ran out of time is not asked.
 
 ## One concurrency bound, and serial where services are shared
 

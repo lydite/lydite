@@ -234,8 +234,9 @@ func (s *Slots) release() {
 // staged either; see Options.Known.
 //
 // A failure that says nothing about its mutant ends the run with that error:
-// what stopped one command most likely stops the next, and no verdict stands
-// for what was not measured. Every verdict decided before it is recorded.
+// what stopped one command most likely stops the next. Every verdict decided
+// before it is recorded and returned beside the error, and every mutant without
+// one is CutShort. A worker that cannot be opened returns no results.
 func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]Result, error) {
 	results := make([]Result, len(mutants))
 	var pending []int
@@ -317,10 +318,7 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	}
 	close(queue)
 	wg.Wait()
-	if inconclusive != nil {
-		return nil, inconclusive
-	}
-	return results, nil
+	return results, inconclusive
 }
 
 // run builds one mutant and, if it built, runs it against each phase in turn.

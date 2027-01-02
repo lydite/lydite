@@ -2752,6 +2752,8 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 	survivor := mutationSurvivor()
 	logRel := mutationLogRel("app")
 	progress := "2 of 5 measured, rerun to resume"
+	inconclusive := mutationIncomplete("app", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 2, 5)
+	inconclusive.Kind, inconclusive.Err = mutationstages.KindExecuteFailed, errors.New("A.kt:4: gradle failed with no failed test")
 	for _, c := range []struct {
 		name         string
 		outcome      mutationstages.ComponentOutcome
@@ -2789,6 +2791,21 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 			want: ui.Row{Status: contract.StatusContext, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
 				Detail: []string{progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel,
 					"2 of 2 verdicts reused"}},
+			wantFindings: 1,
+		},
+		{
+			name:    "a survivor was found before a command said nothing",
+			outcome: inconclusive,
+			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel}},
+			wantFindings: 1,
+		},
+		{
+			name:    "a survivor was found before a command said nothing, under --no-gate",
+			outcome: inconclusive,
+			noGate:  true,
+			want: ui.Row{Status: contract.StatusContext, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), progress, survivor.Mutant.String(), mutationRemedy, "full output: " + logRel}},
 			wantFindings: 1,
 		},
 	} {

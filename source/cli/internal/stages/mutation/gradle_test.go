@@ -2,12 +2,14 @@ package mutationstages
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/mutation"
@@ -135,6 +137,57 @@ func TestAnEarlierMutantsReportsAreNotReadAsTheNextOnes(t *testing.T) {
 	if o.Kind != KindExecuteFailed || !strings.Contains(o.Err.Error(), "no failed test") {
 		t.Errorf("kind = %s (%v), want the second mutant's failure to say nothing", o.Kind, o.Err)
 	}
+}
+
+// A command that says nothing ends the component and takes back no verdict
+// decided before it: a survivor is still reported, whether or not the deadline
+// has passed by the time the component ends.
+func TestASurvivorStandsWhenALaterCommandSaysNothing(t *testing.T) {
+	suite := `if [ -e ran ]; then ` + fmt.Sprintf(executorEnd, 137) + `; fi; touch ran`
+	check := func(t *testing.T, o ComponentOutcome) {
+		t.Helper()
+		if o.Summary.Survived != 1 || o.Summary.Total() != 1 || len(o.Results) != 1 || o.Results[0].Outcome != mutation.Survived {
+			t.Errorf("summary %+v over %+v, want the one survivor alone", o.Summary, o.Results)
+		}
+		if o.Measured != 1 || o.Wanted < 2 || len(o.Scoped) == 0 || o.Elapsed <= 0 {
+			t.Errorf("measured %d of %d over %v in %s, want how far it got", o.Measured, o.Wanted, o.Scoped, o.Elapsed)
+		}
+	}
+	t.Run("no deadline", func(t *testing.T) {
+		o := only(t, newKotlinFixture(t, "true", suite).input(t))
+		if o.Kind != KindExecuteFailed || o.Err == nil || !strings.Contains(o.Err.Error(), "no failed test") {
+			t.Fatalf("kind = %s (%v), want execute-failed naming the cause", o.Kind, o.Err)
+		}
+		check(t, o)
+	})
+	t.Run("the deadline passes too", func(t *testing.T) {
+		in := newKotlinFixture(t, "true", suite).input(t)
+		const deadline = 3 * time.Second
+		passed := time.Now().Add(deadline + time.Second)
+		lifecycle := in.Lifecycle.(*fakeLifecycle)
+		plan := lifecycle.plan
+		lifecycle.plan = func(ctx context.Context, root string, selected []component.Component, stream bool) []Planned {
+			planned := plan(ctx, root, selected, stream)
+			planned[0].Log = &stallingLog{until: passed}
+			return planned
+		}
+		_, o := runUntil(t, t.Context(), in, deadline)
+		if o.Kind != KindIncomplete || o.Err != nil {
+			t.Fatalf("kind = %s (%v), want incomplete", o.Kind, o.Err)
+		}
+		check(t, o)
+	})
+}
+
+// stallingLog is a component's log that holds the run until an instant once a
+// mutant is said to have no verdict.
+type stallingLog struct{ until time.Time }
+
+func (l *stallingLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("no verdict")) {
+		time.Sleep(time.Until(l.until))
+	}
+	return len(p), nil
 }
 
 // A worker holds the machine's local.properties, which git lists nowhere, and
