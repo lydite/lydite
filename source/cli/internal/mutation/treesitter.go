@@ -694,7 +694,10 @@ func substituteLiteral(kind literalKind, text string) (string, bool) {
 	case intLiteral:
 		digits := strings.TrimRight(text, "uUL")
 		suffix := text[len(digits):]
-		if f, err := strconv.ParseFloat(digits, 64); err == nil && f == 0 {
+		// ParseFloat reads no `0x00` or `0b0`, so base 0 reads those.
+		f, ferr := strconv.ParseFloat(digits, 64)
+		u, uerr := strconv.ParseUint(digits, 0, 64)
+		if (ferr == nil && f == 0) || (uerr == nil && u == 0) {
 			return "1" + suffix, true
 		}
 		return "0" + suffix, true

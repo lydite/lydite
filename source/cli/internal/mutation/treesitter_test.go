@@ -273,6 +273,10 @@ func TestASubstituteIsADifferentValueAndNotADifferentSpelling(t *testing.T) {
 		// A Kotlin suffix is the literal's type, so the substitute keeps it.
 		{intLiteral, "0L", "1L"},
 		{intLiteral, "7u", "0u"},
+		{intLiteral, "0x0", "1"},
+		{intLiteral, "0x00L", "1L"},
+		{intLiteral, "0b0", "1"},
+		{intLiteral, "0x1F", "0"},
 		{floatLiteral, "0f", "1.0f"},
 		{floatLiteral, "1.5f", "0.0f"},
 	} {
