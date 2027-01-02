@@ -316,7 +316,7 @@ func TestScopeChangeListsFilesOnlyForAWorkerDirectory(t *testing.T) {
 }
 
 // Go needs no worker directory: an overlay names the mutated file wherever it
-// is written. Rust, TypeScript and Python have no such instruction, so their
+// is written. Rust, TypeScript, Python and Kotlin have no such instruction, so their
 // mutants run in a copy of the repository — and one git lists no file in has
 // nothing to copy, which is said out loud rather than reported as a component
 // whose suite killed everything.
