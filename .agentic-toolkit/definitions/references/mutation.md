@@ -531,7 +531,8 @@ descendant that ignores the signal cannot hang the mutant executor forever eithe
 
 **The per-mutant memory ceiling is derived the same way, off the same baseline run, and bounds a
 different failure.** Kotlin is the exception: it derives none, and only `--memory` bounds its mutants,
-since a JVM bounds its own heap and commits it up front, which the baseline's peak does not show
+since a JVM bounds its own heap and commits it up front, which the baseline's peak does not show. A Kotlin suite that dies at the
+bound leaving no failed test stops the component rather than counting as killed
 ([ADR 0097](../../docs/adr/0097-a-failed-gradle-command-is-a-verdict-only-with-evidence-and-kotlin-derives-no-memory-bound.md)).
 For the others it is four times the baseline's own peak — `Result.MaxRSS` — with a 2GiB
 floor and `--memory` overriding. The multiplier is larger than the timeout's three because memory

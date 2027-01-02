@@ -55,4 +55,5 @@ not incomplete for it.
 - A compiler or test failure Gradle words in a way none of this reads stops the component the same
   way rather than being scored.
 - A mutant that exhausts memory outside a test JVM's heap is bounded only by the machine, unless
-  `--memory` is set.
+  `--memory` is set. A suite that dies at that bound leaving no failed test stops the component rather
+  than counting as killed, since the bound can stop the daemon as well as the mutant.

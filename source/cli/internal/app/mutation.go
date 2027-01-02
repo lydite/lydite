@@ -83,7 +83,8 @@ func newMutationCmd() *spec.Command {
 	// need. A bound below what the component's baseline itself held leaves the
 	// component unmeasured rather than reporting every mutant as killed.
 	memory := spec.StringFlag("memory",
-		"how much memory one mutant's suite may hold before it counts as killed, e.g. 4GiB; derived from the component's own baseline by default")
+		"how much memory one mutant's suite may hold before it counts as killed, e.g. 4GiB; derived from the component's own baseline by default, "+
+			"except for Kotlin, which has no bound unless this is set and whose suite dying at it without a failed test stops the component instead")
 	// Measured from the process's start rather than from the first mutant, so
 	// provisioning, the base, the baselines and the setup all count against it:
 	// set below a job's own timeout, it is the point a run stops and keeps what

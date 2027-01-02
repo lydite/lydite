@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 )
 
@@ -373,6 +374,29 @@ func allocating() *fake {
 			{Name: os.Args[0], Args: []string{"-test.run=^TestMutationAllocatingChild$"}},
 		}}
 	}}
+}
+
+// A backend that asks for evidence is asked about a suite the bound stopped,
+// and one with none stops the run rather than scoring the mutant.
+func TestASuiteStoppedByItsBoundWithoutEvidenceIsNoVerdict(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("RLIMIT_DATA is settable only on linux")
+	}
+	f := allocating()
+	plan := f.plan
+	f.plan = func(m Mutant) Staged {
+		staged := plan(m)
+		staged.Inconclusive = func(string, runner.Invocation, executil.Result) error {
+			return errors.New("no evidence")
+		}
+		return staged
+	}
+	_, err := Execute(t.Context(), f, []Mutant{mutantAt(1)}, Options{
+		Workers: 1, MaxMemory: 1 << 30, Env: []string{allocEnv + "=1536"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "no evidence") {
+		t.Fatalf("err = %v, want the backend's own", err)
+	}
 }
 
 // A mutant that allocates without stopping is killed by the bound and counted
