@@ -537,10 +537,15 @@ func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Opt
 	if out == nil {
 		out = io.Discard
 	}
-	inv.Run(ctx, dir, opts.Env, out)
+	res := inv.Run(ctx, dir, opts.Env, out)
 	outcomes, err := opts.Identity.ReadRun(dir, inv)
 	if err != nil {
 		return nil, "the rerun wrote no report lydite could read: " + gitdiff.Reportable(err.Error())
+	}
+	// A build that stops early leaves no report, which says nothing about the
+	// tests themselves.
+	if !res.Ok() && len(outcomes) == 0 {
+		return nil, "the rerun failed before it reported any test, and the component's log holds its output"
 	}
 	return outcomes, ""
 }

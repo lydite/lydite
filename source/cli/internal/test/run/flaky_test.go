@@ -690,12 +690,13 @@ func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
 		rerun  string
 		status contract.Status
 		value  string
+		why    string
 	}{
-		"the rerun disagrees":                {"echo '" + failing + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusFail, "1 of 1 new test(s) disagreed"},
-		"the rerun agrees":                   {"echo '" + agreed + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusPass, "1 new test(s), 2 runs each"},
-		"run 1 gave one name two outcomes":   {"echo '" + shared + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusUnmeasured, "none of the 1 new test(s)"},
-		"the rerun is answered with nothing": {"true", contract.StatusUnmeasured, "none of the 1 new test(s)"},
-		"the rerun cannot build":             {"exit 1", contract.StatusUnmeasured, "none of the 1 new test(s)"},
+		"the rerun disagrees":                {"echo '" + failing + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusFail, "1 of 1 new test(s) disagreed", ""},
+		"the rerun agrees":                   {"echo '" + agreed + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusPass, "1 new test(s), 2 runs each", ""},
+		"run 1 gave one name two outcomes":   {"echo '" + shared + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusUnmeasured, "none of the 1 new test(s)", ""},
+		"the rerun is answered with nothing": {"true", contract.StatusUnmeasured, "none of the 1 new test(s)", "records no case known to be its own"},
+		"the rerun cannot build":             {"exit 1", contract.StatusUnmeasured, "none of the 1 new test(s)", "the rerun failed before it reported any test"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -713,6 +714,9 @@ esac
 			rows, found := gate.Report([]component.Component{c})
 			if rows[0].Status != tc.status || !strings.Contains(rows[0].Value, tc.value) {
 				t.Errorf("row = %+v, want %s saying %q", rows[0], tc.status, tc.value)
+			}
+			if !strings.Contains(strings.Join(rows[0].Detail, "\n"), tc.why) {
+				t.Errorf("detail = %q, want the reason %q", rows[0].Detail, tc.why)
 			}
 			if (len(found) == 1) != (tc.status == contract.StatusFail) {
 				t.Errorf("findings = %+v", found)

@@ -611,6 +611,7 @@ These make the row `unmeasured`, unless another test disagrees:
 - a changed file outside the test source sets that lydite cannot read, being over 4 MiB or a
   symlink leaving the scan root;
 - a test the rerun's report records no case known to be its own;
+- a test of a rerun that failed before it reported any test, such as one whose build stopped;
 - a test whose class another `.kt` file of the component declares too, in another module or source
   set, or may declare, where lydite cannot parse a file that spells the class's name. It is not rerun;
 - a test beyond those three invocations: a class has more tests reported under other names than
