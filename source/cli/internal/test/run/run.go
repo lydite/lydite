@@ -126,6 +126,10 @@ type Plan struct {
 	// the scan root, are another component's or excluded, and is nil when
 	// nothing read the declaration for it.
 	Elsewhere func(file string) bool
+	// ExaminedElsewhere says which files under the component's directory hold
+	// tests the flaky gate examines for a component rooted deeper, and is nil
+	// when nothing read the declaration for it.
+	ExaminedElsewhere func(file string) bool
 }
 
 // PlanComponents opens each component's output and loads the stack of any that
@@ -527,7 +531,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 	// reliable test in the repository as flaky, with evidence its author
 	// cannot reproduce. Whether the suite passed or failed, because it is when
 	// the suite failed that a disagreement is most likely and most valuable.
-	lost := gate.run(ctx, root, dir, c, inv, tc, out)
+	lost := gate.run(ctx, root, dir, c, p.ExaminedElsewhere, inv, tc, out)
 	// What is at the report paths is then part of the suite's reports, or the
 	// rerun's, and either would read as the whole suite's.
 	unread := measure.UnmeasuredComponent(c, lost)

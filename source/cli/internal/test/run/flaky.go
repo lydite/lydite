@@ -121,7 +121,23 @@ func shortSHA(sha string) string {
 // gates reports whether this component's suite has to write a JUnit report for
 // the gate to read its first outcomes from.
 func (g *FlakyGate) gates(c component.Component) bool {
-	return g != nil && g.requested && len(c.Command) == 0 && gatedRunner(c.Runner)
+	return g != nil && g.requested && examinable(c)
+}
+
+// examinable reports whether the gate has a second run for the component.
+func examinable(c component.Component) bool {
+	return len(c.Command) == 0 && gatedRunner(c.Runner)
+}
+
+// Examinable is the components the gate examines where it is asked for.
+func Examinable(components []component.Component) []component.Component {
+	var out []component.Component
+	for _, c := range components {
+		if examinable(c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // gatedRunner is the runners the gate can examine: the five that write a
@@ -143,11 +159,11 @@ func gatedRunner(name runner.Name) bool {
 // established, from the goroutine running that component. lost says why the
 // suite's own reports are no longer where it wrote them, and is empty when they
 // are.
-func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (lost string) {
+func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Component, elsewhere func(string) bool, inv runner.Invocation, tc *toolchain.Env, out Output) (lost string) {
 	if g == nil || !g.requested {
 		return ""
 	}
-	row, found, lost := g.examine(ctx, root, dir, c, inv, tc, out)
+	row, found, lost := g.examine(ctx, root, dir, c, elsewhere, inv, tc, out)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.rows[c.Name] = row
@@ -157,8 +173,9 @@ func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Compo
 
 // examine is one component's verdict: which of its tests the change
 // introduced, what a second run of them says, and the finding each
-// disagreement makes. lost is run's.
-func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (row ui.Row, found []contract.Finding, lost string) {
+// disagreement makes. elsewhere is the plan's ExaminedElsewhere, and lost is
+// run's.
+func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, elsewhere func(string) bool, inv runner.Invocation, tc *toolchain.Env, out Output) (row ui.Row, found []contract.Finding, lost string) {
 	label := FlakyLabel(c.Name)
 	// What the component is comes before what the run could resolve: a Rust
 	// component is outside this slice whatever the checkout looks like, and a
@@ -177,7 +194,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		return unexaminedRow(label, g.why), nil, ""
 	}
 	identity, build := flakyRerunner(c)
-	tests, err := flaky.NewTests(ctx, root, g.base, measure.LangOf(c), path.Clean(c.Dir), componentPaths(c.Dir, g.changed))
+	tests, err := flaky.NewTests(ctx, root, g.base, measure.LangOf(c), path.Clean(c.Dir), componentPaths(c.Dir, g.changed, elsewhere))
 	switch {
 	case errors.Is(err, flaky.ErrNoMergeBase):
 		return unexaminedRow(label, err.Error()), nil, ""
@@ -536,20 +553,18 @@ func flakyGap(c component.Component) string {
 	return "this component declares no runner lydite knows"
 }
 
-// componentPaths is the changed paths that lie inside one component, which is
-// the whole of what its own gate may look at.
+// componentPaths is the changed paths that lie inside one component and that
+// elsewhere, where there is one, does not claim, which is the whole of what its
+// own gate may look at.
 //
 // A component's row is about the tests it introduced, and flaky.NewTests reads
 // whatever paths it is given: handed the whole diff, every component would
 // rerun every other component's new tests and report them under its own name.
-func componentPaths(dir string, changed []string) []string {
+func componentPaths(dir string, changed []string, elsewhere func(string) bool) []string {
 	dir = path.Clean(dir)
-	if dir == "." {
-		return changed
-	}
 	var out []string
 	for _, p := range changed {
-		if strings.HasPrefix(p, dir+"/") {
+		if (dir == "." || strings.HasPrefix(p, dir+"/")) && (elsewhere == nil || !elsewhere(p)) {
 			out = append(out, p)
 		}
 	}

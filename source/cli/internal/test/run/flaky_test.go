@@ -97,18 +97,18 @@ func TestTheFlakyGateSaysWhenAChangeIntroducesNoTest(t *testing.T) {
 // them under its own name.
 func TestAComponentsGateSeesOnlyItsOwnChangedPaths(t *testing.T) {
 	changed := []string{"moda/x_test.go", "modb/x_test.go", "modb/deep/y_test.go", "README.md"}
-	got := componentPaths("modb", changed)
+	got := componentPaths("modb", changed, nil)
 	want := []string{"modb/x_test.go", "modb/deep/y_test.go"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("componentPaths(modb) = %v, want %v", got, want)
 	}
 	// A component rooted at the scan root owns every path in the change, and a
 	// prefix match would drop them all.
-	if got := componentPaths(".", changed); len(got) != len(changed) {
+	if got := componentPaths(".", changed, nil); len(got) != len(changed) {
 		t.Errorf("componentPaths(.) = %v, want the whole change", got)
 	}
 	// Names are not prefixes: `modb-tools` is another component.
-	if got := componentPaths("modb", []string{"modb-tools/x_test.go"}); len(got) != 0 {
+	if got := componentPaths("modb", []string{"modb-tools/x_test.go"}, nil); len(got) != 0 {
 		t.Errorf("componentPaths(modb) = %v, want nothing from a component whose name starts alike", got)
 	}
 }
@@ -368,7 +368,7 @@ func examineComponent(t *testing.T, root, base string, c component.Component) ui
 func examineWithInvocation(t *testing.T, root, base string, c component.Component, inv runner.Invocation) (ui.Row, []contract.Finding) {
 	t.Helper()
 	g := NewFlakyGate(t.Context(), root, base, true)
-	row, found, _ := g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, inv, nil, openFile(t, root, c.Name))
+	row, found, _ := g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, nil, inv, nil, openFile(t, root, c.Name))
 	return row, found
 }
 

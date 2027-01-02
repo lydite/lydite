@@ -570,6 +570,10 @@ that they do.
 `@TestFactory` or `@TestTemplate`, in a changed `.kt` file of a test source set, whose class and
 method name that file did not declare at the merge-base.
 
+Under every runner, a changed file below a deeper component of the same language is left to that
+component, when the gate has a second run for it. An excluded file, and one below a component with a
+raw command or only `lang:`, stays the outer one's.
+
 **The second run** is the test tasks filtered with `--tests` to those tests, each test task with
 `--rerun` and the run with `--no-build-cache` and `--continue`. lydite's init script lets a task
 match no filter, and keeps every test task from being up to date or cached. It applies no plugin
