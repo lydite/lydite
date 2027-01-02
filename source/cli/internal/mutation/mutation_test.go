@@ -450,3 +450,14 @@ func bareDeclaration(reason string) string {
 // equiv is that declaration written as a line comment, so a fixture states the
 // claim it is about rather than the grammar around it.
 func equiv(reason string) string { return "// " + bareDeclaration(reason) }
+
+// A file name is the change author's to write, and one holding a line break or
+// an escape sequence would draw rows of its own beside the verdict.
+func TestAPathIsReportedWithoutControlCharacters(t *testing.T) {
+	const path = "a\n\x1b[31m.kt"
+	for _, got := range []string{Mutant{Path: path, Line: 1}.String(), UnmatchedDeclaration{Path: path, Line: 1}.String()} {
+		if strings.ContainsAny(got, "\n\x1b") {
+			t.Errorf("String() = %q", got)
+		}
+	}
+}
