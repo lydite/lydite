@@ -18,7 +18,9 @@
 //     is exactly why they belong in a file at the scan root rather than in a
 //     flag each caller has to remember to repeat. licence.policy.allow is
 //     the same kind of fact: which SPDX-licensed dependencies this
-//     organisation may ship, not any one run's business.
+//     organisation may ship, not any one run's business. So is
+//     kotlin.licences.declared: the licence of a Maven package, with the
+//     reason for stating it.
 package config
 
 import (
@@ -91,10 +93,28 @@ type TypeScriptLanguage struct {
 	Install string `yaml:"install,omitempty"`
 }
 
-// KotlinLanguage extends Language with Kotlin-only advisory configuration.
+// KotlinLanguage extends Language with Kotlin-only advisory and licence
+// configuration.
 type KotlinLanguage struct {
 	Language   `yaml:",inline"`
-	Advisories Advisories `yaml:"advisories"`
+	Advisories Advisories     `yaml:"advisories"`
+	Licences   KotlinLicences `yaml:"licences"`
+}
+
+// KotlinLicences is the override surface for Kotlin dependency licences.
+type KotlinLicences struct {
+	Declared []DeclaredLicence `yaml:"declared,omitempty"`
+}
+
+// DeclaredLicence states the licence of one package. Every field is required,
+// so an entry cannot cover other packages or go unexplained.
+type DeclaredLicence struct {
+	// Package is the Maven coordinate, `group:artifact`, with no version.
+	Package string `yaml:"package"`
+	// Licence is one SPDX identifier or LicenseRef, never an OR/AND
+	// expression.
+	Licence string `yaml:"licence"`
+	Reason  string `yaml:"reason"`
 }
 
 // Advisories is the override surface for Kotlin dependency advisories.
@@ -322,6 +342,9 @@ func Load(root string) (Config, error) {
 	if err := validateIgnoredAdvisories(cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := validateDeclaredLicences(cfg); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
 	if err := validateTolerances(cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
@@ -510,9 +533,39 @@ func validateLicencePolicy(cfg Config) error {
 	if len(cfg.Licence.Policy.Allow) == 0 {
 		return nil
 	}
-	ok, invalid := spdxexp.ValidateLicensesWithOptions(cfg.Licence.Policy.Allow, spdxexp.ValidateLicensesOptions{FailComplexExpressions: true})
+	ok, invalid := validateLicenceIDs(cfg.Licence.Policy.Allow)
 	if !ok {
 		return fmt.Errorf("licence.policy.allow: not a recognized SPDX licence identifier: %s — see https://spdx.org/licenses/", strings.Join(invalid, ", "))
+	}
+	return nil
+}
+
+// validateLicenceIDs reports which of ids is not a single SPDX identifier or
+// LicenseRef.
+func validateLicenceIDs(ids []string) (bool, []string) {
+	return spdxexp.ValidateLicensesWithOptions(ids, spdxexp.ValidateLicensesOptions{FailComplexExpressions: true})
+}
+
+// isMavenCoordinate reports whether s is `group:artifact`.
+func isMavenCoordinate(s string) bool {
+	group, artifact, _ := strings.Cut(s, ":")
+	return group != "" && artifact != "" && !strings.Contains(artifact, ":")
+}
+
+// validateDeclaredLicences rejects a declared entry that lacks a
+// `group:artifact` package, one SPDX identifier or a reason.
+func validateDeclaredLicences(cfg Config) error {
+	for i, d := range cfg.Kotlin.Licences.Declared {
+		key := fmt.Sprintf("kotlin.licences.declared[%d]", i)
+		if !isMavenCoordinate(d.Package) {
+			return fmt.Errorf("%s: package must be group:artifact, got %q", key, d.Package)
+		}
+		if ok, _ := validateLicenceIDs([]string{d.Licence}); !ok {
+			return fmt.Errorf("%s: licence must be one SPDX licence identifier, got %q — see https://spdx.org/licenses/", key, d.Licence)
+		}
+		if strings.TrimSpace(d.Reason) == "" {
+			return fmt.Errorf("%s: reason is required", key)
+		}
 	}
 	return nil
 }
@@ -525,8 +578,7 @@ func validateIgnoredAdvisories(cfg Config) error {
 		if strings.TrimSpace(a.ID) == "" {
 			return fmt.Errorf("%s: id is required", key)
 		}
-		group, artifact, _ := strings.Cut(a.Package, ":")
-		if group == "" || artifact == "" || strings.Contains(artifact, ":") {
+		if !isMavenCoordinate(a.Package) {
 			return fmt.Errorf("%s: package must be group:artifact, got %q", key, a.Package)
 		}
 		if strings.TrimSpace(a.Reason) == "" {

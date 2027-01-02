@@ -169,9 +169,10 @@ func TestAPartlyLockedKotlinComponentCountsAsCrashed(t *testing.T) {
 	}
 }
 
-func TestPlanHandsKotlinItsIgnoreListAndNoOSVServer(t *testing.T) {
+func TestPlanHandsKotlinItsConfigurationAndNoOSVServer(t *testing.T) {
 	cfg := config.Default()
 	cfg.Kotlin.Advisories.Ignore = []config.IgnoredAdvisory{{ID: "GHSA-test", Package: "a:b", Reason: "r"}}
+	cfg.Kotlin.Licences.Declared = []config.DeclaredLicence{{Package: "a:b", Licence: "MIT", Reason: "r"}}
 	in := PlanComponentsIn{Dir: t.TempDir(), Config: cfg, Environment: testEnvironment{},
 		File: component.File{Components: []component.Component{{Name: "app", Dir: ".", Runner: runner.GradleKotlin}}}}
 	out, err := PlanComponents(context.Background(), in)
@@ -179,15 +180,9 @@ func TestPlanHandsKotlinItsIgnoreListAndNoOSVServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := out.Plan[0]
-	if p.Disposition != Scan || !slices.Equal(p.Ignore, cfg.Kotlin.Advisories.Ignore) || p.OSVBaseURL != "" {
-		t.Errorf("plan = %+v, want a scan carrying the ignore list and the public API", p)
-	}
-	licences, err := GateLicences(context.Background(), GateLicencesIn{Dir: in.Dir, Plan: out.Plan, Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if licences.Licences[0].Gated {
-		t.Error("kotlin has no licence gate to run")
+	if p.Disposition != Scan || !slices.Equal(p.Ignore, cfg.Kotlin.Advisories.Ignore) || p.OSVBaseURL != "" ||
+		!slices.Equal(p.DeclaredLicences, cfg.Kotlin.Licences.Declared) {
+		t.Errorf("plan = %+v, want a scan carrying the ignore list, the declared licences and the public API", p)
 	}
 
 	in.Config.Kotlin.Enabled = false

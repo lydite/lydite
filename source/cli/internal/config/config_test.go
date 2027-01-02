@@ -624,3 +624,42 @@ func TestLoadRejectsIncompleteIgnoredAdvisory(t *testing.T) {
 		})
 	}
 }
+
+// A LicenseRef is one identifier, in a declaration and in the allow-list alike.
+func TestLoadDeclaredLicences(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "licence:\n  policy:\n    allow: [MIT, LicenseRef-Android-SDK]\nkotlin:\n  licences:\n    declared:\n      - {package: org.example:lib, licence: LicenseRef-Android-SDK, reason: vendor terms}\n")
+
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := Default()
+	want.Licence.Policy.Allow = []string{"MIT", "LicenseRef-Android-SDK"}
+	want.Kotlin.Licences.Declared = []DeclaredLicence{{Package: "org.example:lib", Licence: "LicenseRef-Android-SDK", Reason: "vendor terms"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Load = %+v, want %+v", got, want)
+	}
+}
+
+func TestLoadRejectsBadDeclaredLicence(t *testing.T) {
+	for name, tc := range map[string]struct{ entry, want string }{
+		"missing reason":  {"{package: g:a, licence: MIT}", "reason is required"},
+		"blank reason":    {"{package: g:a, licence: MIT, reason: '  '}", "reason is required"},
+		"missing package": {"{licence: MIT, reason: r}", "package must be group:artifact"},
+		"no artifact":     {"{package: g, licence: MIT, reason: r}", "package must be group:artifact"},
+		"with a version":  {"{package: 'g:a:1.0', licence: MIT, reason: r}", "package must be group:artifact"},
+		"missing licence": {"{package: g:a, reason: r}", "licence must be one SPDX licence identifier"},
+		"unknown licence": {"{package: g:a, licence: Nope, reason: r}", "licence must be one SPDX licence identifier"},
+		"expression":      {"{package: g:a, licence: MIT OR Apache-2.0, reason: r}", "licence must be one SPDX licence identifier"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "kotlin:\n  licences:\n    declared:\n      - "+tc.entry+"\n")
+			_, err := Load(dir)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "kotlin.licences.declared[0]") {
+				t.Fatalf("Load error = %v, want it to name kotlin.licences.declared[0] and contain %q", err, tc.want)
+			}
+		})
+	}
+}

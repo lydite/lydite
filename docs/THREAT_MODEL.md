@@ -40,6 +40,9 @@ GitHub App, and `oauth-exchange` (`app.lydite.org`) signs a dashboard viewer in.
 - **OSV (`api.osv.dev`)**, for an answer that names no advisory: `lydite` cannot tell it from a true one.
   This holds for the advisory check of a declared Kotlin component with a lockfile, while
   `kotlin.enabled` is true, its default, and a repository cannot set the address asked.
+- **Maven Central (`repo1.maven.org`) and Google's Maven repository (`dl.google.com`)**, to answer
+  with the POM a publisher released. What the POM says is the publisher's, and is untrusted (see
+  [Untrusted input](#untrusted-input)). A repository cannot set either address.
 
 Trust in a party does not extend to the content of a change under review. That is untrusted whoever
 wrote it. Forks, issue text and anything fetched from the network are untrusted too; of OSV's answer,
@@ -61,6 +64,7 @@ only what is stated above is believed.
 | A path from the change | `stages/clearance` | escaped with `escapeGlob` before it becomes an exemption pattern (ADR 0049) |
 | Text a scanner or the change produced, shown in the Report | `stages/report` | inlined as JSON with HTML escaping on, so it cannot close the script element |
 | An answer from `api.osv.dev` | `kotlin` | read over HTTPS from an address the repository cannot set, bounded in size and pages. An answer that does not cover every query, or a record under another id, fails the row. Its text is passed through `gitdiff.Reportable` before it is shown, and an advisory id is escaped before it enters a URL. A complete answer that names no advisory is believed (see [Who is trusted](#who-is-trusted)) |
+| A POM from `repo1.maven.org` or `dl.google.com`, which its publisher wrote | `maven` | read over HTTPS, at most 4 MiB, with no declared entity expanded and nothing it names fetched. Its parent coordinates steer further requests: a coordinate is let into a request path only as plain segments (no separator, `..`, `${…}` or version range), the host stays one of the two, redirects included, at most 20 parents are followed, a cycle ends the chain, and one scan's requests share a 5-minute budget. Its licence names and URLs are matched against a fixed table, and text from it is passed through `gitdiff.Reportable` before it is shown. The licence it states is believed (see [Accepted risks](#accepted-risks)) |
 | A Gradle lockfile from the change | `gradle`, `kotlin`, `referral`, `depdelta` | parsed strictly: a line that is not a pin is an error. The scan follows no symlink to one. One that is lost, unreadable or stops locking a compile or runtime classpath is a **Disqualifier**. A single pin removed from a classpath still locked is not |
 | A tool or toolchain download | `download`, `toolchain` | checksum verified before any byte is used; extraction refuses an entry that leaves its destination |
 | Workflow inputs and event fields | `.github/workflows`, `.github/actions` | passed to a script through `env:`, never as an expression inside `run:` |
@@ -71,6 +75,14 @@ A scan of a Kotlin component sends the `group:artifact` and version of every dep
 pin in a compile or runtime classpath to `api.osv.dev`, private coordinates included, and the ids of
 the advisories it names back. No source and no credential is sent. It is on by default;
 `kotlin.enabled: false` stops it (ADR 0095; see [Accepted risks](#accepted-risks)).
+
+Under a stated `licence.policy.allow`, the scan also sends the group, artifact and version of those
+dependencies, private ones included, to `repo1.maven.org` and `dl.google.com`, to read their POMs:
+the repository a group is published to first, and the other when that one has none, so a private
+coordinate reaches both. It sends them too for the parents a POM names, and for the merge-base's
+versions of a package the policy does not pass. No source and no credential is sent.
+`kotlin.enabled: false` or an empty policy stops it (ADR 0096; see
+[Accepted risks](#accepted-risks)).
 
 ## Entry points
 
@@ -147,6 +159,11 @@ Behind the relay's check:
 | `lydite` checks neither a Gradle component's `gradle-wrapper.jar` nor the host its distribution URL names | the wrapper is the change's own code | a wrapper edit stays a disqualifier, and the job holds no credential it can do without |
 | A forked Gradle daemon and its workers are outside the process group `lydite` kills, and on cancel keep the job's environment until the daemon loses its client | they run the change's own code, and the daemon ends once its client is gone | the job holds no credential it can do without, and the `gradle-fixtures` CI job keeps asserting that an ordinary build leaves no process |
 | By default, a scan sends the name and version of every dependency a Kotlin component's lockfiles pin in a compile or runtime classpath, private ones included, to `api.osv.dev` | asking OSV about each pin is how the advisory check works (ADR 0095) | it happens only for a declared Kotlin component with a lockfile, `kotlin.enabled: false` stops it, and a repository cannot set the address they are sent to |
+| A scan under a licence policy sends the name and version of every dependency a Kotlin component's lockfiles pin in a compile or runtime classpath, private ones included, to `repo1.maven.org` and `dl.google.com` | reading each pin's POM is how the licence check works (ADR 0096) | it happens only for a declared Kotlin component with a lockfile and a non-empty `licence.policy.allow`, `kotlin.enabled: false` stops it, and a repository cannot set either address |
+| A POM is untrusted publisher input, and the licence it states is believed. Terms stated only in a licence's `<comments>` are not evaluated, so they do not stop it passing. The row names each dependency whose POM has such a comment, and shows none of its text. A publisher who releases an oversized or malformed POM, as a dependency's own or as a parent of it, leaves the licence row `unmeasured`: that package's licence is never claimed, a declared entry cannot cover it, and the row does not fail the scan | the POM is the publisher's only statement of the licence, and a fetch that got no usable answer cannot be told from an outage (ADR 0096) | the row names what was not fetched, an added dependency is referred whatever its licence, and a `versions:` condition is not satisfied beside an `unmeasured` licence row. A version bump of a dependency already present can clear under a `versions:` exemption with the comment unread |
+| A wrong entry in the table that maps a POM's names and URLs to SPDX identifiers passes a dependency whose licence the policy does not allow | a POM states its licence as free text, so it takes a table to read one (ADR 0096) | a string that fits more than one licence stays out of the table, and the table is changed only by a reviewed change to `lydite` |
+| A POM naming several licences passes when any one of them is allowed, even where all of them apply | a POM has no way to say whether its licences are a choice (ADR 0096) | one entry that cannot be identified still makes the whole declaration unreadable |
+| An outage of `repo1.maven.org` or `dl.google.com` leaves the licence row `unmeasured`, which does not fail the scan | an outage says nothing about a licence, and a failing row would block changes that introduced nothing (ADR 0096) | the row is never shown as passing, and a `versions:` condition is not satisfied beside it |
 
 ## Out of scope
 

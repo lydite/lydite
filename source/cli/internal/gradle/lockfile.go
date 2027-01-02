@@ -101,8 +101,8 @@ func list(value string) ([]string, bool) {
 	return names, !slices.Contains(names, "")
 }
 
-// Checked reports whether the advisory check reads a configuration of this
-// lockfile: the compile and runtime classpaths of a source set, and nothing in
+// Checked reports whether the advisory check and the licence gate read a
+// configuration of this lockfile: the compile and runtime classpaths of a source set, and nothing in
 // the buildscript or settings lockfile.
 func (l Lockfile) Checked(configuration string) bool {
 	if l.build {

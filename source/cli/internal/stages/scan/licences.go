@@ -12,7 +12,9 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/golang"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/licence"
+	"lydite/lydite/internal/maven"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/rust"
 	"lydite/lydite/internal/typescript"
@@ -40,9 +42,9 @@ type GateLicencesIn struct {
 type LicenceVerdict struct {
 	// Gated reports whether a licence gate exists for the component's
 	// language. It is false for a Scan entry whose language has none — shell,
-	// which declares no dependency set, and Kotlin, whose lockfiles name no
-	// licence — and for every entry that is not Scan, so a verdict nothing computed never reads as one that ran
-	// and found nothing. Every other field is empty where it is false.
+	// which declares no dependency set — and for every entry that is not Scan,
+	// so a verdict nothing computed never reads as one that ran and found
+	// nothing. Every other field is empty where it is false.
 	Gated bool
 	// Err is why the component's own dependencies could not be enumerated,
 	// nil where they were. It is the gate's outcome and never this stage's
@@ -60,8 +62,8 @@ type LicenceVerdict struct {
 	// labelled for the component and anchored against the lines the change
 	// touched. Empty under every verdict that gates nothing.
 	Findings []contract.Finding
-	// Crashes is the licence gate, for the component, where the gate made no
-	// claim it could stand behind — see licenceCrashed.
+	// Crashes is the licence gate, for the component, where the gate's claims
+	// are not a complete answer — see licenceCrashed.
 	Crashes []contract.Crash
 }
 
@@ -84,8 +86,14 @@ type GateLicencesOut struct {
 // Every verdict is data in the Out, never this stage's error. The one error
 // is a plan entry naming a language no gate here handles, which is refused
 // before anything is read or checked out.
+//
+// The Kotlin gates of one call share one Maven client, so what a slow repository
+// costs the scan does not grow with the number of components, and a POM several
+// of them need is asked for once. It asks the two public repositories, and
+// nothing in the scanned repository names another.
 func GateLicences(ctx context.Context, in GateLicencesIn) (GateLicencesOut, error) {
-	return gateLicences(ctx, in, licenceGateFor)
+	session := kotlin.NewLicenceSession(maven.New(maven.DefaultCentralURL, maven.DefaultGoogleURL))
+	return gateLicences(ctx, in, licenceGatesSharing(session))
 }
 
 // gateLicences is GateLicences with the language dispatch supplied, so what
@@ -119,8 +127,20 @@ func gateLicences(ctx context.Context, in GateLicencesIn, gateFor func(runner.La
 // licenceGate is one language's licence gate over one Scan entry.
 type licenceGate func(ctx context.Context, tree *licenceBaseTree, p Planned, policy licence.Policy, changed map[string][]int) LicenceVerdict
 
-// licenceGateFor is the licence gate a language runs. Every language a scan
-// runs checks for is named — shell and Kotlin among them, with no gate —
+// licenceGatesSharing is the licence gate each language runs, with Kotlin's
+// making its requests in session and every other's from licenceGateFor.
+func licenceGatesSharing(session *kotlin.LicenceSession) func(runner.Lang) (licenceGate, error) {
+	return func(lang runner.Lang) (licenceGate, error) {
+		if lang == runner.Kotlin {
+			return kotlinLicence(session), nil
+		}
+		return licenceGateFor(lang)
+	}
+}
+
+// licenceGateFor is the licence gate a language runs that shares nothing with
+// another component's. Every language a scan runs checks for is named here —
+// shell among them, with no gate — but Kotlin, which licenceGatesSharing names,
 // and any other is refused rather than handed another language's gate: that
 // reads none of this language's manifests, and would report a dependency set
 // it never looked at.
@@ -132,7 +152,7 @@ func licenceGateFor(lang runner.Lang) (licenceGate, error) {
 		return rustLicence, nil
 	case runner.TypeScript:
 		return typescriptLicence, nil
-	case runner.Kotlin, runner.Shell:
+	case runner.Shell:
 		return noLicenceGate, nil
 	default:
 		return nil, fmt.Errorf("%q is planned for scanning and has no licence gate", lang)
@@ -235,6 +255,28 @@ func typescriptLicence(ctx context.Context, tree *licenceBaseTree, p Planned, po
 	return v
 }
 
+// kotlinLicence is the licence gate for one Kotlin component: the dependencies
+// its Gradle lockfiles pin, against the same read at the merge-base.
+//
+// What has to be there at the base is the component's directory: no one file
+// marks a Gradle component, whose root may hold neither a build script nor a
+// lockfile.
+func kotlinLicence(session *kotlin.LicenceSession) licenceGate {
+	return func(ctx context.Context, tree *licenceBaseTree, p Planned, policy licence.Policy, changed map[string][]int) LicenceVerdict {
+		comparison, found, err := session.LicenceCheck(ctx, p.Dir, p.DeclaredLicences, policy,
+			func(read func(dir string) (licence.Set, error)) licence.Base {
+				return tree.set(ctx, p.Component.Dir, ".", read)
+			})
+		return LicenceVerdict{
+			Gated:      true,
+			Err:        err,
+			Comparison: comparison,
+			Findings:   licenceFindings(found, p.Component, changed),
+			Crashes:    licenceCrashed(p.Component.Name, comparison, err),
+		}
+	}
+}
+
 // licenceFindings is a licence gate's located claims, labelled, named for
 // their row and anchored exactly where every other scanner's are: through
 // labelled and anchoredFindings, so a claim's component, its path from the
@@ -243,16 +285,17 @@ func licenceFindings(found []contract.Finding, c component.Component, changed ma
 	return anchoredFindings(labelled([]executil.Result{{Name: licence.Gate, Findings: found}}, c.Name, c.Dir), changed)
 }
 
-// licenceCrashed names the licence gate crashed for a component whose gate
-// made no claim it could stand behind, and nothing otherwise.
+// licenceCrashed names the licence gate crashed for a component whose gate's
+// claims are not a complete answer, and nothing otherwise.
 //
 // The gate only ever claims the pairs a failing verdict is about. A component
 // whose dependencies could not be read, a base that could not be built and a
 // run with no base to compare against all report no pair at all, and that
 // absence says nothing about which dependencies conform — so the bucket is
-// named as crashed rather than read as clean.
+// named as crashed rather than read as clean. So is a failing verdict that left
+// something undecided, whose pairs are only those it could decide.
 func licenceCrashed(component string, c licence.Comparison, err error) []contract.Crash {
-	if err != nil || c.Verdict == licence.VerdictUnmeasured || c.Verdict == licence.VerdictContext {
+	if err != nil || c.Verdict == licence.VerdictUnmeasured || c.Verdict == licence.VerdictContext || c.Reason != "" {
 		return []contract.Crash{{Gate: licence.Gate, Component: component}}
 	}
 	return nil
@@ -377,9 +420,10 @@ func (t *licenceBaseTree) open(ctx context.Context) (string, string) {
 // set is one component's non-conforming set at the merge-base, with read the
 // language's own way of measuring one.
 //
-// manifest is the file whose absence at the base means the component was not
-// there. Every failure answers UnmeasuredBase naming the step, never a measured
-// empty set: a base that could not be built gates nothing and says so.
+// manifest is the entry, "." for the directory itself, whose absence at the base
+// means the component was not there. Every failure answers UnmeasuredBase naming
+// the step, never a measured empty set: a base that could not be built gates
+// nothing and says so.
 func (t *licenceBaseTree) set(ctx context.Context, componentDir, manifest string, read func(dir string) (licence.Set, error)) licence.Base {
 	if t.baseSHA == "" {
 		return licence.NoDiffBase()

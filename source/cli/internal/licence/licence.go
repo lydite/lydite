@@ -26,9 +26,11 @@ const Gate = "licence"
 // nobody could read: no licence file that classified, no licence field stated,
 // or an expression no SPDX parser accepts.
 //
-// It is a pair like any other and grandfathers like any other, so adopting the
-// gate does not fail a repository over a dependency whose licence was already
-// unreadable. What it must never be is absent: a dependency dropped from the
+// It is a pair like any other, and Compare grandfathers it like any other, so
+// adopting the gate does not fail a repository over a dependency whose licence
+// was already unreadable. Kotlin's gate instead reports a grandfathered unknown
+// as unmeasured, never as passing (docs/adr/0096). What it must never be is
+// absent: a dependency dropped from the
 // set because its licence could not be determined is a dependency the gate
 // silently allowed.
 const Unknown = "unknown"

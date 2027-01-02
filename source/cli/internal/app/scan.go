@@ -373,9 +373,6 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 		// A row rather than nothing: a licence row absent from a scanned
 		// component reads as a gate that ran and found nothing.
 		why := string(lang) + " declares no dependency set to read licences from"
-		if lang == runner.Kotlin {
-			why = "lydite reads no licences for Kotlin, and a Gradle lockfile names none"
-		}
 		rep.Add(ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: "not measured — " + why})
 		return
 	}
@@ -390,6 +387,10 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 		return
 	}
 	row := licenceRow(label, v.Comparison)
+	// Without a policy nothing is read, so there is no scope to state.
+	if lang == runner.Kotlin && v.Comparison.Verdict != licence.VerdictNotConfigured {
+		row.Detail = append([]string{kotlinLicenceScope}, row.Detail...)
+	}
 	if lang == runner.Rust {
 		if v.PolicySource == rust.PolicyFromConsumer && v.Comparison.Verdict == licence.VerdictFail {
 			// A component's own deny.toml is evaluated whole and absolutely,
@@ -402,6 +403,10 @@ func recordLicence(rep *ui.Report, name string, lang runner.Lang, v scanstages.L
 	rep.Add(row)
 	rep.AddFindings(v.Findings...)
 }
+
+// kotlinLicenceScope is which of a Kotlin component's dependencies its licence
+// row is about.
+const kotlinLicenceScope = "checked the compile and runtime classpaths Gradle lockfiles pin, tests included"
 
 // rootScans is what the root-scoped gates answered — Semgrep's and then
 // gitleaks's, each only where it ran.
@@ -565,14 +570,20 @@ func policySourceSays(s rust.PolicySource) string {
 // given no diff base and a base that could not be built each gate nothing, and
 // rendering any of them as `pass` is a gate that never ran reported as one that
 // ran and found nothing.
+//
+// A failing comparison that left something undecided says so beside its count,
+// so the pairs do not read as the whole answer. The notes follow the pairs.
 func licenceRow(label string, c licence.Comparison) ui.Row {
-	row := ui.Row{Label: label, Detail: licenceDetail(c.Pairs)}
+	row := ui.Row{Label: label, Detail: append(licenceDetail(c.Pairs), c.Notes...)}
 	switch c.Verdict {
 	case licence.VerdictPass:
 		row.Status, row.Value = contract.StatusPass, "passed"
 	case licence.VerdictFail:
 		row.Status, row.Value = contract.StatusFail,
 			fmt.Sprintf("%d non-conforming licence(s) introduced against the merge-base", len(c.Pairs))
+		if c.Reason != "" {
+			row.Value += ", and not all of it was decided: " + c.Reason
+		}
 	case licence.VerdictUnmeasured:
 		row.Status, row.Value = contract.StatusUnmeasured, c.Reason
 	case licence.VerdictContext:

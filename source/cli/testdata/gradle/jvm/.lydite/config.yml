@@ -1,0 +1,7 @@
+# The licences of the dependencies gradle.lockfile pins in the checked
+# classpaths. CI asserts that the licence gate passes under this list.
+licence:
+  policy:
+    allow:
+      - Apache-2.0
+      - EPL-2.0

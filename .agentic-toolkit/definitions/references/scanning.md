@@ -72,7 +72,7 @@ even on a clean exit. See
 
 ## Kotlin's locked dependencies are checked against OSV
 
-A Kotlin component has one check, `osv` (`internal/kotlin`). It reads Gradle's lockfiles and asks
+A Kotlin component has one check, `osv` (`internal/kotlin`), beside the [licence gate](#kotlin-reads-each-pins-licence-from-its-pom). It reads Gradle's lockfiles and asks
 `api.osv.dev` about what they pin. It installs no scanner and runs no Gradle, so a full scan and a
 `--dependencies-only` one run the same check. There is no Kotlin linter or SAST check, and each
 `osv` row says so. See [ADR 0095](../../docs/adr/0095-kotlin-advisories-are-asked-of-osv-directly.md).
@@ -114,9 +114,6 @@ job times out and loses the whole report.
 **`kotlin.advisories.ignore`** accepts an advisory for one package (see
 [Configuration](configuration.md)). The row notes each accepted advisory with its reason, and each
 entry that matched none.
-
-**`licence(<name>)` is `unmeasured`**: lydite reads no licences for Kotlin, and a lockfile names
-none.
 
 Five limits. A module folder outside the component's directory is not seen. A lockfile under a name
 of the build's own choosing is not read, so its module reads as unlocked. A lockfile that names one
@@ -417,8 +414,8 @@ See [ADR 0038](../../docs/adr/0038-a-licence-policy-gates-the-licences-a-change-
 why a count, a version-keyed pair, and a stored `test record` baseline were all rejected in favour
 of this shape.
 
-**Go, Rust and TypeScript run it.** `goLicence`, `rustLicence` and `typescriptLicence` in
-`internal/stages/scan/licences.go` each compute the comparison a `licence(<component>)` row
+**Go, Rust, TypeScript and Kotlin run it.** `goLicence`, `rustLicence`, `typescriptLicence` and
+`kotlinLicence` in `internal/stages/scan/licences.go` each compute the comparison a `licence(<component>)` row
 renders, gating pass or fail against the merge-base. TypeScript's own source is `internal/typescript/licence.go`'s
 `LicenceSet` (see [ADR 0042](../../docs/adr/0042-a-typescript-components-licences-are-read-from-its-lockfile.md)):
 npm's `package-lock.json` states every dependency's licence outright and is read directly, no
@@ -427,7 +424,7 @@ only source is a `node_modules` an earlier step already installed, read opportun
 component whose tree is not there answers `unmeasured` naming that no licence source exists
 without an install this scan does not perform. What is read is read at the workspace root that
 *declares* the component, not in the component's own directory, and scoped back to the one
-component there. All three render `not configured`, `pass`, `fail`,
+component there. All four render `not configured`, `pass`, `fail`,
 `unmeasured` and `context` the same way — TypeScript is a full participant in the gate, not a
 permanently-`context` row the way `crapRow` renders `context` for a language it has no complexity
 source for at all
@@ -436,12 +433,13 @@ source for at all
 **A claim is located at the manifest line naming the package** — `go.mod`'s require line, read by
 `readGoMod`; the `Cargo.lock` stanza, read by `readCargoLock`; or `package.json`'s own
 `dependencies`/`devDependencies` line, read by `internal/typescript/licence.go`'s own
-`readPackageJSON`, a raw-text scan mirroring `readGoMod`'s — and identified by the package and
+`readPackageJSON`, a raw-text scan mirroring `readGoMod`'s; for Kotlin, the line of each
+`gradle.lockfile` that pins it — and identified by the package and
 licence rather than by that line's text, `Pair.Site()`'s `licence␟<package> <licence>`. The
 version takes no part in the key: a bump whose licence is unchanged is the pair that was already
 there, and a bump that changes it is a pair nothing grandfathered. A package reached only
-transitively is named by no line of the manifest and gets `Line: 0` — never guessed, for any of
-the three languages — because a guessed line is a review thread on code that has nothing to do
+transitively is named by no line of a Go, Rust or TypeScript manifest and gets `Line: 0` — never
+guessed, for any of those three — because a guessed line is a review thread on code that has nothing to do
 with the claim. This is the same departure ADR 0032 makes for a dependency advisory, and for the
 same reason — see [Findings](findings.md).
 
@@ -549,7 +547,7 @@ licence read there, remove the worktree — cheap here because a licence set cos
 and one tool invocation, no suite, no compose service, no instrumented build. Unlike
 `measureBaseTree`, the checkout is **one worktree for the whole scan**, not one per component:
 `newLicenceBaseTree` in `internal/stages/scan/licences.go` opens it lazily, the first time any component's
-licence gate asks for a set, and every Go, Rust and TypeScript component's base read shares it — a
+licence gate asks for a set, and every component's base read shares it — a
 repository with N components pays one checkout of the merge-base commit, not N of the identical
 commit. A worktree that will not check out, a module download that will not resolve, or a
 cargo-deny that will not run reports `licence.Unmeasured` on the row, naming what failed; it is
@@ -567,3 +565,52 @@ never folded into the empty base that would grandfather nothing.
 A run with no diff base at all — `lydite scan` on `main` — is `context`, reporting the full
 non-conforming set and gating nothing, the shape every other diffless scan already has.
 
+### Kotlin reads each pin's licence from its POM
+
+`internal/kotlin`'s `LicenceCheck` takes the pins the advisory check takes, every compile and
+runtime classpath of every `gradle.lockfile`, tests included, and asks `internal/maven` for the
+licence each one's POM declares. It runs no Gradle. See
+[ADR 0096](../../docs/adr/0096-kotlin-licences-are-read-from-poms-and-an-unreadable-one-is-not-grandfathered-into-a-pass.md).
+Without a `licence.policy.allow` nothing is read or sent.
+
+**A POM is read from Maven Central or Google's repository**, the latter first for `com.android*`,
+`androidx.*` and `com.google.android*` groups, and the other on a 404. Parents are followed only
+while no POM has named a licence. One `maven.Client` serves every Kotlin component of a scan: it
+asks for each POM once and holds a 5-minute budget for all its requests. A request that fails in
+transport, or is answered 429 or a server error, is sent up to four times.
+
+**The answer is one of three.** *Declared* is the licences the POM names. *Unreadable* is an
+answer that asking again does not change: a coordinate refused, no POM published, a POM declaring
+an encoding other than UTF-8, ISO-8859-1 or US-ASCII, no licence anywhere in the parent chain, an
+entry with no name or URL, or with one that is repeated or has an element inside it, or an entry
+`maven/spdx.go` cannot read or whose name and URL are two licences. An entry is read from
+its name, by the table there or as an exact SPDX identifier, and from its URL alone only where the
+name is blank. *Failed* is a fetch that got no usable answer, an oversized or malformed POM and a
+refused redirect included. Several `<license>` entries are read as `OR`.
+
+**A `<license>` entry's `<comments>` is not evaluated, and its text is not shown.** It can add terms
+to the licence the entry names, and most add none, so it changes no verdict. One note names every
+HEAD dependency whose POM has a comment that is not blank and says to read it there, also where the
+licence is unreadable and a declared entry stands in for it. `maven` answers only whether there is
+one: a quoted part of publisher text can read as the whole.
+
+**A declared licence is read where the POM's is unreadable, and only there.** The first
+`kotlin.licences.declared` entry naming the package gives it (see
+[Configuration](configuration.md#kotlin-licences)). The row notes each entry with its reason, or as
+not used.
+
+**The verdict** compares the non-conforming pairs as every language does, and differs on what
+cannot be read:
+
+- a pair the change introduces, an unreadable licence among them, **fails** the row;
+- otherwise the row is **`unmeasured`** when a fetch failed, at HEAD or at the merge-base, when a
+  licence is unreadable there and at the merge-base alike, when a pair the merge-base set lacks is
+  pinned only by modules in a repository nested below the component, when a module has no lock
+  state, or when the base could not be read;
+- otherwise it passes, or is `context` on a scan with no diff base.
+
+The merge-base asks only for the POMs of packages the HEAD set does not pass. A module locked
+for the first time has nothing at the merge-base, so its dependencies count as introduced. A
+submodule's or other nested repository's module does not: the merge-base checkout leaves that
+directory empty and is never populated, so its pins cannot be told from ones already there. A pair
+the component's own modules pin as well is introduced.

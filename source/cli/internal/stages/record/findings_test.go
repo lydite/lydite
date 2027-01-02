@@ -412,6 +412,8 @@ func TestLicenceGatedFollowsEachLanguagesPolicySource(t *testing.T) {
 		{"rust under its own deny.toml", denied, runner.Rust, none, true},
 		{"shell under a policy", bare, runner.Shell, stated, false},
 		{"python under a policy", bare, runner.Python, stated, false},
+		{"kotlin with no policy", bare, runner.Kotlin, none, false},
+		{"kotlin under a policy", bare, runner.Kotlin, stated, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := licenceGated(tc.cdir, tc.lang, tc.policy); got != tc.want {
@@ -476,6 +478,42 @@ func TestFindingCountsRecordOSVOnlyForAFullyLockedKotlinComponent(t *testing.T) 
 			if count, recorded := out.PerComponent["app"]["osv"]; recorded != want || count != 0 {
 				t.Errorf("%s crashed: counts = %v", crashed, out.PerComponent)
 			}
+		}
+	}
+}
+
+// A Kotlin licence nought says every dependency was judged, so it needs a
+// stated policy, every module locked and a gate that did not crash.
+func TestFindingCountsSeedAKotlinLicenceNoughtOnlyWhereTheGateDecided(t *testing.T) {
+	decl := component.File{Components: []component.Component{{Name: "app", Dir: ".", Runner: "gradle-kotlin"}}}
+	gates := func(runner.Lang) []string { return []string{licence.Gate} }
+	enabled := func(runner.Lang, config.Config) bool { return true }
+	stated := config.Default()
+	stated.Licence.Policy.Allow = []string{"MIT"}
+	crash := []contract.Crash{{Gate: licence.Gate, Component: "app"}}
+	for name, tc := range map[string]struct {
+		cfg     config.Config
+		locked  bool
+		crashed []contract.Crash
+		want    bool
+	}{
+		"decided":   {cfg: stated, locked: true, want: true},
+		"no policy": {cfg: config.Default(), locked: true},
+		"unlocked":  {cfg: stated},
+		"crashed":   {cfg: stated, locked: true, crashed: crash},
+	} {
+		dir := t.TempDir()
+		if out, err := exec.Command("git", "-C", dir, "init", "--quiet").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, out)
+		}
+		files := map[string]string{"build.gradle.kts": ""}
+		if tc.locked {
+			files["gradle.lockfile"] = "com.example:lib:1.0=runtimeClasspath\nempty=\n"
+		}
+		recordWrite(t, dir, files)
+		perComponent, _ := FindingCounts(dir, decl, tc.cfg, nil, true, tc.crashed, enabled, gates)
+		if got, ok := perComponent["app"][licence.Gate]; ok != tc.want || got != 0 {
+			t.Errorf("%s: counts = %v, want a nought = %v", name, perComponent, tc.want)
 		}
 	}
 }

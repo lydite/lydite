@@ -24,6 +24,7 @@ says why it is that way and what breaks if it changes.
 | `semgrep` | [`semgrep.md`](../../../agentic/references/semgrep.md) |
 | `rust`, `golang`, `kotlin`, `shell`, `executil` | [`scanning.md`](../../../agentic/references/scanning.md) |
 | `gradle` | [`scanning.md`](../../../agentic/references/scanning.md), and [`referral-and-clearance.md`](../../../agentic/references/referral-and-clearance.md) for the lost lock and the added dependency it refers |
+| `maven` | [`scanning.md`](../../../agentic/references/scanning.md) for the Kotlin licence gate, and the [threat model](../../../docs/THREAT_MODEL.md) for what a POM may steer |
 | `licence` | [`scanning.md`](../../../agentic/references/scanning.md) for the merge-base delta, and [`findings.md`](../../../agentic/references/findings.md) for how a pair is identified |
 | `toolchain`, `download` | [`toolchains.md`](../../../agentic/references/toolchains.md) |
 | `pins` | [`tool-pins.md`](../../../agentic/references/tool-pins.md) |

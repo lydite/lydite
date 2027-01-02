@@ -70,6 +70,9 @@ type Planned struct {
 	// Ignore is the advisories .lydite/config.yml accepts for a Kotlin
 	// component. Set only for a Kotlin Scan.
 	Ignore []config.IgnoredAdvisory
+	// DeclaredLicences is the licences .lydite/config.yml states for packages
+	// of a Kotlin component whose own cannot be read. Set only for a Kotlin Scan.
+	DeclaredLicences []config.DeclaredLicence
 	// OSVBaseURL is the OSV API a Kotlin component is checked against, and
 	// empty for the public one. PlanComponents leaves it empty: a server the
 	// repository named could answer that nothing is vulnerable, so only a test
@@ -195,6 +198,7 @@ func PlanComponents(_ context.Context, in PlanComponentsIn) (PlanComponentsOut, 
 		entry.Tags = tags
 		if lang == runner.Kotlin {
 			entry.Ignore = in.Config.Kotlin.Advisories.Ignore
+			entry.DeclaredLicences = in.Config.Kotlin.Licences.Declared
 		}
 		plan = append(plan, entry)
 	}
