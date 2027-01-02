@@ -149,7 +149,7 @@ components:
 
 lydite deletes the reports matching the component's report patterns, which are under `build/`,
 before each run. With `--gate-flaky`, the tests a change adds are rerun once, and one whose two
-outcomes disagree fails. A new top-level test function, a changed test file declaring no `@Test` or
+outcomes disagree fails. A new top-level test function, a changed file of a test source set declaring no `@Test` or
 other test annotation (a helper, a Kotest spec), a file lydite cannot parse, a test the rerun
 reports no case of, and a test whose class another `.kt` file of the component declares too, leave
 the row `unmeasured`. So does a parameterised or display-named test whose
@@ -160,8 +160,8 @@ Tests of one class reported under other names than their methods are rerun one p
 most three runs for a scope, and the rest are `unmeasured`.
 A parameterised test that runs fewer
 cases the second time is not noticed. A test declared through any other annotation, such as a
-project's own composed one, is not seen as new when its file also declares a recognised test, and
-the row can pass without examining it. The mutation row is `unmeasured` for Kotlin, and `lydite review`
+project's own composed one, is not seen as new when its file also declares a recognised test
+or is outside the test source sets, and the row can pass without examining it. The mutation row is `unmeasured` for Kotlin, and `lydite review`
 refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
 beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files
 are Kotlin source; `.kts` scripts are not.

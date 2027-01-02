@@ -792,6 +792,50 @@ func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
 	}
 }
 
+// A build script can name any directory as a test source set, so a test outside
+// the convention is found, and a file there holding no test is not listed.
+func TestAKotlinTestOutsideATestSourceSetIsFound(t *testing.T) {
+	const (
+		test   = "jvm/test/FooTest.kt"
+		code   = "src/main/kotlin/Ships.kt"
+		broken = "src/main/kotlin/Broken.kt"
+		named  = "src/main/kotlin/TestClock.kt"
+		huge   = "src/main/kotlin/Generated.kt"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{code: "class Ships\n"})
+	rev := r.commit("base")
+	r.write(map[string]string{
+		test:   "class FooTest {\n    @Test\n    fun ships() {}\n}\n",
+		code:   "class Ships { fun sail() {} }\n",
+		broken: "class Broken { fun a( {\n",
+		named:  "class TestClock\n",
+	})
+	r.commit("head")
+
+	if got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", code, broken, named); len(got) != 0 {
+		t.Errorf("NewTests = %+v, want no new tests in production files", got)
+	}
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", test)
+	want := []Test{{Scope: ".", Classname: "FooTest", Name: "ships", Path: test, Line: 2}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+
+	r.write(map[string]string{
+		broken: "class BrokenTest { fun a( {\n",
+		huge:   "// " + strings.Repeat("x", maxFileBytes) + "\n",
+	})
+	got = mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", broken, huge)
+	want = []Test{
+		{Scope: ".", Path: broken, Line: 1, Unreadable: true, Why: "lydite could not parse this file"},
+		{Scope: ".", Path: huge, Line: 1, Unreadable: true, Why: "lydite could not read this file"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}
+
 // Only the function's own modifiers decide its JVM name: an internal class
 // leaves its public methods' names alone.
 func TestAnInternalKotlinTestIsReadAsOne(t *testing.T) {

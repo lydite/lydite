@@ -14,6 +14,7 @@
 package flaky
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -170,10 +171,20 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		wholeFile := func(why string) Test {
 			return Test{Scope: s, Path: p, Line: 1, Unreadable: true, Why: why}
 		}
+		// A file outside the language's test convention is parsed only where its
+		// bytes could hold a test.
+		conventional := l.conventional == nil || l.conventional(p)
 		var now []Test
 		src, err := readWorkTree(root, p)
 		if err != nil {
-			return nil, err
+			if conventional {
+				return nil, err
+			}
+			head[s] = append(head[s], wholeFile("lydite could not read this file"))
+			continue
+		}
+		if !conventional && !bytes.Contains(src, []byte("Test")) {
+			continue
 		}
 		atHead := src != nil
 		if atHead {
@@ -185,9 +196,13 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 			if err != nil {
 				return nil, err
 			}
-			if l.listsEmptyFiles && len(now) == 0 {
+			if l.listsEmptyFiles && conventional && len(now) == 0 {
 				now = []Test{wholeFile("lydite found no @Test function in this file")}
 			}
+		}
+		// Nothing declared at HEAD leaves nothing to call new.
+		if !conventional && len(now) == 0 {
+			continue
 		}
 		src, err = readBlob(ctx, dir, base, path.Join(prefix, p))
 		if err != nil {
@@ -313,6 +328,11 @@ type language struct {
 	// referral.IsTestPath because a file handed to the wrong parser is a parse
 	// error reported as a gate that could not run.
 	declares func(p string) bool
+	// conventional reports whether a path declares can also be expected to hold
+	// tests. A file outside it is parsed only when its HEAD bytes hold "Test",
+	// and one that cannot be read is listed rather than failing the component.
+	// Nil takes every path declares accepts as conventional.
+	conventional func(p string) bool
 	// scopeOf is the rerun unit one file's tests belong to, given the
 	// component's own directory.
 	scopeOf func(p, scope string) string
@@ -328,8 +348,8 @@ type language struct {
 	// unparsedIsListed carries a file the parser refuses, at either revision,
 	// as one unreadable Test rather than failing the whole component.
 	unparsedIsListed bool
-	// listsEmptyFiles carries a changed file declaring no test at HEAD as one
-	// unreadable Test: a Kotest spec declares its tests in calls no annotation
+	// listsEmptyFiles carries a changed conventional file declaring no test at
+	// HEAD as one unreadable Test: a Kotest spec declares its tests in calls no annotation
 	// marks.
 	listsEmptyFiles bool
 	// reportedByClass says a report names a test's class and not its file, while
@@ -379,11 +399,12 @@ var languages = map[runner.Lang]language{
 		identity: fileAndName,
 	},
 	runner.Kotlin: {
-		declares: func(p string) bool {
-			return isSource(runner.Kotlin, p) && treesitter.Kotlin.TestFile(p)
-		},
-		scopeOf: componentScope,
-		read:    declaredKotlin,
+		// Every .kt file, because a build script can name any directory as a
+		// test source set.
+		declares:     func(p string) bool { return isSource(runner.Kotlin, p) },
+		conventional: treesitter.Kotlin.TestFile,
+		scopeOf:      componentScope,
+		read:         declaredKotlin,
 		// One file can declare a method name in several classes.
 		identity:         func(t Test) string { return t.Classname + "\x00" + fileAndName(t) },
 		unparsedIsListed: true,

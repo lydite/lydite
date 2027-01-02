@@ -567,8 +567,10 @@ that they do.
 ### The flaky gate on a `gradle-kotlin` component
 
 **A new test** is a function annotated `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
-`@TestFactory` or `@TestTemplate`, in a changed `.kt` file of a test source set, whose class and
-method name that file did not declare at the merge-base.
+`@TestFactory` or `@TestTemplate`, in a changed `.kt` file, whose class and method name that file
+did not declare at the merge-base. A build script can name any directory as a test source set, so a
+file outside the [test source sets](#what-a-kotlin-component-gets) is read too, when it holds the
+word `Test` at HEAD.
 
 Under every runner, a changed file below a deeper component of the same language is left to that
 component, when the gate has a second run for it. An excluded file, and one below a component with a
@@ -602,9 +604,12 @@ class's name is parsed, changed or not.
 These make the row `unmeasured`, unless another test disagrees:
 
 - a top-level test function;
-- a changed test file declaring no `@Test` or other test annotation at HEAD, a helper file or a
+- a changed file of a test source set declaring no `@Test` or other test annotation at HEAD, a helper file or a
   Kotest spec included;
-- a file lydite cannot parse, at HEAD or at the merge-base;
+- a file lydite cannot parse, at HEAD or at the merge-base. Outside the test source sets, only one
+  holding the word `Test` at HEAD;
+- a changed file outside the test source sets that lydite cannot read, being over 4 MiB or a
+  symlink leaving the scan root;
 - a test the rerun's report records no case known to be its own;
 - a test whose class another `.kt` file of the component declares too, in another module or source
   set, or may declare, where lydite cannot parse a file that spells the class's name. It is not rerun;
@@ -620,8 +625,8 @@ These make the row `unmeasured`, unless another test disagrees:
 **Known limits:** only the cases the rerun reports are compared, so a parameterised test with fewer
 cases in the rerun is not noticed. A class also declared in a Java file, or in a Kotlin file git
 ignores, is not seen as declared twice. A test declared through any other annotation, such as a
-project's own composed one, is not seen as new when its file also declares a recognised test, and
-the row can pass without examining it.
+project's own composed one, is not seen as new when its file also declares a recognised test
+or is outside the test source sets, and the row can pass without examining it.
 
 ### What a Kotlin component gets
 
