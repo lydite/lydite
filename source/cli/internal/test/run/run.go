@@ -732,7 +732,8 @@ func RunCommands(ctx context.Context, dir, label string, c component.Component, 
 		// or a seed script has no business finding `cargo nextest` on PATH
 		// because lydite is about to run one.
 		if res := executil.RunOutput(ctx, dir, ChildEnv(tc, c, runner.Invocation{}), out.W, "sh", "-c", cmd); !res.Ok() {
-			return Failure(label, out.Rel, cmd+" failed in "+gitdiff.Reportable(c.Dir), kind+" failed", res.Output), false
+			shown := runner.Invocation{Name: "sh", Args: []string{"-c", cmd}}.ShownCommand()
+			return Failure(label, out.Rel, shown+" failed in "+gitdiff.Reportable(c.Dir), kind+" failed", res.Output), false
 		}
 	}
 	return ui.Row{}, true

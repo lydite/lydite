@@ -553,7 +553,7 @@ func TestAFailingRowsCommandAndDirAreOnePrintableLine(t *testing.T) {
 		t.Errorf("bash reads %s as %q (%v), want %q", command, out, err, ran)
 	}
 
-	c.Setup = []string{"exit 7"}
+	c.Setup = []string{"exit 7\n\x1b[32m forged"}
 	row, _ = runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, nil)
 	if row.Value != "setup failed" {
 		t.Fatalf("row = %+v, want the setup to fail", row)
