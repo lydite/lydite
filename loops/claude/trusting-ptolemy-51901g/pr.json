@@ -1,0 +1,38 @@
+{
+  "branch": "claude/trusting-ptolemy-51901g",
+  "carried_in": [
+    {
+      "finding": {
+        "category": "security:policy-bypass",
+        "confidence": "medium",
+        "corroboration": 1,
+        "end_line": 84,
+        "evidence": "\t\tif declared[i].Package == at.module {",
+        "failure_scenario": "The repository declares {package: g:lib, licence: MIT} because version 1.0.0's POM names an unrecognised licence. The publisher releases 1.1.0 under new, disallowed terms, again with a name or URL outside the table. A bot moves the pin in gradle.lockfile from 1.0.0 to 1.1.0. maven.Declared.Expression returns an error, this loop matches on module alone and answers MIT, LicenceCheck returns VerdictPass, and ScanEvidence (reviewdecision/evidence.go:158) accepts the row. With osv passing and an exemption on the lockfile, the relicensed version is cleared without a person. The test case 'allowed, for every version' in licence_test.go shows one entry passing two versions.",
+        "fingerprint": "ae576f3139c2",
+        "id": "f6",
+        "issue": "A kotlin.licences.declared entry covers every later version of its package whose POM is unreadable, so a relicensed release still gets a passing licence row. That pass also counts as evidence for a `versions: patch-and-minor` exemption, so the bump can clear with nobody reading it. ADR 0096 records the missing version scope as a consequence. The threat model's new accepted risks do not list it, and the entry undoes the ADR's own rule that an unreadable licence must not pass at every later version 'whatever it is relicensed as'. The party who triggers it is the dependency's publisher, who already controls code the repository runs. The question for the owner is whether this gap is worth closing at the entry itself.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/licence.go",
+        "reviewed_head": "c2a7f4a126ba2c6ee8b153ef76548f584bb2d289",
+        "reviewer": "security",
+        "severity": "AMBER",
+        "start_line": 79,
+        "suggestion": "Have the owner confirm it and add it to the accepted risks in docs/THREAT_MODEL.md. Otherwise, tie the entry to what was reviewed, for example the unreadable licence text it stands for, so that changed text falls back to unreadable.",
+        "unverified": false
+      },
+      "fingerprint": "ae576f3139c2",
+      "outcome": "unfixed",
+      "reason": "Only one unlikely condition holds: a package reaching a declared entry already has an unreadable POM, so staying unreadable after a relicensing is ordinary.",
+      "tried": []
+    }
+  ],
+  "created": "2027-01-02T02:02:41Z",
+  "entries": [],
+  "max": 5,
+  "open": null,
+  "phase": "pr",
+  "steps": [],
+  "unreliable": null,
+  "version": 1
+}
