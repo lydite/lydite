@@ -985,3 +985,55 @@ func TestAKotlinClassThatCannotBeLookedForFailsTheDifference(t *testing.T) {
 		})
 	}
 }
+
+// A file outside a test source set that declares tests is compared with the
+// merge-base like any other, so a test it already held is not new.
+func TestAKotlinTestOutsideATestSourceSetThatTheBaseHeldIsNotNew(t *testing.T) {
+	const (
+		file = "jvm/test/FooTest.kt"
+		code = "class FooTest {\n    @Test\n    fun a() {}\n}\n"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{file: code})
+	rev := r.commit("base")
+	r.write(map[string]string{file: code + "// edited\n"})
+	r.commit("head")
+
+	if got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file); len(got) != 0 {
+		t.Errorf("NewTests = %+v, want none", got)
+	}
+}
+
+// A file outside a test source set that holds nothing to compare is settled from
+// the working tree, so its merge-base version does not decide what is said of it.
+func TestAKotlinFileSettledAtHeadIsNotReadAtTheMergeBase(t *testing.T) {
+	const (
+		huge   = "jvm/Huge.kt"
+		plain  = "jvm/Plain.kt"
+		broken = "jvm/Broken.kt"
+		bad    = "class Broken {\n    @Test\n    fun a( {\n"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{huge: bad, plain: "class Plain\n", broken: bad})
+	rev := r.commit("base")
+	r.write(map[string]string{huge: "// Test\n" + strings.Repeat("// filler\n", maxFileBytes/10+1)})
+	r.commit("head")
+	// A blob git holds but cannot decompress fails whoever reads it.
+	blob := strings.TrimSpace(r.git("rev-parse", rev+":"+plain))
+	object := filepath.Join(r.dir, ".git", "objects", blob[:2], blob[2:])
+	if err := os.Chmod(object, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("not a git object"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", huge, plain, broken)
+	want := []Test{
+		{Scope: ".", Path: broken, Line: 1, Unreadable: true, Why: "lydite could not parse this file"},
+		{Scope: ".", Path: huge, Line: 1, Unreadable: true, Why: "lydite could not read this file"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}
