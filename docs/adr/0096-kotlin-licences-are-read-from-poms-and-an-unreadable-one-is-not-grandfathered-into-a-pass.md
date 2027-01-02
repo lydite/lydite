@@ -13,6 +13,9 @@ A name that is not known can add terms to the licence its URL points at, as "Apa
 with Commons Clause" beside the Apache URL does, so that entry is unreadable. A known name beside
 an unknown URL is read from the name.
 
+**An entry's `<comments>` is shown on the row and not evaluated.** It is free text that can add
+terms to the licence, and most of it adds none, so the verdict does not depend on it.
+
 The gate is [ADR 0038](0038-a-licence-policy-gates-the-licences-a-change-introduces.md)'s, against
 the same policy, with one departure for a licence that cannot be read.
 
@@ -43,6 +46,8 @@ and never replaces a licence that was read.
 - **Read an entry from either a known name or a known URL, whatever the other says.** An unknown
   name that restricts the licence at a known URL then passes as that licence. Refusing it costs a
   harmless spelling the table lacks, which a declared entry states.
+- **Read an entry with a comment as unreadable.** That fails or leaves `unmeasured` every package
+  whose comment only describes its licence.
 - **Read several entries as `AND`.** A POM has no way to say which it means, and `AND` fails an
   artifact that offers a choice unless every offer is allowed.
 - **A declared entry scoped to a version.** Every bump of the package would ask for the same
@@ -54,6 +59,8 @@ and never replaces a licence that was read.
   `repo1.maven.org` and `dl.google.com`, under a stated licence policy.
 - A dependency that bundles terms, each listed as its own `<license>`, passes when one of them is
   allowed.
+- A dependency whose POM restricts an allowed licence in `<comments>` alone passes, with the
+  comment on the row.
 - A declared entry covers every later version of its package, a relicensed one included, for as
   long as that version's licence cannot be read.
 - A component with one grandfathered unreadable licence has no passing licence row until the

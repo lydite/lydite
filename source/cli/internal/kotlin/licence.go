@@ -44,6 +44,8 @@ type stated struct {
 	// unreadable is why the POM's licence could not be read, and empty when it
 	// was.
 	unreadable string
+	// comments is what the POM's `<comments>` say beside a licence that was read.
+	comments string
 	// declared is the entry the licence comes from, and nil when none was used.
 	declared *config.DeclaredLicence
 	// failed is a fetch that got no usable answer, which decides nothing.
@@ -70,7 +72,7 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 	case maven.Declared:
 		expression, err := a.Expression()
 		if err == nil {
-			return stated{licence: expression}
+			return stated{licence: expression, comments: comments(a.Licences)}
 		}
 		out.unreadable = err.Error()
 	default:
@@ -83,6 +85,19 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 		}
 	}
 	return out
+}
+
+// comments is the distinct comments of a POM's licences on one line, and empty
+// when every one is blank.
+func comments(licences []maven.Licence) string {
+	var out []string
+	for _, l := range licences {
+		text := strings.Join(strings.Fields(l.Comments), " ")
+		if text != "" && !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // LicenceCheck is the licence gate for the component at dir: the licence of
@@ -193,6 +208,7 @@ func (s *LicenceSession) LicenceCheck(
 	for _, f := range undecided {
 		c.Notes = append(c.Notes, "not fetched at the merge-base: "+f)
 	}
+	c.Notes = append(c.Notes, commentNotes(coordinates(found), head)...)
 	switch {
 	case introduced.Len() > 0:
 		c.Verdict, c.Pairs = licence.VerdictFail, reportable(introduced)
@@ -225,6 +241,30 @@ func (s *LicenceSession) notes(asked []coordinate, head map[coordinate]stated, d
 		} else {
 			out = append(out, entry+" was not used")
 		}
+	}
+	return out
+}
+
+// commentNotes is one note for each distinct comment beside a licence that was
+// read, naming every dependency carrying it. A comment can restrict the licence
+// it stands beside, and most restrict nothing, so it is shown and not evaluated.
+func commentNotes(asked []coordinate, head map[coordinate]stated) []string {
+	var order []string
+	carriers := map[string][]string{}
+	for _, at := range asked {
+		text := head[at].comments
+		if text == "" {
+			continue
+		}
+		if carriers[text] == nil {
+			order = append(order, text)
+		}
+		carriers[text] = append(carriers[text], at.module+" "+at.version)
+	}
+	var out []string
+	for _, text := range order {
+		out = append(out, "licence comment, not evaluated: "+
+			gitdiff.Reportable(strings.Join(carriers[text], ", "))+": "+gitdiff.Reportable(text))
 	}
 	return out
 }

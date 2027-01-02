@@ -84,9 +84,10 @@ func TestEveryDeclaredLicenceIsAnsweredAsWritten(t *testing.T) {
 <project xmlns="http://maven.apache.org/POM/4.0.0">` + parent("org.x", "unread", "1") + `
 <build><plugins><plugin><licenses><license><name>Other</name></license></licenses></plugin></plugins></build>
 <licenses><license><name> A &copy;
- ${x}</name></license><license><url>https://b</url></license></licenses></project>`}}
+ ${x}</name></license><license><url>https://b</url><comments> Not for
+ resale </comments></license></licenses></project>`}}
 	wantAnswer(t, serve(t, r).Licence(t.Context(), "org.x:lib", "1.0+b_2"),
-		Declared{[]Licence{{Name: " A ©\n ${x}"}, {URL: "https://b"}}})
+		Declared{[]Licence{{Name: " A ©\n ${x}"}, {URL: "https://b", Comments: " Not for\n resale "}}})
 	if len(r.asked) != 1 {
 		t.Errorf("asked %q, want the artifact's own POM alone", r.asked)
 	}

@@ -63,12 +63,16 @@ func (Declared) isAnswer()   {}
 func (Unreadable) isAnswer() {}
 func (Failed) isAnswer()     {}
 
-// Licence is one `<license>` of a POM. Both values are the publisher's own text,
+// Licence is one `<license>` of a POM. Every value is the publisher's own text,
 // exactly as decoded, with its whitespace, control characters and any `${…}`. A
 // caller sanitises them before displaying them.
+//
+// Comments can add terms to the licence Name and URL state. It is free text that
+// Expression does not read, so a caller shows it.
 type Licence struct {
-	Name string `xml:"name"`
-	URL  string `xml:"url"`
+	Name     string `xml:"name"`
+	URL      string `xml:"url"`
+	Comments string `xml:"comments"`
 }
 
 type coordinate struct{ group, artifact, version string }

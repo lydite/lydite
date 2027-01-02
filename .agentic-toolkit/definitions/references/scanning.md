@@ -587,6 +587,10 @@ its name, by the table there or as an exact SPDX identifier, and from its URL al
 name is blank. *Failed* is a fetch that got no usable answer, an oversized or malformed POM and a
 refused redirect included. Several `<license>` entries are read as `OR`.
 
+**A `<license>` entry's `<comments>` is shown and not evaluated.** It can add terms to the licence
+that was read, and most add none, so it changes no verdict: the row notes each distinct comment with
+the HEAD dependencies carrying it.
+
 **A declared licence is read where the POM's is unreadable, and only there.** The first
 `kotlin.licences.declared` entry naming the package gives it (see
 [Configuration](configuration.md#kotlin-licences)). The row notes each entry with its reason, or as
