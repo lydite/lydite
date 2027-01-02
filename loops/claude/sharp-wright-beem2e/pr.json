@@ -1932,9 +1932,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Two independent unlikely conditions and a visible false failure only.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/test/run/flaky.go:286-290",
@@ -2198,9 +2199,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "performance",
+      "check_reason": "A linear in-memory search beside a Gradle suite; nobody loses anything by it.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/flaky/newtests.go:284-301",
@@ -2256,9 +2258,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "Two independent unlikely conditions and a visible false failure only.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/test/run/flaky.go:286-290",
@@ -2327,13 +2330,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
-    "pass": 5,
-    "review_base": null,
-    "started": "2027-01-02T12:07:31Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "165fe70f0e53346573961fb0771d79f025e1ffca",
   "phase": "pr",
   "steps": [
@@ -2448,6 +2445,20 @@
       "pass": 5,
       "recorded": "2027-01-02T12:07:22Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "15a6762a978b",
+        "e8f0b67cdd72"
+      ],
+      "head_after": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+      "head_before": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+      "pass": 5,
+      "recorded": "2027-01-02T12:08:26Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
