@@ -6,14 +6,14 @@ declares, which the baseline's peak memory does not show.
 
 **A failed Gradle command decides a mutant only when something shows the mutant failed it. Its suite
 kills it with a failed test in JUnit reports cleared just before the run, or a test JVM that exits
-with a status below 128. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
+with a status outside 129 to 159. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
 could not start or could not have the memory it asked for is no evidence. Any other failure ends the
 component unmeasured, and the verdicts already decided stay recorded.**
 
 **Kotlin derives no memory bound from its baseline. `--memory` sets one.**
 
 A mutant counted as killed raises the score and is never looked at again, so a failure that was the
-machine's or the network's must not count as one. A status of 128 and above is a signal's, which the
+machine's or the network's must not count as one. A status from 129 to 159 is a signal's, which the
 code under test does not send. A test that calls `exitProcess` ends the JVM with the status it
 passes, which is read the same way.
 

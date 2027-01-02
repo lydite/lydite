@@ -409,7 +409,7 @@ command for evidence that the mutant failed it
 | Command | Evidence | Verdict |
 |---|---|---|
 | tests | a failed test in the JUnit reports, which are cleared before each run | killed |
-| tests | a test JVM that exits with a status below 128 | killed |
+| tests | a test JVM that exits with a status outside 129 to 159 | killed |
 | build | a Kotlin `e: ` diagnostic | unviable |
 
 A JVM that could not start or have its memory outweighs the last two. Anything else is no verdict:

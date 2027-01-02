@@ -92,6 +92,8 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 			count: func(s mutation.Summary) int { return s.Killed }},
 		{name: "code that ends the test JVM", build: "true", suite: fmt.Sprintf(executorEnd, 1), kind: KindCompleted,
 			count: func(s mutation.Summary) int { return s.Killed }},
+		{name: "code that ends the test JVM with a negative status", build: "true", suite: fmt.Sprintf(executorEnd, 255), kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Killed }},
 		{name: "a compile failure", build: `echo "e: file:///A.kt:4:5 Unresolved reference"; exit 1`, suite: failedTest, kind: KindCompleted,
 			count: func(s mutation.Summary) int { return s.Unviable }},
 

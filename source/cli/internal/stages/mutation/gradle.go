@@ -32,9 +32,9 @@ var (
 	// kotlinError is a diagnostic of the Kotlin compiler.
 	kotlinError = regexp.MustCompile(`(?m)^e: `)
 	// executorExit is a test JVM that ended itself, as exitProcess does. A
-	// status of 128 and above is a signal's, which the code under test does
-	// not send.
-	executorExit = regexp.MustCompile(`Process 'Gradle Test Executor \d+' finished with non-zero exit value (?:\d\d?|1[01]\d|12[0-7])\b`)
+	// status from 129 to 159 is a signal's, which the code under test does not
+	// send, and any other is the code's own: exitProcess(-1) ends with 255.
+	executorExit = regexp.MustCompile(`Process 'Gradle Test Executor \d+' finished with non-zero exit value (?:\d\d?|1[01]\d|12[0-8]|1[6-9]\d|2\d\d)\b`)
 	// wentWrong is the first line Gradle gives as the cause of a failed build.
 	wentWrong = regexp.MustCompile(`\* What went wrong:\n(.+)`)
 	// jvmVersion is a line of `gradlew --version` naming a JVM the build uses.
