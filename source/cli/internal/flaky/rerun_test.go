@@ -822,6 +822,35 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 	}
 }
 
+// The command a finding carries is meant to be copied. A Gradle filter is an
+// argument of its own, made printable and bounded alone; an argument holding
+// every name's filter stays whole.
+func TestAReportedRerunCommandStaysWholeAndPrintable(t *testing.T) {
+	args := []string{"--tests", "p.Ships\n\x1b[32mTest.ships"}
+	for range 40 {
+		args = append(args, "--tests", "com.example.shipping.ShipsTest.ships")
+	}
+	inv := runner.Invocation{Name: "./gradlew", Args: args}
+	got := commandText(ByCase, inv)
+	if strings.ContainsAny(got, "\n\x1b") {
+		t.Errorf("command %q carries an argument's control characters", got)
+	}
+	if !strings.HasSuffix(got, "--tests com.example.shipping.ShipsTest.ships") || strings.Count(got, "--tests") != 41 {
+		t.Errorf("command %q is cut short", got)
+	}
+	if inv.Args[1] != args[1] || !strings.Contains(inv.Args[1], "\n") {
+		t.Errorf("argv = %q, want it left as it is run", inv.Args[1])
+	}
+
+	long := strings.Repeat("TestShips|", 100)
+	for _, identity := range []Identity{ByName, ByClassAndName} {
+		got := commandText(identity, runner.Invocation{Name: "go", Args: []string{"test", "-run", long}})
+		if got != "go test -run "+long {
+			t.Errorf("identity %d: command %q is cut short", identity, got)
+		}
+	}
+}
+
 // Each batch is a Gradle build of its own, so a scope takes a bounded number of
 // them. A test beyond the bound is unmeasured, and one carrying its own name is
 // in the first batch whatever the others number.

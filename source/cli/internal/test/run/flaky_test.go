@@ -564,6 +564,33 @@ func TestTheFlakyRowNamesATestTheWayItsReportDoes(t *testing.T) {
 	}
 }
 
+// A path is the change author's to write, so a line break or escape sequence in
+// one must not draw lines of its own in the row or the finding. The site is the
+// test's identity and keeps the path as it is.
+func TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport(t *testing.T) {
+	const path = "src/test/kotlin/x\n\x1b[32m forged.kt"
+	pass, fail := junit.Pass, junit.Fail
+	c := component.Component{Name: "app", Dir: "."}
+	unread := flaky.Test{Scope: ".", Path: path, Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"}
+	named := flaky.Test{Scope: ".", Classname: path, Name: "ships", Path: path, Line: 2}
+	row, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
+		{Test: unread, Verdict: flaky.Unmeasured, Why: unread.Why},
+		{Test: named, Verdict: flaky.Skipped},
+		{Test: named, Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail},
+	})
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want one", found)
+	}
+	for _, text := range append(row.Detail, found[0].Message) {
+		if strings.ContainsAny(text, "\n\x1b") {
+			t.Errorf("%q carries the path's own control characters", text)
+		}
+	}
+	if want := ". " + path + " ships"; found[0].Site != want {
+		t.Errorf("site = %q, want %q", found[0].Site, want)
+	}
+}
+
 // A Kotlin component's gate end to end, with a wrapper standing in for Gradle:
 // it writes the report of the whole suite, and under --tests what the case's
 // own rerun left. run 1's reports are measured after the gate, so they have to

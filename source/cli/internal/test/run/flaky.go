@@ -179,7 +179,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 	case errors.Is(err, flaky.ErrNoMergeBase):
 		return unexaminedRow(label, err.Error()), nil
 	case err != nil:
-		return unexaminedRow(label, "the tests this change introduces could not be read: "+err.Error()), nil
+		return unexaminedRow(label, "the tests this change introduces could not be read: "+gitdiff.Reportable(err.Error())), nil
 	case len(tests) == 0:
 		return ui.Row{Status: contract.StatusPass, Label: label, Value: "no new tests"}, nil
 	case inv.JUnitReport == "" && len(inv.JUnitReports) == 0:
@@ -375,12 +375,12 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 		case flaky.Disagreed:
 			disagreed++
 			detail = append(detail,
-				fmt.Sprintf("%s: run 1 %s, run 2 %s", flakyName(r.Test), outcomeOf(r.Run1), outcomeOf(r.Run2)),
+				fmt.Sprintf("%s: run 1 %s, run 2 %s", gitdiff.Reportable(flakyName(r.Test)), outcomeOf(r.Run1), outcomeOf(r.Run2)),
 				"rerun in "+c.Dir+": "+r.Command)
 			found = append(found, flakyFinding(label, c, r))
 		case flaky.Unmeasured:
 			unexamined++
-			detail = append(detail, flakyName(r.Test)+" was not examined: "+r.Why)
+			detail = append(detail, gitdiff.Reportable(flakyName(r.Test))+" was not examined: "+r.Why)
 		case flaky.Skipped:
 			// Both runs skipped it, which agrees and examined nothing. It
 			// counts toward "could not be measured" alongside Unmeasured,
@@ -389,7 +389,7 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 			// each" is exactly the gate-that-could-not-run-as-a-pass failure
 			// this gate exists to refuse.
 			skipped++
-			detail = append(detail, flakyName(r.Test)+" was skipped in both runs")
+			detail = append(detail, gitdiff.Reportable(flakyName(r.Test))+" was skipped in both runs")
 		case flaky.Agreed:
 		}
 	}
@@ -439,7 +439,7 @@ func flakyFinding(label string, c component.Component, r flaky.Result) contract.
 		Row:       label,
 		Path:      r.Test.Path,
 		Line:      r.Test.Line,
-		Message:   flakyName(r.Test) + " disagreed between two runs",
+		Message:   gitdiff.Reportable(flakyName(r.Test)) + " disagreed between two runs",
 		Detail: []string{
 			"run 1: " + outcomeOf(r.Run1) + ", run 2: " + outcomeOf(r.Run2),
 			"The rerun ran it alone, in " + c.Dir + ": " + r.Command,

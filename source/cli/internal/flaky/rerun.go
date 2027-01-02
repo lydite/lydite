@@ -232,7 +232,7 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 			if !ok {
 				return nil, fmt.Errorf("no rerun invocation for %d tests in %s", len(batch), scope)
 			}
-			command := strings.Join(append([]string{inv.Name}, inv.Args...), " ")
+			command := commandText(opts.Identity, inv)
 			outcomes, why := rerunScope(ctx, dir, inv, opts)
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -250,6 +250,20 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 		}
 	}
 	return out, nil
+}
+
+// commandText is the rerun's argv as a report shows it. Under ByCase each
+// filter is an argument of its own carrying an author-written name, so each is
+// made printable and bounded on its own. Elsewhere one argument holds every
+// name's filter, and bounding it would cut the command short.
+func commandText(identity Identity, inv runner.Invocation) string {
+	args := append([]string{inv.Name}, inv.Args...)
+	if identity == ByCase {
+		for i, a := range args {
+			args[i] = gitdiff.Reportable(a)
+		}
+	}
+	return strings.Join(args, " ")
 }
 
 // batches splits one scope's tests into the sets that are rerun together.
