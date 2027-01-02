@@ -612,6 +612,8 @@ These make the row `unmeasured`, unless another test disagrees:
   symlink leaving the scan root;
 - a test the rerun's report records no case known to be its own;
 - a test of a rerun that failed before it reported any test, such as one whose build stopped;
+- a test that would otherwise agree or skip in a rerun that failed though no case it reported did,
+  as when one test task reports and another dies before writing;
 - a test whose class another `.kt` file of the component declares too, in another module or source
   set, or may declare, where lydite cannot parse a file that spells the class's name. It is not rerun;
 - a test beyond those three invocations: a class has more tests reported under other names than
@@ -624,7 +626,7 @@ These make the row `unmeasured`, unless another test disagrees:
   than the suite did, unless the rerun has more cases of that name.
 
 **Known limits:** only the cases the rerun reports are compared, so a parameterised test with fewer
-cases in the rerun is not noticed. A class also declared in a Java file, or in a Kotlin file git
+cases in the rerun is not noticed, and neither is a test task that dies beside a failing case. A class also declared in a Java file, or in a Kotlin file git
 ignores, is not seen as declared twice. A test declared through any other annotation, such as a
 project's own composed one, is not seen as new when its file also declares a recognised test
 or is outside the test source sets, and the row can pass without examining it.

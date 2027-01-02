@@ -946,6 +946,44 @@ func TestAnUnreadableGradleRerunReportIsTheReasonGiven(t *testing.T) {
 	}
 }
 
+// A rerun that failed with no failing case to explain it may have lost a task's
+// report, so only a disagreement it shows is established.
+func TestAGradleRerunThatFailedBesideNoFailingCaseEstablishesNoAgreement(t *testing.T) {
+	const report = "app/build/test-results/test/TEST-p.T.xml"
+	const lost = "the rerun failed though no test it reported did, and the component's log holds its output"
+	for name, tc := range map[string]struct {
+		one, two string
+		want     Verdict
+		why      string
+	}{
+		"agreeing":    {"ships()", "ships()", Unmeasured, lost},
+		"skipped":     {"ships()!skipped", "ships()!skipped", Unmeasured, lost},
+		"disagreeing": {"ships()!failure", "ships()", Disagreed, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeReport(t, dir, report, gradleReport("p.T", tc.one))
+			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var asked []string
+			passing := gradleRun(t, dir, &asked, map[string]string{report: gradleReport("p.T", tc.two)})
+			got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
+				Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+					Build: func(scope string, tests []Test) (runner.Invocation, bool) {
+						inv, ok := passing(scope, tests)
+						inv.Args = append([]string{"-c", `"$@"; exit 1`, "sh", inv.Name}, inv.Args...)
+						inv.Name = "sh"
+						return inv, ok
+					}})
+			if err != nil || len(got) != 1 || got[0].Verdict != tc.want || got[0].Why != tc.why {
+				t.Errorf("Rerun = %+v, %v, want %s (%q)", got, err, tc.want, tc.why)
+			}
+		})
+	}
+}
+
 // Two test tasks can report one class, as an Android module's variants do, and
 // each report's outcome is compared with its own: a swap between them would
 // otherwise read as an agreement.

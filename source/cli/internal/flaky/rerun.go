@@ -343,7 +343,8 @@ func casesOf(t Test, batch []Test, run2 map[string][]junit.Outcome) []string {
 // compareCases is what a test's cases in the rerun establish together, each
 // compared with the one run 1 recorded under the same report, class and name: a
 // disagreement in any is the test's, and one that could not be compared leaves
-// the test unmeasured. Skipped is a test none of whose cases ran.
+// the test unmeasured. Skipped is a test none of whose cases ran. Given a why,
+// no test is established to have agreed or skipped.
 func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
 	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
 		Why: cmp.Or(why, "the rerun's report records no case known to be its own")}
@@ -353,6 +354,9 @@ func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Ou
 		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
 			worst = r
 		}
+	}
+	if why != "" && (worst.Verdict == Agreed || worst.Verdict == Skipped) {
+		worst.Verdict, worst.Why = Unmeasured, why
 	}
 	return worst
 }
@@ -522,7 +526,9 @@ func runnableIn(units []Test, scope string, opts Options) []Test {
 }
 
 // rerunScope executes one scope's rerun and reads the report it wrote,
-// answering the reason there is none instead.
+// answering the reason there is none instead. Under ByCase a reason comes with
+// outcomes where the run failed and none of them did, since part of it may not
+// have been reported.
 //
 // Each report path is cleared before the run rather than trusted to be
 // overwritten. It is one path for every scope a component reruns, so a scope
@@ -555,7 +561,22 @@ func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Opt
 	if !res.Ok() && len(outcomes) == 0 {
 		return nil, "the rerun failed before it reported any test, and the component's log holds its output"
 	}
+	// One test task can report while another dies before writing, and the cases
+	// of the dead one are not looked for.
+	if !res.Ok() && opts.Identity == ByCase && !anyFailed(outcomes) {
+		return outcomes, "the rerun failed though no test it reported did, and the component's log holds its output"
+	}
 	return outcomes, ""
+}
+
+// anyFailed reports whether any case of a run failed.
+func anyFailed(run map[string][]junit.Outcome) bool {
+	for _, outcomes := range run {
+		if slices.Contains(outcomes, junit.Fail) {
+			return true
+		}
+	}
+	return false
 }
 
 // compare is what the outcomes two runs recorded under one key of a test
