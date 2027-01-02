@@ -763,20 +763,21 @@ func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, compone
 			row.Detail = append(row.Detail, incompleteProgress(o))
 		}
 	}
-	return unreadRow(row, o.Unread), out
+	row = unaskedRow(row, o.Unread, "lydite cannot parse them")
+	return unaskedRow(row, o.Unreported, "the coverage reports do not say which of their lines ran"), out
 }
 
-// unreadRow names the changed files the parser could not read, and keeps a row
-// over them from passing: their lines were asked nothing.
-func unreadRow(row ui.Row, unread []string) ui.Row {
-	if len(unread) == 0 {
+// unaskedRow names the changed files no mutant could come from, and why, and
+// keeps a row over them from passing: their lines were asked nothing.
+func unaskedRow(row ui.Row, files []string, why string) ui.Row {
+	if len(files) == 0 {
 		return row
 	}
 	if row.Status == contract.StatusPass {
 		row.Status = contract.StatusUnmeasured
 	}
-	row.Detail = append(row.Detail, fmt.Sprintf("%d changed file(s) not measured, because lydite cannot parse them:", len(unread)))
-	for _, file := range unread {
+	row.Detail = append(row.Detail, fmt.Sprintf("%d changed file(s) not measured, because %s:", len(files), why))
+	for _, file := range files {
 		row.Detail = append(row.Detail, gitdiff.Reportable(file))
 	}
 	return row

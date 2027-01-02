@@ -3039,3 +3039,17 @@ func TestAComponentWithAnUnreadFileNeverPasses(t *testing.T) {
 		t.Errorf("row = %+v, want the survivor to fail it", row)
 	}
 }
+
+// A changed file the coverage reports leave out was asked nothing either, and
+// the row says so in its own words.
+func TestAComponentWithAnUnreportedFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Unreported: []string{"app/lib/A.kt"}}
+	row, _ := outcomeRow(o, false)
+	detail := strings.Join(row.Detail, "\n")
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(detail, "1 changed file(s)") ||
+		!strings.Contains(detail, "coverage reports") || !strings.Contains(detail, "app/lib/A.kt") {
+		t.Errorf("row = %+v, want it unmeasured and naming the file and the reports", row)
+	}
+}

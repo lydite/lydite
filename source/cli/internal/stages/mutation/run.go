@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
 	"lydite/lydite/internal/toolchain"
+	"lydite/lydite/internal/treesitter"
 )
 
 // OutcomeKind is what became of one component: the step it stopped at, or
@@ -177,6 +179,10 @@ type ComponentOutcome struct {
 	// scan root, with why. No mutant came from one, whatever the kind says of
 	// the rest of the component.
 	Unread []string
+	// Unreported is each changed file, relative to the scan root, whose lines
+	// a gap in the coverage reports leaves unknown. No mutant came from one,
+	// and none of them is in Unread.
+	Unreported []string
 	// Scheduled reports that the component was handed to the scheduler, which
 	// is every component whose plan was ready, whether or not the scheduler
 	// started it. When the run is Interrupted these are the outcomes a failing
@@ -597,7 +603,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		if err != nil {
 			return beforeMutants(KindMeasureFailed, err)
 		}
-		recorded.Executed = report.Executed
+		recorded.Executed, recorded.Gaps = report.Executed, report.Gaps
 		// Before the baseline is saved, and never re-read on a hit: a resumed
 		// run must judge its mutants under the budgets the recorded verdicts
 		// were decided under, and a report file on disk is whatever the last
@@ -628,6 +634,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 	// Before the empty case, because a declaration covering no mutant is most
 	// likely exactly where nothing was generated at all.
 	out.Summary.Unmatched, out.Unread = unmatched, unread
+	out.Unreported = unreported(recorded, t.scoped, unread, orphan.Elsewhere(in.File, c))
 	if len(mutants) == 0 {
 		// Nothing to mutate is its own outcome and never a pass: a gate that
 		// examined nothing must not read as one that examined everything.
@@ -681,6 +688,21 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		out.Measured, out.Wanted = len(results), len(mutants)
 	}
 	return finish(kind, nil)
+}
+
+// unreported is the changed files a gap in the baseline's coverage reports
+// holds, sorted, less test files and those unread already names. Only Kotlin's
+// reports have gaps, so its rule is the one that says which files are tests.
+func unreported(b mutation.Baseline, scoped map[string][]int, unread []string, elsewhere func(string) bool) []string {
+	var files []string
+	for _, file := range sortedFiles(scoped) {
+		_, listed := b.Executed[file]
+		named := slices.ContainsFunc(unread, func(u string) bool { return strings.HasPrefix(u, file+": ") })
+		if !listed && !named && !treesitter.Kotlin.TestFile(file) && b.Gaps.Hold(file, elsewhere) {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 // withVerdicts is results less every one the run was cut short before

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -260,5 +261,43 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 		map[string][]int{"kt/src/main/java/J.java": {2}}, &said)
 	if err != nil || len(mutants)+len(unread) != 0 || !strings.Contains(said.String(), "J.java") {
 		t.Errorf("a .java file gave %d mutant(s), unread %q, %v, and said %q", len(mutants), unread, err, said.String())
+	}
+}
+
+// A changed file in a module no report mentions is named on the outcome, by a
+// run that read the reports and by one that resumes from its state. Test files,
+// files the parser cannot read and another component's are not.
+func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
+	f := newKotlinFixture(t, "true", failedTest)
+	writeFile(t, f.root, "kt/build.gradle.kts", "")
+	writeFile(t, f.root, "kt/lib/build.gradle.kts", "")
+	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "</package>",
+		`</package><package name="gen"><sourcefile name="Twin.kt"><line nr="1" mi="0" ci="1"/></sourcefile></package>`, 1))
+	for file, src := range map[string]string{
+		"kt/lib/src/main/kotlin/B.kt":       kotlinSource,
+		"kt/lib/src/main/kotlin/Broken.kt":  "package probe\n\nfun f() {\n",
+		"kt/src/main/kotlin/Twin.kt":        kotlinSource,
+		"kt/src/main/kotlin/Plain.kt":       kotlinSource,
+		"kt/src/test/kotlin/Twin.kt":        kotlinSource,
+		"kt/sample/src/main/kotlin/Twin.kt": kotlinSource,
+	} {
+		writeFile(t, f.root, file, src)
+		f.changed[file] = []int{3}
+	}
+	state := t.TempDir()
+	for _, resumed := range []bool{false, true} {
+		in := f.input(t)
+		in.StateDir, in.TreeDigest = state, "tree"
+		in.File.Components = []component.Component{f.c, {Name: "sample", Dir: "kt/sample", Runner: runner.GradleKotlin}}
+		o := only(t, in)
+		if o.Kind != KindCompleted || (o.Reused > 0) != resumed {
+			t.Fatalf("resumed %v: kind = %s (%v), reused %d", resumed, o.Kind, o.Err, o.Reused)
+		}
+		if want := []string{"kt/lib/src/main/kotlin/B.kt", "kt/src/main/kotlin/Twin.kt"}; !slices.Equal(o.Unreported, want) {
+			t.Errorf("resumed %v: unreported = %q, want %q", resumed, o.Unreported, want)
+		}
+		if len(o.Unread) != 1 {
+			t.Errorf("resumed %v: unread = %q, want the broken file alone", resumed, o.Unread)
+		}
 	}
 }
