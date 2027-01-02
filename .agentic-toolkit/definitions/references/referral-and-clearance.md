@@ -342,7 +342,7 @@ comparison into the decision `Decide` returns; `internal/app`'s `addDependencyRo
 pins is in no compile or runtime classpath, which covers every pin of the buildscript and settings
 lockfiles, or when either version is not plain `MAJOR.MINOR.PATCH` (`1.2.3.RELEASE`, `1.2`,
 `33.0.0-jre`): Maven orders those by its own rules. The conditions every ecosystem shares apply too.
-Nor is a move in a lockfile under no declared Kotlin component's directory, or beside a declaration
+Nor is a move in a lockfile that no declared Kotlin component's walk reads (outside its directory, or under one the walk skips, such as `node_modules`), or beside a declaration
 that cannot be read: no advisory check reads it.
 
 **GitHub Actions `uses:` references** are measured in `.github/workflows/*.yml|yaml` and any

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"lydite/lydite/internal/depdelta"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
+	"lydite/lydite/internal/kotlin"
 	"lydite/lydite/internal/referral"
 	"lydite/lydite/internal/runner"
 )
@@ -126,9 +128,9 @@ func measureDependencies(ctx context.Context, dir, base string, paths []string, 
 }
 
 // markUnadvised sets Unadvised on every Gradle lockfile with a moved pin that
-// lies under no declared Kotlin component's directory. Kotlin's advisory check
-// reads a component's own tree and nothing else, and a declaration that cannot
-// be read places no lockfile inside one.
+// no declared Kotlin component's checks read. Kotlin's advisory check reads a
+// component's own tree and nothing else, less the directories its walk does not
+// enter, and a declaration that cannot be read places no lockfile inside one.
 func markUnadvised(ctx context.Context, dir string, deltas []ManifestDelta) {
 	var moved []int
 	for i, m := range deltas {
@@ -151,8 +153,15 @@ func markUnadvised(ctx context.Context, dir string, deltas []ManifestDelta) {
 		}
 		rel, inside := gitdiff.Rel(prefix, deltas[i].Path)
 		if !inside || !slices.ContainsFunc(file.Components, func(c component.Component) bool {
+			if c.ScanLang() != runner.Kotlin {
+				return false
+			}
 			d := path.Clean(c.Dir)
-			return c.ScanLang() == runner.Kotlin && (d == "." || strings.HasPrefix(rel, d+"/"))
+			within, under := rel, d == "."
+			if !under {
+				within, under = strings.CutPrefix(rel, d+"/")
+			}
+			return under && kotlin.Reads(filepath.Join(dir, filepath.FromSlash(d)), within)
 		}) {
 			deltas[i].Unadvised = "no declared Kotlin component's advisory check reads that lockfile"
 		}

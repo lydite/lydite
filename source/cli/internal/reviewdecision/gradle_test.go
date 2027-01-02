@@ -50,6 +50,26 @@ func TestAGradleLockfileWithNoMovedPinIsNotMarkedUnadvised(t *testing.T) {
 	}
 }
 
+// A lockfile below a component is read only through directories its walk
+// enters.
+func TestAGradleLockfileTheKotlinWalkSkipsIsMarkedUnadvised(t *testing.T) {
+	files := map[string]string{
+		component.FileName:               "components:\n  - name: app\n    dir: .\n    runner: gradle-kotlin\n",
+		"node_modules/x/gradle.lockfile": "",
+		"build/gradle.lockfile":          "",
+	}
+	dir, _ := repo(t, files, map[string]string{"other": ""})
+	moved := depdelta.Delta{Changed: []depdelta.Change{{}}}
+	deltas := []ManifestDelta{
+		{Path: "node_modules/x/gradle.lockfile", Delta: moved},
+		{Path: "build/gradle.lockfile", Delta: moved},
+	}
+	markUnadvised(t.Context(), dir, deltas)
+	if deltas[0].Unadvised == "" || deltas[1].Unadvised != "" {
+		t.Errorf("deltas = %+v, want the node_modules lockfile alone marked", deltas)
+	}
+}
+
 // A Gradle pin's patch move meets the versions condition only where a declared
 // Kotlin component's advisory check reads the lockfile holding it.
 func TestDecideRefersAGradleMoveNoAdvisoryCheckReads(t *testing.T) {

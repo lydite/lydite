@@ -25,8 +25,8 @@ builds by recognising the diff's paths as a manifest. Three kinds are measured:
 
 A Gradle pin's version move is never eligible when HEAD's version is in no compile or runtime
 classpath, which covers the whole of the buildscript and settings lockfiles, or when either version
-is not plain `MAJOR.MINOR.PATCH`, or when the lockfile is under no declared Kotlin component's
-directory, where no advisory check reads it. A `versions:` condition needs both the `osv` row and
+is not plain `MAJOR.MINOR.PATCH`, or when no declared Kotlin component's walk reads the lockfile (it is outside every component's
+directory, or under one the walk skips), so no advisory check reads it. A `versions:` condition needs both the `osv` row and
 the licence row of every declared Kotlin component to pass. The licence row is unmeasured while a
 licence is unreadable or unfetched, and the condition is not satisfied beside it.
 

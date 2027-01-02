@@ -104,22 +104,15 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 			}
 			return nil
 		}
-		switch d.Name() {
-		case ".git", "buildSrc", "build-logic", "node_modules":
+		enter, script, lock, err := entry(tree, name)
+		if err != nil {
+			return err
+		}
+		if !enter {
 			return fs.SkipDir
-		}
-		script, err := holds(tree, name, "build.gradle", "build.gradle.kts")
-		if err != nil {
-			return err
-		}
-		lock, err := holds(tree, name, gradle.LockfileName)
-		if err != nil {
-			return err
 		}
 		if script || lock {
 			scripted[name] = script
-		} else if d.Name() == "build" {
-			return fs.SkipDir
 		}
 		// git lists a submodule's or nested checkout's directory and none of
 		// its files, so each repository is asked for its own.
@@ -139,6 +132,42 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 		return nil
 	})
 	return scripted, sources, err
+}
+
+// entry reports whether the walk enters the directory name, and whether it
+// holds a build script and a lockfile.
+func entry(tree *os.Root, name string) (enter, script, lock bool, err error) {
+	base := path.Base(name)
+	switch base {
+	case ".git", "buildSrc", "build-logic", "node_modules":
+		return false, false, false, nil
+	}
+	if script, err = holds(tree, name, "build.gradle", "build.gradle.kts"); err != nil {
+		return false, false, false, err
+	}
+	if lock, err = holds(tree, name, gradle.LockfileName); err != nil {
+		return false, false, false, err
+	}
+	// A `build` directory with neither is Gradle's output.
+	return base != "build" || script || lock, script, lock, nil
+}
+
+// Reads reports whether the checks of the component at dir read the
+// gradle.lockfile at lockfile, a slash-separated path relative to dir. A tree
+// that cannot be examined reads none.
+func Reads(dir, lockfile string) bool {
+	tree, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = tree.Close() }()
+
+	for d := path.Dir(lockfile); d != "."; d = path.Dir(d) {
+		if enter, _, _, err := entry(tree, d); err != nil || !enter {
+			return false
+		}
+	}
+	return true
 }
 
 // holds reports whether dir has an entry of any of the names.
