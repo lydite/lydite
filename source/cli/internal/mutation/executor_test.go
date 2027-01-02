@@ -33,16 +33,25 @@ type fake struct {
 	// with, which is the only way into either branch: both are real I/O on a
 	// real directory in every backend lydite ships.
 	closeErr, releaseErr error
+	// open is what opening the n-th worker does before it succeeds, and nil
+	// opens every one at once.
+	open func(ctx context.Context, n int) error
 
 	mu      sync.Mutex
 	workers int
+	closed  int
 	staged  []Mutant
 	// live is how many mutants were staged and not yet released at once,
 	// which is what says whether a serial component ran serially.
 	live, peak int
 }
 
-func (f *fake) Worker(context.Context, int) (Worker, error) {
+func (f *fake) Worker(ctx context.Context, n int) (Worker, error) {
+	if f.open != nil {
+		if err := f.open(ctx, n); err != nil {
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.workers++
@@ -69,7 +78,12 @@ func (w *fakeWorker) Release() error {
 	return w.f.releaseErr
 }
 
-func (w *fakeWorker) Close() error { return w.f.closeErr }
+func (w *fakeWorker) Close() error {
+	w.f.mu.Lock()
+	defer w.f.mu.Unlock()
+	w.f.closed++
+	return w.f.closeErr
+}
 
 func outcomes(results []Result) []Outcome {
 	out := make([]Outcome, len(results))
@@ -843,6 +857,90 @@ func TestAWorkerIsOpenedForEachMutantTheBoundAllows(t *testing.T) {
 	}
 	if f.workers != 3 {
 		t.Errorf("%d worker(s) opened for 3 mutants under Workers: 3", f.workers)
+	}
+}
+
+// Each opening waits for every other to have started, which workers opened one
+// after another can never satisfy.
+func TestWorkersOpenSideBySide(t *testing.T) {
+	const workers = 3
+	var started sync.WaitGroup
+	started.Add(workers)
+	all := make(chan struct{})
+	go func() {
+		started.Wait()
+		close(all)
+	}()
+	f := &fake{
+		plan: func(Mutant) Staged {
+			return Staged{Build: shell("exit 0"), Phases: []runner.Invocation{shell("exit 1")}}
+		},
+		open: func(ctx context.Context, n int) error {
+			started.Done()
+			select {
+			case <-all:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				return fmt.Errorf("worker %d opened alone", n)
+			}
+		},
+	}
+	mutants := []Mutant{mutantAt(1), mutantAt(2), mutantAt(3)}
+	results, err := Execute(t.Context(), f, mutants, Options{Workers: workers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := outcomes(results), []Outcome{Killed, Killed, Killed}; !slices.Equal(got, want) {
+		t.Errorf("outcomes %v, want %v", got, want)
+	}
+	if f.workers != workers || f.closed != workers {
+		t.Errorf("%d worker(s) opened and %d closed, want %d of each", f.workers, f.closed, workers)
+	}
+}
+
+// The failing worker is neither the first nor the last, so an error picked by
+// position would be the cancellation the failure caused in worker 1.
+func TestAWorkerThatFailsToOpenEndsTheRunWithItsOwnErrorAndClosesTheRest(t *testing.T) {
+	failure := errors.New("no space for a worker directory")
+	f := &fake{
+		plan: func(Mutant) Staged {
+			return Staged{Build: shell("exit 0"), Phases: []runner.Invocation{shell("exit 1")}}
+		},
+		open: func(ctx context.Context, n int) error {
+			switch n {
+			case 0:
+				return nil
+			case 2:
+				return failure
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(10 * time.Second):
+				return fmt.Errorf("worker %d was not cancelled", n)
+			}
+			if n == 1 {
+				return ctx.Err()
+			}
+			// Worker 3 opens in spite of the cancellation, and is still owed
+			// a Close.
+			return nil
+		},
+	}
+	mutants := []Mutant{mutantAt(1), mutantAt(2), mutantAt(3), mutantAt(4)}
+	results, err := Execute(t.Context(), f, mutants, Options{Workers: 4})
+	if !errors.Is(err, failure) {
+		t.Errorf("error %v, want the failing worker's own", err)
+	}
+	if results != nil {
+		t.Errorf("%d result(s) from a run that dispatched nothing", len(results))
+	}
+	if len(f.staged) != 0 {
+		t.Errorf("%d mutant(s) staged with a worker missing", len(f.staged))
+	}
+	if f.workers != 2 || f.closed != 2 {
+		t.Errorf("%d worker(s) opened and %d closed, want 2 of each", f.workers, f.closed)
 	}
 }
 

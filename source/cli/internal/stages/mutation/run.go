@@ -399,6 +399,7 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env, slots *mutatio
 	}
 
 	lang, build, suite := t.lang, t.build, t.suite
+	var preparing sync.Mutex
 	backend, err := backendFor(t.lang, in.Dir, c.Dir, t.build, suite, in.Files,
 		func(ctx context.Context, dir string) error {
 			// The runner's own preparation, in the worker rather than in the
@@ -413,7 +414,17 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env, slots *mutatio
 			//
 			// The Lifecycle's error is returned as it is, so what the worker
 			// reports is the Lifecycle's own account of the failure.
-			if err := in.Lifecycle.Prepare(ctx, c.Name, suite, dir, "", in.Config, tc); err != nil || lang != runner.Kotlin {
+			//
+			// Workers open side by side. Only Kotlin's warm build takes one of
+			// the run's slots, so every other language prepares one worker at a
+			// time: installs run outside --concurrency and share a package
+			// manager's cache.
+			if lang != runner.Kotlin {
+				preparing.Lock()
+				defer preparing.Unlock()
+				return in.Lifecycle.Prepare(ctx, c.Name, suite, dir, "", in.Config, tc)
+			}
+			if err := in.Lifecycle.Prepare(ctx, c.Name, suite, dir, "", in.Config, tc); err != nil {
 				return err
 			}
 			return warmGradle(ctx, dir, in.Shape.Env(tc, c, suite), build, slots, p.Log)

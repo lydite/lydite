@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,10 @@ type Backend interface {
 	// JavaScript worker installs the workspace's dependencies, and an
 	// interrupt that could not reach that would leave the run waiting on an
 	// `npm ci` for a component it has already stopped mutating.
+	//
+	// It is called for every slot at once, so it must be safe for concurrent
+	// use. The context ends once opening is over, and as soon as any other
+	// worker fails to open.
 	//
 	// One per slot and never one per mutant. A tree copy — and for
 	// TypeScript a dependency install — is not affordable per mutant, so a
@@ -270,7 +275,7 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	// cannot open one — no space for a worker directory, a tree it cannot
 	// copy — fails the component rather than reporting the mutants nobody
 	// could stage as evidence about its tests.
-	opened := make([]Worker, 0, workers)
+	opened, err := openWorkers(ctx, b, workers)
 	defer func() {
 		for _, w := range opened {
 			if err := w.Close(); err != nil {
@@ -278,12 +283,8 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 			}
 		}
 	}()
-	for n := range workers {
-		w, err := b.Worker(ctx, n)
-		if err != nil {
-			return nil, err
-		}
-		opened = append(opened, w)
+	if err != nil {
+		return nil, err
 	}
 
 	ctx, stop := context.WithCancel(ctx)
@@ -320,6 +321,36 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	close(queue)
 	wg.Wait()
 	return results, inconclusive
+}
+
+// openWorkers opens n workers side by side, since opening one can be a whole
+// cold build, and returns once every attempt has ended.
+//
+// The workers that opened are returned beside an error too, for the caller to
+// close. The first failure cancels the rest and is the one returned: an error
+// from a worker it cancelled names the cancellation and not the cause.
+func openWorkers(ctx context.Context, b Backend, n int) ([]Worker, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	slots := make([]Worker, n)
+	var failure error
+	var failOnce sync.Once
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w, err := b.Worker(ctx, i)
+			if err != nil {
+				failOnce.Do(func() { failure = err })
+				cancel()
+				return
+			}
+			slots[i] = w
+		}()
+	}
+	wg.Wait()
+	return slices.DeleteFunc(slots, func(w Worker) bool { return w == nil }), failure
 }
 
 // run builds one mutant and, if it built, runs it against each phase in turn.
