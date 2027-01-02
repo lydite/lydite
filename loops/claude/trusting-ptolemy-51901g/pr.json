@@ -615,16 +615,334 @@
       "severity": "AMBER",
       "test": "TestALicencesCommentsAreNotedAndNotEvaluated",
       "tracked": null
+    },
+    {
+      "acceptance": {
+        "head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "time": "2027-01-02T03:34:13Z"
+      },
+      "accepted_by": "the owner's answer in this session: 'Accept (Recommended)'",
+      "category": "security:threat-model-change",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-change",
+        "failure_scenario": "A repository has a declared Kotlin component, an allow-list of Apache-2.0 and a `versions: patch-and-minor` exemption. The publisher of a dependency already in the lockfile releases 1.2.4, whose POM keeps the Apache-2.0 name and adds a `<comments>` restriction such as 'not for commercial use'. A bot bumps the pin. Nothing is added, so DependencyAdded does not refer it. `LicenceSession.licence` returns Apache-2.0 and the licence row passes. `ScanEvidence` then sees licence and osv passing, and the exemption can apply with nobody reading the comment note. At the origin base a Kotlin licence row was always unmeasured, so this exemption could not be satisfied.",
+        "fingerprint": "bcc21b6388f7",
+        "issue": "The change edits the threat model it is judged by. It adds two trusted parties (Maven Central and Google's Maven repository) and five accepted risks, and one of its stated limits does not hold for a version bump. review-notes/threat-model.md makes each of these a finding for the owner to confirm. What is loosened: private dependency names and versions now go to two more third parties; the licence a publisher states is believed; restrictive terms found only in `<comments>` do not stop a pass; a bundled-licence POM passes on any one allowed licence; and an outage, or an oversized or malformed POM, leaves the row not failing. The stated limit 'an added dependency is referred whatever its licence' does not cover a bump of a dependency already present. The publisher gains nothing beyond what releasing a new version already gives them, so this is AMBER.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422473
+        ],
+        "severity": "AMBER",
+        "start_line": 166
+      },
+      "fingerprint": "bcc21b6388f7",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 166,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the note-only handling of licence comments.",
+      "risk": "Terms stated only in a POM's licence comments do not stop a row passing, so a version bump can clear under a versions: exemption with them unread.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "time": "2027-01-02T03:34:15Z"
+      },
+      "accepted_by": "the owner's answer in this session: 'Accept (Recommended)'",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A dependency's publisher releases a version whose POM names `Apache License, Version 2.0` and puts a commercial-use restriction in `<comments>`. `Licence.id` reads only the name and URL, so under an allow list holding Apache-2.0 the row is `pass`, with the restriction shown only as a note. If it is a patch or minor bump under a `versions: patch-and-minor` exemption, that passing row also counts as licence evidence, so the change can merge with nobody reading the note. Separately, a publisher who releases a malformed POM for a newly added dependency turns what would be a failing unreadable licence into an `unmeasured` row that does not fail the scan.",
+        "fingerprint": "21493d887988",
+        "issue": "The change edits the threat model to trust two new parties (Maven Central and Google's Maven repository) and to accept new risks. review-notes/threat-model.md says a newly trusted party or a newly accepted risk is a finding, so that the owner confirms it. What it loosens: the licence a POM states is believed; terms stated only in `<comments>` do not stop a pass; several licences pass when any one is allowed, even where all apply; an oversized or malformed POM leaves the row `unmeasured` instead of failing it; an outage does not fail the scan; and private coordinates are sent to two more hosts. The publisher who can cause most of these already controls the dependency's contents and its stated licence, so they gain no access they lack. The question for the owner is whether these gaps are acceptable as stated.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422476
+        ],
+        "severity": "AMBER",
+        "start_line": 163
+      },
+      "fingerprint": "21493d887988",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "bb7ba36e3fa4bd8003b3c918392489ef926f3b4c",
+        "fingerprints": [
+          "ef2faa00864a",
+          "70af77853a3a"
+        ]
+      },
+      "line": 163,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 3,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the note-only handling of licence comments.",
+      "risk": "Terms stated only in a POM's licence comments do not stop a row passing, so a version bump can clear under a versions: exemption with them unread.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:resource-exhaustion",
+      "commit": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:resource-exhaustion",
+        "failure_scenario": "The publisher of a dependency family releases a parent POM just under 4 MiB, filled with entries like `<license><name>MIT</name><comments>00001</comments></license>`, each with a distinct comment of equal length. At about 57 bytes each that is roughly 70,000 entries, all readable as MIT. `Licence` returns Declared, `Expression` succeeds, and `comments` makes about 2.5 billion string comparisons, which I estimate (not measured) at several seconds or more. If the lockfile pins many artifacts inheriting that parent, `LicenceCheck` repeats the whole computation for each one, so dozens or hundreds of pins take many minutes up to the job's timeout. Entry point: the POM body read by `send` in source/cli/internal/maven/maven.go, for a pin in the component's gradle.lockfile.",
+        "fingerprint": "53443b7841e9",
+        "issue": "`comments` removes duplicates with a linear `slices.Contains` scan for every `<license>` entry of a publisher-written POM, so its cost is quadratic in the number of entries. The only bound on that number is the 4 MiB body limit. The work is pure CPU done after the POM is fetched, so neither the 5-minute Maven budget nor the context covers it. It is repeated for every coordinate that inherits the same parent POM, because only the POM is cached and not the result. The threat model presents the size limit and shared budget as what bounds a hostile POM. A publisher, who has no access to the scanning repository, can stall its CI job.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/licence.go",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422484
+        ],
+        "severity": "AMBER",
+        "start_line": 101
+      },
+      "fingerprint": "53443b7841e9",
+      "fix_files": [
+        "source/cli/internal/kotlin/licence.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "bb7ba36e3fa4bd8003b3c918392489ef926f3b4c",
+        "fingerprints": [
+          "ef2faa00864a",
+          "70af77853a3a"
+        ]
+      },
+      "line": 101,
+      "loses": "The scan stalls or restrictive terms vanish from a passing row.",
+      "needs": [
+        {
+          "condition": "a POM with very many or very long licence comments",
+          "line": "source/cli/internal/kotlin/licence.go:96"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/kotlin/licence.go",
+      "reachable_by": "source/cli/internal/maven/maven.go:306",
+      "reason": "Comments are deduplicated with a set and a cut note says so.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALicencesCommentsAreNotedAndNotEvaluated",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:untrusted-output",
+      "commit": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:untrusted-output",
+        "failure_scenario": "A publisher releases a POM named 'Apache License, Version 2.0' whose `<comments>` starts with more than 500 characters of ordinary descriptive text and ends with 'may not be used commercially'. `comments` returns the full text, and `commentNotes` passes it through `Reportable`, which keeps the first 500 runes and appends '\u2026'. The licence row passes and its note shows only the harmless text. Putting the filler in an earlier `<license>` entry has the same effect, because `comments` joins entries with '; ' before the cut. Entry point: the POM body decoded in source/cli/internal/maven/maven.go.",
+        "fingerprint": "cd303fe505f2",
+        "issue": "The design lets a POM whose `<comments>` restrict an allowed licence pass, on the ground that the terms are shown on the row. The publisher controls that text and can push the restriction out of view: all of a POM's comments are joined into one string and `gitdiff.Reportable` cuts it at 500 characters. The row passes with the restrictive terms missing, and the only sign is a trailing ellipsis. The threat model's accepted risk says such terms 'are shown on the row', so this reaches further than what was accepted.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/licence.go",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422490
+        ],
+        "severity": "AMBER",
+        "start_line": 267
+      },
+      "fingerprint": "cd303fe505f2",
+      "fix_files": [
+        "source/cli/internal/kotlin/licence.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "bb7ba36e3fa4bd8003b3c918392489ef926f3b4c",
+        "fingerprints": [
+          "ef2faa00864a",
+          "70af77853a3a"
+        ]
+      },
+      "line": 267,
+      "loses": "The scan stalls or restrictive terms vanish from a passing row.",
+      "needs": [
+        {
+          "condition": "a POM with very many or very long licence comments",
+          "line": "source/cli/internal/kotlin/licence.go:96"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/kotlin/licence.go",
+      "reachable_by": "source/cli/internal/maven/maven.go:306",
+      "reason": "Comments are deduplicated with a set and a cut note says so.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALicencesCommentsAreNotedAndNotEvaluated",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/kotlin/licence.go:194-217",
+        "source/cli/internal/reviewdecision/dependencies.go:345-357",
+        "source/cli/internal/reviewdecision/evidence.go:156-160"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A pull request author commits `a/gradle.lockfile` pinning several thousand real, allowed-licence coordinates in `runtimeClasspath`, and `z/gradle.lockfile` pinning one GPL-3.0-only artifact. `modules` sorts by directory and `coordinates` keeps that order, so the `a` pins are requested first, each with its parent POMs. At around 100 ms per request, about 3,000 requests use up `c.left`. The GPL coordinate then gets an already expired context and returns Failed. `introduced` stays empty, the verdict is VerdictUnmeasured, and `lydite scan` does not fail on the licence row, where the GPL pin alone would have failed it. A large honest repository reaches the same state.",
+        "fingerprint": "82ea09b1313a",
+        "issue": "One 5-minute budget is shared by every Kotlin component, requests are sent one after another, and the order is set by the change's own lockfiles. Once the budget is spent, every later coordinate is `Failed`, which makes the row `unmeasured` and not failing. A change can therefore keep a disallowed licence from ever being evaluated, and the accepted-risk entry covers only an outage or a publisher's bad POM, not exhaustion caused by the change. The author already holds write access to the lockfile and could also edit `.lydite/config.yml`, but that edit is a disqualifier in its own right. An added pin is still referred and the row names what was not fetched. Is the gap worth closing where it starts, in how the budget is spent?",
+        "origin": "introduced",
+        "path": "source/cli/internal/maven/maven.go",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422494
+        ],
+        "severity": "AMBER",
+        "start_line": 247
+      },
+      "fingerprint": "82ea09b1313a",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 247,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "An exhausted budget never renders as a pass or supplies licence evidence, and the thousands of pins needed refer the change to a person.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/cli/internal/maven/maven.go",
+      "reachable_by": null,
+      "reason": "The protected decision is not lost.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/scan/licences.go:427-430",
+        ".agentic-toolkit/definitions/references/ci.md:136-142"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A fully locked Kotlin component under a stated `licence.policy.allow` is scanned with a diff base. The change introduces `g:gpl:1` (GPL-3.0-only), and `g:down:1` gets a 403 or a repository outage. `LicenceCheck` returns VerdictFail with a non-empty Reason and one finding, and `licenceCrashed` names {licence, app} because `c.Reason != \"\"`. The OSV check completes. When that scan.json is recorded, `findingCounts` skips seeding `licence` because it is crashed and seeds `osv: 0`, so `perComponent[\"app\"]` exists. The claims loop then runs `counts[\"licence\"]++` and records `licence: 1`, although the gate never judged the whole component. The same happens when a grandfathered unreadable licence sits beside an introduced disallowed one. It needs a recorded scan document made with a diff base, since a scan without one emits no licence findings. The new test passes `nil` for found, so it does not cover this.",
+        "fingerprint": "4883648813a6",
+        "issue": "A Kotlin gate named in `crashed` is skipped when noughts are seeded, but its claims are still counted. With `osv` as Kotlin's only gate, skipping it left `counts` empty, so the component had no entry in `perComponent` and its claims were dropped. Now that `licence` is a second gate, a seeded `osv` keeps the component's entry alive. The claims loop then creates the `licence` key from an answer the scan itself marked incomplete. The append-only ledger permanently records an understated licence count as if it were the component's count. That contradicts this function's own contract (\"neither measured the whole component\") and quality-history.md, which says such a gate has no count, \"claims included\". That document also still describes the rule for `osv` only.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/record/findings.go",
+        "reviewed_head": "041974a590e64e162c5cd4774ef0555d90049ffb",
+        "roots": [
+          5120422586
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "4883648813a6",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "data",
+      "issue": null,
+      "line": 1,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "A Kotlin licence claim needs a diff base, and the documented recording scan passes none.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 3,
+      "path": "source/cli/internal/stages/record/findings.go",
+      "reachable_by": null,
+      "reason": "No recorded scan can hold the claim.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "041974a590e64e162c5cd4774ef0555d90049ffb",
-    "pass": 3,
-    "review_base": "673d15a46ba662cac13aafe80d1ea9f13427549e",
-    "started": "2027-01-02T03:30:00Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "9dacba4bef832a6851a8e4ac6bb3e87c8812e4f0",
   "phase": "pr",
   "steps": [
@@ -663,6 +981,26 @@
       "head_before": "673d15a46ba662cac13aafe80d1ea9f13427549e",
       "pass": 2,
       "recorded": "2027-01-02T03:25:18Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "423027c6e9631f0e38a52475bb0f3ada7a97cef1"
+      ],
+      "fingerprints": [
+        "21493d887988",
+        "4883648813a6",
+        "53443b7841e9",
+        "82ea09b1313a",
+        "bcc21b6388f7",
+        "cd303fe505f2"
+      ],
+      "head_after": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+      "head_before": "041974a590e64e162c5cd4774ef0555d90049ffb",
+      "pass": 3,
+      "recorded": "2027-01-02T03:35:33Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
