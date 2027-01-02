@@ -30,6 +30,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/odvcencio/gotreesitter"
+
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
@@ -55,8 +57,9 @@ const maxFileBytes = 4 << 20
 //
 // Scope is the natural rerun unit of the language it is written in, relative
 // to the scan root: the package directory for Go, which is what one `go test`
-// process is filtered over, and the component's own directory for Rust and
-// TypeScript, which is what one `cargo nextest` or `vitest` run covers. It is
+// process is filtered over, and the component's own directory for Rust,
+// TypeScript and Kotlin, which is what one `cargo nextest`, `vitest` or Gradle
+// run covers. It is
 // not the file, since no runner here tells two files in one scope apart and a
 // test moved between them is the same test.
 //
@@ -70,13 +73,19 @@ type Test struct {
 	// read back out of run 1's report, because computing it would mean
 	// reimplementing cargo's and vitest's naming rules against workspace
 	// crates, `[[test]] name =` overrides and vitest config nobody here sees.
+	//
+	// Kotlin is the exception: it is the package and every enclosing class,
+	// joined with ".", which the source states and `gradle test --tests` takes.
+	// It is empty for a top-level function.
 	Classname string
 	Name      string
 	Path      string
 	Line      int
 	// Unreadable says nothing a parser reads can name this test. It is never
 	// "new" or "not new" — there is no name to compare against a base tree —
-	// so it is unconditionally counted as unmeasurable rather than skipped.
+	// so it is unconditionally counted as unmeasurable rather than skipped. A
+	// Kotlin file lydite cannot read, or finds no test in, is one such entry
+	// at line 1.
 	Unreadable bool
 }
 
@@ -147,16 +156,24 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 	was := map[string]map[string]bool{}
 	for _, p := range files {
 		s := l.scopeOf(p, scope)
+		wholeFile := Test{Scope: s, Path: p, Line: 1, Unreadable: true}
+		var now []Test
 		src, err := readWorkTree(root, p)
 		if err != nil {
 			return nil, err
 		}
 		if src != nil {
-			declared, err := l.read(lang, s, p, src)
+			now, err = l.read(lang, s, p, src)
+			if l.unmeasuredFile(err) {
+				head[s] = append(head[s], wholeFile)
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
-			head[s] = append(head[s], declared...)
+			if l.listsEmptyFiles && len(now) == 0 {
+				now = []Test{wholeFile}
+			}
 		}
 		src, err = readBlob(ctx, dir, base, path.Join(prefix, p))
 		if err != nil {
@@ -165,9 +182,15 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		if src == nil {
 			// A file the base tree did not have declares nothing there, and
 			// every test in it at HEAD is new.
+			head[s] = append(head[s], now...)
 			continue
 		}
 		declared, err := l.read(lang, s, p, src)
+		if l.unmeasuredFile(err) {
+			// Nothing in the file can be called new or not new.
+			head[s] = append(head[s], wholeFile)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -177,6 +200,7 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		for _, d := range declared {
 			was[s][l.identity(d)] = true
 		}
+		head[s] = append(head[s], now...)
 	}
 
 	var out []Test
@@ -226,6 +250,20 @@ type language struct {
 	// whole component includes the file too, because nothing this early in
 	// NewTests knows whether two same-named declarations are one test or two.
 	identity func(t Test) string
+	// unparsedIsListed carries a file the parser refuses, at either revision,
+	// as one unreadable Test rather than failing the whole component.
+	unparsedIsListed bool
+	// listsEmptyFiles carries a changed file declaring no test at HEAD as one
+	// unreadable Test: a Kotest spec declares its tests in calls no annotation
+	// marks.
+	listsEmptyFiles bool
+}
+
+// unmeasuredFile reports whether err is a refusal of one file that l lists
+// among its tests.
+func (l language) unmeasuredFile(err error) bool {
+	var unparsed treesitter.ErrUnparsed
+	return l.unparsedIsListed && errors.As(err, &unparsed)
 }
 
 var languages = map[runner.Lang]language{
@@ -261,6 +299,17 @@ var languages = map[runner.Lang]language{
 		scopeOf:  componentScope,
 		read:     declaredByGrammar,
 		identity: fileAndName,
+	},
+	runner.Kotlin: {
+		declares: func(p string) bool {
+			return isSource(runner.Kotlin, p) && treesitter.Kotlin.TestFile(p)
+		},
+		scopeOf: componentScope,
+		read:    declaredKotlin,
+		// One file can declare a method name in several classes.
+		identity:         func(t Test) string { return t.Classname + "\x00" + fileAndName(t) },
+		unparsedIsListed: true,
+		listsEmptyFiles:  true,
 	},
 }
 
@@ -303,6 +352,85 @@ func declaredByGrammar(lang runner.Lang, scope, p string, src []byte) ([]Test, e
 		})
 	}
 	return out, nil
+}
+
+// declaredKotlin is declaredByGrammar with each test addressed as Gradle's
+// `--tests` filter takes it: Classname fully qualified, Name the method alone.
+//
+// A parameterised, repeated or factory test is reported under names its
+// arguments decide, and the filter selects all of them by the method's own, so
+// it is read here as a named test. Which functions are tests is
+// treesitter.DeclaredTests' answer alone.
+func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, error) {
+	tests, err := declaredByGrammar(lang, scope, p, src)
+	if err != nil {
+		return nil, err
+	}
+	pkg, functions, err := kotlinNames(p, src)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", p, err)
+	}
+	for i := range tests {
+		t := &tests[i]
+		// Two functions on one line leave no way to tell which is the test.
+		if t.Unreadable {
+			if on := functions[t.Line]; len(on) == 1 {
+				t.Name, t.Unreadable = on[0], false
+			}
+		}
+		// A JVM identifier holds no ".", backticked or not, so the last one
+		// separates the classes from the method.
+		if dot := strings.LastIndexByte(t.Name, '.'); dot >= 0 {
+			t.Classname, t.Name = t.Name[:dot], t.Name[dot+1:]
+			if pkg != "" {
+				t.Classname = pkg + "." + t.Classname
+			}
+		}
+	}
+	return tests, nil
+}
+
+// kotlinNames is a file's package, and the functions that start on each line,
+// each qualified by its enclosing classes and objects as DeclaredTests
+// qualifies a name.
+func kotlinNames(p string, src []byte) (pkg string, functions map[int][]string, err error) {
+	root, language, err := treesitter.Kotlin.Parse(p, src)
+	if err != nil {
+		return "", nil, err
+	}
+	// The text of n's children of one type, joined with dots.
+	text := func(n *gotreesitter.Node, kind string) string {
+		var parts []string
+		for i := range n.ChildCount() {
+			if c := n.Child(i); c.Type(language) == kind {
+				parts = append(parts, strings.Trim(c.Text(src), "`"))
+			}
+		}
+		return strings.Join(parts, ".")
+	}
+	functions = map[int][]string{}
+	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
+		switch n.Type(language) {
+		case "package_header":
+			for i := range n.ChildCount() {
+				if c := n.Child(i); c.Type(language) == "identifier" {
+					pkg = text(c, "simple_identifier")
+				}
+			}
+		case "function_declaration":
+			name := text(n, "simple_identifier")
+			for up := n.Parent(); up != nil; up = up.Parent() {
+				if kind := up.Type(language); kind == "class_declaration" || kind == "object_declaration" {
+					name = text(up, "type_identifier") + "." + name
+				}
+			}
+			line := int(n.StartPoint().Row) + 1
+			functions[line] = append(functions[line], name)
+			return gotreesitter.WalkSkipChildren
+		}
+		return gotreesitter.WalkContinue
+	})
+	return pkg, functions, nil
 }
 
 // testFiles is the subset of changed paths that can declare a test in this

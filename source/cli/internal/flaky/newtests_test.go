@@ -704,3 +704,81 @@ func mustNewTestsIn(t *testing.T, dir, base string, lang runner.Lang, scope stri
 	}
 	return got
 }
+
+func TestNewKotlinTestsAreAddressedByClassAndMethod(t *testing.T) {
+	const file = "src/test/kotlin/ShipsTest.kt"
+	base := `package com.example
+
+class ShipsTest {
+    @Test
+    fun old() {}
+
+    @ParameterizedTest
+    fun oldEach(i: Int) {}
+}
+`
+	head := `package com.example
+
+class ShipsTest {
+    @Test
+    fun old() {}
+
+    @ParameterizedTest
+    fun oldEach(i: Int) {}
+
+    @Test
+    fun ` + "`does a thing`" + `() {}
+
+    @ParameterizedTest
+    fun each(i: Int) {}
+
+    class Inner {
+        @Test
+        fun old() {}
+    }
+}
+`
+	r := newRepo(t)
+	r.write(map[string]string{file: base})
+	rev := r.commit("base")
+	r.write(map[string]string{file: head})
+	r.commit("head")
+
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
+	want := []Test{
+		{Scope: ".", Classname: "com.example.ShipsTest", Name: "does a thing", Path: file, Line: 10},
+		{Scope: ".", Classname: "com.example.ShipsTest", Name: "each", Path: file, Line: 13},
+		{Scope: ".", Classname: "com.example.ShipsTest.Inner", Name: "old", Path: file, Line: 17},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}
+
+func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
+	const (
+		good   = "class A {\n    @Test\n    fun a() {}\n}\n"
+		broken = "class A {\n    @Test\n    fun a( {\n"
+		spec   = "class A : StringSpec({ \"ships\" { } })\n"
+		file   = "src/test/kotlin/A.kt"
+	)
+	for name, c := range map[string]struct{ base, head string }{
+		"unreadable at head": {good, broken},
+		"unreadable at base": {broken, good},
+		"no annotated test":  {good, spec},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{file: c.base})
+			rev := r.commit("base")
+			r.write(map[string]string{file: c.head})
+			r.commit("head")
+
+			got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
+			want := []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("NewTests = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
