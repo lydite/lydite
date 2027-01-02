@@ -428,3 +428,10 @@ func TestAnUnreadableLockfileIsTheLicenceChecksError(t *testing.T) {
 		t.Errorf("err = %v, want it to name the line", err)
 	}
 }
+
+func TestNoCommentedLicenceMakesNoNote(t *testing.T) {
+	at := coordinate{"g:a", "1"}
+	if note := commentNote([]coordinate{at}, map[coordinate]stated{at: {}}); note != "" {
+		t.Errorf("commentNote = %q, want none", note)
+	}
+}

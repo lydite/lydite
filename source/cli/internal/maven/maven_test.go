@@ -427,3 +427,17 @@ func TestAnAttemptThatReachesNoServerAnswersNoStatus(t *testing.T) {
 		t.Errorf("send = %d, %q, %v, want an error and nothing else", status, data, err)
 	}
 }
+
+// A value beside an error would be read as the entry's own, so a child that
+// cannot be read answers none.
+func TestAChildThatCannotBeReadHasNoText(t *testing.T) {
+	for name, repeats := range map[string][]element{
+		"repeated": {{Text: "a"}, {Text: "b"}},
+		"nested":   {{Text: "a", Nested: make([]struct{}, 1)}},
+	} {
+		got, err := text("name", repeats)
+		if err == nil || got != "" {
+			t.Errorf("%s: text = %q, %v, want an error and no text", name, got, err)
+		}
+	}
+}
