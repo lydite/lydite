@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -398,17 +399,17 @@ func TestEveryWayAComponentStopsIsItsOwnOutcome(t *testing.T) {
 		},
 		{
 			// A directory where the changed file should be: the report reads
-			// as executed, and the source it names cannot be read.
+			// as executed, and the source it names is not a file.
 			name:     "a changed file that cannot be read",
 			baseline: `mkdir -p coverage && printf 'SF:src/b.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n' > coverage/lcov.info`,
 			fixture: func(t *testing.T, f *webFixture) {
 				writeFile(t, f.root, "web/src/b.ts/.keep", "")
 				f.changed = map[string][]int{"web/src/b.ts": {1}}
 			},
-			kind: KindGenerateFailed,
+			kind: KindNothingToMutate,
 			check: func(t *testing.T, o ComponentOutcome) {
-				if o.Err == nil {
-					t.Error("a source that could not be read carried no error")
+				if want := []string{"web/src/b.ts: not a regular file"}; !reflect.DeepEqual(o.Unread, want) {
+					t.Errorf("unread = %q, want %q", o.Unread, want)
 				}
 			},
 		},
@@ -450,6 +451,26 @@ func TestEveryWayAComponentStopsIsItsOwnOutcome(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An excluded file the parser cannot read is named if a changed line of it ran,
+// and passed over if none did.
+func TestAnExcludedUnparseableFileIsNamedOnlyIfAChangedLineRan(t *testing.T) {
+	for hits, want := range map[int]int{0: 0, 1: 1} {
+		f := newWebFixture(t)
+		writeFile(t, f.root, "web/gen/b.ts", "export function f( {\n")
+		f.changed["web/gen/b.ts"] = []int{1}
+		baseline := lcovExecuting + fmt.Sprintf(` && printf 'SF:gen/b.ts\nDA:1,%d\nend_of_record\n' >> coverage/lcov.info`, hits)
+		in := f.in(f.shape(t, baseline, "true", "exit 1"), f.lifecycle(t))
+		in.File = component.File{Components: []component.Component{f.c}, Excludes: []string{"web/gen/**"}}
+		o := only(t, in)
+		if o.Kind != KindCompleted || o.Summary.Killed == 0 {
+			t.Errorf("%d hit(s): kind = %s (%v) with %+v, want the other file's mutants killed", hits, o.Kind, o.Err, o.Summary)
+		}
+		if len(o.Unread) != want || want == 1 && !strings.HasPrefix(o.Unread[0], "web/gen/b.ts: ") {
+			t.Errorf("%d hit(s): unread = %q, want %d file(s) named", hits, o.Unread, want)
+		}
 	}
 }
 

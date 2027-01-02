@@ -174,10 +174,10 @@ type ComponentOutcome struct {
 	// TeardownErr is the Lifecycle's error from the component's teardown
 	// commands, which run whatever became of it once its services started.
 	TeardownErr error
-	// Unread is each changed file the parser could not read, relative to the
-	// scan root, with why. No mutant came from one, whatever the kind says of
-	// the rest of the component. A file that is excluded or a deeper
-	// component's is left out unless this component's coverage reports list it.
+	// Unread is each changed file that could not be read or parsed, relative to
+	// the scan root, with why, and that has a changed line that ran, or lines a
+	// gap in the coverage reports hides. No mutant came from one, whatever the
+	// kind says of the rest of the component.
 	Unread []string
 	// Unreported is each changed file, relative to the scan root, whose lines
 	// a gap in the coverage reports leaves unknown. No mutant came from one,
@@ -647,7 +647,8 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 
 	mutants, unread, unreported, ungenerated, unmatched, err := generate(in.Dir, c, t.lang, recorded, t.scoped, orphan.Elsewhere(in.File, c), in.Diagnostics)
 	if err != nil {
-		return finish(KindGenerateFailed, err)
+		// It can name a file, which is the change's author's to write.
+		return finish(KindGenerateFailed, errors.New(gitdiff.Reportable(err.Error())))
 	}
 	// Before the empty case, because a declaration covering no mutant is most
 	// likely exactly where nothing was generated at all.

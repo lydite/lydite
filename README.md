@@ -162,9 +162,9 @@ A parameterised test that runs fewer
 cases the second time is not noticed. A test declared through any other annotation, such as a
 project's own composed one, is not seen as new when its file also declares a recognised test
 or is outside the test source sets, and the row can pass without examining it. `lydite mutation` mutates the
-changed lines of `.kt` files; a changed file it cannot parse, or a changed `.java` file whose changed
-lines ran or are missing from the coverage reports through a gap, is named on the row, which then does
-not pass. `lydite review`
+changed lines of `.kt` files; a changed `.kt` or `.java` file it cannot examine, whose changed lines
+ran or are missing from the coverage reports through a gap, is named on the row, which then does not
+pass. `lydite review`
 refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
 beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files
 are Kotlin source; `.kts` scripts are not.

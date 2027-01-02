@@ -769,7 +769,7 @@ func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, compone
 			row.Detail = append(row.Detail, incompleteNotes(o)...)
 		}
 	}
-	row = unaskedRow(row, o.Unread, "lydite cannot parse them")
+	row = unaskedRow(row, o.Unread, "lydite cannot read them")
 	row = unaskedRow(row, o.Unreported, "the coverage reports do not say which of their lines ran")
 	return unaskedRow(row, o.Ungenerated, "lydite generates no mutants from them"), out
 }

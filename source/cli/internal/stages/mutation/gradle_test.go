@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/mutation"
@@ -102,7 +103,15 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 			count: func(s mutation.Summary) int { return s.Killed }},
 		{name: "a compile failure", build: `echo "e: file:///A.kt:4:5 Unresolved reference"; exit 1`, suite: failedTest, kind: KindCompleted,
 			count: func(s mutation.Summary) int { return s.Unviable }},
+		{name: "a compile failure with a parenthesised location", build: `echo "e: /path/A.kt: (4, 5): Unresolved reference"; exit 1`, suite: failedTest, kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Unviable }},
+		{name: "a warning refused by -Werror", build: `echo "e: warnings found and -Werror specified"; exit 1`, suite: failedTest, kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Unviable }},
 
+		{name: "a compiler that could not write", build: "echo 'e: java.io.IOException: No space left on device'; exit 1", suite: "true",
+			kind: KindIncomplete, err: "no compiler error"},
+		{name: "a compiler crash naming a source file", build: "echo 'e: org.x.FileAnalysisException: While analysing /x/A.kt:4:5'; exit 1", suite: "true",
+			kind: KindIncomplete, err: "no compiler error"},
 		{name: "a test JVM that cannot start", build: "true", kind: KindIncomplete, err: "initialization of VM",
 			suite: "echo 'Error occurred during initialization of VM'; " + fmt.Sprintf(executorEnd, 1)},
 		{name: "a test JVM killed by a signal", build: "true", suite: fmt.Sprintf(executorEnd, 137), kind: KindIncomplete, err: "no failed test"},
@@ -384,13 +393,16 @@ func TestAKotlinBaselineIsNotMeasuredFromAnEarlierRunsReport(t *testing.T) {
 	}
 }
 
-// A file the parser cannot read is named on the outcome, though coverage holds
-// none of its lines, and the other files' mutants still run. A .java file
-// with a changed line that ran is said to be skipped, and returned.
+// A file the reports list and the parser cannot read is named on the outcome,
+// though coverage holds none of its lines, and the other files' mutants still
+// run. A .java file with a changed line that ran is said to be skipped, and
+// returned.
 func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/src/main/kotlin/Broken.kt", "package probe\n\nfun f() {\n")
 	writeFile(t, f.root, "kt/src/main/java/J.java", "package probe;\nclass J {}\n")
+	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "</package>",
+		`<sourcefile name="Broken.kt"><line nr="3" mi="0" ci="1"/></sourcefile></package>`, 1))
 	f.changed["kt/src/main/kotlin/Broken.kt"] = []int{3}
 	in := f.input(t)
 	o := only(t, in)
@@ -414,12 +426,10 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 }
 
 // A changed file in a module no report mentions is named on the outcome, by a
-// run that read the reports and by one that resumes from its state. Test files,
-// files the parser cannot read, files with no grammar and another component's are
-// not. A file the parser cannot read is named as unread, an excluded one only
-// where the report lists it. A file with no grammar is named on the diagnostics instead, whether its
-// module is in a gap or reported with no line of it, unless it is a test file or
-// another component's. It is returned on the outcome only from the gap.
+// run that read the reports and by one that resumes from its state: as unread if
+// the parser cannot read it, and as ungenerated, and on the diagnostics, if it
+// has no grammar. Test files, another component's, excluded ones no report lists
+// and those of a reported module that no report lists are not.
 func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/build.gradle.kts", "")
@@ -472,10 +482,50 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		if want := []string{"kt/lib/src/main/kotlin/Broken.kt", "kt/testdata/Listed.kt"}; !slices.Equal(unread, want) {
 			t.Errorf("resumed %v: unread = %q, want %q", resumed, o.Unread, want)
 		}
-		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0, "G.java": 0} {
+		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 0, "JTest.java": 0, "S.java": 0, "G.java": 0} {
 			if got := strings.Count(said.String(), file+": lydite generates no"); got != want {
 				t.Errorf("resumed %v: %s named %d time(s), want %d, in %q", resumed, file, got, want, said.String())
 			}
 		}
+	}
+}
+
+// A symlink to a directory is not a source file, whatever its name. It is named
+// where a coverage gap holds it, passed over where the reports account for its
+// module, and stops no other file's mutants either way.
+func TestASymlinkNamedLikeASourceFileStopsNothingElse(t *testing.T) {
+	for link, want := range map[string][]string{
+		"kt/docs.kt":     nil,
+		"kt/lib/docs.kt": {"kt/lib/docs.kt: not a regular file"},
+	} {
+		f := newKotlinFixture(t, "true", failedTest)
+		writeFile(t, f.root, "kt/build.gradle.kts", "")
+		writeFile(t, f.root, "kt/lib/build.gradle.kts", "")
+		if err := os.Symlink(t.TempDir(), filepath.Join(f.root, filepath.FromSlash(link))); err != nil {
+			t.Fatal(err)
+		}
+		f.changed[link] = []int{1}
+		o := only(t, f.input(t))
+		if o.Kind != KindCompleted || o.Summary.Killed == 0 {
+			t.Errorf("%s: kind = %s (%v) with %+v, want the other file's mutants killed", link, o.Kind, o.Err, o.Summary)
+		}
+		if !slices.Equal(o.Unread, want) {
+			t.Errorf("%s: unread = %q, want %q", link, o.Unread, want)
+		}
+	}
+}
+
+// The error that ends a component names a file the change's author named, so it
+// is escaped before a row shows it.
+func TestAGenerateErrorHoldsNoControlCharacter(t *testing.T) {
+	f := newKotlinFixture(t, "true", failedTest)
+	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "</package>",
+		`<sourcefile name="B&#10;.kt"><line nr="4" mi="0" ci="1"/></sourcefile></package>`, 1))
+	file := "kt/src/main/kotlin/B\n.kt"
+	writeFile(t, f.root, file, kotlinSource+"// [lydite:exclude_from_mutation]\n")
+	f.changed[file] = []int{4}
+	o := only(t, f.input(t))
+	if o.Kind != KindGenerateFailed || !strings.Contains(o.Err.Error(), `B\n.kt`) || strings.ContainsFunc(o.Err.Error(), unicode.IsControl) {
+		t.Errorf("kind = %s, err = %q, want the file named with its line break escaped", o.Kind, o.Err)
 	}
 }

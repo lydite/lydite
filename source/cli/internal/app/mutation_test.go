@@ -3062,7 +3062,7 @@ func TestASurvivorsFixNamesTheOperatorAndNoSource(t *testing.T) {
 	}
 }
 
-// A file the parser could not read was asked nothing, so a component holding
+// A file lydite could not read was asked nothing, so a component holding
 // one never passes on the mutants of the rest. A teardown or a survivor that
 // fails the row still does.
 func TestAComponentWithAnUnreadFileNeverPasses(t *testing.T) {
@@ -3073,7 +3073,7 @@ func TestAComponentWithAnUnreadFileNeverPasses(t *testing.T) {
 	if row.Status != contract.StatusUnmeasured || !out.ran {
 		t.Errorf("row = %+v ran = %v, want an unmeasured row over mutants that ran", row, out.ran)
 	}
-	for _, want := range []string{"2 changed file(s)", "app/A.kt: the tree", `"app/B\n.kt: why"`} {
+	for _, want := range []string{"2 changed file(s)", "lydite cannot read them", "app/A.kt: the tree", `"app/B\n.kt: why"`} {
 		if !strings.Contains(strings.Join(row.Detail, "\n"), want) {
 			t.Errorf("detail = %q, want %q named", row.Detail, want)
 		}

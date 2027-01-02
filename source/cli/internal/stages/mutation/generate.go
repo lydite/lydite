@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -27,20 +26,16 @@ import (
 // that cannot be killed by construction, and reporting one would only restate
 // what patch coverage already said about the same line.
 //
-// Every scoped file is decided here, once, so none goes unasked with nothing
-// said where something is owed. A file the parser cannot read is returned in
-// unread, with why. A Kotlin file whose lines a gap in the coverage reports
-// leaves unknown is returned in unreported. A file the language's generator does
-// not read, a .java file beside the Kotlin, is named on diagnostics whatever
-// coverage says of it, except that one elsewhere is named only if a changed line
-// of it ran. It is returned in ungenerated if a changed line of it ran, or if it
-// is not elsewhere and a coverage gap hides its lines. An unparsed file elsewhere is returned in unread only if this
-// component's coverage reports list it. None stops the rest of the component. A test file, and a
-// file the reports account for with no changed line that ran, are passed over in
-// silence.
+// A file is owed an answer if a changed line of it ran, or if a gap in the
+// coverage reports is why they list no line of it. Any other file, and a Kotlin
+// test file, is passed over in silence. An owed file that cannot be examined is
+// always returned, and stops nothing else: in unread, with why, if it cannot be
+// read or parsed; in ungenerated, and named on diagnostics, if the language's
+// generator does not read it; in unreported if only its lines are unknown. One
+// that is no longer in the tree has nothing to examine.
 //
 // elsewhere says whether a file is a nested component's or excluded, and is asked
-// only about a Kotlin component's files.
+// only to tell whether a coverage gap holds the file.
 //
 // A declaration that matched no mutant is named on diagnostics, one line each,
 // and counted across every file in the component: the count is what reaches the
@@ -57,9 +52,9 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 				lines[l] = true
 			}
 		}
-		// Only Kotlin's coverage can lack a file for a reason a reader is owed:
-		// the parser cannot read it, it is Java, or it is in a gap.
-		if len(lines) == 0 && lang != runner.Kotlin {
+		executed := len(lines) > 0
+		hidden := !listed && baseline.Gaps.Hold(file, elsewhere)
+		if !executed && !hidden {
 			continue
 		}
 		// The generator works in component-relative paths, because that is
@@ -78,39 +73,43 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 		// relative to. Resolving it against this process's working directory
 		// instead reads the right file only when lydite happens to be run
 		// from the scan root, and silently generates nothing everywhere else.
-		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(c.Dir), filepath.FromSlash(rel))) // #nosec G304 -- a source file of the component being mutated, named by git's own diff
+		source := filepath.Join(root, filepath.FromSlash(c.Dir), filepath.FromSlash(rel))
+		var src []byte
+		info, err := os.Lstat(source)
+		if err == nil && !info.Mode().IsRegular() {
+			err = errors.New("not a regular file")
+		}
+		if err == nil {
+			src, err = os.ReadFile(source) // #nosec G304 -- a source file of the component being mutated, named by git's own diff
+		}
+		// A file in the diff that is no longer in the tree — deleted, or
+		// renamed — has no source to mutate and is not an error about the
+		// declaration.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
-			// A file in the diff that is no longer in the tree — deleted, or
-			// renamed — has no source to mutate and is not an error about the
-			// declaration.
-			if errors.Is(err, os.ErrNotExist) {
-				continue
+			// The path in a PathError is this machine's absolute one.
+			var at *os.PathError
+			if errors.As(err, &at) {
+				err = at.Err
 			}
-			return nil, nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			unread = append(unread, file+": "+err.Error())
+			continue
 		}
 		found, unmatched, err := mutation.Generate(lang, rel, src, lines)
 		var unparsed mutation.ErrUnparsed
 		var none mutation.ErrNoGenerator
 		switch {
 		case errors.As(err, &unparsed):
-			// No line of it is ever in Executed. A report that lists it is
-			// what puts it in the gaps.
-			if !elsewhere(file) || slices.Contains(baseline.Gaps.Unreadable, file) {
-				unread = append(unread, file+": "+unparsed.Reason)
-			}
+			unread = append(unread, file+": "+unparsed.Reason)
 			continue
 		case errors.As(err, &none) && none.Path != "":
-			if len(lines) > 0 || !elsewhere(file) {
-				_, _ = fmt.Fprintf(diagnostics, "lydite: %s: %s\n", c.Name, gitdiff.Reportable(err.Error()))
-			}
-			if len(lines) > 0 || !listed && !elsewhere(file) && baseline.Gaps.Hold(file, elsewhere) {
-				ungenerated = append(ungenerated, file)
-			}
+			_, _ = fmt.Fprintf(diagnostics, "lydite: %s: %s\n", c.Name, gitdiff.Reportable(err.Error()))
+			ungenerated = append(ungenerated, file)
 			continue
-		case len(lines) == 0:
-			if !listed && baseline.Gaps.Hold(file, elsewhere) {
-				unreported = append(unreported, file)
-			}
+		case !executed:
+			unreported = append(unreported, file)
 			continue
 		case err != nil:
 			return nil, nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
