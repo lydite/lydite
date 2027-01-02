@@ -505,9 +505,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-evasion",
+      "check_reason": "The author already controls the policy in the same tree, and the pins are referred.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/licence/policy.go:47-53",
@@ -887,9 +888,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "A spent budget is never a pass or evidence, and every pin added is referred.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/kotlin/licence.go:194-217",
@@ -937,9 +939,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "correctness",
+      "check_reason": "No documented recording scan passes a diff base, so no claim reaches the ledger.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/scan/licences.go:427-430",
@@ -1196,9 +1199,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "The config switch in the same tree gives the author more, and both are referred.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/stages/scan/sources.go:45-51",
@@ -1474,9 +1478,10 @@
       "acceptance": null,
       "accepted_by": null,
       "category": "security:gate-bypass",
+      "check_reason": "A spent budget is never a pass or evidence, and every pin added is referred.",
       "commit": null,
       "decision": "dismiss",
-      "dismissal_check": null,
+      "dismissal_check": "agree",
       "escalation": null,
       "evidence": [
         "source/cli/internal/reviewdecision/dependencies.go:345-356",
@@ -1587,13 +1592,7 @@
     }
   ],
   "max": 5,
-  "open": {
-    "head": "c5f507feb7bc1aea0d7995706237991db54975e2",
-    "pass": 5,
-    "review_base": null,
-    "started": "2027-01-02T05:03:58Z",
-    "step": "check"
-  },
+  "open": null,
   "origin_base": "9dacba4bef832a6851a8e4ac6bb3e87c8812e4f0",
   "phase": "pr",
   "steps": [
@@ -1699,6 +1698,22 @@
       "pass": 5,
       "recorded": "2027-01-02T05:03:48Z",
       "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "22ce351941c4",
+        "4883648813a6",
+        "67e6859361b0",
+        "82ea09b1313a"
+      ],
+      "head_after": "c5f507feb7bc1aea0d7995706237991db54975e2",
+      "head_before": "c5f507feb7bc1aea0d7995706237991db54975e2",
+      "pass": 5,
+      "recorded": "2027-01-02T05:05:37Z",
+      "step": "check",
       "unfixed": [],
       "warnings": []
     }
