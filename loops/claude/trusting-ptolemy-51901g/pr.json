@@ -51,17 +51,265 @@
     }
   ],
   "created": "2027-01-02T02:07:06Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": {
+        "head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "time": "2027-01-02T02:24:59Z"
+      },
+      "accepted_by": "the owner's answer in this session: 'Accept'",
+      "category": "security:threat-model",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model",
+        "failure_scenario": "A repository already has a non-empty `licence.policy.allow` and a Kotlin component, for which the base version reads no licences and contacts only api.osv.dev. After upgrading, its next `lydite scan` sends every private `group:artifact` and version in its compile and runtime classpaths to repo1.maven.org and, on the 404, to dl.google.com too, with no new opt-in. If the owner does not confirm these entries, later reviews will treat that disclosure and the other four gaps as settled.",
+        "fingerprint": "a8175f90bd71",
+        "issue": "review-notes/threat-model.md says an edit to docs/THREAT_MODEL.md that adds a trusted party or a newly accepted risk is a finding for the owner to confirm. This change adds Maven Central and Google's Maven repository under \"Who is trusted\". It also accepts five new risks: private coordinates sent to two more hosts, a publisher's POM being believed or leaving the row unmeasured, wrong table entries passing a dependency, several licences read as OR, and an outage not failing the scan. The publisher whose POM is believed already controls the released artifact, so this is filed once, as AMBER.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "roots": [
+          5120104350
+        ],
+        "severity": "AMBER",
+        "start_line": 45
+      },
+      "fingerprint": "a8175f90bd71",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 45,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the threat-model additions.",
+      "risk": "Private dependency names and versions are sent to Maven Central and Google Maven under a licence policy, and the POM they answer with is believed.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "time": "2027-01-02T02:25:01Z"
+      },
+      "accepted_by": "the owner's answer in this session: 'Accept'",
+      "category": "security:threat-model-change",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:threat-model-change",
+        "failure_scenario": "A dependency's publisher releases a version whose POM lists `MIT` and `GPL-3.0-only` as two <license> entries, both of which apply. Declared.Expression (source/cli/internal/maven/spdx.go) joins them as `GPL-3.0-only OR MIT`, an allow-list holding only MIT passes it, and licence(<name>) reads `pass`. Separately, a repository that already has `licence.policy.allow` and a Kotlin component starts sending its private group, artifact and version names to repo1.maven.org and dl.google.com when it upgrades, with no new opt-in.",
+        "fingerprint": "07a36bd5843e",
+        "issue": "This change edits the threat model it is judged by, so the owner needs to confirm what it loosens (review-notes/threat-model.md). It adds Maven Central and Google's Maven repository as trusted parties (line 43). It also accepts five risks: every pinned coordinate, private ones included, goes to two more hosts under a licence policy; a publisher's stated licence is believed, and a malformed POM leaves the row unmeasured rather than failing; a wrong name-table entry passes a disallowed licence; several licences pass when any one is allowed, even where all apply; and an outage leaves the gate non-failing. A dependency's publisher already controls the artifact the repository runs, so this gives them little beyond that access.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "roots": [
+          5120104353
+        ],
+        "severity": "AMBER",
+        "start_line": 166
+      },
+      "fingerprint": "07a36bd5843e",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 166,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": null,
+      "reason": "The owner accepts the threat-model additions.",
+      "risk": "Several licences pass when any one is allowed, an outage leaves the gate non-failing, and private coordinates go to two more hosts.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": {
+        "head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "time": "2027-01-02T02:25:05Z"
+      },
+      "accepted_by": "the owner's answer in this session: 'Accept the risk (Recommended)'",
+      "category": "security:policy-bypass",
+      "commit": null,
+      "decision": "accept",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "security:policy-bypass",
+        "failure_scenario": "The repository declares {package: g:lib, licence: MIT} because version 1.0.0's POM names an unrecognised licence. The publisher releases 1.1.0 under new, disallowed terms, again with a name or URL outside the table. A bot moves the pin in gradle.lockfile from 1.0.0 to 1.1.0. maven.Declared.Expression returns an error, this loop matches on module alone and answers MIT, LicenceCheck returns VerdictPass, and ScanEvidence (reviewdecision/evidence.go:158) accepts the row. With osv passing and an exemption on the lockfile, the relicensed version is cleared without a person. The test case 'allowed, for every version' in licence_test.go shows one entry passing two versions.",
+        "fingerprint": "ae576f3139c2",
+        "issue": "A kotlin.licences.declared entry covers every later version of its package whose POM is unreadable, so a relicensed release still gets a passing licence row. That pass also counts as evidence for a `versions: patch-and-minor` exemption, so the bump can clear with nobody reading it. ADR 0096 records the missing version scope as a consequence. The threat model's new accepted risks do not list it, and the entry undoes the ADR's own rule that an unreadable licence must not pass at every later version 'whatever it is relicensed as'. The party who triggers it is the dependency's publisher, who already controls code the repository runs. The question for the owner is whether this gap is worth closing at the entry itself.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/licence.go",
+        "reviewed_head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "roots": [
+          5120104359
+        ],
+        "severity": "AMBER",
+        "start_line": 85
+      },
+      "fingerprint": "ae576f3139c2",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 85,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "accepted",
+      "pass": 1,
+      "path": "source/cli/internal/kotlin/licence.go",
+      "reachable_by": null,
+      "reason": "The owner keeps unversioned declared entries.",
+      "risk": "A relicensed release whose POM stays unreadable keeps a passing licence row.",
+      "severity": "AMBER",
+      "test": null,
+      "tracked": "none"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "6f885d5737935aaf94bc756b8c08ca3b016446bc",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The policy is `allow: [Apache-2.0]`. A change pins a dependency in runtimeClasspath whose POM, written by its publisher and fetched from Maven Central, declares `<name>Apache License 2.0 with Commons Clause</name><url>https://www.apache.org/licenses/LICENSE-2.0</url>`. LicenceCheck (kotlin/licence.go) calls Declared.Expression, then Licence.id(). byName misses and the name is no SPDX id, so named is false. byURL hits, so addressed is true and `case addressed` returns Apache-2.0. The row passes and nothing mentions the unread name. In the same way, `GNU Lesser General Public License v2.1 or later` with the lgpl-2.1 URL is reported as LGPL-2.1-only, although the POM says or-later.",
+        "fingerprint": "804c03ff1b5f",
+        "issue": "When a POM entry has a non-empty licence name the table does not know and a URL it does know, the unknown name is silently dropped and the URL alone decides the licence. ADR 0096 says a string the table does not know is not guessed. Names that qualify or contradict the URL therefore read as the plain licence: the gate can pass a dependency whose stated terms the policy does not allow, with no note on the row. This differs from the accepted risk of a wrong table entry, because every table entry here is correct.",
+        "origin": "introduced",
+        "path": "source/cli/internal/maven/spdx.go",
+        "reviewed_head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+        "roots": [
+          5120104362
+        ],
+        "severity": "AMBER",
+        "start_line": 246
+      },
+      "fingerprint": "804c03ff1b5f",
+      "fix_files": [
+        "source/cli/internal/maven/spdx.go",
+        "source/cli/internal/maven/spdx_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 246,
+      "loses": "A dependency with qualified terms passes the licence gate.",
+      "needs": [
+        {
+          "condition": "A POM pairs a qualifying unknown name with a plain licence URL",
+          "line": "source/cli/internal/maven/spdx.go:245"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/maven/spdx.go",
+      "reachable_by": "source/cli/internal/maven/maven.go:202",
+      "reason": "The URL decides alone only for a blank name.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestExpressionRefusesWhatItCannotRead",
+      "tracked": null
+    },
+    {
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "82ea09b1313a",
+      "fix_files": [],
+      "line": 223,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/maven/maven.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "9643162f19fd",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/stages/record/findings.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-02T02:07:06Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "9dacba4bef832a6851a8e4ac6bb3e87c8812e4f0",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "6f885d5737935aaf94bc756b8c08ca3b016446bc"
+      ],
+      "fingerprints": [
+        "07a36bd5843e",
+        "804c03ff1b5f",
+        "a8175f90bd71",
+        "ae576f3139c2"
+      ],
+      "head_after": "6f885d5737935aaf94bc756b8c08ca3b016446bc",
+      "head_before": "8380ff2c7a28b96c18d710a39e585a06bdd91f9c",
+      "pass": 1,
+      "recorded": "2027-01-02T02:26:14Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
