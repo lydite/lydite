@@ -64,15 +64,59 @@ func (Unreadable) isAnswer() {}
 func (Failed) isAnswer()     {}
 
 // Licence is one `<license>` of a POM. Every value is the publisher's own text,
-// exactly as decoded, with its whitespace, control characters and any `${…}`. A
-// caller sanitises them before displaying them.
+// exactly as decoded, with its whitespace, control characters and any `${…}`. The
+// text of a nested or repeated element is part of it, set off by spaces. A caller
+// sanitises them before displaying them.
 //
 // Comments can add terms to the licence Name and URL state. It is free text that
 // Expression does not read, so a caller shows it.
-type Licence struct {
-	Name     string `xml:"name"`
-	URL      string `xml:"url"`
-	Comments string `xml:"comments"`
+type Licence struct{ Name, URL, Comments string }
+
+// UnmarshalXML reads the whole text of each field, as allText does.
+func (l *Licence) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error {
+	var raw struct {
+		Name     allText `xml:"name"`
+		URL      allText `xml:"url"`
+		Comments allText `xml:"comments"`
+	}
+	if err := dec.DecodeElement(&raw, &start); err != nil {
+		return err
+	}
+	*l = Licence{Name: string(raw.Name), URL: string(raw.URL), Comments: string(raw.Comments)}
+	return nil
+}
+
+// allText is the character data of an element at any depth, with a space at each
+// boundary of an element inside it, and that of every repeat of the element. A
+// plain string field keeps only the last repeat's own text, which can drop the
+// words that restrict a licence and leave the name of a permissive one.
+type allText string
+
+func (t *allText) UnmarshalXML(dec *xml.Decoder, _ xml.StartElement) error {
+	var text strings.Builder
+	if *t != "" {
+		text.WriteString(string(*t) + " ")
+	}
+	for depth := 1; depth > 0; {
+		token, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch token := token.(type) {
+		case xml.CharData:
+			text.Write(token)
+		case xml.StartElement:
+			depth++
+			text.WriteByte(' ')
+		case xml.EndElement:
+			depth--
+			if depth > 0 {
+				text.WriteByte(' ')
+			}
+		}
+	}
+	*t = allText(text.String())
+	return nil
 }
 
 type coordinate struct{ group, artifact, version string }

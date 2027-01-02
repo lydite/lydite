@@ -93,6 +93,34 @@ func TestEveryDeclaredLicenceIsAnsweredAsWritten(t *testing.T) {
 	}
 }
 
+// Text dropped from a licence can be the part that restricts it.
+func TestNestedAndRepeatedLicenceTextIsKept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want Licence
+	}{
+		"an element in a name": {
+			body: "<name>Apache License 2.0<b> with Commons Clause</b></name>",
+			want: Licence{Name: "Apache License 2.0  with Commons Clause "},
+		},
+		"a wrapped comment": {
+			body: "<name>MIT</name><comments><p>may not<br/>be sold</p></comments>",
+			want: Licence{Name: "MIT", Comments: " may not  be sold "},
+		},
+		"a repeated name": {
+			body: "<name>Commons Clause</name><url>https://a</url><name>MIT</name>",
+			want: Licence{Name: "Commons Clause MIT", URL: "https://a"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &repos{files: map[string]string{
+				"/central/org/x/lib/1/lib-1.pom": project("<licenses><license>" + tc.body + "</license></licenses>"),
+			}}
+			wantAnswer(t, serve(t, r).Licence(t.Context(), "org.x:lib", "1"), Declared{[]Licence{tc.want}})
+		})
+	}
+}
+
 func TestTheRepositoryAskedFirstFollowsTheGroup(t *testing.T) {
 	for group, first := range map[string]string{
 		"com.android.tools":       "google",

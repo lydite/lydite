@@ -588,8 +588,10 @@ name is blank. *Failed* is a fetch that got no usable answer, an oversized or ma
 refused redirect included. Several `<license>` entries are read as `OR`.
 
 **A `<license>` entry's `<comments>` is shown and not evaluated.** It can add terms to the licence
-that was read, and most add none, so it changes no verdict: the row notes each distinct comment with
-the HEAD dependencies carrying it. A comment is shown up to 500 characters
+the entry names, and most add none, so it changes no verdict: the row notes each distinct comment
+with the HEAD dependencies carrying it, also where the licence is unreadable and a declared entry
+stands in for it. An element nested in a name, URL or comment, or a repeated one, is read as part of
+its text. A comment is shown up to 500 characters
 (`gitdiff.ReportedRunes`), and the note says when one is cut, since the rest can hold further terms.
 
 **A declared licence is read where the POM's is unreadable, and only there.** The first

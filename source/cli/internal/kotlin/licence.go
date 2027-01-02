@@ -45,7 +45,8 @@ type stated struct {
 	// unreadable is why the POM's licence could not be read, and empty when it
 	// was.
 	unreadable string
-	// comments is what the POM's `<comments>` say beside a licence that was read.
+	// comments is what the POM's `<comments>` say beside the licences it names,
+	// whether or not those could be read.
 	comments string
 	// declared is the entry the licence comes from, and nil when none was used.
 	declared *config.DeclaredLicence
@@ -75,7 +76,7 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 		if err == nil {
 			return stated{licence: expression, comments: comments(a.Licences)}
 		}
-		out.unreadable = err.Error()
+		out.unreadable, out.comments = err.Error(), comments(a.Licences)
 	default:
 		return stated{failed: fmt.Errorf("%T is no answer about a licence", a)}
 	}
@@ -248,9 +249,11 @@ func (s *LicenceSession) notes(asked []coordinate, head map[coordinate]stated, d
 	return out
 }
 
-// commentNotes is one note for each distinct comment beside a licence that was
-// read, naming every dependency carrying it. A comment can restrict the licence
-// it stands beside, and most restrict nothing, so it is shown and not evaluated.
+// commentNotes is one note for each distinct comment beside a licence a POM
+// names, naming every dependency carrying it. The licence may be unreadable: a
+// declared entry can pass it, and says nothing of the comment. A comment can
+// restrict the licence it stands beside, and most restrict nothing, so it is
+// shown and not evaluated.
 // A note whose comment is cut says so, since the part left out can hold terms.
 func commentNotes(asked []coordinate, head map[coordinate]stated) []string {
 	var order []string

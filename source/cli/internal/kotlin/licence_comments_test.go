@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/licence"
 	"lydite/lydite/internal/maven"
@@ -82,5 +83,29 @@ func TestALicencesCommentsAreNotedAndNotEvaluated(t *testing.T) {
 				t.Errorf("notes = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A declared entry passes a licence whose name is not recognised, and says nothing
+// of the terms the POM's comment adds.
+func TestACommentIsNotedBesideADeclaredLicence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, "<project><licenses><license><name>Our Terms</name>"+
+			"<comments>may not be sold</comments></license></licenses></project>")
+	}))
+	t.Cleanup(server.Close)
+
+	c, _, err := NewLicenceSession(maven.New(server.URL, server.URL)).LicenceCheck(t.Context(),
+		tree(t, map[string]string{"gradle.lockfile": pins("odd:1")}),
+		[]config.DeclaredLicence{{Package: "g:odd", Licence: "MIT", Reason: "r"}},
+		mitPolicy(), baseAt(tree(t, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Verdict != licence.VerdictPass {
+		t.Errorf("verdict = %q (%s), want a pass", c.Verdict, c.Reason)
+	}
+	if want := "licence comment, not evaluated: g:odd 1: may not be sold"; !slices.Contains(c.Notes, want) {
+		t.Errorf("notes = %q, want %q among them", c.Notes, want)
 	}
 }
