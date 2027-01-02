@@ -98,8 +98,8 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 //
 // The comparison fails on a pair the change introduces, an unreadable licence
 // among them. Its Reason names everything that was not decided: a fetch that
-// failed, a licence unreadable at the merge-base too, a module with no lock
-// state, a base that could not be read. Any of them keeps the gate from passing.
+// failed, a licence unreadable at the merge-base too, a pair only a nested
+// repository pins, a module with no lock state, a base that could not be read. Any of them keeps the gate from passing.
 // Findings accompany a failing verdict alone. The error is a component whose
 // lockfiles could not be read.
 //
@@ -163,8 +163,9 @@ func (s *LicenceSession) LicenceCheck(
 	})
 
 	var introduced licence.Set
-	var grandfathered, undecided []string
+	var grandfathered, undecided, uncompared []string
 	if base.State() == licence.Measured {
+		outer := outerPairs(found, head)
 		for _, d := range current.Dependencies() {
 			why, unfetched := baseFailed[d.Package]
 			switch {
@@ -174,6 +175,8 @@ func (s *LicenceSession) LicenceCheck(
 				}
 			case unfetched:
 				undecided = append(undecided, why)
+			case !outer[d.Key()]:
+				uncompared = append(uncompared, about(coordinate{d.Package, d.Version}, d.Licence))
 			default:
 				introduced.Add(d)
 			}
@@ -186,6 +189,7 @@ func (s *LicenceSession) LicenceCheck(
 			condition("a licence could not be fetched", failed),
 			condition("a licence is unreadable, as at the merge-base", grandfathered),
 			condition("a licence could not be fetched at the merge-base", undecided),
+			condition("a nested repository's lockfiles are not in the merge-base checkout", uncompared),
 			unmeasuredBase(base),
 		),
 		Notes: s.notes(asked, head, declared),
@@ -196,6 +200,9 @@ func (s *LicenceSession) LicenceCheck(
 	}
 	for _, f := range undecided {
 		c.Notes = append(c.Notes, "not fetched at the merge-base: "+f)
+	}
+	for _, u := range uncompared {
+		c.Notes = append(c.Notes, "pinned only in a nested repository, so not compared: "+u)
 	}
 	if note := commentNote(coordinates(found), head); note != "" {
 		c.Notes = append(c.Notes, note)
@@ -212,6 +219,17 @@ func (s *LicenceSession) LicenceCheck(
 		c.Verdict = licence.VerdictPass
 	}
 	return c, nil, nil
+}
+
+// outerPairs is every pair pinned by a module of the component's own repository.
+// The merge-base checkout leaves a nested repository's directory empty, so a pair
+// only a module there pins may be as old as the merge-base.
+func outerPairs(found []module, head map[coordinate]stated) map[licence.Pair]bool {
+	out := map[licence.Pair]bool{}
+	for _, at := range coordinates(slices.DeleteFunc(slices.Clone(found), func(m module) bool { return m.nested })) {
+		out[head[at].dependency(at).Key()] = true
+	}
+	return out
 }
 
 // notes is whether any coordinate asked for was sent, and what became of each

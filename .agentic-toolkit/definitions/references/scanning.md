@@ -604,9 +604,13 @@ cannot be read:
 
 - a pair the change introduces, an unreadable licence among them, **fails** the row;
 - otherwise the row is **`unmeasured`** when a fetch failed, at HEAD or at the merge-base, when a
-  licence is unreadable there and at the merge-base alike, when a module has no lock state, or when
-  the base could not be read;
+  licence is unreadable there and at the merge-base alike, when a pair the merge-base set lacks is
+  pinned only by modules in a repository nested below the component, when a module has no lock
+  state, or when the base could not be read;
 - otherwise it passes, or is `context` on a scan with no diff base.
 
 The merge-base asks only for the POMs of packages the HEAD set does not pass. A module locked
-for the first time has nothing at the merge-base, so its dependencies count as introduced.
+for the first time has nothing at the merge-base, so its dependencies count as introduced. A
+submodule's or other nested repository's module does not: the merge-base checkout leaves that
+directory empty and is never populated, so its pins cannot be told from ones already there. A pair
+the component's own modules pin as well is introduced.

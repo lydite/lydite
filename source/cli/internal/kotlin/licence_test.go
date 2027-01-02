@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -219,6 +221,43 @@ func TestTheKotlinLicenceVerdict(t *testing.T) {
 			}
 			if strings.ContainsAny(c.Reason+strings.Join(c.Notes, "")+strings.Join(pairsOf(c), "")+fmt.Sprint(found), "\x1b\u202e") {
 				t.Errorf("a control character reaches the report: %q %q", c.Reason, c.Notes)
+			}
+		})
+	}
+}
+
+// The merge-base checkout holds a submodule's directory and none of its files.
+func TestALicencePinnedOnlyInANestedRepositoryIsNotIntroduced(t *testing.T) {
+	for name, tc := range map[string]struct {
+		outer   string
+		verdict licence.Verdict
+	}{
+		"only the nested repository pins it":     {outer: pins("mit:1"), verdict: licence.VerdictUnmeasured},
+		"the component's own module pins it too": {outer: pins("gpl:2"), verdict: licence.VerdictFail},
+	} {
+		t.Run(name, func(t *testing.T) {
+			head := tree(t, map[string]string{"gradle.lockfile": tc.outer, "libs/core/app/gradle.lockfile": pins("gpl:1")})
+			gitInit(t, filepath.Join(head, "libs", "core"))
+			base := tree(t, map[string]string{"gradle.lockfile": pins("mit:1")})
+			if err := os.MkdirAll(filepath.Join(base, "libs", "core"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeMaven{licences: poms()}
+			c, found, err := f.session(t).LicenceCheck(t.Context(), head, nil, mitPolicy(), baseAt(base))
+			if err != nil || c.Verdict != tc.verdict || len(c.Pairs) != 1 {
+				t.Fatalf("comparison = %+v, %v, want %q over one pair", c, err, tc.verdict)
+			}
+			if tc.verdict == licence.VerdictFail {
+				if c.Reason != "" || len(found) != 2 {
+					t.Errorf("reason = %q, findings = %+v, want one in each lockfile", c.Reason, found)
+				}
+				return
+			}
+			if want := "a nested repository's lockfiles are not in the merge-base checkout — g:gpl 1: GPL-3.0-only"; c.Reason != want {
+				t.Errorf("reason = %q, want %q", c.Reason, want)
+			}
+			if len(found) != 0 {
+				t.Errorf("findings = %+v, want none", found)
 			}
 		})
 	}

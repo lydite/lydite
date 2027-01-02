@@ -24,6 +24,10 @@ type module struct {
 	dir string
 	// lock is its gradle.lockfile, and the zero value when it has none.
 	lock gradle.Lockfile
+	// nested is whether it lies in a submodule or other repository below the
+	// component's directory, whose files a checkout of the component's own
+	// repository does not hold.
+	nested bool
 }
 
 func (m module) lockfile() string { return path.Join(m.dir, gradle.LockfileName) }
@@ -59,7 +63,7 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	}
 	defer func() { _ = tree.Close() }()
 
-	scripted, sources, err := walk(ctx, tree, dir)
+	scripted, repositories, sources, err := walk(ctx, tree, dir)
 	if err != nil {
 		return nil, fmt.Errorf("finding the Gradle modules: %w", err)
 	}
@@ -78,18 +82,29 @@ func modules(ctx context.Context, dir string) ([]module, error) {
 	}
 	out := make([]module, 0, len(locks))
 	for _, d := range slices.Sorted(maps.Keys(locks)) {
-		out = append(out, module{dir: d, lock: locks[d]})
+		out = append(out, module{dir: d, lock: locks[d], nested: below(d, repositories)})
 	}
 	return out, nil
 }
 
+// below reports whether dir is one of the repositories or lies in one.
+func below(dir string, repositories map[string]bool) bool {
+	for ; dir != "."; dir = path.Dir(dir) {
+		if repositories[dir] {
+			return true
+		}
+	}
+	return false
+}
+
 // walk returns the directories holding a build script or a lockfile, each with
-// whether it holds a build script, and the Kotlin and Java files git lists.
+// whether it holds a build script, the root of every repository nested below the
+// component's directory, and the Kotlin and Java files git lists.
 // Either marks a module, whether git lists it or not: a build may name its script
 // anything, and its lockfile still pins what it depends on. Entries are read
 // without following symlinks.
-func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]bool, sources []string, err error) {
-	scripted = map[string]bool{}
+func walk(ctx context.Context, tree *os.Root, dir string) (scripted, repositories map[string]bool, sources []string, err error) {
+	scripted, repositories = map[string]bool{}, map[string]bool{}
 	listed := map[string]bool{}
 	err = fs.WalkDir(tree.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -120,6 +135,9 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 		if err != nil {
 			return err
 		}
+		if nested && name != "." {
+			repositories[name] = true
+		}
 		if name == "." || nested {
 			files, err := gitdiff.Tracked(ctx, filepath.Join(dir, filepath.FromSlash(name)))
 			if err != nil {
@@ -131,7 +149,7 @@ func walk(ctx context.Context, tree *os.Root, dir string) (scripted map[string]b
 		}
 		return nil
 	})
-	return scripted, sources, err
+	return scripted, repositories, sources, err
 }
 
 // entry reports whether the walk enters the directory name, and whether it
