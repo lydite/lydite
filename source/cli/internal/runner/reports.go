@@ -124,39 +124,70 @@ func SetAsideReports(dir string, patterns []string) (restore func() error, err e
 		for _, name := range left {
 			delete(held, name)
 		}
-		return nil, errors.Join(err, leftErr, putBack(dir, held))
+		return nil, errors.Join(err, leftErr, putBack(dir, patterns, held))
 	}
 	return func() error {
 		if err := ClearReports(dir, patterns); err != nil {
-			return errors.Join(ErrReportsLost, err, putBack(dir, held))
+			return errors.Join(ErrReportsLost, err, putBack(dir, patterns, held))
 		}
-		return putBack(dir, held)
+		return putBack(dir, patterns, held)
 	}, nil
 }
 
 // putBack writes every held report, by name, where it was read from. One that
 // cannot be written does not keep the rest from it, and its error holds
 // ErrReportsLost.
-func putBack(dir string, held map[string][]byte) error {
+//
+// Each is looked for as a report is once all are written: one written through a
+// directory the second run replaced with a symlink is where no reader finds it.
+func putBack(dir string, patterns []string, held map[string][]byte) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return errors.Join(ErrReportsLost, err)
 	}
 	defer func() { _ = root.Close() }()
 	var errs []error
-	for _, name := range slices.Sorted(maps.Keys(held)) {
+	names := slices.Sorted(maps.Keys(held))
+	for _, name := range names {
 		err := root.MkdirAll(path.Dir(name), 0o750)
 		if err == nil {
-			err = root.WriteFile(name, held[name], 0o600)
+			err = replaceFile(root, name, held[name])
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	if len(errs) == 0 {
+		found, err := MatchReports(dir, patterns)
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			for _, name := range names {
+				if !slices.Contains(found, name) {
+					errs = append(errs, fmt.Errorf("%s: not found where it was written", name))
+				}
+			}
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(append([]error{ErrReportsLost}, errs...)...)
 	}
 	return nil
+}
+
+// replaceFile writes a new file at name, in place of whatever is there. A
+// symlink left there is removed and not followed, and a named pipe is not
+// opened, which would wait for a reader.
+func replaceFile(root *os.Root, name string, data []byte) error {
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 // matchReports is the regular files of tree that patterns match, and which of

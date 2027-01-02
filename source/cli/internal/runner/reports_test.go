@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -238,5 +239,69 @@ func TestEveryReportSetAsideIsPutBackOrNamed(t *testing.T) {
 	}
 	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"c/build/c.xml"}) {
 		t.Errorf("reports = %v (%v), want the third put back", got, err)
+	}
+}
+
+// What the second run leaves at a report's path is replaced and never written
+// through: a symlink's target keeps its content, and a pipe with no reader does
+// not hold the run up.
+func TestAReportReplacesWhatTheSecondRunLeftInItsPlace(t *testing.T) {
+	const report = "app/build/report.xml"
+	patterns := []string{"**/build/*.xml"}
+	for name, tc := range map[string]struct {
+		leave func(dir string) error
+		lost  bool
+	}{
+		"a symlink": {func(dir string) error {
+			return os.Symlink("../../src/A.kt", filepath.Join(dir, report))
+		}, false},
+		"a dangling symlink": {func(dir string) error {
+			return os.Symlink("nowhere", filepath.Join(dir, report))
+		}, false},
+		"a named pipe": {func(dir string) error {
+			return syscall.Mkfifo(filepath.Join(dir, report), 0o600)
+		}, false},
+		"a symlink for its directory": {func(dir string) error {
+			if err := os.Remove(filepath.Join(dir, "app/build")); err != nil {
+				return err
+			}
+			return os.Symlink("../src", filepath.Join(dir, "app/build"))
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, report, "src/A.kt")
+			for file, body := range map[string]string{report: "run 1", "src/A.kt": "source"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restore, err := SetAsideReports(dir, patterns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.leave(dir); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- restore() }()
+			select {
+			case err = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("putting the report back never finished")
+			}
+			if errors.Is(err, ErrReportsLost) != tc.lost || !tc.lost && err != nil {
+				t.Errorf("restore = %v, want lost: %v", err, tc.lost)
+			}
+			if body, err := os.ReadFile(filepath.Join(dir, "src/A.kt")); err != nil || string(body) != "source" { // #nosec G304 -- under the test's own temporary directory
+				t.Errorf("the source holds %q (%v), want it untouched", body, err)
+			}
+			if got, err := MatchReports(dir, patterns); err != nil || tc.lost != (len(got) == 0) {
+				t.Errorf("reports = %v (%v), want none lost: %v", got, err, !tc.lost)
+			}
+			if body, err := os.ReadFile(filepath.Join(dir, report)); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+				t.Errorf("the report holds %q (%v), want run 1's", body, err)
+			}
+		})
 	}
 }
