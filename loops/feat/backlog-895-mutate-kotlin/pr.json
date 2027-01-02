@@ -1,17 +1,440 @@
 {
   "branch": "feat/backlog-895-mutate-kotlin",
   "created": "2027-01-02T16:34:30Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security",
+      "commit": "b5919b89a7fdf74ca2d1c431754c6e60b6a74573",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/worktree.go:142"
+      ],
+      "finding": {
+        "category": "security",
+        "failure_scenario": "An Android developer keeps a signing or API key in kt/local.properties and runs `lydite mutation` with four workers. backendFor adds the file to Tree.Files, and each worker's populate copies it under /tmp/lydite-mutation-N-*. The process is killed with SIGKILL or by the OOM killer, so treeWorker.Close never runs. Four copies of the key stay in the temp directory, outside the repository, where the owner does not know to look when rotating or deleting it.\n\nHave the owner confirm the accepted risk. If they want it closed at the source, copy only the `sdk.dir` and `ndk.dir` style entries the build needs, or remove stale lydite-mutation-* directories when a run starts.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "9278116cb580",
+        "issue": "The change adds a newly accepted risk to the threat model, for the owner to confirm (review-notes/threat-model.md: \"a newly accepted risk is a finding that names what it loosens\"). It accepts that `local.properties`, which git ignores and which may hold keys, is copied into a directory under the OS temp folder for each worker, and that the copies stay there when the run is killed outright. Whoever can read them already holds the access: the suites are the change's own code and can read the original, and the worker directory is owner-only. The open question is whether the left-behind copies are worth closing where they start.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123300906
+        ],
+        "severity": "AMBER",
+        "start_line": 161
+      },
+      "fingerprint": "9278116cb580",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 161,
+      "loses": "Copies of a key outlive its deletion under the temp directory.",
+      "needs": [
+        {
+          "condition": "The run is killed outright, so the worker is never closed",
+          "line": "source/cli/internal/mutation/worktree.go:276"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/cli/internal/stages/mutation/budget.go:51",
+      "reason": "The worker holds a link to local.properties, so no copy of its contents exists; the accepted-risk row is removed.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALinkedPathReachesTheOriginalAndIsNeverWrittenThrough",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:accepted-risk",
+      "commit": "b5919b89a7fdf74ca2d1c431754c6e60b6a74573",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/worktree.go:142"
+      ],
+      "finding": {
+        "category": "security:accepted-risk",
+        "failure_scenario": "A developer runs `lydite mutation` on an Android component whose ignored `local.properties` holds `sdk.dir` and a signing or API key. backendFor (source/cli/internal/stages/mutation/budget.go:48-53) appends the file to Tree.Files, and each worker copies it to `$TMPDIR/lydite-mutation-<n>-*/<component>/local.properties`. The process is then SIGKILLed (OOM killer, CI job timeout). treeWorker.Close never runs, so one copy of the key per worker stays in the temporary directory. Nothing in the change sweeps old workers, and deleting or rotating the file in the checkout does not remove the copies.\n\nHave the owner confirm the accepted risk explicitly. If it is not accepted, narrow what is copied at the source, for example by writing only the `sdk.dir` line into the worker's `local.properties`, and adjust the row to match.\n\n<sub>reported by security</sub>",
+        "fingerprint": "9038149a44d3",
+        "issue": "The change adds a newly accepted risk to the threat model, which review-notes/threat-model.md says the owner must confirm. It accepts that a git-ignored file that may hold keys (`local.properties`) is duplicated into the OS temporary directory, once per mutation worker, and that a run killed outright leaves those copies behind. Until now a worker held only files git lists (tracked, or untracked and not ignored), so ignored secrets never left the checkout. Whoever can cause this gains nothing new: the change's own suite can already read the original, as the row says. The question for the owner is whether leaving key copies outside the checkout is worth closing where it starts, in the copy.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123300910
+        ],
+        "severity": "AMBER",
+        "start_line": 161
+      },
+      "fingerprint": "9038149a44d3",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 161,
+      "loses": "Copies of a key outlive its deletion under the temp directory.",
+      "needs": [
+        {
+          "condition": "The run is killed outright, so the worker is never closed",
+          "line": "source/cli/internal/mutation/worktree.go:276"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "docs/THREAT_MODEL.md",
+      "reachable_by": "source/cli/internal/stages/mutation/budget.go:51",
+      "reason": "The worker holds a link to local.properties, so no copy of its contents exists; the accepted-risk row is removed.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestALinkedPathReachesTheOriginalAndIsNeverWrittenThrough",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-injection",
+      "commit": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/executor.go:392"
+      ],
+      "finding": {
+        "category": "security:output-injection",
+        "failure_scenario": "A change's test creates a directory `build/x\\n<forged row text>` with mode 000 in the worker while the first mutant runs. The worker is reused for the next mutant. runner.ClearReports walks the tree, and matchReports (runner/reports.go:207-210) returns the permission error for an unreadable directory under `build`, an *fs.PathError carrying the raw name. abandon wraps it with %w, Execute returns it, run.go:670 makes it KindExecuteFailed, and app/mutation.go:845 puts `o.Err.Error()` into the row with the newline or terminal escape intact. This needs a non-root runner, so that mode 000 is enforced. Not confirmed: whether every later renderer of the row leaves the newline as it is.\n\nPass the error text through the existing helper, as clearCoverage does: `errors.New(\"clearing the reports of an earlier mutant: \" + gitdiff.Reportable(err.Error()))`. gitdiff is already imported in this file.\n\n<sub>reported by security</sub>",
+        "fingerprint": "77e88d5bba95",
+        "issue": "The error from clearing an earlier mutant's reports is wrapped raw, so a path name chosen by the code under review reaches the mutation row unescaped. The repository's mechanism for this is `gitdiff.Reportable`, whose comment says a line break or escape sequence in such a name would otherwise draw rows of its own beside the verdict. The same change applies it to the same helper's error in clearCoverage (run.go:440-441) and to MatchReports' error in gradleInconclusive, but not here. The writer is the author of the change, whose suite already runs in this job and whose printed output already reaches the log. The extra effect is a forged line in lydite's own row text. Is the gap worth closing at this one call?",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/executor.go",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123300913
+        ],
+        "severity": "AMBER",
+        "start_line": 394
+      },
+      "fingerprint": "77e88d5bba95",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 394,
+      "loses": "A row can show a line the author wrote as lydite output.",
+      "needs": [
+        {
+          "condition": "The test leaves an unreadable directory with a control character in its name under build",
+          "line": "source/cli/internal/runner/reports.go:207"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/mutation/executor.go",
+      "reachable_by": "source/cli/internal/mutation/executor.go:393",
+      "reason": "The error goes through gitdiff.Reportable.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAReportClearingErrorCarriesNoControlCharacter",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "49bf9d5a080509a4fb3d2d62419fc052f68c63c9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/run.go:400"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A developer runs `lydite mutation` on a multi-module or Android project that is already built. compileKotlin is UP-TO-DATE, so the baseline takes about 15s and the budget is the 60s floor. Each worker directory is a fresh copy with no build/ directory, and its first `./gradlew ... testClasses` compiles every module from nothing in more than 60s. execute answers `exceeded`, Inconclusive is not asked, and the mutant finishes as Unviable, \"did not compile within 1m0s\". It is not CutShort, so Record stores it and later runs reuse it. If the partial outputs never let a build finish inside 60s, every mutant ends this way.\n\nBuild the unmutated tree once per Kotlin worker outside the mutant budget, for example in Prepare, or treat a Gradle build timeout as no verdict so it is neither scored nor recorded.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "9be20309b633",
+        "issue": "Kotlin mutants get a budget of max(3 x baseline, 60s), but the baseline runs in the component's own tree with its existing build outputs, while the first build in each worker is a cold compile of a copy that git's file list leaves without build/. `--rerun` reruns only the test task, and --no-build-cache forbids reuse. A cold compile that outruns the budget is recorded as Unviable, which takes the mutant out of the score and is reused on resume. A survivor can go unreported that way.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/mutation/budget.go",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123300915
+        ],
+        "severity": "AMBER",
+        "start_line": 29
+      },
+      "fingerprint": "9be20309b633",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 29,
+      "loses": "Survivors are dropped as not compiling and reused on resume.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/mutation/budget.go",
+      "reachable_by": "source/cli/internal/stages/mutation/run.go:642",
+      "reason": "Each Kotlin worker is built once outside the mutant budget.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "gradle_test.go: a slow first build in a worker still gets verdicts",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "eb6fff453fa2f74cbd41273e0a356a3777c62c84",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/generate.go:101"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A PR changes src/main/kotlin/A.kt and src/main/java/J.java in one gradle-kotlin component, and tests execute both. generate produces mutants for A.kt, gets ErrNoGenerator for J.java, prints one line to in.Diagnostics and continues. All of A.kt's mutants are killed, outcomeRow sees empty Unread and Unreported, and the row is `pass` with no mention of J.java. Scope includes .java for Kotlin (runner.go ReportExtsFor), so any mixed Kotlin/Java component reaches this.\n\nCarry these files on the ComponentOutcome and at least name them in the row's detail, so the skip reaches the report. Decide explicitly whether the row may still pass.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "85c03695ba26",
+        "issue": "A changed .java file in a Kotlin component is reported only on the diagnostics stream. It is not returned to the outcome, so the component's row can pass with changed, executed production lines that were never asked anything. An unparsed or unreported .kt file in the same position stops the row from passing. A reader of the JSON document or the PR report is told the change passed mutation and never learns part of it was skipped.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/mutation/generate.go",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123300917
+        ],
+        "severity": "AMBER",
+        "start_line": 105
+      },
+      "fingerprint": "85c03695ba26",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 105,
+      "loses": "A passing row hides changed lines never mutated.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/mutation/generate.go",
+      "reachable_by": "source/cli/internal/runner/runner.go:165",
+      "reason": "Changed Java files are named on the row and it does not pass.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "app/mutation_test.go row test; gradle_test.go .java cases",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "0996062e0ee79d5508abd3ce9e0a46c9e4ea4d4c",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/executor.go:320"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "`lydite mutation` runs on a changed .kt file with two mutants. The first survives and is recorded. The second makes the test JVM die on a full heap before writing a report, prints java.lang.OutOfMemoryError, and gradleInconclusive returns an error (gradle.go `jvmFailure`). executor.go returns `nil, inconclusive`, mutateComponent returns finish(KindExecuteFailed, err) before out.Summary/out.Results are filled, and kindRow renders unmeasuredRow with an empty componentMutation. No fail row and no finding is produced, and the exit code is 0. The OOM is deterministic, so every rerun resumes, meets the same mutant and hides the survivor again.\n\nReturn the decided results alongside the inconclusive error, and let the outcome carry them. The row should then name the cause, and still fail and emit findings when a survivor was already decided, as incompleteRow does.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "4d51d2eddee2",
+        "issue": "When one Kotlin command is inconclusive, Execute returns nil results and the component ends KindExecuteFailed. Survivors this run already decided are dropped from the row, findings and summary. The row is unmeasured, and an unmeasured row does not vote, so the mutation gate exits 0 on a change with a proven survivor. The deadline path does the opposite: incompleteRow fails outright on a survivor already found, because no later verdict can take it back. Who loses: the repository relying on the gate, which lets an under-tested change through with no mention of the survivor.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/mutation/run.go",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123301092
+        ],
+        "severity": "AMBER",
+        "start_line": 669
+      },
+      "fingerprint": "4d51d2eddee2",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 669,
+      "loses": "A change with a proven survivor exits 0.",
+      "needs": [
+        {
+          "condition": "Another mutant command fails with no evidence about the mutant",
+          "line": "source/cli/internal/stages/mutation/gradle.go:66"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/mutation/run.go",
+      "reachable_by": "source/cli/internal/stages/mutation/gradle.go:66",
+      "reason": "Decided results are kept and a survivor fails the row.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "gradle_test.go: one survivor then an inconclusive command",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/stages/mutation/run.go:664",
+        "source/cli/internal/mutation/executor.go:296",
+        "source/cli/internal/app/mutation.go:685"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "`lydite mutation --deadline` on a Kotlin component with several workers and no earlier state. Ten mutants are decided, one of them a survivor. Then a Gradle command fails inconclusively just before the deadline. Execute calls stop() and waits for the other workers' gradlew processes, which can take up to groupWaitDelay (5s) when a forked daemon holds the output. The deadline passes in that window. err != nil and deadlineReached(ctx) are both true, so results = answeredWithoutRunning(mutants, known) is empty. The row says \"0 of N measured\" as unmeasured, when it should fail on the survivor, and the \"gradle failed\" cause is dropped.\n\nTell an inconclusive error apart from a worker-opening error, for example with a typed error, and use the verdicts Execute decided when the failure came after dispatch.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "971338af7734",
+        "issue": "This branch assumes an Execute error means nothing was dispatched, so it rebuilds results only from `known`, the verdicts loaded before the run. Execute can now also fail mid-run with an inconclusive command. If the deadline passes before Execute returns, every verdict decided in this run, survivors included, is left out of the outcome, and the inconclusive cause never reaches the row.",
+        "origin": "introduced",
+        "path": "source/cli/internal/stages/mutation/run.go",
+        "reviewed_head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+        "roots": [
+          5123301055
+        ],
+        "severity": "AMBER",
+        "start_line": 664
+      },
+      "fingerprint": "971338af7734",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 664,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "A Gradle command fails for a reason that is not the mutant's",
+          "line": "source/cli/internal/mutation/executor.go:365"
+        },
+        {
+          "condition": "The deadline passes between that failure and Execute returning",
+          "line": "source/cli/internal/stages/mutation/run.go:664"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 1,
+      "path": "source/cli/internal/stages/mutation/run.go",
+      "reachable_by": null,
+      "reason": "A command must fail for a reason that is not the mutant's and the deadline must pass before Execute returns; the run reads incomplete, and a resumed run reports what was decided.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "security",
+      "commit": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "a2d376ef2537",
+      "fix_files": [],
+      "line": 394,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/mutation/executor.go",
+      "reason": "Same call as 77e88d5bba95.",
+      "severity": "GREEN"
+    },
+    {
+      "category": "security:resource-exhaustion",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "833478ff90fa",
+      "fix_files": [],
+      "line": 80,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 1,
+      "path": "source/cli/internal/stages/mutation/generate.go",
+      "reason": "",
+      "severity": "GREEN"
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-02T16:34:30Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "166f42e76eff858a5fa4e5701110979e517f1f74",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "0996062e0ee79d5508abd3ce9e0a46c9e4ea4d4c",
+        "eb6fff453fa2f74cbd41273e0a356a3777c62c84",
+        "49bf9d5a080509a4fb3d2d62419fc052f68c63c9",
+        "b5919b89a7fdf74ca2d1c431754c6e60b6a74573",
+        "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2"
+      ],
+      "fingerprints": [
+        "4d51d2eddee2",
+        "77e88d5bba95",
+        "85c03695ba26",
+        "9038149a44d3",
+        "9278116cb580",
+        "971338af7734",
+        "9be20309b633"
+      ],
+      "head_after": "b8e6a661471ba1a94f5e9e39264112a2b1ac87c2",
+      "head_before": "a9fd41689f92916f69bfd615bea2b5a7d04e882b",
+      "pass": 1,
+      "recorded": "2027-01-02T16:55:58Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": [
+        "9be20309b633: fixed by 49bf9d5a0805, which touches none of source/cli/internal/stages/mutation/budget.go"
+      ]
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
