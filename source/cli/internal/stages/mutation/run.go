@@ -175,7 +175,8 @@ type ComponentOutcome struct {
 	TeardownErr error
 	// Unread is each changed file the parser could not read, relative to the
 	// scan root, with why. No mutant came from one, whatever the kind says of
-	// the rest of the component.
+	// the rest of the component. A file that is excluded or a deeper
+	// component's is left out unless this component's coverage reports list it.
 	Unread []string
 	// Unreported is each changed file, relative to the scan root, whose lines
 	// a gap in the coverage reports leaves unknown. No mutant came from one,

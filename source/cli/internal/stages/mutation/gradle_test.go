@@ -288,7 +288,8 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 // A changed file in a module no report mentions is named on the outcome, by a
 // run that read the reports and by one that resumes from its state. Test files,
 // files the parser cannot read, files with no grammar and another component's are
-// not. A file with no grammar is named on the diagnostics instead, whether its
+// not. A file the parser cannot read is named as unread, an excluded one only
+// where the report lists it. A file with no grammar is named on the diagnostics instead, whether its
 // module is in a gap or reported with no line of it, unless it is a test file or
 // another component's.
 func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
@@ -296,12 +297,14 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	writeFile(t, f.root, "kt/build.gradle.kts", "")
 	writeFile(t, f.root, "kt/lib/build.gradle.kts", "")
 	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "</package>",
-		`</package><package name="gen"><sourcefile name="Twin.kt"><line nr="1" mi="0" ci="1"/></sourcefile></package>`, 1))
+		`</package><package name="gen"><sourcefile name="Twin.kt"><line nr="1" mi="0" ci="1"/></sourcefile></package>`+
+			`<package name="probe"><sourcefile name="Listed.kt"><line nr="1" mi="0" ci="1"/></sourcefile></package>`, 1))
 	for file, src := range map[string]string{
 		"kt/lib/src/main/kotlin/B.kt":         kotlinSource,
 		"kt/lib/src/main/kotlin/Broken.kt":    "package probe\n\nfun f() {\n",
 		"kt/sample/src/main/kotlin/Broken.kt": "package probe\n\nfun f() {\n",
 		"kt/testdata/Broken.kt":               "package probe\n\nfun f() {\n",
+		"kt/testdata/Listed.kt":               "package probe\n\nfun f() {\n",
 		"kt/lib/src/main/java/J.java":         "package probe;\nclass J {}\n",
 		"kt/lib/src/test/java/JTest.java":     "package probe;\nclass JTest {}\n",
 		"kt/src/main/java/K.java":             "package probe;\ninterface K {}\n",
@@ -329,8 +332,13 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		if want := []string{"kt/lib/src/main/kotlin/B.kt", "kt/src/main/kotlin/Twin.kt"}; !slices.Equal(o.Unreported, want) {
 			t.Errorf("resumed %v: unreported = %q, want %q", resumed, o.Unreported, want)
 		}
-		if len(o.Unread) != 1 || !strings.HasPrefix(o.Unread[0], "kt/lib/src/main/kotlin/Broken.kt: ") {
-			t.Errorf("resumed %v: unread = %q, want kt/lib/src/main/kotlin/Broken.kt alone", resumed, o.Unread)
+		var unread []string
+		for _, entry := range o.Unread {
+			file, _, _ := strings.Cut(entry, ": ")
+			unread = append(unread, file)
+		}
+		if want := []string{"kt/lib/src/main/kotlin/Broken.kt", "kt/testdata/Listed.kt"}; !slices.Equal(unread, want) {
+			t.Errorf("resumed %v: unread = %q, want %q", resumed, o.Unread, want)
 		}
 		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0} {
 			if got := strings.Count(said.String(), file+": lydite generates no"); got != want {

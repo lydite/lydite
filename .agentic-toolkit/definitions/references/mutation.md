@@ -213,8 +213,8 @@ a real one. `ErrUnparsed` says so; an empty mutant set would render as a compone
 killed everything. The component's other files are still mutated: the row lists each unparsed file
 with why, and does not pass while it lists one. A changed Kotlin file is parsed whether or not
 coverage reports a line of it, since Kover's lines of a file the tables cannot read are not held.
-A file that is excluded or belongs to a deeper component, with no changed line that ran, is not
-listed on this component's row.
+A file that is excluded or belongs to a deeper component is not listed on this component's row
+unless the component's own coverage report lists it.
 
 **Rust's inline test module is excluded from the tree, not from the path.** Rust puts unit tests in
 a `#[cfg(test)] mod tests` inside the file they test, which no path rule can see; mutating one

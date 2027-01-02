@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,8 +33,8 @@ import (
 // leaves unknown is returned in unreported. A file the language's generator does
 // not read, a .java file beside the Kotlin, is named on diagnostics whatever
 // coverage says of it, except that one elsewhere is named only if a changed line
-// of it ran. An unparsed file elsewhere with no changed line that ran is not
-// returned in unread. None stops the rest of the component. A test file, and a
+// of it ran. An unparsed file elsewhere is returned in unread only if this
+// component's coverage reports list it. None stops the rest of the component. A test file, and a
 // file the reports account for with no changed line that ran, are passed over in
 // silence.
 //
@@ -91,7 +92,9 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 		var none mutation.ErrNoGenerator
 		switch {
 		case errors.As(err, &unparsed):
-			if len(lines) > 0 || !elsewhere(file) {
+			// No line of it is ever in Executed. A report that lists it is
+			// what puts it in the gaps.
+			if !elsewhere(file) || slices.Contains(baseline.Gaps.Unreadable, file) {
 				unread = append(unread, file+": "+unparsed.Reason)
 			}
 			continue
