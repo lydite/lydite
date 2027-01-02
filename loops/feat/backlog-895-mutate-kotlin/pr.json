@@ -1260,16 +1260,129 @@
       "path": "source/cli/internal/app/mutation.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-injection",
+      "commit": "5370f178b7e0ce7349d39a5946502a7fcaa594c3",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/mutation/mutation.go:178"
+      ],
+      "finding": {
+        "category": "security:output-injection",
+        "failure_scenario": "A pull request adds `src/main/kotlin/A\\n  \u2713 mutation(app)  9 of 9 mutant(s) killed\\n.kt` to a gradle-kotlin component. Git allows a newline in a name, and a Kover report can name it as `&#10;`, as the change's own TestAGenerateErrorHoldsNoControlCharacter shows with `B\\n.kt`. A changed comparison in the file runs and its mutant survives. generate() (stages/mutation/generate.go:100) passes the raw path to mutation.Generate. mutationFindings (app/mutation.go:1138) sets `Message: m.String()`, and mutationRow (app/mutation.go:1088) appends that to row.Detail. ui/row.go:90 loops over Detail, and the ui package has no escaping for rows. The terminal and CI log then show a line the author wrote, styled as a passing lydite row. An ESC sequence in the name could likewise hide or recolour the real failure. The `start %s` and outcome lines in the component log (executor.go:364 and :587) carry the same text.\n\nPrint `gitdiff.Reportable(m.Path)` in `Mutant.String()` and `gitdiff.Reportable(u.Path)` in `UnmatchedDeclaration.String()`. The mutation package already imports gitdiff in executor.go. Leave `Finding.Path` raw, since it is used for anchoring.\n\n<sub>reported by security</sub>",
+        "fingerprint": "0fb79e4aa84d",
+        "issue": "`Mutant.String()` prints the mutant's path raw. This change makes Kotlin mutants flow through it into the component row, the finding message and the log. The change's author picks the file name, so a line break or terminal escape in a `.kt` name can draw forged rows beside the verdict. The change escapes the same path with `gitdiff.Reportable` everywhere else it prints one (`unaskedRow`, `abandon`, the KindGenerateFailed error, the no-generator diagnostic). It misses the survivor row, which is the commonest failing output, and the unmatched-declaration diagnostic at generate.go:122, which prints `UnmatchedDeclaration.String()` with a raw path. The exit code is not affected. The harm is a misleading report for a person deciding on the change. A pull request author without push permission can write this value, and the access they hold does not otherwise let them write lydite's own rows. Go, Rust, TypeScript and Python paths already had the same gap; the Kotlin path to it is new.",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/mutation.go",
+        "reviewed_head": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
+        "roots": [
+          5123560092
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "0fb79e4aa84d",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "A reader is shown a line the change author wrote as one of lydite's own.",
+      "needs": [
+        {
+          "condition": "A changed file name holds a control character",
+          "line": "source/cli/internal/gitdiff/gitdiff.go:220"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 5,
+      "path": "source/cli/internal/mutation/mutation.go",
+      "reachable_by": "source/cli/internal/stages/mutation/run.go:437",
+      "reason": "Both String methods print the path through gitdiff.Reportable.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAPathIsReportedWithoutControlCharacters",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/testdata/gradle/jvm/build.gradle.kts:10",
+        "source/cli/internal/runner/gradle.go:67",
+        "source/cli/internal/test/run/run.go:538"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A gradle-kotlin component's build.gradle.kts has `tasks.test { ignoreFailures = true }`, a standard Gradle option. I found no check for it anywhere in the tree, and no fixture in the tree sets it. `lydite mutation` runs the baseline, which exits 0. A mutant negates `n > 0`, and the plain suite `./gradlew ... test --rerun` writes TEST-*.xml with a <failure>, but Gradle exits 0. `execute` returns `passed`, `Staged.inconclusive` returns nil without asking the backend, the phase loop hits `case passed: continue`, and `run` returns Outcome Survived. `incompleteRow`/`mutationRow` then fails the component with a finding for each mutant that was actually killed.\n\nFor a Kotlin suite that exits zero, read the same JUnit reports and count a failed test as a kill. Alternatively, refuse the component as unmeasured when its zero-exit baseline reports hold a failed test, because its exit status then says nothing about a mutant.\n\n<sub>reported by unified</sub>",
+        "fingerprint": "5a6a3d845e9c",
+        "issue": "The JUnit reports are read only when the Gradle command exits non-zero. A Gradle build that sets `ignoreFailures = true` on its test task exits 0 with failed tests in the reports. Every mutant those tests catch is then recorded as Survived, and the component's row fails and blames a suite that did notice. The cleared, fresh reports that prove the kill are in the worker and are never opened. ADR 0097's premise that a survivor's \"suite passed with the code changed\" does not hold for such a build. The false survivors gate the run and are also recorded for resume.",
+        "origin": "introduced",
+        "path": "source/cli/internal/mutation/executor.go",
+        "reviewed_head": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
+        "roots": [
+          5123559996
+        ],
+        "severity": "AMBER",
+        "start_line": 469
+      },
+      "fingerprint": "5a6a3d845e9c",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 469,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "Nothing in the repository sets ignoreFailures, and no flag lydite passes turns it on.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/cli/internal/mutation/executor.go",
+      "reachable_by": null,
+      "reason": "It needs a build that sets ignoreFailures, which no fixture or document does; lydite test reads the same exit status, and the result is a failing row rather than a hidden pass.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "category": "correctness:stale-comment",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "0090eb1c5410",
+      "fix_files": [],
+      "line": 1,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 5,
+      "path": "source/cli/internal/app/mutation_merge.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
-    "pass": 5,
-    "review_base": "09b6839d6243f16bca646dbd9b5db3946a8ed91a",
-    "started": "2027-01-02T17:32:05Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "166f42e76eff858a5fa4e5701110979e517f1f74",
   "phase": "pr",
   "steps": [
@@ -1365,6 +1478,22 @@
       "warnings": [
         "f9d711519533: fixed by fa85be7377d8, which touches none of source/cli/internal/stages/mutation/gradle.go"
       ]
+    },
+    {
+      "commits": [
+        "5370f178b7e0ce7349d39a5946502a7fcaa594c3"
+      ],
+      "fingerprints": [
+        "0fb79e4aa84d",
+        "5a6a3d845e9c"
+      ],
+      "head_after": "5370f178b7e0ce7349d39a5946502a7fcaa594c3",
+      "head_before": "fa85be7377d868a4f7adea85a98e6cdaee5d54b8",
+      "pass": 5,
+      "recorded": "2027-01-02T17:39:55Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
     }
   ],
   "unreliable": null,
