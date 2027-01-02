@@ -1013,6 +1013,22 @@ func TestAChangedInputToAVerdictMeasuresEverythingAgain(t *testing.T) {
 	}
 }
 
+// A pattern names a coverage report or a test report by the list it is in, so
+// one that moves between the lists is another suite's state.
+func TestTheFingerprintTellsCoveragePatternsFromTestPatterns(t *testing.T) {
+	of := func(coverage, junit []string) string {
+		inv := runner.Invocation{Name: "./gradlew", CoverageReports: coverage, JUnitReports: junit}
+		return stateFingerprint(RunMutantsIn{}, component.Component{Name: "kt", Dir: "kt"}, target{inv: inv}, nil, nil, nil, "")
+	}
+	both, split := of([]string{"a.xml", "b.xml"}, nil), of([]string{"a.xml"}, []string{"b.xml"})
+	if both == split {
+		t.Error("a pattern moved from one list to the other leaves the fingerprint as it was")
+	}
+	if both != of([]string{"a.xml", "b.xml"}, nil) {
+		t.Error("the same patterns fingerprint differently")
+	}
+}
+
 // A declared variable's value moves the fingerprint and is never written
 // anywhere the state keeps.
 func TestTheComposedEnvironmentIsKeptOnlyAsAHash(t *testing.T) {

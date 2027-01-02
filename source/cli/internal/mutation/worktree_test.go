@@ -216,6 +216,43 @@ func TestALinkedPathReachesTheOriginalAndIsNeverWrittenThrough(t *testing.T) {
 	}
 }
 
+// A link that cannot be made fails the worker with the path named: one left out
+// is a build missing a file it reads, which fails every mutant the same way.
+func TestALinkThatCannotBeMadeFailsTheWorkerNamingThePath(t *testing.T) {
+	for _, c := range []struct{ name, link, want string }{
+		{"a path outside the scan root", "../machine", "../machine"},
+		{"an original that cannot be looked up", "web/src/less.ts/machine", "not a directory"},
+		{"a directory that leads out of the worker", "web/evil/machine", "web/evil"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			outside := t.TempDir()
+			tree := component(t, map[string]string{"src/less.ts": tsSrc})
+			if err := os.WriteFile(filepath.Join(outside, "machine"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(tree.dir(), "evil")); err != nil {
+				t.Fatal(err)
+			}
+			tree.Files = append(tree.Files, "web/evil")
+			tree.Links = []string{c.link}
+			w, err := tree.Worker(t.Context(), 0)
+			if err == nil {
+				_ = w.Close()
+				t.Fatal("a worker missing a link was handed out")
+			}
+			if got := err.Error(); !strings.Contains(got, "linking "+c.link+" into the worker directory") || !strings.Contains(got, c.want) {
+				t.Errorf("err = %v, want %q and the link named", err, c.want)
+			}
+			if left, err := os.ReadDir(tree.Parent); err != nil || len(left) != 0 {
+				t.Errorf("the failed worker left %v (%v)", left, err)
+			}
+			if held, err := os.ReadDir(outside); err != nil || len(held) != 1 {
+				t.Errorf("the directory outside the worker holds %v (%v), want it untouched", held, err)
+			}
+		})
+	}
+}
+
 func TestAPathThatCannotNameAFileInTheComponentIsRefused(t *testing.T) {
 	tree := component(t, map[string]string{"src/less.ts": tsSrc})
 	w, err := tree.Worker(t.Context(), 0)

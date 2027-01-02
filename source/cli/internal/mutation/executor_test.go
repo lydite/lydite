@@ -399,6 +399,41 @@ func TestASuiteStoppedByItsBoundWithoutEvidenceIsNoVerdict(t *testing.T) {
 	}
 }
 
+// A failure that says nothing about its mutant ends the run: nothing after it is
+// run to a verdict or recorded, since what stopped one command most likely
+// stops the next.
+func TestAnInconclusiveFailureStopsTheMutantsAfterIt(t *testing.T) {
+	f := passingBuild(0)
+	plan := f.plan
+	f.plan = func(m Mutant) Staged {
+		staged := plan(m)
+		if m.Line == 2 {
+			staged.Build = shell("exit 1")
+		}
+		staged.Inconclusive = func(string, runner.Invocation, executil.Result) error {
+			return errors.New("no evidence")
+		}
+		return staged
+	}
+	var rec recorder
+	results, err := Execute(t.Context(), f,
+		[]Mutant{mutantOn(1), mutantOn(2), mutantOn(3), mutantOn(4), mutantOn(5)}, Options{Workers: 1, Record: rec.record})
+	if err == nil || !strings.Contains(err.Error(), "no evidence") {
+		t.Fatalf("err = %v, want the backend's own", err)
+	}
+	if results[0].Outcome != Survived || results[0].CutShort {
+		t.Errorf("the mutant decided before the failure = %+v, want it to have survived", results[0])
+	}
+	for _, r := range results[1:] {
+		if !r.CutShort {
+			t.Errorf("line %d = %q, want it cut short", r.Mutant.Line, r.Outcome)
+		}
+	}
+	if len(rec.seen) != 1 {
+		t.Errorf("recorded %d verdict(s), want the one decided before the failure", len(rec.seen))
+	}
+}
+
 // A mutant that allocates without stopping is killed by the bound and counted
 // as killed: an allocation that does not stop is a behaviour change something
 // noticed, exactly as a hang is. Without the bound the machine's memory goes

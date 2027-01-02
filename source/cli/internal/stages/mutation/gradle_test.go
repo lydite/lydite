@@ -3,7 +3,9 @@ package mutationstages
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,8 +15,11 @@ import (
 	"unicode"
 
 	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/config"
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/toolchain"
 )
 
 // kotlinSource is one function whose second line yields several mutants.
@@ -117,6 +122,8 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 		{name: "a test JVM killed by a signal", build: "true", suite: fmt.Sprintf(executorEnd, 137), kind: KindIncomplete, err: "no failed test"},
 		{name: "a suite that failed no test", build: "true", suite: skippedTest + `printf '* What went wrong:\nCould not resolve junit\n'; exit 1`,
 			kind: KindIncomplete, err: "Could not resolve junit"},
+		{name: "a report that cannot be read", build: "true", kind: KindIncomplete, err: "reading the test reports",
+			suite: `mkdir -p build/test-results/test && echo '<testsuite><testcase' > build/test-results/test/TEST-C.xml; exit 1`},
 		{name: "a daemon that cannot start", build: "echo 'Unable to start the daemon process.'; exit 1", suite: "true",
 			kind: KindIncomplete, err: "Unable to start the daemon process"},
 		{name: "a compiler out of memory", build: "echo 'e: java.lang.OutOfMemoryError: Java heap space'; exit 1", suite: "true",
@@ -139,6 +146,66 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 				t.Errorf("summary = %+v, want every mutant counted once, in the one column", o.Summary)
 			}
 		})
+	}
+}
+
+// A suite whose reports cannot be looked for has shown nothing about its
+// mutant, whatever its output says.
+func TestASuiteWhoseReportsCannotBeFoundIsNoVerdict(t *testing.T) {
+	err := gradleInconclusive(filepath.Join(t.TempDir(), "gone"), runner.Invocation{JUnitReports: []string{"**/TEST-*.xml"}},
+		executil.Result{Output: "Process 'Gradle Test Executor 1' finished with non-zero exit value 1", Err: errors.New("exit status 1")})
+	if err == nil || !strings.Contains(err.Error(), "finding the test reports") {
+		t.Errorf("err = %v, want the reports named as what could not be found", err)
+	}
+}
+
+// A run that ended while a worker waited for a slot starts no build, and the
+// worker reports the ending rather than a tree that built.
+func TestAWorkersFirstBuildIsNotStartedOnceTheRunHasEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dir := t.TempDir()
+	err := warmGradle(ctx, dir, nil, runner.Invocation{Name: "touch", Args: []string{"built"}}, nil, io.Discard)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the run's own ending", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "built")); !os.IsNotExist(err) {
+		t.Errorf("stat = %v, want no build started", err)
+	}
+}
+
+// A worker the runner cannot be prepared in reports the runner's own failure,
+// and no build of the unmutated source is tried in it.
+func TestAKotlinWorkerThatCannotBePreparedNamesTheCause(t *testing.T) {
+	built := filepath.Join(t.TempDir(), "built")
+	in := newKotlinFixture(t, "touch '"+built+"'", failedTest).input(t)
+	in.Lifecycle.(*fakeLifecycle).prepare = func(_ context.Context, _ string, _ runner.Invocation, _, root string, _ config.Config, _ *toolchain.Env) error {
+		// Only a worker is prepared with no root of its own.
+		if root == "" {
+			return errors.New("no wrapper to run")
+		}
+		return nil
+	}
+	o := only(t, in)
+	if o.Kind != KindExecuteFailed || o.Err == nil || !strings.Contains(o.Err.Error(), "no wrapper to run") || len(o.Results) != 0 {
+		t.Errorf("kind = %s (%v) with %d result(s), want the preparation's own failure and none", o.Kind, o.Err, len(o.Results))
+	}
+	if _, err := os.Stat(built); !os.IsNotExist(err) {
+		t.Errorf("stat = %v, want no build in an unprepared worker", err)
+	}
+}
+
+// Coverage reports that cannot be cleared stop the component before its
+// baseline, which could otherwise be judged by an earlier run's lines.
+func TestCoverageReportsThatCannotBeClearedStopTheComponent(t *testing.T) {
+	f := newKotlinFixture(t, "true", "true")
+	in := f.input(t)
+	if err := os.RemoveAll(filepath.Join(f.root, "kt")); err != nil {
+		t.Fatal(err)
+	}
+	o := only(t, in)
+	if o.Kind != KindClearReportFailed || o.Err == nil || !strings.Contains(o.Err.Error(), "clearing the coverage reports of an earlier run") {
+		t.Errorf("kind = %s (%v), want the reports that could not be cleared", o.Kind, o.Err)
 	}
 }
 
@@ -323,6 +390,51 @@ func TestAKotlinRunResumesOnlyOnTheSameMachine(t *testing.T) {
 	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "Launcher JVM:", "Gradle", 1))
 	if o, said := run(); o.Reused != 0 || !strings.Contains(said, "named no JVM") {
 		t.Errorf("reused %d, said %q, want nothing reused and the reason given", o.Reused, said)
+	}
+}
+
+// What names the machine moves with the JDK and with local.properties, and
+// nothing is named where either cannot be read: a partial name would match
+// verdicts decided on another machine.
+func TestTheMachineIsNamedByItsJDKAndItsLocalProperties(t *testing.T) {
+	f := newKotlinFixture(t, "true", "true")
+	dir := filepath.Join(f.root, "kt")
+	named := func() (string, error) {
+		return gradleMachine(t.Context(), dir, nil, runner.Invocation{Name: "./gradlew"})
+	}
+	seen := map[string]string{}
+	expectNew := func(what string) {
+		t.Helper()
+		machine, err := named()
+		if err != nil || !strings.Contains(machine, "Launcher JVM:") {
+			t.Fatalf("%s: machine = %q (%v), want one naming the JVM", what, machine, err)
+		}
+		if was, ok := seen[machine]; ok {
+			t.Errorf("%s names the same machine as %s", what, was)
+		}
+		seen[machine] = what
+	}
+	expectNew("no local.properties")
+	writeFile(t, f.root, "kt/local.properties", "sdk.dir=/a")
+	expectNew("one SDK")
+	writeFile(t, f.root, "kt/local.properties", "sdk.dir=/b")
+	expectNew("another SDK")
+	f.setJDK(t, "21.0.2")
+	expectNew("another JDK")
+
+	properties := filepath.Join(dir, localProperties)
+	if err := os.Remove(properties); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(properties, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if machine, err := named(); err == nil || machine != "" {
+		t.Errorf("machine = %q (%v) with an unreadable local.properties, want none and an error", machine, err)
+	}
+	writeFile(t, f.root, "kt/gradlew", "#!/bin/sh\nexit 1\n")
+	if machine, err := named(); err == nil || machine != "" || !strings.Contains(err.Error(), "named no JVM") {
+		t.Errorf("machine = %q (%v) with a failing wrapper, want none and an error", machine, err)
 	}
 }
 

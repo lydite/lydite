@@ -63,6 +63,21 @@ func TestOnlyAnExecutedLineIsMutated(t *testing.T) {
 	}
 }
 
+// A changed file that cannot be read is named as unread, by its path in the
+// repository and never by where this machine holds it.
+func TestAFileThatCannotBeReadIsNamedWithoutTheMachinesPath(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "pkg", "a file where the path needs a directory")
+	c := component.Component{Name: "app", Dir: ".", Runner: "go-test"}
+	mutants, unread, _, _, _, err := generate(root, c, runner.Go, mutation.Baseline{Executed: coverage.LineHits{"pkg/a.go": {3: 1}}}, map[string][]int{"pkg/a.go": {3}}, nil, io.Discard)
+	if err != nil || len(mutants) != 0 {
+		t.Fatalf("%d mutant(s), err = %v, want neither", len(mutants), err)
+	}
+	if want := []string{"pkg/a.go: not a directory"}; !reflect.DeepEqual(unread, want) {
+		t.Errorf("unread = %q, want %q", unread, want)
+	}
+}
+
 // A file the diff names and the tree no longer holds — deleted, or renamed —
 // has no source to mutate, and that is not an error about the declaration.
 func TestAChangedFileThatIsGoneIsSkipped(t *testing.T) {
