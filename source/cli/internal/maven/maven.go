@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,16 +44,27 @@ type Answer interface{ isAnswer() }
 
 // Declared is the licences a POM names, its own or the nearest parent's that
 // names any. There is at least one, each with a name or a URL.
-type Declared struct{ Licences []Licence }
+//
+// Commented is whether any of them has a `<comments>`. It is free text that can
+// add terms to the licence, and Expression does not read it, so a caller says it
+// is there.
+type Declared struct {
+	Licences  []Licence
+	Commented bool
+}
 
 // Unreadable is an artifact whose licence the repositories do not state: its
 // coordinate is refused, no POM is published for it, a POM declares a charset
-// that is not decoded, or none in its parent chain names a licence. Asking again
-// answers the same.
+// that is not decoded, none in its parent chain names a licence, or the one that
+// does has an entry with no name or URL, or with one that is repeated or has an
+// element inside it. Asking again answers the same.
 //
 // Reason can quote a coordinate a publisher wrote, so a caller sanitises it
-// before displaying it.
-type Unreadable struct{ Reason string }
+// before displaying it. Commented is as in Declared.
+type Unreadable struct {
+	Reason    string
+	Commented bool
+}
 
 // Failed is a fetch that got no usable answer, which says nothing about the
 // artifact's licence. Err's text can quote what a publisher or server wrote, so
@@ -64,59 +76,62 @@ func (Unreadable) isAnswer() {}
 func (Failed) isAnswer()     {}
 
 // Licence is one `<license>` of a POM. Every value is the publisher's own text,
-// exactly as decoded, with its whitespace, control characters and any `${…}`. The
-// text of a nested or repeated element is part of it, set off by spaces. A caller
-// sanitises them before displaying them.
-//
-// Comments can add terms to the licence Name and URL state. It is free text that
-// Expression does not read, so a caller shows it.
-type Licence struct{ Name, URL, Comments string }
+// exactly as decoded, with its whitespace, control characters and any `${…}`. A
+// caller sanitises them before displaying them.
+type Licence struct{ Name, URL string }
 
-// UnmarshalXML reads the whole text of each field, as allText does.
-func (l *Licence) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error {
-	var raw struct {
-		Name     allText `xml:"name"`
-		URL      allText `xml:"url"`
-		Comments allText `xml:"comments"`
-	}
-	if err := dec.DecodeElement(&raw, &start); err != nil {
-		return err
-	}
-	*l = Licence{Name: string(raw.Name), URL: string(raw.URL), Comments: string(raw.Comments)}
-	return nil
+// entry is one `<license>` as decoded: every repeat of each child, with its
+// shape. Decoded into a plain string, a child holds only the last repeat's own
+// text, and the words dropped can be the ones that restrict the licence.
+type entry struct {
+	Names    []element `xml:"name"`
+	URLs     []element `xml:"url"`
+	Comments []element `xml:"comments"`
 }
 
-// allText is the character data of an element at any depth, with a space at each
-// boundary of an element inside it, and that of every repeat of the element. A
-// plain string field keeps only the last repeat's own text, which can drop the
-// words that restrict a licence and leave the name of a permissive one.
-type allText string
+// element is an element's own text and the elements directly inside it.
+type element struct {
+	Text   string     `xml:",chardata"`
+	Nested []struct{} `xml:",any"`
+}
 
-func (t *allText) UnmarshalXML(dec *xml.Decoder, _ xml.StartElement) error {
-	var text strings.Builder
-	if *t != "" {
-		text.WriteString(string(*t) + " ")
+// commented reports whether any entry has a comment that is not blank.
+func commented(entries []entry) bool {
+	return slices.ContainsFunc(entries, func(e entry) bool {
+		return slices.ContainsFunc(e.Comments, func(c element) bool {
+			return len(c.Nested) > 0 || strings.TrimSpace(c.Text) != ""
+		})
+	})
+}
+
+// licence is what the entry states. An error says why it states no one licence.
+func (e entry) licence() (Licence, error) {
+	name, err := text("name", e.Names)
+	if err != nil {
+		return Licence{}, err
 	}
-	for depth := 1; depth > 0; {
-		token, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		switch token := token.(type) {
-		case xml.CharData:
-			text.Write(token)
-		case xml.StartElement:
-			depth++
-			text.WriteByte(' ')
-		case xml.EndElement:
-			depth--
-			if depth > 0 {
-				text.WriteByte(' ')
-			}
-		}
+	address, err := text("URL", e.URLs)
+	if err != nil {
+		return Licence{}, err
 	}
-	*t = allText(text.String())
-	return nil
+	if strings.TrimSpace(name+address) == "" {
+		return Licence{}, errors.New("declares a licence with no name or URL")
+	}
+	return Licence{Name: name, URL: address}, nil
+}
+
+// text is the text of a child an entry holds at most once, and empty where it is
+// absent.
+func text(what string, repeats []element) (string, error) {
+	switch {
+	case len(repeats) == 0:
+		return "", nil
+	case len(repeats) > 1:
+		return "", fmt.Errorf("declares a licence with more than one %s", what)
+	case len(repeats[0].Nested) > 0:
+		return "", fmt.Errorf("declares a licence with an element inside its %s", what)
+	}
+	return repeats[0].Text, nil
 }
 
 type coordinate struct{ group, artifact, version string }
@@ -146,8 +161,8 @@ func (at coordinate) route() string {
 
 // pom is the subset of a POM lydite reads.
 type pom struct {
-	XMLName  xml.Name  `xml:"project"`
-	Licences []Licence `xml:"licenses>license"`
+	XMLName  xml.Name `xml:"project"`
+	Licences []entry  `xml:"licenses>license"`
 	Parent   *struct {
 		Group    string `xml:"groupId"`
 		Artifact string `xml:"artifactId"`
@@ -225,32 +240,35 @@ func (c *Client) Licence(ctx context.Context, module, version string) Answer {
 	seen := map[coordinate]bool{}
 	for range maxParents + 1 {
 		if !at.valid() {
-			return Unreadable{fmt.Sprintf("%q is not a coordinate a POM can be read by", at)}
+			return Unreadable{Reason: fmt.Sprintf("%q is not a coordinate a POM can be read by", at)}
 		}
 		if seen[at] {
-			return Unreadable{fmt.Sprintf("the parent POMs form a cycle at %s", at)}
+			return Unreadable{Reason: fmt.Sprintf("the parent POMs form a cycle at %s", at)}
 		}
 		seen[at] = true
 		p, err := c.pom(ctx, at)
 		if errors.Is(err, errNotFound) {
-			return Unreadable{fmt.Sprintf("the POM of %s was not found", at)}
+			return Unreadable{Reason: fmt.Sprintf("the POM of %s was not found", at)}
 		}
 		if errors.Is(err, errCharset) {
-			return Unreadable{fmt.Sprintf("the POM of %s cannot be decoded: %v", at, err)}
+			return Unreadable{Reason: fmt.Sprintf("the POM of %s cannot be decoded: %v", at, err)}
 		}
 		if err != nil {
 			return Failed{err}
 		}
-		for _, l := range p.Licences {
-			if strings.TrimSpace(l.Name+l.URL) == "" {
-				return Unreadable{fmt.Sprintf("the POM of %s declares a licence with no name or URL", at)}
-			}
-		}
 		if len(p.Licences) > 0 {
-			return Declared{p.Licences}
+			out := Declared{Commented: commented(p.Licences)}
+			for _, e := range p.Licences {
+				l, err := e.licence()
+				if err != nil {
+					return Unreadable{Reason: fmt.Sprintf("the POM of %s %v", at, err), Commented: out.Commented}
+				}
+				out.Licences = append(out.Licences, l)
+			}
+			return out
 		}
 		if p.Parent == nil {
-			return Unreadable{fmt.Sprintf("no licence is declared in the POM of %s or a parent of it", module+":"+version)}
+			return Unreadable{Reason: fmt.Sprintf("no licence is declared in the POM of %s or a parent of it", module+":"+version)}
 		}
 		at = coordinate{
 			strings.TrimSpace(p.Parent.Group),
@@ -258,7 +276,7 @@ func (c *Client) Licence(ctx context.Context, module, version string) Answer {
 			strings.TrimSpace(p.Parent.Version),
 		}
 	}
-	return Unreadable{fmt.Sprintf("no licence is declared within %d parents of %s", maxParents, module+":"+version)}
+	return Unreadable{Reason: fmt.Sprintf("no licence is declared within %d parents of %s", maxParents, module+":"+version)}
 }
 
 // pom reads one POM, from the repository its group is published to first and

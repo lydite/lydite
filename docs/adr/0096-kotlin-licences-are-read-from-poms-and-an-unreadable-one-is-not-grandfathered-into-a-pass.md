@@ -11,11 +11,13 @@ holds. A string the table does not know, or one that fits more than one licence,
 **A `<license>` entry is read from its name, and from its URL alone only where the name is blank.**
 A name that is not known can add terms to the licence its URL points at, as "Apache License 2.0
 with Commons Clause" beside the Apache URL does, so that entry is unreadable. A known name beside
-an unknown URL is read from the name.
+an unknown URL is read from the name. An entry whose name or URL is repeated, or has an element
+inside it, is unreadable: reading one part of it can drop the words that restrict the licence.
 
-**An entry's `<comments>` is shown on the row, up to 500 characters, and not evaluated.** It is
-free text that can add terms to the licence, and most of it adds none, so the verdict does not
-depend on it. The row says when a comment is cut, since the rest can hold further terms.
+**An entry's `<comments>` is not evaluated, and the row names the dependencies that have one.** It
+is free text that can add terms to the licence, and most of it adds none, so the verdict does not
+depend on it. The row quotes none of it and sends the reader to the POM. A dependency is named also
+where its licence is unreadable and a declared entry states it.
 
 The gate is [ADR 0038](0038-a-licence-policy-gates-the-licences-a-change-introduces.md)'s, against
 the same policy, with one departure for a licence that cannot be read.
@@ -49,6 +51,8 @@ and never replaces a licence that was read.
   harmless spelling the table lacks, which a declared entry states.
 - **Read an entry with a comment as unreadable.** That fails or leaves `unmeasured` every package
   whose comment only describes its licence.
+- **Show the comment's text on the row.** The publisher chooses the text and its length, so the row
+  has to cut it, and a part shown can read as the whole while the restriction is in the rest.
 - **Read several entries as `AND`.** A POM has no way to say which it means, and `AND` fails an
   artifact that offers a choice unless every offer is allowed.
 - **A declared entry scoped to a version.** Every bump of the package would ask for the same
@@ -60,8 +64,8 @@ and never replaces a licence that was read.
   `repo1.maven.org` and `dl.google.com`, under a stated licence policy.
 - A dependency that bundles terms, each listed as its own `<license>`, passes when one of them is
   allowed.
-- A dependency whose POM restricts an allowed licence in `<comments>` alone passes, with the
-  comment on the row up to 500 characters and a statement of any cut.
+- A dependency whose POM restricts an allowed licence in `<comments>` alone passes, and the row
+  names it. A version bump of it can clear under a `versions:` exemption with the comment unread.
 - A declared entry covers every later version of its package, a relicensed one included, for as
   long as that version's licence cannot be read.
 - A component with one grandfathered unreadable licence has no passing licence row until the

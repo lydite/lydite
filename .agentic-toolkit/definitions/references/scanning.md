@@ -581,18 +581,18 @@ transport, or is answered 429 or a server error, is sent up to four times.
 
 **The answer is one of three.** *Declared* is the licences the POM names. *Unreadable* is an
 answer that asking again does not change: a coordinate refused, no POM published, a POM declaring
-an encoding other than UTF-8, ISO-8859-1 or US-ASCII, no licence anywhere in the parent chain, or
-an entry `maven/spdx.go` cannot read or whose name and URL are two licences. An entry is read from
+an encoding other than UTF-8, ISO-8859-1 or US-ASCII, no licence anywhere in the parent chain, an
+entry with no name or URL, or with one that is repeated or has an element inside it, or an entry
+`maven/spdx.go` cannot read or whose name and URL are two licences. An entry is read from
 its name, by the table there or as an exact SPDX identifier, and from its URL alone only where the
 name is blank. *Failed* is a fetch that got no usable answer, an oversized or malformed POM and a
 refused redirect included. Several `<license>` entries are read as `OR`.
 
-**A `<license>` entry's `<comments>` is shown and not evaluated.** It can add terms to the licence
-the entry names, and most add none, so it changes no verdict: the row notes each distinct comment
-with the HEAD dependencies carrying it, also where the licence is unreadable and a declared entry
-stands in for it. An element nested in a name, URL or comment, or a repeated one, is read as part of
-its text. A comment is shown up to 500 characters
-(`gitdiff.ReportedRunes`), and the note says when one is cut, since the rest can hold further terms.
+**A `<license>` entry's `<comments>` is not evaluated, and its text is not shown.** It can add terms
+to the licence the entry names, and most add none, so it changes no verdict. One note names every
+HEAD dependency whose POM has a comment that is not blank and says to read it there, also where the
+licence is unreadable and a declared entry stands in for it. `maven` answers only whether there is
+one: a quoted part of publisher text can read as the whole.
 
 **A declared licence is read where the POM's is unreadable, and only there.** The first
 `kotlin.licences.declared` entry naming the package gives it (see

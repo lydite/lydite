@@ -8,7 +8,7 @@ import (
 )
 
 func expression(licences ...Licence) (string, error) {
-	return Declared{licences}.Expression()
+	return Declared{Licences: licences}.Expression()
 }
 
 func wantExpression(t *testing.T, want string, licences ...Licence) {

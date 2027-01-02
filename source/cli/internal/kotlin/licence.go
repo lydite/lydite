@@ -8,7 +8,6 @@ import (
 	"net/http/httptrace"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
@@ -20,6 +19,7 @@ import (
 
 const (
 	licenceSentNote = "sent the names and versions of the checked dependencies to repo1.maven.org and dl.google.com"
+	commentedNote   = "licence comments, which can add terms, are not evaluated; read them in the POM of: "
 	declaredKey     = "kotlin.licences.declared"
 )
 
@@ -45,9 +45,9 @@ type stated struct {
 	// unreadable is why the POM's licence could not be read, and empty when it
 	// was.
 	unreadable string
-	// comments is what the POM's `<comments>` say beside the licences it names,
-	// whether or not those could be read.
-	comments string
+	// commented is whether the POM comments on a licence it names, whether or not
+	// that licence could be read.
+	commented bool
 	// declared is the entry the licence comes from, and nil when none was used.
 	declared *config.DeclaredLicence
 	// failed is a fetch that got no usable answer, which decides nothing.
@@ -70,13 +70,13 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 	case maven.Failed:
 		return stated{failed: a.Err}
 	case maven.Unreadable:
-		out.unreadable = a.Reason
+		out.unreadable, out.commented = a.Reason, a.Commented
 	case maven.Declared:
 		expression, err := a.Expression()
 		if err == nil {
-			return stated{licence: expression, comments: comments(a.Licences)}
+			return stated{licence: expression, commented: a.Commented}
 		}
-		out.unreadable, out.comments = err.Error(), comments(a.Licences)
+		out.unreadable, out.commented = err.Error(), a.Commented
 	default:
 		return stated{failed: fmt.Errorf("%T is no answer about a licence", a)}
 	}
@@ -87,21 +87,6 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 		}
 	}
 	return out
-}
-
-// comments is the distinct comments of a POM's licences on one line, and empty
-// when every one is blank.
-func comments(licences []maven.Licence) string {
-	var out []string
-	seen := map[string]bool{}
-	for _, l := range licences {
-		text := strings.Join(strings.Fields(l.Comments), " ")
-		if text != "" && !seen[text] {
-			seen[text] = true
-			out = append(out, text)
-		}
-	}
-	return strings.Join(out, "; ")
 }
 
 // LicenceCheck is the licence gate for the component at dir: the licence of
@@ -212,7 +197,9 @@ func (s *LicenceSession) LicenceCheck(
 	for _, f := range undecided {
 		c.Notes = append(c.Notes, "not fetched at the merge-base: "+f)
 	}
-	c.Notes = append(c.Notes, commentNotes(coordinates(found), head)...)
+	if note := commentNote(coordinates(found), head); note != "" {
+		c.Notes = append(c.Notes, note)
+	}
 	switch {
 	case introduced.Len() > 0:
 		c.Verdict, c.Pairs = licence.VerdictFail, reportable(introduced)
@@ -249,37 +236,21 @@ func (s *LicenceSession) notes(asked []coordinate, head map[coordinate]stated, d
 	return out
 }
 
-// commentNotes is one note for each distinct comment beside a licence a POM
-// names, naming every dependency carrying it. The licence may be unreadable: a
-// declared entry can pass it, and says nothing of the comment. A comment can
-// restrict the licence it stands beside, and most restrict nothing, so it is
-// shown and not evaluated.
-// A note whose comment is cut says so, since the part left out can hold terms.
-func commentNotes(asked []coordinate, head map[coordinate]stated) []string {
-	var order []string
-	carriers := map[string][]string{}
+// commentNote names every dependency whose POM comments on its licence, and is
+// empty when none does. It quotes nothing of the comment: the text has no bound
+// and its publisher chooses it, so a quoted part can read as the whole. Each name
+// is cut on its own, so that a long one hides no other.
+func commentNote(asked []coordinate, head map[coordinate]stated) string {
+	var commented []string
 	for _, at := range asked {
-		text := head[at].comments
-		if text == "" {
-			continue
+		if head[at].commented {
+			commented = append(commented, gitdiff.Reportable(at.module+" "+at.version))
 		}
-		if carriers[text] == nil {
-			order = append(order, text)
-		}
-		carriers[text] = append(carriers[text], at.module+" "+at.version)
 	}
-	var out []string
-	for _, text := range order {
-		shown := gitdiff.Reportable(text)
-		// Only a cut text comes back longer than the bound.
-		if utf8.RuneCountInString(shown) > gitdiff.ReportedRunes {
-			shown += fmt.Sprintf(" (cut at %d characters; the rest, which can hold further terms, is in the dependency's POM)",
-				gitdiff.ReportedRunes)
-		}
-		out = append(out, "licence comment, not evaluated: "+
-			gitdiff.Reportable(strings.Join(carriers[text], ", "))+": "+shown)
+	if len(commented) == 0 {
+		return ""
 	}
-	return out
+	return commentedNote + strings.Join(commented, ", ")
 }
 
 // licenceClaims is each introduced pair as a claim in every lockfile pinning it,

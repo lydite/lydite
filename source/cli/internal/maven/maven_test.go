@@ -18,7 +18,7 @@ import (
 
 const mit = `<licenses><license><name>MIT</name><url>https://mit.example</url></license></licenses>`
 
-var declaredMIT = Declared{[]Licence{{Name: "MIT", URL: "https://mit.example"}}}
+var declaredMIT = Declared{Licences: []Licence{{Name: "MIT", URL: "https://mit.example"}}}
 
 func project(body string) string { return "<project>" + body + "</project>" }
 
@@ -87,37 +87,52 @@ func TestEveryDeclaredLicenceIsAnsweredAsWritten(t *testing.T) {
  ${x}</name></license><license><url>https://b</url><comments> Not for
  resale </comments></license></licenses></project>`}}
 	wantAnswer(t, serve(t, r).Licence(t.Context(), "org.x:lib", "1.0+b_2"),
-		Declared{[]Licence{{Name: " A ©\n ${x}"}, {URL: "https://b", Comments: " Not for\n resale "}}})
+		Declared{Licences: []Licence{{Name: " A ©\n ${x}"}, {URL: "https://b"}}, Commented: true})
 	if len(r.asked) != 1 {
 		t.Errorf("asked %q, want the artifact's own POM alone", r.asked)
 	}
 }
 
-// Text dropped from a licence can be the part that restricts it.
-func TestNestedAndRepeatedLicenceTextIsKept(t *testing.T) {
-	for name, tc := range map[string]struct {
-		body string
-		want Licence
-	}{
-		"an element in a name": {
-			body: "<name>Apache License 2.0<b> with Commons Clause</b></name>",
-			want: Licence{Name: "Apache License 2.0  with Commons Clause "},
-		},
-		"a wrapped comment": {
-			body: "<name>MIT</name><comments><p>may not<br/>be sold</p></comments>",
-			want: Licence{Name: "MIT", Comments: " may not  be sold "},
-		},
-		"a repeated name": {
-			body: "<name>Commons Clause</name><url>https://a</url><name>MIT</name>",
-			want: Licence{Name: "Commons Clause MIT", URL: "https://a"},
-		},
+// The text of one element, or of one repeat, can leave out the part that
+// restricts a licence.
+func TestALicenceWithNestedOrRepeatedTextIsUnreadable(t *testing.T) {
+	for body, reason := range map[string]string{
+		"<name>Apache License 2.0<b> with Commons Clause</b></name>": "an element inside its name",
+		"<name>MIT<b/></name>":                                                              "an element inside its name",
+		"<name>Proprietary</name><name>MIT</name>":                                          "more than one name",
+		"<name>Commons Clause</name><url>https://a</url><name>MIT</name>":                   "more than one name",
+		"<name/><name>MIT</name>":                                                           "more than one name",
+		"<name>MIT</name><url>https://a<b>/terms</b></url>":                                 "an element inside its URL",
+		"<name>MIT</name><url>https://a</url><url>https://b</url>":                          "more than one URL",
+		"<name>MIT</name></license><license><name>MIT<i>!</i></name><comments>c</comments>": "an element inside its name",
+		"<name>MIT<i>!</i></name></license><license><name>MIT</name><comments>c</comments>": "an element inside its name",
+		"<name> </name><comments>c</comments></license><license><name>MIT</name>":           "no name or URL",
 	} {
-		t.Run(name, func(t *testing.T) {
-			r := &repos{files: map[string]string{
-				"/central/org/x/lib/1/lib-1.pom": project("<licenses><license>" + tc.body + "</license></licenses>"),
-			}}
-			wantAnswer(t, serve(t, r).Licence(t.Context(), "org.x:lib", "1"), Declared{[]Licence{tc.want}})
-		})
+		r := &repos{files: map[string]string{
+			"/central/g/a/1/a-1.pom": project("<licenses><license>" + body + "</license></licenses>"),
+		}}
+		got := serve(t, r).Licence(t.Context(), "g:a", "1")
+		wantUnreadable(t, got, reason)
+		if u, _ := got.(Unreadable); u.Commented != strings.Contains(body, "<comments>") {
+			t.Errorf("%s: answer = %#v, want it to say whether there is a comment", body, got)
+		}
+	}
+}
+
+func TestAnyCommentThatIsNotBlankIsReported(t *testing.T) {
+	for comments, want := range map[string]bool{
+		"": false, "<comments/>": false, "<comments> \n </comments>": false,
+		"<comments>may not be sold</comments>":               true,
+		"<comments><p>may not be sold</p></comments>":        true,
+		"<comments><p><b>may not</b> be sold</p></comments>": true,
+		"<comments><![CDATA[may not be sold]]></comments>":   true,
+		"<comments>may not be sold</comments><comments/>":    true,
+		"<comments/><comments>may not be sold</comments>":    true,
+	} {
+		r := &repos{files: map[string]string{"/central/g/a/1/a-1.pom": project(
+			"<licenses><license><name>MIT</name>" + comments + "</license><license><name>ISC</name></license></licenses>")}}
+		wantAnswer(t, serve(t, r).Licence(t.Context(), "g:a", "1"),
+			Declared{Licences: []Licence{{Name: "MIT"}, {Name: "ISC"}}, Commented: want})
 	}
 }
 
@@ -248,7 +263,7 @@ func TestTheDeclaredEncodingIsDecoded(t *testing.T) {
 			project("<licenses><license><name>Libert\xe9</name></license></licenses>")}}
 		got := serve(t, r).Licence(t.Context(), "g:a", "1")
 		if ok {
-			wantAnswer(t, got, Declared{[]Licence{{Name: "Liberté"}}})
+			wantAnswer(t, got, Declared{Licences: []Licence{{Name: "Liberté"}}})
 		} else {
 			wantUnreadable(t, got, `the POM of g:a:1 cannot be decoded`)
 			wantUnreadable(t, got, `unsupported charset "`+charset+`"`)
