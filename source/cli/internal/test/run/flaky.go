@@ -187,7 +187,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 	}
 	// Run 1's report is read in the same key space the rerun's will be. Two
 	// runs compared across two key spaces agree about nothing.
-	run1, err := identity.ReadRun(dir, inv)
+	run1, mixed, err := identity.ReadRun(dir, inv)
 	if err != nil {
 		return unexaminedRow(label, "the suite's own report could not be read: "+gitdiff.Reportable(err.Error())), nil
 	}
@@ -218,6 +218,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		// environment that found it is the environment that finds it again.
 		Env:      ChildEnv(tc, c, inv),
 		Run1:     run1,
+		Mixed:    mixed,
 		Identity: identity,
 		Build:    build,
 		Log:      out.W,

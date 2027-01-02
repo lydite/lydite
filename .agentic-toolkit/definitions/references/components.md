@@ -586,7 +586,9 @@ These make the row `unmeasured`, unless another test disagrees:
 - a changed test file declaring no `@Test` or other test annotation at HEAD, a helper file or a
   Kotest spec included;
 - a file lydite cannot parse, at HEAD or at the merge-base;
-- a test the rerun's report records no case of.
+- a test the rerun's report records no case of;
+- a test with a case that does not carry its method name, when the suite's report records several
+  cases of the class under that case's name with different outcomes.
 
 **Known limit:** where a test's cases do not carry its method name, only those the rerun reports
 are compared, so a parameterised or display-named test with fewer cases in the rerun is not

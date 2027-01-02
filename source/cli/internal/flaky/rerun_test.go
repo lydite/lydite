@@ -776,12 +776,15 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 		"a method beside an empty factory":   {"each ships", []string{"ships()"}, [][]string{{"ships()"}}, 1, []Verdict{Unmeasured, Agreed}},
 		"two display names, one ran nothing": {"each other", []string{"[1] a"}, [][]string{{"[1] a"}, nil}, 2, []Verdict{Agreed, Unmeasured}},
 		"an overload no name accounts for":   {"ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed}},
+		"one name, differing outcomes":       {"each", []string{"[1] a!skipped", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Unmeasured}},
+		"one name, equal outcomes":           {"each", []string{"[1] a", "[1] a"}, [][]string{{"[1] a"}}, 1, []Verdict{Agreed}},
+		"its own name, differing outcomes":   {"ships", []string{"ships", "ships!skipped"}, [][]string{{"ships", "ships!skipped"}}, 1, []Verdict{Skipped}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			const report = "app/build/test-results/test/TEST-p.ShipsTest.xml"
 			dir := t.TempDir()
 			writeReport(t, dir, report, gradleReport(class, tc.one...))
-			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -798,7 +801,7 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 				runs = append(runs, map[string]string{report: gradleReport(class, cases...)})
 			}
 			var asked []string
-			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
 				Build: gradleRun(t, dir, &asked, runs...)})
 			if err != nil {
 				t.Fatalf("Rerun: %v", err)
@@ -831,13 +834,13 @@ func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
 	for name, doc := range reports("ships()", "ships()!failure") {
 		writeReport(t, dir, name, doc)
 	}
-	run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
 	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
-		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
 			Build: gradleRun(t, dir, &asked, reports("ships()!failure", "ships()"))})
 	if err != nil || len(got) != 1 || got[0].Verdict != Disagreed {
 		t.Errorf("Rerun = %+v, %v, want a disagreement", got, err)

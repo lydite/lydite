@@ -571,3 +571,30 @@ func TestASuiteTimeFileThatIsNotXMLNamesItsPath(t *testing.T) {
 		t.Errorf("err = %v, want it to name %s", err, path)
 	}
 }
+
+// Only testcases that disagree make a key mixed: a repeat with one outcome does
+// not, and neither do two children of one testcase.
+func TestAKeyIsMixedWhenItsTestcasesDiffer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "junit.xml")
+	if err := os.WriteFile(path, []byte(`<testsuite>
+  <testcase classname="C" name="differs"><skipped/></testcase>
+  <testcase classname="C" name="differs"/>
+  <testcase classname="C" name="differs"><skipped/></testcase>
+  <testcase classname="C" name="repeats"/>
+  <testcase classname="C" name="repeats"/>
+  <testcase classname="C" name="once"><skipped/><failure/></testcase>
+</testsuite>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outcomes, mixed, err := ReadMixedByClassFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{ClassKey("C", "differs"): true}; !maps.Equal(mixed, want) {
+		t.Errorf("mixed = %v, want %v", mixed, want)
+	}
+	want := map[string]Outcome{ClassKey("C", "differs"): Skip, ClassKey("C", "repeats"): Pass, ClassKey("C", "once"): Fail}
+	if !maps.Equal(outcomes, want) {
+		t.Errorf("outcomes = %v, want %v", outcomes, want)
+	}
+}

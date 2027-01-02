@@ -95,25 +95,32 @@ func (i Identity) ReadOutcomes(path string) (map[string]junit.Outcome, error) {
 // ReadRun reads what one run reported, from the single report its invocation
 // names or from every report its patterns match. A pattern matching nothing
 // leaves its tests out of the answer, where each is unmeasured.
-func (i Identity) ReadRun(dir string, inv runner.Invocation) (map[string]junit.Outcome, error) {
+//
+// Under ByCase, mixed is the keys one report records more than once with
+// differing outcomes. It is nil for every other identity.
+func (i Identity) ReadRun(dir string, inv runner.Invocation) (out map[string]junit.Outcome, mixed map[string]bool, err error) {
 	if i != ByCase {
-		return i.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+		out, err = i.ReadOutcomes(filepath.Join(dir, filepath.FromSlash(inv.JUnitReport)))
+		return out, nil, err
 	}
 	reports, err := runner.MatchReports(dir, inv.JUnitReports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]junit.Outcome{}
+	out, mixed = map[string]junit.Outcome{}, map[string]bool{}
 	for _, report := range reports {
-		outcomes, err := junit.ReadOutcomesByClassFile(filepath.Join(dir, filepath.FromSlash(report)))
+		outcomes, repeats, err := junit.ReadMixedByClassFile(filepath.Join(dir, filepath.FromSlash(report)))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for k, o := range outcomes {
 			out[report+"\x00"+k] = o
 		}
+		for k := range repeats {
+			mixed[report+"\x00"+k] = true
+		}
 	}
-	return out, nil
+	return out, mixed, nil
 }
 
 // caseOf is the classname and the name in a key ReadRun gave a ByCase report.
@@ -154,6 +161,8 @@ type Options struct {
 	// again: a run 1 performed here would be a third process, and the outcome
 	// being compared against has to be the one the suite row reported.
 	Run1 map[string]junit.Outcome
+	// Mixed is the keys ReadRun found run 1 recording with differing outcomes.
+	Mixed map[string]bool
 	// Identity is how a test in this language is addressed in both reports.
 	Identity Identity
 	// Build turns one scope's new tests into the invocation that reruns them.
@@ -307,6 +316,10 @@ func casesOf(t Test, batch []Test, run1, run2 map[string]junit.Outcome) []string
 // compareCases is what a test's cases establish together: a disagreement in
 // any is the test's, and one that could not be compared leaves the test
 // unmeasured. Skipped is a test none of whose cases ran.
+//
+// A case that does not carry the test's name can share its key with another
+// method's. When run 1 recorded such a key with differing outcomes, the one
+// kept may be the other method's, so it is not compared.
 func compareCases(t Test, batch []Test, opts Options, run2 map[string]junit.Outcome, why, command string) Result {
 	if why == "" {
 		why = "the rerun's report records no case of it"
@@ -315,6 +328,9 @@ func compareCases(t Test, batch []Test, opts Options, run2 map[string]junit.Outc
 	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
 	for i, k := range casesOf(t, batch, opts.Run1, run2) {
 		r := compare(t, k, opts, run2, "", command)
+		if opts.Mixed[k] && !carries(k, t) {
+			r.Verdict, r.Why = Unmeasured, "several cases of its class share one name in run 1, with different outcomes"
+		}
 		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
 			worst = r
 		}
@@ -503,7 +519,7 @@ func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Opt
 		out = io.Discard
 	}
 	inv.Run(ctx, dir, opts.Env, out)
-	outcomes, err := opts.Identity.ReadRun(dir, inv)
+	outcomes, _, err := opts.Identity.ReadRun(dir, inv)
 	if err != nil {
 		return nil, "the rerun wrote no report lydite could read: " + gitdiff.Reportable(err.Error())
 	}

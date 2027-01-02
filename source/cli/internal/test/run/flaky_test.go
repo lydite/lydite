@@ -573,9 +573,10 @@ func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
 	const (
 		results = "build/test-results/testDebugUnitTest"
 		kover   = "build/reports/kover/report.xml"
-		suite   = `<testsuite><testcase name="old()" classname="p.ShipsTest"/><testcase name="ships()" classname="p.ShipsTest"/></testsuite>`
+		suite   = `<testsuite><testcase name="old()" classname="p.ShipsTest"/><testcase name="ships()" classname="p.ShipsTest"/><testcase name="[1] a" classname="p.ShipsTest"><skipped/></testcase><testcase name="[1] a" classname="p.ShipsTest"/></testsuite>`
 		failing = `<testsuite><testcase name="ships()" classname="p.ShipsTest"><failure/></testcase></testsuite>`
 		agreed  = `<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>`
+		shared  = `<testsuite><testcase name="ships()" classname="p.ShipsTest"/><testcase name="[1] a" classname="p.ShipsTest"/></testsuite>`
 	)
 	for name, tc := range map[string]struct {
 		rerun  string
@@ -584,6 +585,7 @@ func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
 	}{
 		"the rerun disagrees":                {"echo '" + failing + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusFail, "1 of 1 new test(s) disagreed"},
 		"the rerun agrees":                   {"echo '" + agreed + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusPass, "1 new test(s), 2 runs each"},
+		"run 1 gave one name two outcomes":   {"echo '" + shared + "' > " + results + "/TEST-p.ShipsTest.xml", contract.StatusUnmeasured, "none of the 1 new test(s)"},
 		"the rerun is answered with nothing": {"true", contract.StatusUnmeasured, "none of the 1 new test(s)"},
 		"the rerun cannot build":             {"exit 1", contract.StatusUnmeasured, "none of the 1 new test(s)"},
 	} {
@@ -618,8 +620,8 @@ esac
 			if (len(found) == 1) != (tc.status == contract.StatusFail) {
 				t.Errorf("findings = %+v", found)
 			}
-			if m.Tests == nil || m.Tests.Total != 2 {
-				t.Errorf("Tests = %+v (%s), want run 1's two", m.Tests, m.TestsWhy)
+			if m.Tests == nil || m.Tests.Total != 4 {
+				t.Errorf("Tests = %+v (%s), want run 1's four", m.Tests, m.TestsWhy)
 			}
 			if body, err := os.ReadFile(filepath.Join(root, kover)); err != nil || string(body) != "whole\n" { // #nosec G304 -- under the test's own temporary directory
 				t.Errorf("the coverage report holds %q (%v), want run 1's", body, err)
