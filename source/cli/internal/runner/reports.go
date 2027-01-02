@@ -93,7 +93,8 @@ func MatchReports(dir string, patterns []string) ([]string, error) {
 
 // SetAsideReports takes every file under dir that patterns match out of the
 // way of a second run writing to the same paths. restore puts them back in
-// place of whatever that run wrote there.
+// place of whatever that run wrote there. One that cannot be taken fails the
+// call, with those already taken put back.
 //
 // They are held in memory, since a copy in the tree could itself match a
 // pattern and be read as the second run's.
@@ -114,27 +115,36 @@ func SetAsideReports(dir string, patterns []string) (restore func() error, err e
 		}
 	}
 	if err := ClearReports(dir, patterns); err != nil {
-		return nil, err
+		left, leftErr := MatchReports(dir, patterns)
+		for _, name := range left {
+			delete(held, name)
+		}
+		return nil, errors.Join(err, leftErr, putBack(dir, held))
 	}
 	return func() error {
 		if err := ClearReports(dir, patterns); err != nil {
 			return err
 		}
-		root, err := os.OpenRoot(dir)
-		if err != nil {
+		return putBack(dir, held)
+	}, nil
+}
+
+// putBack writes the held reports, by name, where they were read from.
+func putBack(dir string, held map[string][]byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for name, data := range held {
+		if err := root.MkdirAll(path.Dir(name), 0o750); err != nil {
 			return err
 		}
-		defer func() { _ = root.Close() }()
-		for name, data := range held {
-			if err := root.MkdirAll(path.Dir(name), 0o750); err != nil {
-				return err
-			}
-			if err := root.WriteFile(name, data, 0o600); err != nil {
-				return err
-			}
+		if err := root.WriteFile(name, data, 0o600); err != nil {
+			return err
 		}
-		return nil
-	}, nil
+	}
+	return nil
 }
 
 // matchReports is the regular files of tree that patterns match, and which of

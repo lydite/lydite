@@ -186,3 +186,32 @@ func TestReportsInADirectoryThatIsGoneCannotBeSetAside(t *testing.T) {
 		t.Error("a directory that is not there reported nothing wrong")
 	}
 }
+
+// Nothing runs after reports that could not all be set aside, and what is
+// measured next reads them where the suite left them.
+func TestReportsThatCannotAllBeSetAsideAreLeftInPlace(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a file from every directory")
+	}
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	names := []string{"app/build/a.xml", "lib/build/b.xml"}
+	writeFiles(t, dir, names...)
+	if err := os.WriteFile(filepath.Join(dir, names[0]), []byte("run 1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(dir, "lib/build")
+	if err := os.Chmod(locked, 0o500); err != nil { // #nosec G302 -- a directory nothing can be removed from
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // #nosec G302 -- the directory has to be removable
+	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v, want permission denied", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, names) {
+		t.Errorf("reports = %v (%v), want both", got, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, names[0])); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+		t.Errorf("the report holds %q (%v), want run 1's", body, err)
+	}
+}
