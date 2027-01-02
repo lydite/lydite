@@ -957,11 +957,146 @@
   ],
   "max": 5,
   "open": {
+    "findings": {
+      "2ffb1eee0630": {
+        "category": "correctness",
+        "failure_scenario": "gradle.lockfile pins g:lib:1.0=runtimeClasspath. Its POM has `<license><name>Lib Licence</name><comments>may not be used commercially</comments></license>`. .lydite/config.yml allows MIT and has `kotlin.licences.declared: {package: g:lib, licence: MIT, reason: ...}`. maven.Client.Licence returns Declared and a.Expression() errors with \"unrecognised licence\", so out.unreadable is set and out.comments stays empty. The declared loop sets out.licence = MIT. commentNotes skips the dependency because head[at].comments == \"\". The row is `pass` and says only that the entry was used. Because a declared entry covers every version, a later version that adds restrictive comments is also silent.",
+        "fingerprint": "2ffb1eee0630",
+        "issue": "A POM's `<comments>` are kept only when its licence expression could be read. When the expression is unreadable, only the error text is kept and `a.Licences`' comments are dropped. A `kotlin.licences.declared` entry then supplies an allowed licence, and the row passes without showing the comment. This contradicts docs/THREAT_MODEL.md (\"The comments are shown on the row up to 500 characters\"), ADR 0096 (\"An entry's `<comments>` is shown on the row\") and scanning.md (\"the row notes each distinct comment with the HEAD dependencies carrying it\"). The accepted risk of not evaluating comments rests on showing them. The reader loses the only warning of extra terms on the packages whose licence a person stated by hand.",
+        "origin": "introduced",
+        "path": "source/cli/internal/kotlin/licence.go",
+        "reviewed_head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+        "roots": [
+          5120455644
+        ],
+        "severity": "AMBER",
+        "start_line": 78
+      },
+      "67e6859361b0": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A pull request author with no write access adds `a/gradle.lockfile` holding several thousand real, allowed-licence coordinates, and a later module `z/gradle.lockfile` pinning one GPL artifact. `modules` sorts directories and `coordinates` keeps lockfile order, so `LicenceCheck` asks for the filler first, one request at a time. At roughly 100 ms each, about 3,000 pins use up `c.left`. The GPL pin's request then fails with 'the Maven time budget of 5m0s was spent', so it goes into `failed` and not `introduced`. The verdict is VerdictUnmeasured with no finding, and the scan's licence gate does not fail. Without the filler the same pin fails the row. Later Kotlin components lose their budget too, because the client is shared.",
+        "fingerprint": "67e6859361b0",
+        "issue": "The author of a change decides how many POMs are requested, and in what order, while all requests are sequential and share one fixed 5-minute budget. Once it is spent, every later pin becomes `Failed`, which turns what would be a failing licence row into `unmeasured`, and that does not fail the scan. The threat model accepts this outcome for an outage and for an oversized or malformed POM, but not for a change that spends the budget itself. The result is visible on the row, and an added dependency is still referred, so what is lost is the failing scan and its finding.",
+        "origin": "introduced",
+        "path": "source/cli/internal/maven/maven.go",
+        "reviewed_head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+        "roots": [
+          5120455645
+        ],
+        "severity": "AMBER",
+        "start_line": 28
+      },
+      "a635dc29fb01": {
+        "category": "security:input-validation",
+        "failure_scenario": "A change bumps or adds a pin in gradle.lockfile. `LicenceSession.licence` (source/cli/internal/kotlin/licence.go) fetches its POM from repo1.maven.org, and the POM holds `<license><name>Apache License 2.0<b> with Commons Clause</b></name></license>`. Name decodes to `Apache License 2.0`, the table maps it to Apache-2.0, and the row passes. The flat spelling of the same name is refused by the 'terms added to a name' test. Likewise `<name>MIT</name><comments><p>may not be sold</p></comments>` decodes to an empty Comments, so `commentNotes` emits nothing. `<name>Proprietary</name><name>MIT</name>` is read as MIT. For a version bump under a `versions:` exemption, the passing row is the licence evidence that lets it merge with no person reading it.",
+        "fingerprint": "a635dc29fb01",
+        "issue": "A `<license>` entry is decoded into plain string fields, and encoding/xml fills such a field only from the element's direct character data. Text inside a child element is skipped without an error, and a repeated `<name>` or `<comments>` overwrites the earlier one. Terms the publisher wrote can therefore vanish before `Expression` or `commentNotes` sees them. The disallowed or restricted dependency passes with no note, on a row that reads as checked. This contradicts the change's own guarantees: a name that adds terms is unreadable (ADR 0096), and comments are always shown, with any cut stated (THREAT_MODEL.md accepted risks). The writer is the POM's publisher, who can already state any licence and be believed, so the harm is a silent misread and not a privilege gain. The question is whether the decoder should refuse a shape it cannot represent. I could not run or open encoding/xml here, so its skip and overwrite behaviour is from knowledge of the library.",
+        "origin": "introduced",
+        "path": "source/cli/internal/maven/maven.go",
+        "reviewed_head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+        "roots": [
+          5120455651
+        ],
+        "severity": "AMBER",
+        "start_line": 75
+      },
+      "a8175f90bd71": {
+        "category": "security:threat-model",
+        "failure_scenario": "A publisher relicenses an existing dependency by adding a restriction in `<comments>` beside an Apache name, then releases a patch version. A bump moves the pin, `licence(<name>)` passes, and a `versions: patch-and-minor` exemption can clear the change with the comment unread. Before this change a Kotlin licence row was always unmeasured, so that condition could never be met and the bump was referred to a person. The new accepted-risk row states this outcome itself.",
+        "fingerprint": "a8175f90bd71",
+        "issue": "The change edits the threat model to trust two new parties and accept five new risks. review-notes/threat-model.md requires such an edit to be filed so the owner confirms it, since it settles nothing about this change. It loosens the following:\n- Maven Central and Google's repository are trusted to answer.\n- A publisher's stated licence is believed, and restrictions given only in `<comments>` do not stop a pass.\n- Private dependency coordinates are sent to both hosts.\n- A POM naming several licences passes when one is allowed, even if all apply.\n- A wrong entry in lydite's licence table passes a disallowed licence.\n- An outage, or an oversized or malformed POM, leaves the row `unmeasured` and does not fail the scan.\nThe publisher gains nothing beyond the release access they already hold.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+        "roots": [
+          5120455637
+        ],
+        "severity": "AMBER",
+        "start_line": 45
+      },
+      "f481be03adf0": {
+        "category": "security:accepted-risk",
+        "failure_scenario": "A change adds or bumps a dependency whose publisher released a POM over 4 MiB or with broken XML. `get` returns an error that is neither errNotFound nor errCharset, so Licence answers Failed and LicenceCheck records it under `failed` rather than as an introduced unknown. The verdict is `unmeasured` and the scan exits without failing. The same dependency with a well-formed POM naming no licence would have failed the row. In the other case, a patch release adds restrictive text only in `<comments>` beside the Apache-2.0 name. The row passes and the bump can clear under `versions: patch-and-minor`.",
+        "fingerprint": "f481be03adf0",
+        "issue": "The change adds new accepted risks and two newly trusted parties to the threat model, which review-notes/threat-model.md says the owner must confirm. What is loosened: (1) the licence an untrusted POM states is believed, and terms found only in `<comments>` do not stop a pass, even when a version bump clears under a `versions:` exemption with nobody reading them; (2) a publisher who ships a malformed or oversized POM, its own or a parent's, gets an `unmeasured` row that does not fail the scan, while an honestly unreadable POM fails it; (3) repo1.maven.org and dl.google.com are trusted to answer and receive private coordinates. The writer is the artifact's publisher, who already controls the code the dependency ships. The question is whether the malformed-POM gap is worth closing where it starts, in how a completed 200 answer that does not decode is classified.",
+        "origin": "introduced",
+        "path": "docs/THREAT_MODEL.md",
+        "reviewed_head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+        "roots": [
+          5120455640
+        ],
+        "severity": "AMBER",
+        "start_line": 163
+      }
+    },
     "head": "423027c6e9631f0e38a52475bb0f3ada7a97cef1",
+    "locks": {
+      "2ffb1eee0630": {
+        "category": "correctness",
+        "finding": "yes",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "3f7ef7915946": {
+        "category": "correctness:documentation",
+        "finding": "yes",
+        "origin": "introduced",
+        "severity": "GREEN"
+      },
+      "67e6859361b0": {
+        "category": "security:gate-bypass",
+        "finding": "yes",
+        "harm": "security",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "9643162f19fd": {
+        "category": "performance",
+        "finding": "yes",
+        "origin": "introduced",
+        "severity": "GREEN"
+      },
+      "a635dc29fb01": {
+        "category": "security:input-validation",
+        "finding": "yes",
+        "harm": "security",
+        "needs": "",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "a8175f90bd71": {
+        "category": "security:threat-model",
+        "finding": "yes",
+        "harm": "security",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      },
+      "f481be03adf0": {
+        "category": "security:accepted-risk",
+        "finding": "yes",
+        "harm": "security",
+        "not_dismissed": "yes",
+        "origin": "introduced",
+        "severity": "AMBER"
+      }
+    },
     "pass": 4,
     "review_base": "041974a590e64e162c5cd4774ef0555d90049ffb",
     "started": "2027-01-02T03:39:19Z",
-    "step": "pass"
+    "step": "pass",
+    "violations": [
+      {
+        "at": "2027-01-02T04:25:34Z",
+        "errors": [
+          "other_commits 0 is a str, not an object"
+        ],
+        "head": "437a1e9fda63856d65aac6978c000988633a0ee3"
+      }
+    ]
   },
   "origin_base": "9dacba4bef832a6851a8e4ac6bb3e87c8812e4f0",
   "phase": "pr",
