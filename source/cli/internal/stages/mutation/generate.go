@@ -33,7 +33,8 @@ import (
 // leaves unknown is returned in unreported. A file the language's generator does
 // not read, a .java file beside the Kotlin, is named on diagnostics whatever
 // coverage says of it, except that one elsewhere is named only if a changed line
-// of it ran. An unparsed file elsewhere is returned in unread only if this
+// of it ran. It is returned in ungenerated if a changed line of it ran, or if it
+// is not elsewhere and a coverage gap hides its lines. An unparsed file elsewhere is returned in unread only if this
 // component's coverage reports list it. None stops the rest of the component. A test file, and a
 // file the reports account for with no changed line that ran, are passed over in
 // silence.
@@ -44,7 +45,7 @@ import (
 // A declaration that matched no mutant is named on diagnostics, one line each,
 // and counted across every file in the component: the count is what reaches the
 // component's row, where a reader who never sees the stream still learns of it.
-func generate(root string, c component.Component, lang runner.Lang, baseline mutation.Baseline, scoped map[string][]int, elsewhere func(string) bool, diagnostics io.Writer) (mutants []mutation.Mutant, unread, unreported []string, unmatchedCount int, err error) {
+func generate(root string, c component.Component, lang runner.Lang, baseline mutation.Baseline, scoped map[string][]int, elsewhere func(string) bool, diagnostics io.Writer) (mutants []mutation.Mutant, unread, unreported, ungenerated []string, unmatchedCount int, err error) {
 	for _, file := range sortedFiles(scoped) {
 		ran, listed := baseline.Executed[file]
 		lines := map[int]bool{}
@@ -66,7 +67,7 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 		// diff and the coverage report are both scan-root relative.
 		rel, err := componentRelative(c.Dir, file)
 		if err != nil {
-			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
 		}
 		// Asked before the grammar is, because a .java test file is no more
 		// owed a mutant than a .kt one.
@@ -85,7 +86,7 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
 		}
 		found, unmatched, err := mutation.Generate(lang, rel, src, lines)
 		var unparsed mutation.ErrUnparsed
@@ -102,6 +103,9 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 			if len(lines) > 0 || !elsewhere(file) {
 				_, _ = fmt.Fprintf(diagnostics, "lydite: %s: %s\n", c.Name, gitdiff.Reportable(err.Error()))
 			}
+			if len(lines) > 0 || !listed && !elsewhere(file) && baseline.Gaps.Hold(file, elsewhere) {
+				ungenerated = append(ungenerated, file)
+			}
 			continue
 		case len(lines) == 0:
 			if !listed && baseline.Gaps.Hold(file, elsewhere) {
@@ -109,7 +113,7 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 			}
 			continue
 		case err != nil:
-			return nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
+			return nil, nil, nil, nil, 0, err // [lydite:exclude_from_mutation][the caller returns on this error before reading the count]
 		}
 		// Named, because their author believes they have answered a survivor
 		// and nothing they can see says otherwise: the comment is well
@@ -121,7 +125,7 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 		unmatchedCount += len(unmatched)
 		mutants = append(mutants, found...)
 	}
-	return mutants, unread, unreported, unmatchedCount, nil
+	return mutants, unread, unreported, ungenerated, unmatchedCount, nil
 }
 
 // componentRelative maps a scan-root-relative path onto the component it is

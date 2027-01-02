@@ -766,7 +766,8 @@ func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, compone
 		}
 	}
 	row = unaskedRow(row, o.Unread, "lydite cannot parse them")
-	return unaskedRow(row, o.Unreported, "the coverage reports do not say which of their lines ran"), out
+	row = unaskedRow(row, o.Unreported, "the coverage reports do not say which of their lines ran")
+	return unaskedRow(row, o.Ungenerated, "lydite generates no mutants from them"), out
 }
 
 // unaskedRow names the changed files no mutant could come from, and why, and

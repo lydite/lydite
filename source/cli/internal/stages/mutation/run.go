@@ -184,6 +184,10 @@ type ComponentOutcome struct {
 	// a gap in the coverage reports leaves unknown. No mutant came from one,
 	// and none of them is in Unread.
 	Unreported []string
+	// Ungenerated is each changed file, relative to the scan root, that the
+	// language's generator does not read and that has a changed line that ran,
+	// or lines a gap in the coverage reports hides. No mutant came from one.
+	Ungenerated []string
 	// Scheduled reports that the component was handed to the scheduler, which
 	// is every component whose plan was ready, whether or not the scheduler
 	// started it. When the run is Interrupted these are the outcomes a failing
@@ -628,13 +632,13 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		st.saveBaseline(recorded)
 	}
 
-	mutants, unread, unreported, unmatched, err := generate(in.Dir, c, t.lang, recorded, t.scoped, orphan.Elsewhere(in.File, c), in.Diagnostics)
+	mutants, unread, unreported, ungenerated, unmatched, err := generate(in.Dir, c, t.lang, recorded, t.scoped, orphan.Elsewhere(in.File, c), in.Diagnostics)
 	if err != nil {
 		return finish(KindGenerateFailed, err)
 	}
 	// Before the empty case, because a declaration covering no mutant is most
 	// likely exactly where nothing was generated at all.
-	out.Summary.Unmatched, out.Unread, out.Unreported = unmatched, unread, unreported
+	out.Summary.Unmatched, out.Unread, out.Unreported, out.Ungenerated = unmatched, unread, unreported, ungenerated
 	if len(mutants) == 0 {
 		// Nothing to mutate is its own outcome and never a pass: a gate that
 		// examined nothing must not read as one that examined everything.

@@ -200,7 +200,9 @@ change something other than what it is reported as:
 **Only `.kt` files get mutants.** A `.java` file in a Kotlin component, outside its test source
 sets, is named in the diagnostics and asked nothing, whether or not a coverage report mentions it,
 except that one that is excluded or belongs to a nested component is named only if a changed line of
-it ran. A `.kts` script is not Kotlin source.
+it ran. The row lists it too, and does not pass, if a changed line of it ran, or if a coverage gap
+hides its lines and it is neither excluded nor a nested component's. A `.kts` script is not Kotlin
+source.
 
 **`.tsx` gets its own grammar.** `<T>(x) => x` is a type assertion in TypeScript and an opening JSX
 tag in TSX, so upstream ships two parse tables and a `.tsx` file read by the TypeScript tables is a
@@ -542,7 +544,7 @@ A run keeps a **mutation state** per component and a rerun measures only what is
 
 **What it holds.** The baseline (pass or fail, elapsed time, peak RSS, the executed lines that
 select where mutants go, and the coverage reports' gaps, from which a Kotlin row names the changed
-`.kt` files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
+`.kt` and `.java` files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
 (`internal/mutation/state.go`). A component's directory under the state root is its escaped name
 (`mutation.StateDir`), so a name containing `/` or `..` never escapes the root.
 

@@ -3070,3 +3070,18 @@ func TestAComponentWithAnUnreportedFileNeverPasses(t *testing.T) {
 		t.Errorf("row = %+v, want it unmeasured and naming the file and the reports", row)
 	}
 }
+
+// A changed file no mutant is generated from was asked nothing, however many
+// mutants the other files' were killed.
+func TestAComponentWithAnUngeneratedFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Ungenerated: []string{"app/A.java", "app/B\n.java"}}
+	row, _ := outcomeRow(o, false)
+	detail := strings.Join(row.Detail, "\n")
+	if row.Status != contract.StatusUnmeasured || !strings.Contains(detail, "2 changed file(s)") ||
+		!strings.Contains(detail, "generates no mutants") || !strings.Contains(detail, "app/A.java") ||
+		!strings.Contains(detail, `"app/B\n.java"`) {
+		t.Errorf("row = %+v, want it unmeasured and naming the files", row)
+	}
+}

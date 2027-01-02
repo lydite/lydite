@@ -313,8 +313,8 @@ func TestAKotlinBaselineIsNotMeasuredFromAnEarlierRunsReport(t *testing.T) {
 }
 
 // A file the parser cannot read is named on the outcome, though coverage holds
-// none of its lines, and the other files' mutants still run. A .java file is
-// said to be skipped.
+// none of its lines, and the other files' mutants still run. A .java file
+// with a changed line that ran is said to be skipped, and returned.
 func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/src/main/kotlin/Broken.kt", "package probe\n\nfun f() {\n")
@@ -330,11 +330,14 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 	}
 
 	var said bytes.Buffer
-	mutants, unread, _, _, err := generate(f.root, f.c, runner.Kotlin,
+	mutants, unread, _, ungenerated, _, err := generate(f.root, f.c, runner.Kotlin,
 		mutation.Baseline{Executed: map[string]map[int]int{"kt/src/main/java/J.java": {2: 1}}},
 		map[string][]int{"kt/src/main/java/J.java": {2}}, nil, &said)
 	if err != nil || len(mutants)+len(unread) != 0 || !strings.Contains(said.String(), "J.java") {
 		t.Errorf("a .java file gave %d mutant(s), unread %q, %v, and said %q", len(mutants), unread, err, said.String())
+	}
+	if want := []string{"kt/src/main/java/J.java"}; !slices.Equal(ungenerated, want) {
+		t.Errorf("ungenerated = %q, want %q", ungenerated, want)
 	}
 }
 
@@ -344,7 +347,7 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 // not. A file the parser cannot read is named as unread, an excluded one only
 // where the report lists it. A file with no grammar is named on the diagnostics instead, whether its
 // module is in a gap or reported with no line of it, unless it is a test file or
-// another component's.
+// another component's. It is returned on the outcome only from the gap.
 func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/build.gradle.kts", "")
@@ -362,6 +365,7 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		"kt/lib/src/test/java/JTest.java":     "package probe;\nclass JTest {}\n",
 		"kt/src/main/java/K.java":             "package probe;\ninterface K {}\n",
 		"kt/sample/src/main/java/S.java":      "package probe;\nclass S {}\n",
+		"kt/lib/gen/G.java":                   "package probe;\nclass G {}\n",
 		"kt/src/main/kotlin/Twin.kt":          kotlinSource,
 		"kt/src/main/kotlin/Plain.kt":         kotlinSource,
 		"kt/src/test/kotlin/Twin.kt":          kotlinSource,
@@ -375,7 +379,7 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		in := f.input(t)
 		in.StateDir, in.TreeDigest = state, "tree"
 		in.File.Components = []component.Component{f.c, {Name: "sample", Dir: "kt/sample", Runner: runner.GradleKotlin}}
-		in.File.Excludes = []string{"kt/testdata/**"}
+		in.File.Excludes = []string{"kt/testdata/**", "kt/lib/gen/**"}
 		var said bytes.Buffer
 		in.Diagnostics = &said
 		o := only(t, in)
@@ -385,6 +389,9 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		if want := []string{"kt/lib/src/main/kotlin/B.kt", "kt/src/main/kotlin/Twin.kt"}; !slices.Equal(o.Unreported, want) {
 			t.Errorf("resumed %v: unreported = %q, want %q", resumed, o.Unreported, want)
 		}
+		if want := []string{"kt/lib/src/main/java/J.java"}; !slices.Equal(o.Ungenerated, want) {
+			t.Errorf("resumed %v: ungenerated = %q, want %q", resumed, o.Ungenerated, want)
+		}
 		var unread []string
 		for _, entry := range o.Unread {
 			file, _, _ := strings.Cut(entry, ": ")
@@ -393,7 +400,7 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		if want := []string{"kt/lib/src/main/kotlin/Broken.kt", "kt/testdata/Listed.kt"}; !slices.Equal(unread, want) {
 			t.Errorf("resumed %v: unread = %q, want %q", resumed, o.Unread, want)
 		}
-		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0} {
+		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0, "G.java": 0} {
 			if got := strings.Count(said.String(), file+": lydite generates no"); got != want {
 				t.Errorf("resumed %v: %s named %d time(s), want %d, in %q", resumed, file, got, want, said.String())
 			}
