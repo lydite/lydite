@@ -103,23 +103,23 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 		{name: "a compile failure", build: `echo "e: file:///A.kt:4:5 Unresolved reference"; exit 1`, suite: failedTest, kind: KindCompleted,
 			count: func(s mutation.Summary) int { return s.Unviable }},
 
-		{name: "a test JVM that cannot start", build: "true", kind: KindExecuteFailed, err: "initialization of VM",
+		{name: "a test JVM that cannot start", build: "true", kind: KindIncomplete, err: "initialization of VM",
 			suite: "echo 'Error occurred during initialization of VM'; " + fmt.Sprintf(executorEnd, 1)},
-		{name: "a test JVM killed by a signal", build: "true", suite: fmt.Sprintf(executorEnd, 137), kind: KindExecuteFailed, err: "no failed test"},
+		{name: "a test JVM killed by a signal", build: "true", suite: fmt.Sprintf(executorEnd, 137), kind: KindIncomplete, err: "no failed test"},
 		{name: "a suite that failed no test", build: "true", suite: skippedTest + `printf '* What went wrong:\nCould not resolve junit\n'; exit 1`,
-			kind: KindExecuteFailed, err: "Could not resolve junit"},
+			kind: KindIncomplete, err: "Could not resolve junit"},
 		{name: "a daemon that cannot start", build: "echo 'Unable to start the daemon process.'; exit 1", suite: "true",
-			kind: KindExecuteFailed, err: "Unable to start the daemon process"},
+			kind: KindIncomplete, err: "Unable to start the daemon process"},
 		{name: "a compiler out of memory", build: "echo 'e: java.lang.OutOfMemoryError: Java heap space'; exit 1", suite: "true",
-			kind: KindExecuteFailed, err: "OutOfMemoryError"},
-		{name: "a build that failed elsewhere", build: "exit 1", suite: "true", kind: KindExecuteFailed, err: "no compiler error"},
+			kind: KindIncomplete, err: "OutOfMemoryError"},
+		{name: "a build that failed elsewhere", build: "exit 1", suite: "true", kind: KindIncomplete, err: "no compiler error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := only(t, newKotlinFixture(t, unmutatedBuilds+c.build, c.suite).input(t))
 			if o.Kind != c.kind {
 				t.Fatalf("kind = %s (%v), want %s", o.Kind, o.Err, c.kind)
 			}
-			if c.kind == KindExecuteFailed {
+			if c.kind == KindIncomplete {
 				if !strings.Contains(o.Err.Error(), c.err) || !strings.Contains(o.Err.Error(), "src/main/kotlin/A.kt:4") {
 					t.Errorf("err = %v, want %q and the mutant named", o.Err, c.err)
 				}
@@ -175,7 +175,7 @@ func TestADeadlineInAWorkersFirstBuildIsIncomplete(t *testing.T) {
 func TestAnEarlierMutantsReportsAreNotReadAsTheNextOnes(t *testing.T) {
 	once := `if [ -e ran ]; then exit 1; fi; touch ran; ` + failedTest
 	o := only(t, newKotlinFixture(t, "true", once).input(t))
-	if o.Kind != KindExecuteFailed || !strings.Contains(o.Err.Error(), "no failed test") {
+	if o.Kind != KindIncomplete || o.Err == nil || !strings.Contains(o.Err.Error(), "no failed test") {
 		t.Errorf("kind = %s (%v), want the second mutant's failure to say nothing", o.Kind, o.Err)
 	}
 }
@@ -196,10 +196,15 @@ func TestASurvivorStandsWhenALaterCommandSaysNothing(t *testing.T) {
 	}
 	t.Run("no deadline", func(t *testing.T) {
 		o := only(t, newKotlinFixture(t, "true", suite).input(t))
-		if o.Kind != KindExecuteFailed || o.Err == nil || !strings.Contains(o.Err.Error(), "no failed test") {
-			t.Fatalf("kind = %s (%v), want execute-failed naming the cause", o.Kind, o.Err)
+		if o.Kind != KindIncomplete || o.Err == nil || !strings.Contains(o.Err.Error(), "no failed test") {
+			t.Fatalf("kind = %s (%v), want incomplete naming the cause", o.Kind, o.Err)
 		}
 		check(t, o)
+		doc := countsOf("tree", nil, []ComponentOutcome{o})
+		got := doc.IncompleteComponents[o.Component.Name]
+		if got.Survived != 1 || got.Incomplete == nil || got.Incomplete.Measured != o.Measured || got.Incomplete.Wanted != o.Wanted || doc.Components != nil {
+			t.Errorf("counts = %+v, want the component incomplete at %d of %d", doc, o.Measured, o.Wanted)
+		}
 	})
 	t.Run("the deadline passes too", func(t *testing.T) {
 		in := newKotlinFixture(t, "true", suite).input(t)

@@ -1457,6 +1457,30 @@ func TestADeadlineThatStopsAWorkerCountsWhatNeededNoRun(t *testing.T) {
 	}
 }
 
+// A worker that fails to open leaves the component incomplete, naming the
+// failure, where a mutant has a verdict that needed no run.
+func TestAWorkerThatFailsToOpenCountsWhatNeededNoRun(t *testing.T) {
+	f := newWebFixture(t)
+	f.twoComparisons(t)
+	writeFile(t, f.root, "web/src/a.ts", strings.Replace(webSource, "x < y;",
+		"x < y; // [lydite:exclude_from_mutation][the comparison is exercised by an integration suite]", 1)+
+		"export function more(x: number, y: number): boolean {\n  return x > y;\n}\n")
+	lifecycle := f.lifecycle(t)
+	lifecycle.prepare = func(_ context.Context, _ string, _ runner.Invocation, _, root string, _ config.Config, _ *toolchain.Env) error {
+		if root == "" {
+			return rowError{detail: []string{"npm ci failed"}}
+		}
+		return nil
+	}
+	o := only(t, f.in(f.shape(t, lcovBothExecuting, "true", "true"), lifecycle))
+	if o.Kind != KindIncomplete || o.Err == nil || !strings.Contains(o.Err.Error(), "npm ci failed") {
+		t.Fatalf("kind = %s (%v), want incomplete naming the failure", o.Kind, o.Err)
+	}
+	if o.Measured == 0 || o.Measured >= o.Wanted || o.Summary.Acknowledged != o.Measured {
+		t.Errorf("measured %d of %d, summary %+v, want only the acknowledged mutants measured", o.Measured, o.Wanted, o.Summary)
+	}
+}
+
 // What a worker the deadline stopped answers without running is the same
 // answer the executor gives: an acknowledged mutant by its declaration, one a
 // previous run recorded by its verdict with the mutant as generated, and no

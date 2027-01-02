@@ -2735,15 +2735,16 @@ func TestADeadlineIsMeasuredFromTheProcessStart(t *testing.T) {
 	}
 }
 
-// mutationIncomplete is a component the deadline stopped with measured of
-// wanted mutants decided, s counting them.
+// mutationIncomplete is a component that stopped with measured of wanted
+// mutants decided, s counting them: at the deadline, unless Err is set.
 func mutationIncomplete(name string, s mutation.Summary, results []mutation.Result, measured, wanted int) mutationstages.ComponentOutcome {
 	o := mutationCompleted(name, s, results, 7*time.Second)
 	o.Kind, o.Measured, o.Wanted = mutationstages.KindIncomplete, measured, wanted
 	return o
 }
 
-// A component the deadline stopped says how far it got. With no survivor among
+// A component that stopped part-way says how far it got, and names the error
+// that stopped it where one did. With no survivor among
 // what it decided it is unmeasured, since what it did not reach may hold one;
 // a survivor it found fails it outright, and is context under --no-gate
 // exactly as a completed component's is. Verdicts a previous run recorded are
@@ -2753,7 +2754,7 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 	logRel := mutationLogRel("app")
 	progress := "2 of 5 measured, rerun to resume"
 	inconclusive := mutationIncomplete("app", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 2, 5)
-	inconclusive.Kind, inconclusive.Err = mutationstages.KindExecuteFailed, errors.New("A.kt:4: gradle failed with no failed test")
+	inconclusive.Err = errors.New("A.kt:4: gradle failed with no failed test")
 	for _, c := range []struct {
 		name         string
 		outcome      mutationstages.ComponentOutcome
@@ -2794,6 +2795,16 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 			wantFindings: 1,
 		},
 		{
+			name: "nothing survived before a command said nothing",
+			outcome: func() mutationstages.ComponentOutcome {
+				o := mutationIncomplete("app", mutation.Summary{Killed: 2}, nil, 2, 5)
+				o.Err = inconclusive.Err
+				return o
+			}(),
+			want: ui.Row{Status: contract.StatusUnmeasured, Label: "mutation(app)", Value: progress, Log: logRel,
+				Detail: []string{inconclusive.Err.Error(), "full output: " + logRel}},
+		},
+		{
 			name:    "a survivor was found before a command said nothing",
 			outcome: inconclusive,
 			want: ui.Row{Status: contract.StatusFail, Label: "mutation(app)", Value: "1 of 2 mutant(s) survived in 7s", Log: logRel,
@@ -2824,8 +2835,8 @@ func TestAnIncompleteComponentSaysHowFarItGot(t *testing.T) {
 	}
 }
 
-// A teardown that failed after the deadline takes an incomplete component's
-// unmeasured row, and the row still says how far the run got.
+// A failed teardown takes an incomplete component's unmeasured row, and the row
+// still says how far the run got and what error stopped it.
 func TestATeardownFailureOverAnIncompleteComponentKeepsItsProgress(t *testing.T) {
 	teardown := mutationLifecycleFailure("app", "teardown failed", "docker compose down failed in app")
 	o := mutationIncomplete("app", mutation.Summary{Killed: 1}, nil, 1, 4)
@@ -2836,9 +2847,24 @@ func TestATeardownFailureOverAnIncompleteComponentKeepsItsProgress(t *testing.T)
 	if !reflect.DeepEqual(row, want) {
 		t.Errorf("row = %#v\nwant  %#v", row, want)
 	}
+	o.Err = errors.New("A.kt:4: gradle failed with no failed test")
+	row, _ = outcomeRow(o, false)
+	want.Detail = append(append([]string(nil), teardown.Detail...), o.Err.Error(), "1 of 4 measured, rerun to resume")
+	if !reflect.DeepEqual(row, want) {
+		t.Errorf("row = %#v\nwant  %#v", row, want)
+	}
 }
 
-// The exit code of a run the deadline may have stopped. Unmeasured does not
+// A component an error stopped leaves the schedule row as it is: every
+// component started, and no deadline was reached.
+func TestAScheduleRowNamesNoDeadlineTheRunDidNotReach(t *testing.T) {
+	run := mutationstages.RunMutantsOut{Suites: 1, Schedule: scheduler.Outcome{MaxConcurrent: 1, Started: 1}}
+	if got, want := mutationScheduleRow(run, 2, true), mutationScheduleRow(run, 2, false); !reflect.DeepEqual(got, want) {
+		t.Errorf("row = %+v, want %+v", got, want)
+	}
+}
+
+// The exit code of a run that may have stopped part-way. Unmeasured does not
 // vote, so an incomplete run exits 3 — under --no-gate too, since the flag
 // silences a survivor's vote and not a measurement that never finished. A
 // survivor outranks it, and a complete run exits as it always has.
@@ -2848,6 +2874,9 @@ func TestAnIncompleteRunExitsThreeAndASurvivorOutranksIt(t *testing.T) {
 	survived := mutationCompleted("a", mutation.Summary{Killed: 1, Survived: 1}, []mutation.Result{survivor}, 4*time.Second)
 	cut := mutationIncomplete("b", mutation.Summary{Killed: 1}, nil, 1, 3)
 	cutSurvived := mutationIncomplete("b", mutation.Summary{Survived: 1}, []mutation.Result{survivor}, 1, 3)
+	inconclusive, inconclusiveSurvived := cut, cutSurvived
+	inconclusive.Err = errors.New("A.kt:4: gradle failed with no failed test")
+	inconclusiveSurvived.Err = inconclusive.Err
 	notRun := mutationstages.ComponentOutcome{Component: component.Component{Name: "b", Dir: "b"},
 		Kind: mutationstages.KindNotRun, Scheduled: true}
 	beforeBaseline := mutationstages.ComponentOutcome{Component: component.Component{Name: "b", Dir: "b"},
@@ -2865,6 +2894,9 @@ func TestAnIncompleteRunExitsThreeAndASurvivorOutranksIt(t *testing.T) {
 		{name: "incomplete beside a survivor", outcomes: []mutationstages.ComponentOutcome{survived, cut}, deadline: true, want: ui.ExitFail},
 		{name: "incomplete with its own survivor", outcomes: []mutationstages.ComponentOutcome{clean, cutSurvived}, deadline: true, want: ui.ExitFail},
 		{name: "incomplete under --no-gate", outcomes: []mutationstages.ComponentOutcome{survived, cutSurvived}, deadline: true, noGate: true, want: ui.ExitIncomplete},
+		{name: "stopped by an error", outcomes: []mutationstages.ComponentOutcome{clean, inconclusive}, want: ui.ExitIncomplete},
+		{name: "stopped by an error after a survivor", outcomes: []mutationstages.ComponentOutcome{clean, inconclusiveSurvived}, want: ui.ExitFail},
+		{name: "stopped by an error after a survivor under --no-gate", outcomes: []mutationstages.ComponentOutcome{clean, inconclusiveSurvived}, noGate: true, want: ui.ExitIncomplete},
 		{name: "a survivor under --no-gate", outcomes: []mutationstages.ComponentOutcome{survived}, noGate: true, want: ui.ExitPass},
 		{name: "not started by the deadline", outcomes: []mutationstages.ComponentOutcome{clean, notRun}, deadline: true, want: ui.ExitIncomplete},
 		{name: "stopped before its baseline by the deadline", outcomes: []mutationstages.ComponentOutcome{clean, beforeBaseline}, deadline: true, noGate: true, want: ui.ExitIncomplete},

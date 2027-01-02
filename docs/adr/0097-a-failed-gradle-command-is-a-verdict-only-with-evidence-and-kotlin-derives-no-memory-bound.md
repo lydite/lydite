@@ -9,7 +9,8 @@ kills it with a failed test in JUnit reports cleared just before the run, or a t
 with a status outside 129 to 159. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
 could not start or could not have the memory it asked for is no evidence. Any other failure stops
 the component, and the verdicts already decided stand and stay recorded. A survivor among them fails
-the component's row, and without one the row is unmeasured.**
+the component's row, and without one the row is unmeasured. Either way the component is incomplete, so
+a run nothing fails exits 3.**
 
 **Kotlin derives no memory bound from its baseline. `--memory` sets one.**
 
@@ -28,6 +29,13 @@ A survivor needs no further evidence: its suite passed with the code changed, an
 back. Leaving it out of an unmeasured row, which does not vote, lets one failed command turn a run
 that proved a gap in the tests green.
 
+A component stopped this way has mutants nobody measured, exactly as one a deadline stopped does, so
+it is reported the same way: "N of M measured, rerun to resume", under `incomplete_components` in
+`mutants.json`, and exit 3, under `--no-gate` too. That holds with no survivor, where the row is
+unmeasured and does not vote, and for a worker that fails to open when some mutants already have
+verdicts. A worker that fails to open when none has leaves the component unmeasured, and the run is
+not incomplete for it.
+
 ## Considered Options
 
 - **Count every failed command as a kill.** An outage of a Maven repository, or a daemon that did not
@@ -42,7 +50,8 @@ that proved a gap in the tests green.
 ## Consequences
 
 - One flaky network fetch under a mutant leaves its component unmeasured, or failing on a survivor
-  already found, until a rerun, which resumes from the recorded verdicts.
+  already found, until a rerun, which resumes from the recorded verdicts. The run exits 3, or 1 on the
+  survivor, where a workflow that reads only zero as success stops.
 - A compiler or test failure Gradle words in a way none of this reads stops the component the same
   way rather than being scored.
 - A mutant that exhausts memory outside a test JVM's heap is bounded only by the machine, unless

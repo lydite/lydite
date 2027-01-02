@@ -12,7 +12,7 @@ nobody looks at a killed mutant again.
 
 Any mutation backend in `source/cli` whose commands run the compiler or tests in processes of their
 own, through `mutation.Tree.Inconclusive`. A command with no evidence stops the component,
-which is unmeasured unless a mutant already survived. The evidence Gradle gives is listed in
+which is incomplete: the run exits 3, or 1 when a mutant already survived and the run gates. The evidence Gradle gives is listed in
 [`mutation.md`](../references/mutation.md).
 
 ## Example

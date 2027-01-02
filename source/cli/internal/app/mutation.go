@@ -137,10 +137,12 @@ generated, counted and never run — and, because internal/referral reads the
 same token as a suppression, declaring one refers the change to a human.
 
 A run given --deadline that reaches it before every mutant has a verdict keeps
-the verdicts it has, and a rerun resumes from them. Each component it cut short
+the verdicts it has, and a rerun resumes from them. So does a component stopped by
+a command whose failure says nothing about its mutant, or by a worker that could
+not be opened once some mutants have a verdict. Each component cut short either way
 reads "N of M measured, rerun to resume", and the command exits 3 — under
---no-gate too, because an unmeasured row does not vote and a job that ran out
-of time must not exit as green as one that measured everything. A survivor
+--no-gate too, because an unmeasured row does not vote and a job that stopped
+part-way must not exit as green as one that measured everything. A survivor
 already found still fails the run, and then it exits 1.`,
 		Flags: []spec.Flag{dir, components, concurrency, onlyAffected, baseBranch, baseSHA,
 			timeout, memory, deadline, stream, declined, noGate, stateDir, fresh},
@@ -381,10 +383,9 @@ type componentMutation struct {
 	elapsed  time.Duration
 	ran      bool
 	findings []contract.Finding
-	// incomplete is a component the deadline stopped before every one of its
-	// mutants had a verdict, or one whose mutants could not all be executed and
-	// that holds a survivor. Its outcome stands, and its partial counts
-	// are not part of the summary: a run's total over components whose
+	// incomplete is a component that stopped before every one of its mutants
+	// had a verdict. Its outcome stands, and its partial counts are not part
+	// of the summary: a run's total over components whose
 	// mutants were not all measured is a figure about nothing in particular.
 	incomplete bool
 }
@@ -597,8 +598,9 @@ type mutationReporting struct {
 // A deadline withdraws nothing. The stage cut short every mutant still in
 // flight and left it without a verdict, so each verdict the run has was
 // decided by a suite nothing killed, and a survivor among them stands. What
-// the deadline stopped renders unmeasured and marks the run incomplete, which
-// exits 3 unless a failure outranks it.
+// the deadline stopped renders unmeasured and marks the run incomplete, as a
+// component an error stopped part-way does, which exits 3 unless a failure
+// outranks it.
 //
 // What is withdrawn is decided by the row a gating run renders, whatever
 // --no-gate says: the flag turns a survivor's fail into context, and a
@@ -667,7 +669,7 @@ func addMutationRows(rep *ui.Report, sel mutationstages.SelectAffectedOut, run m
 
 	// Outcomes and results are indexed in parallel, and a result is kept only
 	// where a component's mutants were generated and executed to a summary, or
-	// to the deadline — and not where withdrawInterrupted took the run back,
+	// part-way — and not where withdrawInterrupted took the run back,
 	// which resets the result and with it both flags.
 	var kept []mutationstages.ComponentOutcome
 	for i, o := range run.Components {
@@ -679,11 +681,10 @@ func addMutationRows(rep *ui.Report, sel mutationstages.SelectAffectedOut, run m
 }
 
 // leftIncomplete reports whether the run stopped before a measurement it was
-// asked for finished: a component the deadline cut short, or one the deadline
-// reached before its baseline or before it started at all. Every one of them
-// renders unmeasured, and an unmeasured row does not vote, so this is what
-// keeps a run that ran out of time from exiting as one that measured
-// everything.
+// asked for finished: a component cut short with some of its mutants undecided,
+// or one the deadline reached before its baseline or before it started at all.
+// Its row does not vote unless it fails on a survivor, so this is what keeps a
+// run that stopped part-way from exiting as one that measured everything.
 func leftIncomplete(run mutationstages.RunMutantsOut) bool {
 	for _, o := range run.Components {
 		switch {
@@ -719,10 +720,11 @@ func deadlineRow(o mutationstages.ComponentOutcome, row ui.Row) ui.Row {
 
 // mutationScheduleRow is the schedule row, which reads a run the deadline left
 // incomplete as unmeasured rather than as a clean finish. An interrupt still
-// reads as one, and fails the row, whatever the deadline did.
+// reads as one, and fails the row, whatever the deadline did. A component an
+// error stopped says nothing of the schedule, which ran to its end.
 func mutationScheduleRow(run mutationstages.RunMutantsOut, limit int, incomplete bool) ui.Row {
 	row := scheduleRow(endedContext(run.Interrupted), run.Schedule, run.Suites, limit)
-	if run.Interrupted || !incomplete {
+	if run.Interrupted || !run.DeadlineReached || !incomplete {
 		return row
 	}
 	row.Status = contract.StatusUnmeasured
@@ -755,14 +757,15 @@ func endedContext(interrupted bool) context.Context {
 // it does, and leaves the counts and findings beside it alone: the mutants
 // said what they had to say whatever the teardown did afterwards.
 //
-// An incomplete component's teardown row still says how far it got, because
-// the verdicts it reached are kept for a rerun to resume from either way.
+// An incomplete component's teardown row still says what stopped it and how far
+// it got, because the verdicts it reached are kept for a rerun to resume from
+// either way.
 func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentMutation) {
 	row, out := kindRow(o, noGate)
 	if o.TeardownErr != nil && teardownFailureReplaces(o.Kind, row.Status) {
 		row = lifecycleRow(row.Label, o.TeardownErr)
 		if out.incomplete {
-			row.Detail = append(row.Detail, incompleteProgress(o))
+			row.Detail = append(row.Detail, incompleteNotes(o)...)
 		}
 	}
 	row = unaskedRow(row, o.Unread, "lydite cannot parse them")
@@ -842,9 +845,6 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 			o.Peak, o.Bound)), log), componentMutation{}
 	case mutationstages.KindNoBackend, mutationstages.KindMeasureFailed,
 		mutationstages.KindGenerateFailed, mutationstages.KindExecuteFailed:
-		if o.Summary.Survived > 0 {
-			return incompleteRow(label, log, o, noGate)
-		}
 		// The error's own text, never unwrapped: an executor's error that
 		// carries a worker's failed preparation already says everything the
 		// row has to.
@@ -874,9 +874,8 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 	}
 }
 
-// incompleteRow is the row of a component the deadline stopped before every
-// one of its mutants had a verdict, or of one holding a survivor whose mutants
-// could not all be executed, which also names the error that stopped it.
+// incompleteRow is the row of a component that stopped before every one of its
+// mutants had a verdict, naming the error that stopped it or the deadline.
 //
 // Unmeasured, because the mutants it has no verdict for may hold a survivor,
 // and a green row over them would claim a gate cleared what it never ran. The
@@ -886,20 +885,18 @@ func kindRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentM
 // far the run got, and its findings are the survivors it found.
 func incompleteRow(label string, log *componentLog, o mutationstages.ComponentOutcome, noGate bool) (ui.Row, componentMutation) {
 	out := componentMutation{incomplete: true}
-	progress := incompleteProgress(o)
 	var row ui.Row
 	if o.Summary.Survived > 0 {
 		c := o.Component
 		row, out.findings = mutationRow(label, c.Name, c.Dir, log, o.Summary, o.Results, o.Scoped, o.Elapsed)
-		first := []string{progress}
-		if o.Err != nil {
-			first = []string{o.Err.Error(), progress}
-		}
-		row.Detail = append(first, row.Detail...)
+		row.Detail = append(incompleteNotes(o), row.Detail...)
 		row = completedRow(row, noGate)
 	} else {
-		row = ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: progress,
-			Detail: []string{"the run reached its deadline before every mutant had a verdict"}}
+		why := "the run reached its deadline before every mutant had a verdict"
+		if o.Err != nil {
+			why = o.Err.Error()
+		}
+		row = ui.Row{Status: contract.StatusUnmeasured, Label: label, Value: incompleteProgress(o), Detail: []string{why}}
 		if a := aside(o.Summary); a != "" {
 			row.Detail = append(row.Detail, a)
 		}
@@ -912,6 +909,15 @@ func incompleteRow(label string, log *componentLog, o mutationstages.ComponentOu
 		row.Detail = append(row.Detail, reusedNote(o.Reused, o.Summary.Total()))
 	}
 	return row, out
+}
+
+// incompleteNotes is the error that stopped an incomplete component, where one
+// did, and how far it got.
+func incompleteNotes(o mutationstages.ComponentOutcome) []string {
+	if o.Err == nil {
+		return []string{incompleteProgress(o)}
+	}
+	return []string{o.Err.Error(), incompleteProgress(o)}
 }
 
 // incompleteProgress is how far an incomplete component got, in the words its
@@ -1003,8 +1009,9 @@ func completedRow(row ui.Row, noGate bool) ui.Row {
 // under --no-gate, and a teardown failure is a command that did not run rather
 // than a measurement, so the flag does not excuse it.
 //
-// An incomplete component's unmeasured row is the same measurement, stopped at
-// the deadline: nothing it found was wrong, so it takes the teardown's row too.
+// An incomplete component's unmeasured row is the same measurement, stopped
+// part-way: nothing it found was wrong, so it takes the teardown's row too, and
+// outcomeRow keeps what stopped it in the detail.
 // Hiding the teardown behind it would leave a stack running under a row that
 // does not fail.
 //

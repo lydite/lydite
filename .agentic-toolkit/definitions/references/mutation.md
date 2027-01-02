@@ -321,6 +321,11 @@ takes the run's context, because for a JavaScript component it is an `npm ci`: a
 could not reach it would leave the run waiting on an install for a component it has stopped
 mutating.
 
+**Workers open side by side, and no mutant is dispatched until every one is open.** Opening one can
+be a whole cold build, so in turn they would cost one build per worker with the other slots idle. The
+first to fail cancels the rest, every worker that did open is closed, and the failure returned is its
+own rather than the cancellation it caused.
+
 ## Worker directories, and where containment is owed
 
 Cargo, Gradle, every JavaScript runner and pytest read source from the filesystem and take no
@@ -403,8 +408,8 @@ runs with `--no-build-cache`, while the budget comes from a baseline run where t
 already built, so a mutant left to compile everything could outrun it and be recorded unviable.
 `warmGradle` (`internal/stages/mutation/gradle.go`) therefore runs the build tasks over the unmutated
 source once as each worker opens, under one of the run's slots and bounded only by the run's own
-context. A build that fails there ends the component `unmeasured` with the cause, and one the
-deadline cuts short leaves it incomplete.
+context. A build that fails there ends the component `unmeasured` with the cause, incomplete where
+some mutants already have a verdict, and one the deadline cuts short leaves it incomplete.
 
 **Rust, TypeScript, Python and Kotlin get one phase, not two.** A Kotlin mutant runs the build tasks,
 then the plain variant's test tasks. None of the four has a unit both cheaper
@@ -430,8 +435,9 @@ command for evidence that the mutant failed it
 A JVM that could not start or have its memory outweighs the last two. Anything else is no verdict:
 `Execute` stops, and the verdicts already decided stand and stay recorded. A survivor among them fails
 the component's row (`context` under `--no-gate`), with the file, line and cause and "N of M measured,
-rerun to resume" first in its detail. Without one the row is `unmeasured` naming the same cause. A
-command that ran out of time is not asked.
+rerun to resume" first in its detail. Without one the row is `unmeasured`, "N of M measured, rerun to
+resume", naming the same cause. Either way the component is incomplete, so the run exits 3 unless a
+survivor fails it. A command that ran out of time is not asked.
 
 ## One concurrency bound, and serial where services are shared
 
@@ -513,6 +519,7 @@ recorded verdicts were decided under, and leaves the report on disk alone.
 
 The cost-projection line states the whole budget per mutant. Each of a mutant's commands (its build
 and each phase) runs under a timer of its own, so the figure is a projection, not a strict ceiling.
+It also leaves out preparing the workers: an install, or a Kotlin worker's first build.
 
 **A mutant's suite runs as the leader of a process group of its own, and a timed-out context kills
 the whole group, not only the process the executor started.** A suite is a tree — npx, node, its own
@@ -597,10 +604,14 @@ written is reported and the component measures everything, as it would with no s
 
 **An incomplete run exits 3.** A component `--deadline` stopped before every mutant had a verdict
 renders `unmeasured`, "N of M measured, rerun to resume", and so does one the deadline reached
-before its baseline or before it started. `unmeasured` does not vote, so `internal/app` marks the
+before its baseline or before it started. A component stopped by a command that says nothing about
+its mutant, or by a worker that fails to open when some mutants already have a verdict, is
+incomplete too (`KindIncomplete` with `Err` set) and names that cause instead of the deadline. A
+worker that fails to open with no mutant decided is `KindExecuteFailed`, plain `unmeasured`, and
+does not make the run incomplete. `unmeasured` does not vote, so `internal/app` marks the
 report incomplete (`ui.Report.MarkIncomplete`) and the verdict becomes `ui.VerdictIncomplete`,
 exit `ui.ExitIncomplete` (3) — under `--no-gate` too, since that flag silences a survivor's vote,
-not a measurement that never finished. A failure outranks it: a survivor found before the deadline
+not a measurement that never finished. A failure outranks it: a survivor found before the stop
 fails its row, is never withdrawn (a deadline is not an interrupt), and the run exits 1. Exit 3 is
 a public contract a workflow reads to tell a run cut short, which a rerun resumes, from one that
 failed.
@@ -635,7 +646,7 @@ rendered, the same trade `foldedScheduleRow` already makes for `max N concurrent
 together, since a wording change would otherwise be a fold that silently stops counting a shard
 with no document to fall back on.
 
-**A component the deadline stopped is written apart from the complete ones.** `mutants.json` holds
+**A component that stopped part-way is written apart from the complete ones.** `mutants.json` holds
 it under `incomplete_components`, never under `components`, with its counts over the verdicts it
 reached and `incomplete: {measured, wanted}` beside them. The separate key is the compatibility
 decision: every reader of the document ignores keys it does not know, so a marker alone on an entry
@@ -650,7 +661,7 @@ component finished, which is every document an older lydite wrote.
 `incomplete_components` wherever a complete entry for it stands, keeping the first incomplete entry
 whole rather than summing a second — two entries for one component are the same mutants measured
 twice. The component's row is the one its shard rendered: `unmeasured` "N of M measured, rerun to
-resume", or `fail` on a survivor found before the deadline (context under that shard's
+resume", or `fail` on a survivor found before it stopped (context under that shard's
 `--no-gate`), with the progress beneath; a row reading `pass` beside counts saying the component did
 not finish is replaced by the unmeasured one. The `mutation` summary leaves every such component out
 of its total and says how many it left out. `mutation merge` marks its report incomplete —

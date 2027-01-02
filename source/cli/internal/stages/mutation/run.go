@@ -81,16 +81,16 @@ const (
 	// KindNothingToMutate is a component with no line the change touched
 	// that is both mutable and reported as executed.
 	KindNothingToMutate
-	// KindExecuteFailed is a component whose mutants could not be executed — a
-	// worker that could not be opened or prepared, or a command whose failure
-	// said nothing about its mutant. Err says why. Measured of Wanted mutants
-	// have a verdict all the same; Summary and Results are theirs alone.
+	// KindExecuteFailed is a component none of whose mutants has a verdict,
+	// because a worker could not be opened or prepared. Err says why.
 	KindExecuteFailed
 	// KindCompleted is a component whose mutants ran to a summary.
 	KindCompleted
-	// KindIncomplete is a component whose mutants were generated and the run
-	// reached its deadline before every one of them had a verdict. Measured of
-	// Wanted have one; Summary and Results are theirs alone.
+	// KindIncomplete is a component whose mutants were generated and that
+	// stopped before every one of them had a verdict. Measured of Wanted have
+	// one; Summary and Results are theirs alone. Err is what stopped it — a
+	// command whose failure said nothing about its mutant, or a worker that
+	// could not be opened — and nil where the run reached its deadline.
 	KindIncomplete
 )
 
@@ -156,9 +156,9 @@ type ComponentOutcome struct {
 	// counts, what became of each mutant in generation order, the changed
 	// lines its mutants came from, and how long the baseline and the mutants
 	// took together. A KindNothingToMutate outcome carries Summary too, whose
-	// only fact is Unmatched. A KindIncomplete or KindExecuteFailed outcome
-	// carries all four, over the mutants that have a verdict: a mutant cut
-	// short is in neither its Summary nor its Results.
+	// only fact is Unmatched. A KindIncomplete outcome carries all four,
+	// over the mutants that have a verdict: a mutant cut short is in neither
+	// its Summary nor its Results.
 	Summary mutation.Summary
 	Results []mutation.Result
 	Scoped  map[string][]int
@@ -167,10 +167,9 @@ type ComponentOutcome struct {
 	// recorded. An acknowledged mutant is answered by its declaration and is
 	// never one of them.
 	Reused int
-	// Measured and Wanted are a KindIncomplete or KindExecuteFailed outcome's:
-	// how many mutants have a verdict — decided by this run, reused,
-	// acknowledged or unviable — of every mutant the run generated for the
-	// component.
+	// Measured and Wanted are a KindIncomplete outcome's: how many mutants
+	// have a verdict — decided by this run, reused, acknowledged or unviable —
+	// of every mutant the run generated for the component.
 	Measured, Wanted int
 	// TeardownErr is the Lifecycle's error from the component's teardown
 	// commands, which run whatever became of it once its services started.
@@ -674,12 +673,15 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		// What was decided before the failure stands, so a survivor among it
 		// still counts. A worker that could not be opened dispatched nothing,
 		// and what the run has a verdict for is what was answered without one.
-		results, kind = withVerdicts(results), KindExecuteFailed
-		if len(results) == 0 {
+		if results == nil {
 			results = answeredWithoutRunning(mutants, known)
+			if len(results) == 0 && !deadlineReached(ctx) {
+				return finish(KindExecuteFailed, err)
+			}
 		}
+		results, kind = withVerdicts(results), KindIncomplete
 		if deadlineReached(ctx) {
-			kind, err = KindIncomplete, nil
+			err = nil
 		}
 	case deadlineReached(ctx):
 		// Only a deadline takes the cut-short mutants out: an interrupt keeps
@@ -695,7 +697,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 	out.Summary, out.Results, out.Scoped = s, results, t.scoped
 	out.Reused = reusedCount(mutants, known)
 	out.Elapsed = time.Since(baselineStarted)
-	if kind != KindCompleted {
+	if kind == KindIncomplete {
 		out.Measured, out.Wanted = len(results), len(mutants)
 	}
 	return finish(kind, err)
