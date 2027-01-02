@@ -256,11 +256,15 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 	return out, nil
 }
 
-// commandText is the rerun's argv as a report shows it: one line, which bash
-// reads back as the argv it ran.
+// commandText is the rerun as a report shows it: one line, which bash reads
+// back as the argv it ran, less what the invocation leaves out of ShownArgs.
 func commandText(inv runner.Invocation) string {
+	args := inv.Args
+	if inv.ShownArgs != nil {
+		args = inv.ShownArgs
+	}
 	words := []string{shellWord(inv.Name)}
-	for _, a := range inv.Args {
+	for _, a := range args {
 		words = append(words, shellWord(a))
 	}
 	return strings.Join(words, " ")

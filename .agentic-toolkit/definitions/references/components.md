@@ -573,7 +573,9 @@ method name that file did not declare at the merge-base.
 **The second run** is the test tasks filtered with `--tests` to those tests, each test task with
 `--rerun` and the run with `--no-build-cache` and `--continue`. lydite's init script lets a task
 match no filter, and keeps every test task from being up to date or cached. It applies no plugin
-and declares no dependency. The suite's JUnit and coverage reports are set aside for the rerun and
+and declares no dependency. The command a disagreement shows leaves that script out, since it sits in
+the cache of the machine that ran lydite, so run by hand the command reports that no test matched in
+each module holding none of them. The suite's JUnit and coverage reports are set aside for the rerun and
 put back after it.
 
 Gradle filters and reports a test by its JVM name. For an `internal fun` that is the name, a `$` and

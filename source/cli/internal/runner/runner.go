@@ -227,6 +227,9 @@ type Invocation struct {
 	Name string
 	// Args is its argv, excluding Name.
 	Args []string
+	// ShownArgs is the argv a report shows for a reader to run, or nil where it
+	// is Args: an argument naming a file only this machine holds is left out.
+	ShownArgs []string
 	// CoverageReport is where the instrumented variant writes its report,
 	// relative to the component directory. Empty for every other variant,
 	// and for a runner whose report path is a fixed convention the reader

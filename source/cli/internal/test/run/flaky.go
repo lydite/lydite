@@ -439,6 +439,15 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 // compiler's own rule, and elsewhere the classname is what tells two
 // same-named tests apart.
 func flakyFinding(label string, c component.Component, r flaky.Result) contract.Finding {
+	detail := []string{
+		"run 1: " + outcomeOf(r.Run1) + ", run 2: " + outcomeOf(r.Run2),
+		"The rerun ran it alone, in " + gitdiff.Reportable(c.Dir) + ": " + r.Command,
+		"Two runs disagreed. That is not a claim the test is random — a test that only passes because another test ran first disagrees here too, and is non-deterministic in the sense that matters.",
+	}
+	if c.Runner == runner.GradleKotlin {
+		// lydite's init script, which the command leaves out, is what quiets it.
+		detail = append(detail, "Run by hand, that command reports that no test matched in each module holding none of these tests. The module holding this one still runs it.")
+	}
 	return contract.Finding{
 		Gate:      "flaky",
 		Component: c.Name,
@@ -446,12 +455,8 @@ func flakyFinding(label string, c component.Component, r flaky.Result) contract.
 		Path:      r.Test.Path,
 		Line:      r.Test.Line,
 		Message:   gitdiff.Reportable(flakyName(r.Test)) + " disagreed between two runs",
-		Detail: []string{
-			"run 1: " + outcomeOf(r.Run1) + ", run 2: " + outcomeOf(r.Run2),
-			"The rerun ran it alone, in " + gitdiff.Reportable(c.Dir) + ": " + r.Command,
-			"Two runs disagreed. That is not a claim the test is random — a test that only passes because another test ran first disagrees here too, and is non-deterministic in the sense that matters.",
-		},
-		Site: r.Test.Scope + " " + flakyName(r.Test),
+		Detail:    detail,
+		Site:      r.Test.Scope + " " + flakyName(r.Test),
 	}
 }
 

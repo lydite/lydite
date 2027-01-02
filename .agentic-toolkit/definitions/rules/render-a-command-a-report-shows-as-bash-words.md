@@ -8,7 +8,8 @@ An argument can hold text the change's author wrote. Joined by spaces it does no
 the argv that ran, a line break in it draws rows of its own beside the verdict, and a command cut
 short cannot be run, so `gitdiff.Reportable`, which refuses long text, is not used on an argument. A
 comment rewrites three backticks to three single quotes, which would close a word's quoting, so a
-word holds no backtick.
+word holds no backtick. An argument naming a file only the running machine holds is left out through
+`Invocation.ShownArgs`.
 
 ## Applies to
 

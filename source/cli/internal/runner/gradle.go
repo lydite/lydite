@@ -124,13 +124,17 @@ func GradleRerun(args []string, g Gradle, filters []string) (Invocation, bool) {
 		return Invocation{}, false
 	}
 	inv := gradlew(args)
-	inv.Args = append(inv.Args, "--continue", "--init-script", script)
+	inv.Args = append(inv.Args, "--continue")
+	// The declared args come first, and may hold an init script of their own.
+	at := len(inv.Args)
+	inv.Args = append(inv.Args, "--init-script", script)
 	for _, task := range orDefault(g.TestTasks, "test") {
 		inv.Args = append(inv.Args, task, "--rerun")
 		for _, f := range filters {
 			inv.Args = append(inv.Args, "--tests", f)
 		}
 	}
+	inv.ShownArgs = slices.Delete(slices.Clone(inv.Args), at, at+2)
 	inv.JUnitReports = gradleJUnitReports(g)
 	return inv, true
 }

@@ -755,3 +755,37 @@ func TestARerunCommandCopiedFromAReviewThreadIsTheOneThatRan(t *testing.T) {
 		t.Errorf("bash reads %s as %q (%v), want %q", command, out, err, want)
 	}
 }
+
+// lydite's init script is in this machine's cache, so a command naming it
+// cannot be run anywhere else. One the component declares is its own file, and
+// stays in the command.
+func TestAKotlinRerunCommandCanBeRunOnAnotherMachine(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	c := component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin, Args: []string{"--init-script", "ci/init.gradle"}}
+	identity, build := flakyRerunner(c)
+	var ran runner.Invocation
+	results, err := flaky.Rerun(t.Context(), []flaky.Test{{Scope: ".", Classname: "p.T", Name: "ships"}}, flaky.Options{
+		Root: t.TempDir(), Dir: ".", Identity: identity,
+		Run1: map[string][]junit.Outcome{"TEST-p.T.xml\x00" + junit.ClassKey("p.T", "ships()"): {junit.Pass}},
+		Build: func(scope string, tests []flaky.Test) (runner.Invocation, bool) {
+			inv, ok := build(scope, tests)
+			ran = inv
+			return inv, ok
+		},
+	})
+	if err != nil || len(results) != 1 {
+		t.Fatalf("Rerun = %+v, %v", results, err)
+	}
+	if argv := strings.Join(ran.Args, " "); !strings.Contains(argv, "--init-script "+cache) {
+		t.Errorf("the rerun ran %q, want lydite's init script in it", argv)
+	}
+	want := "./gradlew --init-script ci/init.gradle --no-daemon -Pkotlin.compiler.execution.strategy=in-process --no-build-cache --continue test --rerun --tests p.T.ships"
+	if got := results[0].Command; got != want {
+		t.Errorf("command %q, want %q", got, want)
+	}
+	if detail := flakyFinding(FlakyLabel(c.Name), c, results[0]).Detail; !strings.Contains(strings.Join(detail, "\n"), "no test matched in each module") {
+		t.Errorf("detail %q does not say what the command reports for the other modules", detail)
+	}
+}
