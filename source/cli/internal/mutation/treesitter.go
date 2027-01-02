@@ -667,10 +667,12 @@ func (t *tsGen) emit(op Operator, n *gotreesitter.Node, mutated string) {
 // and `0.0` are one number written three ways, and a rule keyed on the text
 // replaces two of them with a third spelling of the same value — a mutant
 // nothing can kill, which is then reported as a survivor and fails the gate on
-// correct code. A literal whose value cannot be read — a Rust integer with a
-// type suffix, a raw or byte string — is treated as non-zero and non-empty,
-// which is the answer that holds for every literal anyone writes and is wrong
-// only about a spelling of zero the parser also refuses.
+// correct code. A number whose value cannot be read — a Rust integer with a
+// type suffix — is treated as non-zero, which is the answer that holds for
+// every literal anyone writes and is wrong only about a spelling of zero the
+// parser also refuses. A string is empty when it is nothing but its quote
+// characters, which covers raw and single-quoted strings; a prefixed one
+// (`r""`, `b""`) reads as non-empty.
 //
 // A Kotlin suffix (`0L`, `1u`, `1.5f`) decides the literal's type, so it is read
 // past and kept on the substitute: `0L` for `0` is the same value again, and a
@@ -709,7 +711,7 @@ func substituteLiteral(kind literalKind, text string) (string, bool) {
 		}
 		return "0.0" + suffix, true
 	case stringLiteral:
-		if s, err := strconv.Unquote(text); err == nil && s == "" {
+		if strings.Trim(text, "\"'`") == "" {
 			return `"lydite"`, true
 		}
 		return `""`, true

@@ -261,6 +261,10 @@ func TestASubstituteIsADifferentValueAndNotADifferentSpelling(t *testing.T) {
 		{floatLiteral, "1.5", "0.0"},
 		{stringLiteral, `""`, `"lydite"`},
 		{stringLiteral, `"x"`, `""`},
+		{stringLiteral, `""""""`, `"lydite"`},
+		{stringLiteral, `''`, `"lydite"`},
+		{stringLiteral, "``", `"lydite"`},
+		{stringLiteral, `"""x"""`, `""`},
 		{boolLiteral, "true", "false"},
 		{boolLiteral, "false", "true"},
 		// A substitute keeps the spelling its own language uses: `false` in a
@@ -430,6 +434,7 @@ func TestAKotlinShapeWithNoCompilingRewriteIsLeftAlone(t *testing.T) {
 		want []string
 	}{
 		{`val x = "n=" + n`, nil},
+		{`return """"""`, []string{`"""""" -> "lydite"`}},
 		{`val x = name + "!"`, nil},
 		{`val x = ("a" + name) + n + other`, nil},
 		{`val x = "n=" + (n + 1)`, []string{"+ -> -"}},
