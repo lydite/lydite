@@ -151,14 +151,14 @@ lydite deletes the reports matching the component's report patterns, which are u
 before each run. With `--gate-flaky`, the tests a change adds are rerun once, and one whose two
 outcomes disagree fails. A new top-level test function, a changed test file declaring no `@Test` or
 other test annotation (a helper, a Kotest spec), a file lydite cannot parse, a test the rerun
-reports no case of, and a test whose class and method another changed file declares too, when no
-report shows which of them ran, leave the row `unmeasured`. So does a parameterised or display-named test whose
+reports no case of, and a test whose class another `.kt` file of the component declares too, leave
+the row `unmeasured`. So does a parameterised or display-named test whose
 case shares its name with another case of the class, when the first run gave them different outcomes
 and those account for every outcome the rerun reports; any outcome none of them had is a
 disagreement, as is one reported more often than before in no more cases.
 Tests of one class reported under other names than their methods are rerun one per Gradle run, at
 most three runs for a scope, and the rest are `unmeasured`.
-A parameterised or display-named test that runs fewer
+A parameterised test that runs fewer
 cases the second time is not noticed. The mutation row is `unmeasured` for Kotlin, and `lydite review`
 refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
 beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files

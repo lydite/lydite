@@ -727,6 +727,27 @@ esac
 	}
 }
 
+// A new test whose class an unchanged file declares too is never credited with
+// that one's outcomes, whether its own module ran or not.
+func TestAKotlinTestWhoseClassAnotherModuleDeclaresIsNotExamined(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root := t.TempDir()
+	c := gradleComponent(t, root, `
+mkdir -p app/build/test-results/testDebugUnitTest
+echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>' > app/build/test-results/testDebugUnitTest/TEST-p.ShipsTest.xml
+`)
+	const class = "package p\n\nclass ShipsTest {\n    @Test\n    fun ships() {}\n}\n"
+	write(t, root, "app/src/test/kotlin/ShipsTest.kt", class)
+	addShipsTest(t, root, c)
+	gate := NewFlakyGate(t.Context(), root, "main", true)
+	runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, gate)
+	rows, found := gate.Report([]component.Component{c})
+	if rows[0].Status != contract.StatusUnmeasured || len(found) != 0 ||
+		!strings.Contains(strings.Join(rows[0].Detail, "\n"), "app/src/test/kotlin/ShipsTest.kt declares its class too") {
+		t.Errorf("row = %+v, findings = %+v, want it unmeasured because of the other file", rows[0], found)
+	}
+}
+
 // Gradle matches a filter against a method's JVM name, which for an internal
 // Kotlin method ends in a module name the source does not state. Two overloads
 // that differ only in that are two claims.
@@ -736,9 +757,7 @@ func TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule(t *testing.T) {
 	internal := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships", Internal: true}
 	public := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships"}
 	_, build := flakyRerunner(c)
-	elsewhere := public
-	elsewhere.Path = "lib/src/test/kotlin/T.kt"
-	inv, ok := build(".", []flaky.Test{internal, public, elsewhere})
+	inv, ok := build(".", []flaky.Test{internal, public})
 	if !ok || !strings.HasSuffix(strings.Join(inv.Args, " "), " --tests p.T.ships$* --tests p.T.ships") {
 		t.Errorf("rerun = %q, %v", inv.Args, ok)
 	}

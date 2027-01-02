@@ -823,3 +823,70 @@ internal class ShipsTest {
 		t.Errorf("internal = %v, want %v", got, want)
 	}
 }
+
+// A report names a class and not the file it came from, so where a second file
+// of the component declares a new test's class, changed or not, no outcome can
+// be called the new test's.
+func TestAKotlinClassTwoFilesDeclareIsAmbiguous(t *testing.T) {
+	const (
+		app    = "mobile/app/src/test/kotlin/p/T.kt"
+		lib    = "mobile/lib/src/test/kotlin/p/T.kt"
+		source = "package p\n\nclass T {\n    @Test\n    fun ships() {}\n}\n"
+		nested = "package p\n\nclass T {\n    class Inner {\n        @Test\n        fun ships() {}\n    }\n}\n"
+	)
+	shares := func(p string) string {
+		return p + " declares its class too, and a report does not say which of them ran"
+	}
+	for name, tc := range map[string]struct {
+		was, added map[string]string
+		want       map[string]string
+	}{
+		"another module, unchanged": {map[string]string{app: source}, map[string]string{lib: source},
+			map[string]string{lib: shares(app)}},
+		"another source set, unchanged": {map[string]string{app: source}, map[string]string{"mobile/app/src/integrationTest/kotlin/p/T.kt": source},
+			map[string]string{"mobile/app/src/integrationTest/kotlin/p/T.kt": shares(app)}},
+		"another test of the class": {map[string]string{app: strings.Replace(source, "ships", "other", 1)}, map[string]string{lib: source},
+			map[string]string{lib: shares(app)}},
+		"both new, in modules under a src directory": {nil,
+			map[string]string{"mobile/src/app/src/test/kotlin/p/T.kt": source, "mobile/src/lib/src/test/kotlin/p/T.kt": source},
+			map[string]string{
+				"mobile/src/app/src/test/kotlin/p/T.kt": shares("mobile/src/lib/src/test/kotlin/p/T.kt"),
+				"mobile/src/lib/src/test/kotlin/p/T.kt": shares("mobile/src/app/src/test/kotlin/p/T.kt"),
+			}},
+		"a nested class": {map[string]string{app: nested}, map[string]string{lib: nested}, map[string]string{lib: shares(app)}},
+		"an object":      {map[string]string{app: "package p\n\nobject T\n"}, map[string]string{lib: source}, map[string]string{lib: shares(app)}},
+		"a file that does not parse": {map[string]string{app: "package p\n\nclass T {\n    fun a( {\n"}, map[string]string{lib: source},
+			map[string]string{lib: "lydite could not parse " + app + ", which may declare its class too"}},
+		"a file that does not parse and never spells it": {map[string]string{app: "package p\n\nclass U {\n    fun a( {\n"}, map[string]string{lib: source},
+			map[string]string{lib: ""}},
+		"another package":          {map[string]string{app: strings.Replace(source, "package p", "package q", 1)}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"a nested class elsewhere": {map[string]string{app: strings.Replace(nested, "class T", "class U", 1)}, map[string]string{lib: nested}, map[string]string{lib: ""}},
+		"a file that uses it":      {map[string]string{app: "package p\n\nval t = T()\n"}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"another component":        {map[string]string{"mobile2/src/test/kotlin/p/T.kt": source}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"a name that does not print": {map[string]string{"mobile/a\nb/src/test/kotlin/p/T.kt": source}, map[string]string{lib: source},
+			map[string]string{lib: shares(`"mobile/a\nb/src/test/kotlin/p/T.kt"`)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{"README": ""})
+			r.write(tc.was)
+			rev := r.commit("base")
+			r.write(tc.added)
+			r.commit("head")
+			var changed []string
+			for p := range tc.added {
+				changed = append(changed, p)
+			}
+			got := map[string]string{}
+			for _, test := range mustNewTestsIn(t, r.dir, rev, runner.Kotlin, "mobile", changed...) {
+				if test.Unreadable {
+					t.Errorf("%+v, want a test that was read", test)
+				}
+				got[test.Path] = test.Ambiguous
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ambiguous = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

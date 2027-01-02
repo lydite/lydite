@@ -94,6 +94,10 @@ type Test struct {
 	// Why says what stopped lydite reading a whole file, and is set on the
 	// entry that stands for one and on no other.
 	Why string
+	// Ambiguous says why no report can show whether this test ran, and is empty
+	// where one can: a Kotlin report names a class and not the file or module
+	// that declares it.
+	Ambiguous string
 }
 
 // NewTests is every test declared at HEAD that base did not declare, over the
@@ -236,7 +240,65 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 			cmp.Compare(a.Line, b.Line),
 		)
 	})
+	if l.reportedByClass {
+		if err := markAmbiguous(ctx, root, dir, lang, scope, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// markAmbiguous sets Ambiguous on each test whose class another file under
+// scope declares too, changed or not, and on each where such a file cannot be
+// parsed to tell.
+//
+// The sources answer it and the reports cannot: where only one of the two
+// declarations ran, its cases read as the other's.
+func markAmbiguous(ctx context.Context, root *os.Root, dir string, lang runner.Lang, scope string, tests []Test) error {
+	undecided := func(t Test) bool { return t.Classname != "" && t.Ambiguous == "" }
+	if !slices.ContainsFunc(tests, undecided) {
+		return nil
+	}
+	files, err := gitdiff.Tracked(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("listing the files that can declare a new test's class: %w", err)
+	}
+	for _, p := range files {
+		if !isSource(lang, p) || scope != "." && !strings.HasPrefix(p, scope+"/") {
+			continue
+		}
+		src, err := readWorkTree(root, p)
+		if err != nil {
+			return err
+		}
+		// A file declaring a class spells its simple name, which spares
+		// parsing every other file of the component.
+		var named []*Test
+		for i := range tests {
+			t := &tests[i]
+			simple := t.Classname[strings.LastIndexAny(t.Classname, ".$")+1:]
+			if undecided(*t) && t.Path != p && strings.Contains(string(src), simple) {
+				named = append(named, t)
+			}
+		}
+		if len(named) == 0 {
+			continue
+		}
+		declared, err := readKotlin(p, src)
+		var unparsed treesitter.ErrUnparsed
+		if err != nil && !errors.As(err, &unparsed) {
+			return fmt.Errorf("parsing %s: %w", p, err)
+		}
+		for _, t := range named {
+			switch {
+			case err != nil:
+				t.Ambiguous = "lydite could not parse " + gitdiff.Reportable(p) + ", which may declare its class too"
+			case declared.classes[t.Classname]:
+				t.Ambiguous = gitdiff.Reportable(p) + " declares its class too, and a report does not say which of them ran"
+			}
+		}
+	}
+	return nil
 }
 
 // language is how one language's test declarations are found and named.
@@ -270,6 +332,9 @@ type language struct {
 	// unreadable Test: a Kotest spec declares its tests in calls no annotation
 	// marks.
 	listsEmptyFiles bool
+	// reportedByClass says a report names a test's class and not its file, while
+	// two files of one component can declare one class.
+	reportedByClass bool
 }
 
 // unmeasuredFile reports whether err is a refusal of one file that l lists
@@ -323,6 +388,7 @@ var languages = map[runner.Lang]language{
 		identity:         func(t Test) string { return t.Classname + "\x00" + fileAndName(t) },
 		unparsedIsListed: true,
 		listsEmptyFiles:  true,
+		reportedByClass:  true,
 	},
 }
 
@@ -379,7 +445,7 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 	if err != nil {
 		return nil, err
 	}
-	pkg, functions, err := kotlinNames(p, src)
+	file, err := readKotlin(p, src)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", p, err)
 	}
@@ -387,18 +453,15 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 		t := &tests[i]
 		// Two functions on one line leave no way to tell which is the test.
 		if t.Unreadable {
-			if on := functions[t.Line]; len(on) == 1 {
+			if on := file.functions[t.Line]; len(on) == 1 {
 				t.Name, t.Unreadable = on[0].name, false
 			}
 		}
-		t.Internal = slices.Contains(functions[t.Line], kotlinFunction{t.Name, true})
+		t.Internal = slices.Contains(file.functions[t.Line], kotlinFunction{t.Name, true})
 		// A JVM identifier holds no ".", backticked or not, so the last one
 		// separates the classes from the method.
 		if dot := strings.LastIndexByte(t.Name, '.'); dot >= 0 {
-			t.Classname, t.Name = strings.ReplaceAll(t.Name[:dot], ".", "$"), t.Name[dot+1:]
-			if pkg != "" {
-				t.Classname = pkg + "." + t.Classname
-			}
+			t.Classname, t.Name = kotlinJVMName(file.pkg, t.Name[:dot]), t.Name[dot+1:]
 		}
 	}
 	return tests, nil
@@ -411,11 +474,30 @@ type kotlinFunction struct {
 	internal bool
 }
 
-// kotlinNames is a file's package, and the functions that start on each line.
-func kotlinNames(p string, src []byte) (pkg string, functions map[int][]kotlinFunction, err error) {
+// kotlinFile is what one file declares: its package, the functions that start
+// on each line, and the JVM names of its classes and objects.
+type kotlinFile struct {
+	pkg       string
+	functions map[int][]kotlinFunction
+	classes   map[string]bool
+}
+
+// kotlinJVMName is the JVM name of a class written as its enclosing classes'
+// names and its own, joined with dots.
+func kotlinJVMName(pkg, class string) string {
+	class = strings.ReplaceAll(class, ".", "$")
+	if pkg == "" {
+		return class
+	}
+	return pkg + "." + class
+}
+
+// readKotlin reads what one file declares. A class inside a function is left
+// out: no test is addressed by one.
+func readKotlin(p string, src []byte) (kotlinFile, error) {
 	root, language, err := treesitter.Kotlin.Parse(p, src)
 	if err != nil {
-		return "", nil, err
+		return kotlinFile{}, err
 	}
 	// The text of n's children of one type, joined with dots.
 	text := func(n *gotreesitter.Node, kind string) string {
@@ -427,22 +509,28 @@ func kotlinNames(p string, src []byte) (pkg string, functions map[int][]kotlinFu
 		}
 		return strings.Join(parts, ".")
 	}
-	functions = map[int][]kotlinFunction{}
+	// name with the names of the classes and objects around n before it.
+	qualified := func(n *gotreesitter.Node, name string) string {
+		for up := n.Parent(); up != nil; up = up.Parent() {
+			if kind := up.Type(language); kind == "class_declaration" || kind == "object_declaration" {
+				name = text(up, "type_identifier") + "." + name
+			}
+		}
+		return name
+	}
+	file := kotlinFile{functions: map[int][]kotlinFunction{}, classes: map[string]bool{}}
 	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
 		switch n.Type(language) {
 		case "package_header":
 			for i := range n.ChildCount() {
 				if c := n.Child(i); c.Type(language) == "identifier" {
-					pkg = text(c, "simple_identifier")
+					file.pkg = text(c, "simple_identifier")
 				}
 			}
+		case "class_declaration", "object_declaration":
+			file.classes[kotlinJVMName(file.pkg, qualified(n, text(n, "type_identifier")))] = true
 		case "function_declaration":
-			name := text(n, "simple_identifier")
-			for up := n.Parent(); up != nil; up = up.Parent() {
-				if kind := up.Type(language); kind == "class_declaration" || kind == "object_declaration" {
-					name = text(up, "type_identifier") + "." + name
-				}
-			}
+			name := qualified(n, text(n, "simple_identifier"))
 			internal := false
 			for i := range n.ChildCount() {
 				if c := n.Child(i); c.Type(language) == "modifiers" {
@@ -450,12 +538,12 @@ func kotlinNames(p string, src []byte) (pkg string, functions map[int][]kotlinFu
 				}
 			}
 			line := int(n.StartPoint().Row) + 1
-			functions[line] = append(functions[line], kotlinFunction{name, internal})
+			file.functions[line] = append(file.functions[line], kotlinFunction{name, internal})
 			return gotreesitter.WalkSkipChildren
 		}
 		return gotreesitter.WalkContinue
 	})
-	return pkg, functions, nil
+	return file, nil
 }
 
 // testFiles is the subset of changed paths that can declare a test in this

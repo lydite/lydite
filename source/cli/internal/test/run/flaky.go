@@ -287,10 +287,7 @@ func flakyRerunner(c component.Component) (flaky.Identity, func(string, []flaky.
 				if t.Internal {
 					filter += "$*"
 				}
-				// Two modules can declare one method, which one filter selects.
-				if !slices.Contains(filters, filter) {
-					filters = append(filters, filter)
-				}
+				filters = append(filters, filter)
 			}
 			return runner.GradleRerun(c.Args, c.Gradle, filters)
 		}

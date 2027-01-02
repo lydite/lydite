@@ -771,11 +771,15 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 		"a method failed once":               {"ships", []string{"ships()"}, [][]string{{"ships()!failure"}}, 1, []Verdict{Disagreed}},
 		"skipped twice":                      {"ships", []string{"ships()!skipped"}, [][]string{{"ships()!skipped"}}, 1, []Verdict{Skipped}},
 		"the rerun ran nothing":              {"ships", []string{"ships()"}, nil, 1, []Verdict{Unmeasured}},
-		"a longer name is another test":      {"ships", []string{"shipsAll()", "ships()"}, [][]string{{"shipsAll()"}}, 1, []Verdict{Unmeasured}},
+		"a longer name is another test":      {"ships shipsAll", []string{"shipsAll()", "ships()"}, [][]string{{"shipsAll()"}}, 1, []Verdict{Unmeasured, Agreed}},
+		"another test shown as its name":     {"add", []string{"add(1,2)!failure", "add(3,4)", "add()"}, [][]string{{"add()"}}, 1, []Verdict{Agreed}},
+		"another test shown as just that":    {"add", []string{"add!failure", "add()"}, [][]string{{"add()"}}, 1, []Verdict{Agreed}},
+		"shown otherwise, beside such a one": {"add", []string{"add(1,2)", "shown"}, [][]string{{"shown!failure"}}, 1, []Verdict{Disagreed}},
+		"two display names in one run":       {"add each", []string{"add(1,2)", "shown"}, [][]string{{"shown"}}, 1, []Verdict{Unmeasured, Unmeasured}},
 		"the class never started":            {"ships", []string{"ships()"}, [][]string{{"initializationError!failure"}}, 1, []Verdict{Unmeasured}},
 		"a display name":                     {"each", []string{"ships()", "[1] a", "[2] b"}, [][]string{{"[1] a", "[2] b!failure"}}, 1, []Verdict{Disagreed}},
 		"a case run 1 did not have":          {"each", []string{"[1] a"}, [][]string{{"[1] a", "[2] b"}}, 1, []Verdict{Unmeasured}},
-		"a case the rerun did not repeat":    {"each", []string{"each[0]", "each[1]"}, [][]string{{"each[0]"}}, 1, []Verdict{Unmeasured}},
+		"a case the rerun did not repeat":    {"each", []string{"each[0]", "each[1]"}, [][]string{{"each[0]"}}, 1, []Verdict{Agreed}},
 		"one of several cases skipped":       {"each", []string{"[1] a", "[2] b!skipped"}, [][]string{{"[1] a", "[2] b!skipped"}}, 1, []Verdict{Agreed}},
 		"a display name beside a method":     {"each ships", []string{"ships()", "[1] a"}, [][]string{{"ships()", "[1] a!failure"}}, 1, []Verdict{Disagreed, Agreed}},
 		"a method beside an empty factory":   {"each ships", []string{"ships()"}, [][]string{{"ships()"}}, 1, []Verdict{Unmeasured, Agreed}},
@@ -995,9 +999,10 @@ func TestAnUnreadableGradleRerunReportIsTheReasonGiven(t *testing.T) {
 	}
 }
 
-// Two modules can hold one class, and each module's outcome is compared with
-// its own: a swap between them would otherwise read as an agreement.
-func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
+// Two test tasks can report one class, as an Android module's variants do, and
+// each report's outcome is compared with its own: a swap between them would
+// otherwise read as an agreement.
+func TestOneClassInTwoGradleReportsIsComparedPerReport(t *testing.T) {
 	reports := func(app, lib string) map[string]string {
 		return map[string]string{
 			"app/build/test-results/test/TEST-p.T.xml": gradleReport("p.T", app),
@@ -1021,20 +1026,21 @@ func TestOneClassInTwoGradleModulesIsComparedPerModule(t *testing.T) {
 	}
 }
 
-// A test run 1 holds no class for, and a file nothing was read from, cost no
-// Gradle run, and overloads of one method are one test.
+// A test run 1 holds no class for, one whose class another file declares, and a
+// file nothing was read from cost no Gradle run, and overloads of one method are one test.
 func TestWhatAGradleRerunNeverAsksFor(t *testing.T) {
 	run1 := map[string][]junit.Outcome{"TEST-p.T.xml\x00" + junit.ClassKey("p.T", "ships()"): {junit.Pass}}
 	var asked []string
 	got, err := Rerun(t.Context(), []Test{
 		{Scope: ".", Name: "topLevel", Path: "T.kt", Line: 3},
 		{Scope: ".", Classname: "p.Excluded", Name: "ships", Path: "T.kt", Line: 9},
+		{Scope: ".", Classname: "p.T", Name: "ships", Path: "T.kt", Line: 12, Ambiguous: "lib/T.kt declares its class too"},
 		{Scope: ".", Path: "Spec.kt", Line: 1, Unreadable: true, Why: "lydite found no @Test function in this file"},
 	}, Options{Root: t.TempDir(), Dir: ".", Identity: ByCase, Run1: run1, Build: gradleRun(t, t.TempDir(), &asked)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"run 1's report does not record it", "run 1's report does not record it", "lydite found no @Test function in this file"} {
+	for i, want := range []string{"run 1's report does not record it", "run 1's report does not record it", "lib/T.kt declares its class too", "lydite found no @Test function in this file"} {
 		if got[i].Verdict != Unmeasured || got[i].Why != want {
 			t.Errorf("%+v, want unmeasured because %q", got[i], want)
 		}
@@ -1070,75 +1076,5 @@ func TestAnInternalKotlinTestIsComparedUnderItsJVMName(t *testing.T) {
 	}
 	if len(asked) != 1 {
 		t.Errorf("reran %q, want one run: both tests carry their names", asked)
-	}
-}
-
-// One class and method declared in two files is two tests, and each answers for
-// the cases of its own module's reports. One no report shows ran is unmeasured
-// beside an agreement and still fails on a disagreement.
-func TestOneMethodDeclaredInTwoFilesIsTwoTests(t *testing.T) {
-	const (
-		app         = "app/src/test/kotlin/p/T.kt"
-		integration = "app/src/integrationTest/kotlin/p/T.kt"
-		lib         = "lib/src/test/kotlin/p/T.kt"
-		appReport   = "app/build/test-results/test/TEST-p.T.xml"
-		libReport   = "lib/build/test-results/test/TEST-p.T.xml"
-		moved       = "out/build/test-results/test/TEST-p.T.xml"
-	)
-	for name, tc := range map[string]struct {
-		files    [2]string
-		one, two map[string]string
-		want     [2]Verdict
-	}{
-		"each module ran it, one disagrees": {[2]string{app, lib},
-			map[string]string{appReport: "ships()", libReport: "ships()"},
-			map[string]string{appReport: "ships()", libReport: "ships()!failure"}, [2]Verdict{Agreed, Disagreed}},
-		"a display name in one module": {[2]string{app, lib},
-			map[string]string{appReport: "ships()", libReport: "shown"},
-			map[string]string{appReport: "ships()", libReport: "shown!failure"}, [2]Verdict{Agreed, Disagreed}},
-		"one module did not run it": {[2]string{app, lib},
-			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()"}, [2]Verdict{Agreed, Unmeasured}},
-		"two source sets of one module": {[2]string{integration, app},
-			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()"}, [2]Verdict{Unmeasured, Unmeasured}},
-		"two source sets, disagreeing": {[2]string{integration, app},
-			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()!failure"}, [2]Verdict{Disagreed, Disagreed}},
-		"a report of neither module": {[2]string{app, lib},
-			map[string]string{moved: "ships()"}, map[string]string{moved: "ships()"}, [2]Verdict{Unmeasured, Unmeasured}},
-		"a report of neither, disagreeing": {[2]string{app, lib},
-			map[string]string{moved: "ships()"}, map[string]string{moved: "ships()!failure"}, [2]Verdict{Disagreed, Disagreed}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			dir := filepath.Join(root, "mobile")
-			rerun := map[string]string{}
-			for report, c := range tc.one {
-				writeReport(t, dir, report, gradleReport("p.T", c))
-			}
-			for report, c := range tc.two {
-				rerun[report] = gradleReport("p.T", c)
-			}
-			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var tests []Test
-			for _, file := range tc.files {
-				tests = append(tests, Test{Scope: "mobile", Classname: "p.T", Name: "ships", Path: "mobile/" + file, Line: 5})
-			}
-			var asked []string
-			got, err := Rerun(t.Context(), tests, Options{Root: root, Dir: "mobile", Identity: ByCase, Run1: run1,
-				Build: gradleRun(t, dir, &asked, rerun)})
-			if err != nil || len(got) != 2 {
-				t.Fatalf("Rerun = %+v, %v, want two results", got, err)
-			}
-			for i, r := range got {
-				if r.Verdict != tc.want[i] || r.Test.Path != tests[i].Path || (r.Why != "") != (r.Verdict == Unmeasured) {
-					t.Errorf("%s = %s (%q), want %s", r.Test.Path, r.Verdict, r.Why, tc.want[i])
-				}
-			}
-			if len(asked) != 1 {
-				t.Errorf("reran %q, want one run", asked)
-			}
-		})
 	}
 }

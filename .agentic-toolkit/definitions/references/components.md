@@ -588,11 +588,16 @@ the module's name, which the source does not state, so its filter ends in `$*` a
 spelled that way.
 
 A report names a case, not always its method: a display name, or text built from a parameterised
-test's arguments. A test's verdict is therefore the worst over every case attributed to it, and
-tests of one class whose cases do not carry their method names are rerun in separate invocations.
-Where two changed files declare one class and method, in two modules or source sets, each is a test of
-its own, held to the reports under its own module's `build` directory.
-Each invocation is a cold build, so one scope takes at most three of them.
+test's arguments. So the comparison starts from the rerun: the filter selected every case it
+reports, and each is compared with the suite's case of the same report, class and name. A test's
+verdict is the worst over the cases of the rerun attributed to it. No case of the suite is looked
+for by a test's name, since another test's display name can begin with it. Tests of one class that
+the suite recorded no case named for are rerun in separate invocations. Each invocation is a cold
+build, so one scope takes at most three of them.
+
+A report names a class and not the file or module declaring it. Whether two files declare one class
+is therefore read from the sources: every `.kt` file git lists under the component that spells the
+class's name is parsed, changed or not.
 
 These make the row `unmeasured`, unless another test disagrees:
 
@@ -600,9 +605,9 @@ These make the row `unmeasured`, unless another test disagrees:
 - a changed test file declaring no `@Test` or other test annotation at HEAD, a helper file or a
   Kotest spec included;
 - a file lydite cannot parse, at HEAD or at the merge-base;
-- a test the rerun's report records no case of;
-- a test whose class and method another changed file declares too, when they share a module or its
-  module's reports do not hold the class. A disagreement in cases that could be either's fails both;
+- a test the rerun's report records no case known to be its own;
+- a test whose class another `.kt` file of the component declares too, in another module or source
+  set, or may declare, where lydite cannot parse a file that spells the class's name. It is not rerun;
 - a test beyond those three invocations: a class has more tests reported under other names than
   lydite reruns separately, which includes a class the suite recorded only `initializationError`
   for;
@@ -612,9 +617,9 @@ These make the row `unmeasured`, unless another test disagrees:
   disagreement, whatever else the rerun recorded beside it. So is one the rerun recorded more often
   than the suite did, unless the rerun has more cases of that name.
 
-**Known limit:** where a test's cases do not carry its method name, only those the rerun reports
-are compared, so a parameterised or display-named test with fewer cases in the rerun is not
-noticed.
+**Known limits:** only the cases the rerun reports are compared, so a parameterised test with fewer
+cases in the rerun is not noticed. A class also declared in a Java file, or in a Kotlin file git
+ignores, is not seen as declared twice.
 
 ### What a Kotlin component gets
 

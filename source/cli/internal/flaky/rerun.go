@@ -312,32 +312,21 @@ func shellWord(arg string) string {
 
 // batches splits one scope's tests into the sets that are rerun together.
 //
-// Under ByCase a set holds at most one method per class whose cases do not carry
-// its name, so a case no other method's name accounts for is that one's. Two of
-// them in one run would leave a test that ran nothing looking like one that
-// ran, on the other's cases. Every declaration of one method is in one set,
-// since one filter selects them all.
+// Under ByCase a set holds at most one method per class that run 1 recorded no
+// case named for, so a case of the rerun that no other method's name accounts
+// for is that one's. Run 1 decides only this grouping. What a test is compared
+// over is what the rerun then reports.
 func batches(tests []Test, opts Options) [][]Test {
 	if opts.Identity != ByCase {
 		return [][]Test{tests}
 	}
 	var out [][]Test
 	unnamed := map[string]int{}
-	set := map[string]int{}
 	for _, t := range tests {
-		i, placed := set[method(t)]
-		if !placed {
-			if slices.ContainsFunc(tests, func(d Test) bool {
-				if method(d) != method(t) {
-					return false
-				}
-				run1 := casesNear(d, tests, opts.Run1)
-				return classRan(run1, d.Classname) && !named(d, run1)
-			}) {
-				i = unnamed[t.Classname]
-				unnamed[t.Classname]++
-			}
-			set[method(t)] = i
+		i := 0
+		if len(ownCases(t, opts.Run1)) == 0 {
+			i = unnamed[t.Classname]
+			unnamed[t.Classname]++
 		}
 		if i == len(out) {
 			out = append(out, nil)
@@ -345,17 +334,6 @@ func batches(tests []Test, opts Options) [][]Test {
 		out[i] = append(out[i], t)
 	}
 	return out
-}
-
-// named reports whether run 1 recorded a case of t's class that carries t's
-// name.
-func named(t Test, run1 map[string][]junit.Outcome) bool {
-	for k := range run1 {
-		if carries(k, t) {
-			return true
-		}
-	}
-	return false
 }
 
 // carries reports whether a case is spelled with the test's own name: the
@@ -374,119 +352,60 @@ func carries(key string, t Test) bool {
 	return rest == "" || rest[0] == '(' || rest[0] == '['
 }
 
-// casesOf is every case that is t's, in order: those carrying its name in
-// either run, and those of the rerun carrying no name in the batch when t is
-// the class's unnamed test.
-//
-// A class whose tests are all named shares such a case between them, since it
-// is something the filter selected and none of them accounts for.
-func casesOf(t Test, batch []Test, run1, run2 map[string][]junit.Outcome) []string {
+// ownCases is the cases of a run that carry t's name.
+func ownCases(t Test, run map[string][]junit.Outcome) []string {
 	var out []string
-	for k := range run1 {
+	for k := range run {
 		if carries(k, t) {
 			out = append(out, k)
-		}
-	}
-	shared := !slices.ContainsFunc(batch, func(b Test) bool {
-		return b.Classname == t.Classname && !named(b, run1)
-	})
-	takesRest := shared || !named(t, run1)
-	for k := range run2 {
-		if classname, _ := caseOf(k); classname != t.Classname {
-			continue
-		}
-		claimed := slices.ContainsFunc(batch, func(b Test) bool { return carries(k, b) })
-		if carries(k, t) || takesRest && !claimed {
-			out = append(out, k)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// compareCases is what a test's cases establish together: a disagreement in
-// any is the test's, and one that could not be compared leaves the test
-// unmeasured. Skipped is a test none of whose cases ran. A test no report shows
-// ran can only disagree, since an agreement may be the other declaration's.
-func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
-	opts.Run1, run2 = casesNear(t, batch, opts.Run1), casesNear(t, batch, run2)
-	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
-		Why: cmp.Or(why, "the rerun's report records no case of it")}
-	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
-	for i, k := range casesOf(t, batch, opts.Run1, run2) {
-		r := compare(t, k, opts, run2, why, command)
-		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
-			worst = r
-		}
-	}
-	if worst.Verdict != Disagreed && !shownToRun(t, batch, opts.Run1) {
-		worst.Verdict = Unmeasured
-		worst.Why = cmp.Or(why, "another file declares the same class and method, and no report shows that this one ran")
-	}
-	return worst
-}
-
-// method is the class and method Gradle filters by. Two files declare one when
-// two modules or source sets hold the same class.
-func method(t Test) string { return fmt.Sprint(key(t), t.Internal) }
-
-// testModule is the directory of the Gradle module t is declared in, and
-// reportModule that of the module whose test task wrote the report a ByCase key
-// names. Each starts with a "/", the component's own directory aside, and is the
-// whole path where the layout is not Gradle's, which equals no module.
-func testModule(t Test) string {
-	module, _, _ := strings.Cut("/"+scopeRelative(t.Scope, t.Path), "/src/")
-	return module
-}
-
-func reportModule(key string) string {
-	report, _, _ := strings.Cut(key, "\x00")
-	module, _, _ := strings.Cut("/"+report, "/build/")
-	return module
-}
-
-// casesNear is the part of a run that can hold t's cases: all of it, unless
-// another of tests declares the same method. A report of that one's module is
-// then left out, and one of a module declaring neither is kept for both.
-func casesNear(t Test, tests []Test, run map[string][]junit.Outcome) map[string][]junit.Outcome {
-	others := map[string]bool{}
-	for _, d := range tests {
-		if method(d) == method(t) && testModule(d) != testModule(t) {
-			others[testModule(d)] = true
-		}
-	}
-	out := map[string][]junit.Outcome{}
-	for k, outcomes := range run {
-		if !others[reportModule(k)] {
-			out[k] = outcomes
 		}
 	}
 	return out
 }
 
-// shownToRun reports whether a case of t's class and name can be told to be t's
-// and not that of another of tests declaring the same method: t is the only
-// declaration in its module, and its module's report holds the class.
-func shownToRun(t Test, tests []Test, run1 map[string][]junit.Outcome) bool {
-	alone := true
-	for _, d := range tests {
-		if d == t || method(d) != method(t) {
-			continue
-		}
-		if testModule(d) == testModule(t) {
-			return false
-		}
-		alone = false
-	}
-	if alone {
-		return true
-	}
-	for k := range run1 {
-		if classname, _ := caseOf(k); classname == t.Classname && reportModule(k) == testModule(t) {
-			return true
+// casesOf is every case of the rerun that is t's, in order: those carrying its
+// name, and those of its class carrying no name in the batch when t is the one
+// test of the class that no case carries the name of.
+//
+// Where a case carries the name of every one of them, they share such a case,
+// since it is something the filter selected and none of them accounts for.
+// Where several have none, nothing says which of them it is, or that the others
+// ran, so it is no test's.
+func casesOf(t Test, batch []Test, run2 map[string][]junit.Outcome) []string {
+	out := ownCases(t, run2)
+	var nameless []Test
+	for _, b := range batch {
+		if b.Classname == t.Classname && len(ownCases(b, run2)) == 0 {
+			nameless = append(nameless, b)
 		}
 	}
-	return false
+	if len(nameless) == 0 || len(nameless) == 1 && nameless[0] == t {
+		for k := range run2 {
+			classname, _ := caseOf(k)
+			if classname == t.Classname && !slices.ContainsFunc(batch, func(b Test) bool { return carries(k, b) }) {
+				out = append(out, k)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// compareCases is what a test's cases in the rerun establish together, each
+// compared with the one run 1 recorded under the same report, class and name: a
+// disagreement in any is the test's, and one that could not be compared leaves
+// the test unmeasured. Skipped is a test none of whose cases ran.
+func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
+	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
+		Why: cmp.Or(why, "the rerun's report records no case known to be its own")}
+	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
+	for i, k := range casesOf(t, batch, run2) {
+		r := compare(t, k, opts, run2, why, command)
+		if i == 0 || slices.Index(order, r.Verdict) > slices.Index(order, worst.Verdict) {
+			worst = r
+		}
+	}
+	return worst
 }
 
 // expand is the tests the gate will examine, one per test the rerun can
@@ -540,13 +459,13 @@ func expand(tests []Test, opts Options) []Test {
 
 // distinct is tests with the overloads of one method in one file kept once: one
 // filter selects them all and one identity names them. An internal overload has
-// a JVM name of its own, so it is another method, and the same class and method
-// in another file is another module's or source set's test.
+// a JVM name of its own, so it is another method, and one class declared in two
+// files is two tests, each of them reported as Ambiguous.
 func distinct(tests []Test) []Test {
 	var out []Test
 	seen := map[string]bool{}
 	for _, t := range tests {
-		k := t.Path + "\x00" + method(t)
+		k := fmt.Sprint(t.Path, "\x00", key(t), t.Internal)
 		if !t.Unreadable && seen[k] {
 			continue
 		}
@@ -606,15 +525,18 @@ func classnamesOf(run1 map[string][]junit.Outcome, name string) []string {
 // undecidable is the result of a test the rerun cannot address at all, and
 // whether it is one.
 //
-// Neither case reaches an invocation. A test with no name has nothing to
-// filter for, and a name run 1 recorded under no classname has no key the
-// rerun's report could be read back under — running either would cost a
-// process to establish the same nothing.
+// None of them reaches an invocation. A test with no name has nothing to
+// filter for, one whose class two files declare has no case known to be its
+// own, and a name run 1 recorded under no classname has no key the rerun's
+// report could be read back under — running any would cost a process to
+// establish the same nothing.
 func undecidable(t Test, opts Options) (Result, bool) {
 	switch {
 	case t.Unreadable:
 		return Result{Test: t, Verdict: Unmeasured,
 			Why: cmp.Or(t.Why, "a test is declared here whose name a parser could not read")}, true
+	case t.Ambiguous != "":
+		return Result{Test: t, Verdict: Unmeasured, Why: t.Ambiguous}, true
 	case opts.Identity == ByClassAndName && t.Classname == "",
 		opts.Identity == ByCase && !classRan(opts.Run1, t.Classname):
 		return Result{Test: t, Verdict: Unmeasured, Why: "run 1's report does not record it"}, true
