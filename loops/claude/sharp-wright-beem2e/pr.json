@@ -2056,16 +2056,278 @@
       "severity": "AMBER",
       "test": "TestAGradleRerunThatFailedBesideNoFailingCaseEstablishesNoAgreement",
       "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:284-291",
+        "source/cli/internal/flaky/newtests.go:604-610",
+        "source/cli/internal/flaky/newtests.go:261-265",
+        "source/cli/internal/test/run/flaky.go:201-202"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A gradle-kotlin component has a committed generated file src/main/kotlin/Generated.kt of 5 MiB, untouched by the pull request. The pull request adds a flaky `@Test fun ships()` in src/test/kotlin/ShipsTest.kt. FlakyGate.examine (source/cli/internal/test/run/flaky.go:197) calls NewTests, which finds the test and calls markAmbiguous. That walks gitdiff.Tracked, and readWorkTree(Generated.kt) returns 'larger than 4194304 bytes'. The error propagates, examine returns unexaminedRow('the tests this change introduces could not be read: ...'), and nothing is rerun. This repeats on every later pull request that adds a Kotlin test.\n\nTreat an unreadable file like an unparseable one and keep the effect per test: mark the still-undecided tests Ambiguous with a reason naming the file. Better, search an oversized file's bytes for the class's simple name first, so only tests whose class it spells are affected.",
+        "fingerprint": "f01cb91fbef4",
+        "issue": "markAmbiguous reads every .kt file git lists under the component and returns the first read error, which fails NewTests for the whole component. One unchanged, unrelated file over 4 MiB, or a tracked .kt symlink that leaves the scan root, makes the flaky row `unmeasured` on every change that adds a test, so a disagreeing test is never reported. An unparseable file in the same loop only marks the tests whose class it spells, and NewTests lists an unreadable changed file outside the test source sets per file. components.md documents only the changed-file case, not this one.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+        "roots": [
+          5122285213
+        ],
+        "severity": "AMBER",
+        "start_line": 291
+      },
+      "fingerprint": "f01cb91fbef4",
+      "fix_files": [
+        "source/cli/internal/flaky/newtests.go",
+        "source/cli/internal/flaky/newtests_test.go",
+        ".agentic-toolkit/definitions/references/components.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a4a1d34fa682aaf7a048976d1f9a1bc26b391cab",
+        "fingerprints": [
+          "4a0bc264b49b",
+          "1ed1331d3ae3",
+          "efcdfecf0f8d"
+        ]
+      },
+      "line": 291,
+      "loses": "The owners of a gradle-kotlin component holding one such file: no new Kotlin test is ever rerun, so a flaky new test merges with the row unmeasured on every pull request.",
+      "needs": [
+        {
+          "condition": "the component holds a .kt file over 4 MiB, or a .kt symlink leaving the scan root",
+          "line": "source/cli/internal/flaky/newtests.go:55"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 5,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "source/cli/internal/flaky/newtests.go:280",
+      "reason": "The scenario follows from the code. markAmbiguous walks every tracked or untracked-not-ignored .kt file under the component, changed or not. Line 288 reads each with readWorkTree, which errors above maxFileBytes or when os.Root refuses the path. Line 290 returns that error, NewTests discards every test it found, and examine returns unexaminedRow before flaky.Rerun. The unparseable-file case three lines below is handled per test, and components.md documents an unreadable file only when it is changed and outside the test source sets.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:gate-bypass",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:181-187",
+        "source/cli/internal/flaky/newtests.go:288-291",
+        "source/cli/internal/test/run/flaky.go:201-202",
+        ".agentic-toolkit/definitions/references/components.md:604-612"
+      ],
+      "finding": {
+        "category": "security:gate-bypass",
+        "failure_scenario": "A pull request to a gradle-kotlin component run with `lydite test --gate-flaky` adds src/test/kotlin/FlakyTest.kt with a @Test that passes once and then fails. It also adds src/main/kotlin/Link.kt, a symlink to /etc/hostname (or a 5 MiB Generated.kt). NewTests handles Link.kt at newtests.go:181-187 by appending a wholeFile entry and continuing, and FlakyTest's method is collected as new with a Classname. Since l.reportedByClass is true, markAmbiguous runs. gitdiff.Tracked lists Link.kt, readWorkTree returns an error (os.Root refuses the escape, or the file is larger than maxFileBytes), and line 290 returns it. NewTests returns nil and the error. FlakyGate.examine (source/cli/internal/test/run/flaky.go:201-202) returns an unmeasured row, \"the tests this change introduces could not be read\", without calling flaky.Rerun. Without Link.kt the same change gets a failing flaky row and a finding. The existing test for the oversized file does not reach this path, because neither of its files yields a test with a Classname.\n\nDo not return the read error for a single file. Handle it as the parse refusal below it is handled: set Ambiguous on the tests the unreadable file might affect, with a reason naming the file through gitdiff.Reportable. To keep a disagreement findable, limit that to tests the file could plausibly declare. For example, skip a symlink leaving the root, which Gradle's other files do not make a second declaration of the class, and stream an oversized file to check whether it spells the class's simple name. Add a test with a disagreeing new test beside an oversized or escaping .kt file.",
+        "fingerprint": "88106f97abdb",
+        "issue": "markAmbiguous reads every .kt file git lists under the component and returns the first read error. That makes NewTests fail and discards every new test already found. One unreadable .kt file anywhere in the component (over 4 MiB, or a symlink leaving the scan root) therefore stops the whole flaky gate before any rerun. A failing row becomes `unmeasured`, which does not vote. NewTests itself lists such a file as one unmeasured entry when it is changed and outside the test source sets, and components.md says such a file makes the row unmeasured \"unless another test disagrees\". Here no disagreement can be found, because nothing is rerun. The change's author writes the file, and threat-model.md treats change content as untrusted. They can already avoid detection with a composed annotation, and the row does say it was not examined, so this is AMBER and not RED. Overlaps the correctness axis: an ordinary large generated .kt file that the change never touched disables the gate the same way.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+        "roots": [
+          5122285216
+        ],
+        "severity": "AMBER",
+        "start_line": 291
+      },
+      "fingerprint": "88106f97abdb",
+      "fix_files": [
+        "source/cli/internal/flaky/newtests.go",
+        "source/cli/internal/flaky/newtests_test.go",
+        "source/cli/internal/test/run/flaky_test.go",
+        ".agentic-toolkit/definitions/references/components.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a4a1d34fa682aaf7a048976d1f9a1bc26b391cab",
+        "fingerprints": [
+          "4a0bc264b49b",
+          "1ed1331d3ae3",
+          "efcdfecf0f8d"
+        ]
+      },
+      "line": 291,
+      "loses": "The repository's reviewers: a new test that disagrees with itself gets an unmeasured row instead of the failing row and finding the gate owes them.",
+      "needs": [
+        {
+          "condition": "the component holds a .kt file over 4 MiB, or a .kt symlink leaving the scan root",
+          "line": "source/cli/internal/flaky/newtests.go:55"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 5,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "source/cli/internal/flaky/newtests.go:280",
+      "reason": "Same code path as the unreadable-file correctness finding, and it holds. A changed unreadable file outside the test source sets is carried as one wholeFile entry at lines 182-187, but markAmbiguous then reads the same file again and returns the error at line 290. The documented 'unless another test disagrees' cannot hold, because nothing is rerun. The result is a visible unmeasured row, not access or data gained, so harm is none. It is not dismissed as no gain, because an ordinary large file triggers it too.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "performance",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:284-301",
+        "source/cli/internal/test/run/flaky.go:197",
+        "source/cli/internal/flaky/rerun.go:178-181"
+      ],
+      "finding": {
+        "category": "performance",
+        "failure_scenario": "A pull request adds a module with 1,000 new tests in 100 classes to a component with 5,000 .kt files averaging 8 KB. examine (source/cli/internal/test/run/flaky.go:197) calls NewTests, which calls markAmbiguous. That performs about 5 million `string(src)` conversions and searches, roughly 40 GB copied, where one conversion per file and one search per distinct class name would need about 40 MB copied and 500,000 searches. The gate stalls before the rerun starts.\n\nGroup the undecided tests by simple class name once before the loop, then use bytes.Contains(src, name) once per distinct name for each file.",
+        "fingerprint": "e8f0b67cdd72",
+        "issue": "For every tracked Kotlin file, the loop runs once per new test. Each iteration converts the whole file from bytes to a new string and searches it, although tests of one class share one simple name. The work and the garbage grow as new tests times the component's Kotlin source bytes, on one goroutine while the component's services are held up.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+        "roots": [
+          5122285219
+        ],
+        "severity": "AMBER",
+        "start_line": 301
+      },
+      "fingerprint": "e8f0b67cdd72",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a4a1d34fa682aaf7a048976d1f9a1bc26b391cab",
+        "fingerprints": [
+          "4a0bc264b49b",
+          "1ed1331d3ae3",
+          "efcdfecf0f8d"
+        ]
+      },
+      "line": 301,
+      "loses": null,
+      "needs": null,
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": "NewTests is the only caller of markAmbiguous, and FlakyGate.examine calls it once per component. An ordinary change, such as 20 new tests in a component of 500 files of 8 KB, copies about 80 MB, which is negligible. Even the finding's extreme of 1,000 new tests against 5,000 files is about 40 GB of sequential copying, which I estimate (not measured) at tens of seconds. It sits beside a full Gradle suite and up to three further cold Gradle builds that the same gate runs. Each copy is garbage at once, so memory does not accumulate, and no verdict changes.",
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": null,
+      "reason": "The repeated conversion is real, but its cost is not a loss to anyone. It is a linear in-memory copy and substring search per new test and file, run once per component.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "dismiss",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/test/run/flaky.go:286-290",
+        "source/cli/internal/runner/gradle.go:133-136",
+        "source/cli/internal/flaky/rerun.go:331-337",
+        "source/cli/internal/flaky/rerun.go:351-356",
+        "source/cli/internal/flaky/rerun.go:602-603"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "Class p.CalcTest already has an order-dependent or flaky test `fun `handles retry`()`. A pull request adds the deterministic test `fun `handles *`()`. The rerun is filtered with `--tests=p.CalcTest.handles *`, which Gradle matches against both methods. The rerun report holds `handles *()` passed and `handles retry()` failed. No batch test carries `handles retry()`, no test is nameless and none is Overloaded, so casesOf adds that case to the new test. compare sees run 1 [Pass] against run 2 [Fail] and returns Disagreed, so the row fails with 'p.CalcTest handles * disagreed between two runs'. The step I did not run is kotlinc and Gradle accepting this name end to end.\n\nGradle's filter has no escape for `*`, so mark a Kotlin test whose class or method name contains `*` as unmeasured, with that reason, before it reaches the filter.",
+        "fingerprint": "15a6762a978b",
+        "issue": "The Kotlin method name goes into Gradle's `--tests` filter unescaped, and Gradle treats `*` in a filter as a wildcard. Kotlin/JVM accepts `*` in a backticked function name, so such a test's filter also selects other methods of its class. casesOf (source/cli/internal/flaky/rerun.go:331) assumes every otherwise unclaimed case of the class in the rerun belongs to the batch's tests, so another test's outcome is attributed to the new one. The gate can then fail a deterministic new test and name the wrong test in the finding.",
+        "origin": "introduced",
+        "path": "source/cli/internal/test/run/flaky.go",
+        "reviewed_head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+        "roots": [
+          5122285222
+        ],
+        "severity": "AMBER",
+        "start_line": 290
+      },
+      "fingerprint": "15a6762a978b",
+      "fix_files": [],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a4a1d34fa682aaf7a048976d1f9a1bc26b391cab",
+        "fingerprints": [
+          "4a0bc264b49b",
+          "1ed1331d3ae3",
+          "efcdfecf0f8d"
+        ]
+      },
+      "line": 290,
+      "loses": null,
+      "needs": [
+        {
+          "condition": "the new test's backticked name contains a literal *",
+          "line": "source/cli/internal/test/run/flaky.go:286"
+        },
+        {
+          "condition": "another method of the same class has a name that pattern also matches and that no test in the batch carries",
+          "line": "source/cli/internal/flaky/rerun.go:334"
+        },
+        {
+          "condition": "that other method is itself flaky or order-dependent and changes outcome between exactly these two runs",
+          "line": "source/cli/internal/flaky/rerun.go:602"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": true,
+      "origin": "introduced",
+      "outcome": "dismissed",
+      "pass": 5,
+      "path": "source/cli/internal/test/run/flaky.go",
+      "reachable_by": null,
+      "reason": "The mechanism is as described: the name reaches --tests unescaped, and casesOf can give a sibling's case to the new test. A wrong verdict needs three independent unlikely conditions at once. The harm is a visible false failure that names the wrong test, with both outcomes and the command shown. Nothing is leaked, lost or silently passed: compareCases takes the worst verdict, so a sibling's case cannot hide the new test's own disagreement.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
     }
   ],
   "max": 5,
-  "open": {
-    "head": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
-    "pass": 5,
-    "review_base": "86fbdbd1beeff5dad22badc10248d5ba3192658b",
-    "started": "2027-01-02T12:06:07Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "165fe70f0e53346573961fb0771d79f025e1ffca",
   "phase": "pr",
   "steps": [
@@ -2163,6 +2425,22 @@
       "head_before": "86fbdbd1beeff5dad22badc10248d5ba3192658b",
       "pass": 4,
       "recorded": "2027-01-02T12:02:24Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [],
+      "fingerprints": [
+        "15a6762a978b",
+        "88106f97abdb",
+        "e8f0b67cdd72",
+        "f01cb91fbef4"
+      ],
+      "head_after": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+      "head_before": "48d9f1232a72fd9d01932a5b978b58a0bf6b2590",
+      "pass": 5,
+      "recorded": "2027-01-02T12:07:22Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
