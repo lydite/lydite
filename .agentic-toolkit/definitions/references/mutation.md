@@ -338,9 +338,10 @@ copy that drifts is the one that starts copying half a gigabyte of build output 
 runner's own `Prepare` then runs **in the worker**, once — a JavaScript workspace copied without its
 `node_modules` fails at import, naming the tests rather than the absent dependencies.
 
-**A Kotlin worker also holds the component's untracked `local.properties`**, where an Android project
-names the machine's SDK: git ignores it and the build cannot run without it. It may hold keys, and it
-stays in the worker until the worker is closed, which removes the directory.
+**A Kotlin worker also links to the component's untracked `local.properties`**, where an Android
+project names the machine's SDK: git ignores it and the build cannot run without it. It is a link to
+the original and not a copy because it may hold keys, and a run killed outright leaves its workers
+behind. Closing a worker removes the link alone, and the worker's `os.Root` refuses a write through it.
 
 **A worker holds the whole scan root, and the component's commands run at its own directory inside
 the copy.** A component's build routinely reads a file above itself — the proving ground's npm

@@ -170,6 +170,52 @@ func TestAWriteThatFollowsASymlinkOutOfTheWorkerIsRefused(t *testing.T) {
 	}
 }
 
+// A linked path is the original and not a copy, even for a relative scan root.
+// No write passes through it, and closing the worker leaves the original.
+func TestALinkedPathReachesTheOriginalAndIsNeverWrittenThrough(t *testing.T) {
+	tree := component(t, map[string]string{"src/less.ts": tsSrc, "machine": "original\n"})
+	tree.Files = slices.DeleteFunc(tree.Files, func(name string) bool { return name == "web/machine" })
+	tree.Links = []string{"web/machine", "web/absent"}
+	original := filepath.Join(tree.dir(), "machine")
+	t.Chdir(tree.Root)
+	tree.Root = "."
+
+	w, err := tree.Worker(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	staged, err := w.Stage(lessThan(tsSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(staged.Dir, "machine")
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the worker holds %v (%v), want a link", info, err)
+	}
+	if got := contents(t, link); got != "original\n" {
+		t.Errorf("the link reads %q, want the original", got)
+	}
+	if _, err := os.Lstat(filepath.Join(staged.Dir, "absent")); !os.IsNotExist(err) {
+		t.Errorf("a path that does not exist was linked: %v", err)
+	}
+	if err := w.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Stage(Mutant{Path: "machine", Length: 8, Original: "original", Mutated: "mutated!"}); err == nil {
+		t.Error("a write went through the link")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the link outlived the worker: %v", err)
+	}
+	if got := contents(t, original); got != "original\n" {
+		t.Errorf("the original holds %q after the worker closed", got)
+	}
+}
+
 func TestAPathThatCannotNameAFileInTheComponentIsRefused(t *testing.T) {
 	tree := component(t, map[string]string{"src/less.ts": tsSrc})
 	w, err := tree.Worker(t.Context(), 0)

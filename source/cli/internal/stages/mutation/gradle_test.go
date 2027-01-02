@@ -231,20 +231,46 @@ func (l *stallingLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// A worker holds the machine's local.properties, which git lists nowhere, and
-// one git does list is copied once.
+// A worker links to the machine's local.properties, which git lists nowhere,
+// and closing it leaves the original. One git does list is copied instead.
 func TestAWorkerHoldsTheMachinesLocalProperties(t *testing.T) {
 	f := newKotlinFixture(t, `[ "$(cat local.properties)" = sdk.dir=/sdk ] || exit 1`, "true")
 	writeFile(t, f.root, "kt/local.properties", "sdk.dir=/sdk")
 	if o := only(t, f.input(t)); o.Kind != KindCompleted {
 		t.Errorf("kind = %s (%v), want a build that found local.properties", o.Kind, o.Err)
 	}
-	listed := []string{"kt/local.properties"}
-	backend, err := backendFor(runner.Kotlin, f.root, "kt", runner.Invocation{}, runner.Invocation{}, listed, nil)
+	backend, err := backendFor(runner.Kotlin, f.root, "kt", runner.Invocation{}, runner.Invocation{}, []string{"kt/gradlew"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tree, ok := backend.(mutation.Tree); !ok || len(tree.Files) != 1 {
+	tree, ok := backend.(mutation.Tree)
+	if !ok {
+		t.Fatalf("backend = %+v, want a tree", backend)
+	}
+	tree.Parent = t.TempDir()
+	w, err := tree.Worker(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := filepath.Glob(filepath.Join(tree.Parent, "*", "kt", "local.properties"))
+	if err != nil || len(held) != 1 {
+		t.Fatalf("workers hold %v (%v), want one local.properties", held, err)
+	}
+	if target, err := os.Readlink(held[0]); err != nil || target != filepath.Join(f.root, "kt", "local.properties") {
+		t.Errorf("the worker's local.properties links to %q (%v), want the original", target, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, f.root, "kt/local.properties"); got != "sdk.dir=/sdk" {
+		t.Errorf("the original holds %q after the worker closed", got)
+	}
+	listed := []string{"kt/local.properties"}
+	backend, err = backendFor(runner.Kotlin, f.root, "kt", runner.Invocation{}, runner.Invocation{}, listed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree, ok := backend.(mutation.Tree); !ok || len(tree.Files) != 1 || len(tree.Links) != 0 {
 		t.Errorf("backend = %+v, want a tree copying the one listed file once", backend)
 	}
 }

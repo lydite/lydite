@@ -47,9 +47,8 @@ func backendFor(lang runner.Lang, root, dir string, build, suite runner.Invocati
 		tree := mutation.Tree{Root: root, Component: path.Clean(dir), Files: files, Build: build, Suite: suite, Prepare: prep}
 		if lang == runner.Kotlin {
 			tree.Inconclusive = gradleInconclusive
-			// A path that is not there is skipped by the copy.
 			if local := path.Join(tree.Component, localProperties); !slices.Contains(files, local) {
-				tree.Files = append(slices.Clone(files), local)
+				tree.Links = []string{local}
 			}
 		}
 		return tree, nil
