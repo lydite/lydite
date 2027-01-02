@@ -535,7 +535,8 @@ A run keeps a **mutation state** per component and a rerun measures only what is
 [`a-state-consulted-to-skip-work-is-a-cache-never-a-ledger.md`](../rules/a-state-consulted-to-skip-work-is-a-cache-never-a-ledger.md).
 
 **What it holds.** The baseline (pass or fail, elapsed time, peak RSS, the executed lines that
-select where mutants go) and one line per mutant verdict, appended the moment it is decided
+select where mutants go, and the coverage reports' gaps, from which a Kotlin row names the changed
+files no report answers for and does not pass) and one line per mutant verdict, appended the moment it is decided
 (`internal/mutation/state.go`). A component's directory under the state root is its escaped name
 (`mutation.StateDir`), so a name containing `/` or `..` never escapes the root.
 
