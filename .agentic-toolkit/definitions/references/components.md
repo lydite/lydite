@@ -619,7 +619,9 @@ These make the row `unmeasured`, unless another test disagrees:
 
 **Known limits:** only the cases the rerun reports are compared, so a parameterised test with fewer
 cases in the rerun is not noticed. A class also declared in a Java file, or in a Kotlin file git
-ignores, is not seen as declared twice.
+ignores, is not seen as declared twice. A test declared through any other annotation, such as a
+project's own composed one, is not seen as new when its file also declares a recognised test, and
+the row can pass without examining it.
 
 ### What a Kotlin component gets
 

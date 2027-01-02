@@ -159,7 +159,9 @@ disagreement, as is one reported more often than before in no more cases.
 Tests of one class reported under other names than their methods are rerun one per Gradle run, at
 most three runs for a scope, and the rest are `unmeasured`.
 A parameterised test that runs fewer
-cases the second time is not noticed. The mutation row is `unmeasured` for Kotlin, and `lydite review`
+cases the second time is not noticed. A test declared through any other annotation, such as a
+project's own composed one, is not seen as new when its file also declares a recognised test, and
+the row can pass without examining it. The mutation row is `unmeasured` for Kotlin, and `lydite review`
 refers a change to the Gradle build or wrapper, or one that drops a dependency lock. A component with `lang: kotlin`,
 beside a `command:` or alone, has its command as its test row and none of its tests gated. Only `.kt` files
 are Kotlin source; `.kts` scripts are not.
