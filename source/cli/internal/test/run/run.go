@@ -19,7 +19,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/compose"
@@ -553,7 +552,7 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		} else {
 			withTestCounts(&failed, dir, inv)
 		}
-		return Failure(label, out.Rel, strings.Join(append([]string{inv.Name}, inv.Args...), " ")+" in "+c.Dir, "failed", res.Output), failed
+		return Failure(label, out.Rel, inv.ShownCommand()+" in "+gitdiff.Reportable(c.Dir), "failed", res.Output), failed
 	}
 	passing := ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}
 	if lost != "" {
@@ -733,7 +732,7 @@ func RunCommands(ctx context.Context, dir, label string, c component.Component, 
 		// or a seed script has no business finding `cargo nextest` on PATH
 		// because lydite is about to run one.
 		if res := executil.RunOutput(ctx, dir, ChildEnv(tc, c, runner.Invocation{}), out.W, "sh", "-c", cmd); !res.Ok() {
-			return Failure(label, out.Rel, cmd+" failed in "+c.Dir, kind+" failed", res.Output), false
+			return Failure(label, out.Rel, cmd+" failed in "+gitdiff.Reportable(c.Dir), kind+" failed", res.Output), false
 		}
 	}
 	return ui.Row{}, true

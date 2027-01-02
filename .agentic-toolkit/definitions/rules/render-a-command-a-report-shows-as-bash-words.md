@@ -14,7 +14,7 @@ word holds no backtick. An argument naming a file only the running machine holds
 ## Applies to
 
 Any `source/cli` row detail or finding that shows a command for a reader to run.
-`source/cli/internal/flaky/rerun.go`'s `commandText` and `shellWord` are the implementation.
+`Invocation.ShownCommand` in `source/cli/internal/runner/shown.go` is the implementation.
 
 ## Example
 
@@ -23,5 +23,5 @@ Any `source/cli` row detail or finding that shows a command for a reader to run.
 command := strings.Join(append([]string{inv.Name}, inv.Args...), " ")
 
 // right
-command := commandText(inv)
+command := inv.ShownCommand()
 ```

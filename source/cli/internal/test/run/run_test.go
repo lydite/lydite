@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -514,6 +515,50 @@ func TestAFailingComponentCarriesTheCauseAndTheLog(t *testing.T) {
 	if !strings.Contains(string(body), "the cause") {
 		t.Errorf("log = %q, want the whole output captured", body)
 	}
+}
+
+// An argument and a dir are the change author's to declare. The command a
+// failing row shows is one line that prints and that bash reads back as the
+// argv that ran, and the dir beside it draws no line of its own.
+func TestAFailingRowsCommandAndDirAreOnePrintableLine(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on PATH")
+	}
+	const dir = "x\n\x1b[32m forged"
+	oneLine := func(text string) {
+		t.Helper()
+		if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
+			t.Errorf("detail %q does not all print", text)
+		}
+	}
+	root := t.TempDir()
+	c := gradleComponent(t, filepath.Join(root, dir), `printf '%s\0' "$0" "$@" > argv; exit 1`)
+	c.Dir, c.Args = dir, []string{"-Pnote=x; id\n\x1b[32mPASS"}
+	row, _ := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, nil)
+	if row.Status != contract.StatusFail || row.Value != "failed" {
+		t.Fatalf("row = %+v, want the suite to fail", row)
+	}
+	oneLine(row.Detail[0])
+	command, shown, _ := strings.Cut(row.Detail[0], " in ")
+	if shown != strconv.Quote(dir) {
+		t.Errorf("dir shown as %s, want %q", shown, dir)
+	}
+	ran, err := os.ReadFile(filepath.Join(root, dir, "argv")) // #nosec G304 -- under the test's own temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bash, "-c", `printf '%s\0' `+command).Output() // #nosec G204 -- the quoting under test
+	if err != nil || string(out) != string(ran) {
+		t.Errorf("bash reads %s as %q (%v), want %q", command, out, err, ran)
+	}
+
+	c.Setup = []string{"exit 7"}
+	row, _ = runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, nil)
+	if row.Value != "setup failed" {
+		t.Fatalf("row = %+v, want the setup to fail", row)
+	}
+	oneLine(row.Detail[0])
 }
 
 // Everything is captured, always — under --json the terminal carries a
