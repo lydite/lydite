@@ -435,3 +435,20 @@ func TestNoCommentedLicenceMakesNoNote(t *testing.T) {
 		t.Errorf("commentNote = %q, want none", note)
 	}
 }
+
+func TestOnlyAnUnreadableLicenceIsNotedAsOne(t *testing.T) {
+	f := &fakeMaven{licences: poms()}
+	c, _, err := f.session(t).LicenceCheck(t.Context(), tree(t, map[string]string{"gradle.lockfile": pins("mit:1", "none:1")}), nil, mitPolicy(), noDiffBase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noted []string
+	for _, n := range c.Notes {
+		if about, ok := strings.CutPrefix(n, "unreadable licence: "); ok {
+			noted = append(noted, about)
+		}
+	}
+	if len(noted) != 1 || !strings.HasPrefix(noted[0], "g:none 1") {
+		t.Errorf("noted unreadable = %q, want g:none 1 alone", noted)
+	}
+}
