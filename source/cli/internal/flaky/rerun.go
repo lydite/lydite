@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
+	"lydite/lydite/internal/toolchain"
 )
 
 // Verdict is what the two runs established about one new test.
@@ -252,18 +254,31 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 	return out, nil
 }
 
-// commandText is the rerun's argv as a report shows it. Under ByCase each
-// filter is an argument of its own carrying an author-written name, so each is
-// made printable and bounded on its own. Elsewhere one argument holds every
-// name's filter, and bounding it would cut the command short.
+// commandText is the rerun's argv as a report shows it, each argument printable
+// and quoted where a shell would split or expand it. An argument can hold text
+// the change's author wrote: a test's name, a file's path, a declared argument.
+// Under ByCase each filter is an argument of its own, so each is also bounded.
+// Elsewhere one argument holds every name's filter, and bounding it would cut
+// the command short.
 func commandText(identity Identity, inv runner.Invocation) string {
-	args := append([]string{inv.Name}, inv.Args...)
+	printable := gitdiff.Printable
 	if identity == ByCase {
-		for i, a := range args {
-			args[i] = gitdiff.Reportable(a)
+		printable = gitdiff.Reportable
+	}
+	args := append([]string{inv.Name}, inv.Args...)
+	for i, a := range args {
+		a = printable(a)
+		if a == "" || strings.ContainsFunc(a, shellSpecial) {
+			a = toolchain.ShellQuote(a)
 		}
+		args[i] = a
 	}
 	return strings.Join(args, " ")
+}
+
+// shellSpecial reports whether a word holding r is shown quoted.
+func shellSpecial(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-./:=,@%+", r)
 }
 
 // batches splits one scope's tests into the sets that are rerun together.

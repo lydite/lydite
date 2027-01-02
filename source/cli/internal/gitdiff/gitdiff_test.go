@@ -313,6 +313,20 @@ func TestTextOfExactlyTheReportedLengthIsWhole(t *testing.T) {
 	}
 }
 
+func TestPrintableTextIsQuotedWhenItDoesNotPrintAndNeverCut(t *testing.T) {
+	long := strings.Repeat("é", ReportedRunes+1)
+	for text, want := range map[string]string{
+		"a b|c":           "a b|c",
+		"a\nPASS\x1b[32m": `"a\nPASS\x1b[32m"`,
+		long:              long,
+		long + "\n":       `"` + long + `\n"`,
+	} {
+		if got := Printable(text); got != want {
+			t.Errorf("Printable(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestTypeChangesAreSorted(t *testing.T) {
 	got, err := parseNameStatus("T\x00b.py\x00T\x00a.py\x00")
 	if err != nil {

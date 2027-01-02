@@ -845,8 +845,30 @@ func TestAReportedRerunCommandStaysWholeAndPrintable(t *testing.T) {
 	long := strings.Repeat("TestShips|", 100)
 	for _, identity := range []Identity{ByName, ByClassAndName} {
 		got := commandText(identity, runner.Invocation{Name: "go", Args: []string{"test", "-run", long}})
-		if got != "go test -run "+long {
-			t.Errorf("identity %d: command %q is cut short", identity, got)
+		if got != "go test -run '"+long+"'" {
+			t.Errorf("identity %d: command %q is cut short or unquoted", identity, got)
+		}
+
+		forged := runner.Invocation{Name: "npx", Args: []string{"vitest", "a\nPASS\x1b[32m.test.ts"}}
+		got = commandText(identity, forged)
+		if want := `npx vitest '"a\nPASS\x1b[32m.test.ts"'`; got != want {
+			t.Errorf("identity %d: command %q, want %q", identity, got, want)
+		}
+		if !strings.Contains(forged.Args[1], "\n") {
+			t.Errorf("identity %d: argv = %q, want it left as it is run", identity, forged.Args[1])
+		}
+	}
+}
+
+// A reported command pasted into a shell hands each argument over as one word.
+func TestAReportedRerunCommandQuotesWhatAShellWouldSplitOrExpand(t *testing.T) {
+	inv := runner.Invocation{Name: "./gradlew", Args: []string{
+		"--tests", "p.ShipsTest.ships on time", "--tests", "p.Outer$Inner.ships", "--tests", "it's", "", "-Pa=b,c@d%e+f:g/h_i",
+	}}
+	want := `./gradlew --tests 'p.ShipsTest.ships on time' --tests 'p.Outer$Inner.ships' --tests 'it'\''s' '' -Pa=b,c@d%e+f:g/h_i`
+	for _, identity := range []Identity{ByCase, ByName, ByClassAndName} {
+		if got := commandText(identity, inv); got != want {
+			t.Errorf("identity %d: command %q, want %q", identity, got, want)
 		}
 	}
 }

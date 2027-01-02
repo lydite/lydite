@@ -211,15 +211,22 @@ func parseNameStatus(out string) (Paths, error) {
 // nothing.
 const ReportedRunes = 500
 
-// Reportable is text as a report may show it: quoted when a character in it
-// does not print, and cut at ReportedRunes. A file name, and a package's name
-// and version out of a manifest, are the change's author's to write, and a line
-// break or an escape sequence in one would otherwise draw rows of its own
-// beside the verdict.
-func Reportable(text string) string {
+// Printable is text with no character that does not print: quoted whole when it
+// holds one, and otherwise as it is. A line break or an escape sequence in text
+// a change's author wrote would otherwise draw rows of its own beside the
+// verdict.
+func Printable(text string) string {
 	if strings.ContainsFunc(text, func(r rune) bool { return !strconv.IsPrint(r) }) {
-		text = strconv.Quote(text)
+		return strconv.Quote(text)
 	}
+	return text
+}
+
+// Reportable is text as a report may show it: Printable, and cut at
+// ReportedRunes. A file name, and a package's name and version out of a
+// manifest, are the change's author's to write.
+func Reportable(text string) string {
+	text = Printable(text)
 	if runes := []rune(text); len(runes) > ReportedRunes {
 		return string(runes[:ReportedRunes]) + "…"
 	}
