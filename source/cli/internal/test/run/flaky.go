@@ -247,7 +247,7 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		Log:      out.W,
 	})
 	if err != nil {
-		return unexaminedRow(label, "the rerun did not finish: "+err.Error()), nil, ""
+		return unexaminedRow(label, "the rerun did not finish: "+gitdiff.Reportable(err.Error())), nil, ""
 	}
 	row, found = flakyRow(label, c, results)
 	return row, found, ""

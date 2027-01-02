@@ -630,6 +630,28 @@ func TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport(t *testing.T) {
 			t.Errorf("%q carries the dir's own control characters", text)
 		}
 	}
+
+	// A cache that is a file leaves the rerun's init script nowhere to go, and
+	// the error saying so names the dir.
+	root := t.TempDir()
+	suite := gradleComponent(t, filepath.Join(root, c.Dir), `
+mkdir -p build/test-results/test
+echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>' > build/test-results/test/TEST-p.ShipsTest.xml
+`)
+	suite.Dir = c.Dir
+	addShipsTest(t, root, suite)
+	cache := filepath.Join(t.TempDir(), "file")
+	write(t, filepath.Dir(cache), "file", "")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	gate := NewFlakyGate(t.Context(), root, "main", true)
+	if row, _ := runComponent(t.Context(), root, planFor(t, root, suite), config.Default(), nil, false, gate); row.Status != contract.StatusPass {
+		t.Fatalf("row = %+v, want the suite to pass", row)
+	}
+	rows, _ := gate.Report([]component.Component{suite})
+	if value := rows[0].Value; !strings.Contains(value, "the rerun did not finish") || strings.ContainsAny(value, "\n\x1b") {
+		t.Errorf("row says %q, want the rerun's error on one line", value)
+	}
 }
 
 // addShipsTest makes root a repository whose change adds the test p.ShipsTest
