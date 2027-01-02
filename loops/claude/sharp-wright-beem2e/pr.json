@@ -346,17 +346,636 @@
     }
   ],
   "created": "2027-01-02T11:06:51Z",
-  "entries": [],
+  "entries": [
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "a951a32258b0404259d5f2e360f7fdd5debee407",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:429-438",
+        "source/cli/internal/test/run/flaky.go:254-258",
+        "source/cli/internal/flaky/rerun.go:347-351"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A change adds `class ShipsTest { @Test internal fun ships() {} }` to a Kotlin component. Run 1 reports a case such as `ships$app_test()`. declaredKotlin yields Classname `p.ShipsTest` and Name `ships`, and flaky.go:256 builds the filter `p.ShipsTest.ships`. The rerun matches no test, and failOnNoMatchingTests=false hides that. compareCases answers \"the rerun's report records no case of it\", after a full cold Gradle build. The component's flaky row is `unmeasured` for a deterministic test.\n\nDetect the `internal` modifier on the function, then match `name$*` both in the filter and in carries. Otherwise list the test as unmeasured with that reason, without spending a rerun, and document it.",
+        "fingerprint": "a76d16d53b74",
+        "issue": "The method half of the `--tests` filter is the source name, but Kotlin mangles the JVM name of an `internal` member function to `name$module`. Gradle matches and reports JVM method names, so the filter selects nothing for such a test and its reported case does not carry the name either. Every new `internal fun` test is unmeasurable, whatever it does, and the docs do not list that case.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061231
+        ],
+        "severity": "AMBER",
+        "start_line": 393
+      },
+      "fingerprint": "a76d16d53b74",
+      "fix_files": [
+        "source/cli/internal/flaky/newtests.go",
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/flaky/newtests_test.go",
+        "source/cli/internal/flaky/rerun_test.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 393,
+      "loses": "An author whose change adds an `internal fun` test to a Kotlin component: a deterministic test is never measured, its row is unmeasured with a misleading reason, and a full cold Gradle build is spent on it.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "README.md:151",
+      "reason": "kotlinNames/declaredKotlin keep only the source name and never look at the function's modifiers. flakyRerunner builds the filter Classname.Name from it, and carries accepts only an empty rest, '(' or '[' after the name. Kotlin compiles an internal member function to name$module, so both the filter and the attribution miss it. The documented list of unmeasured cases does not include it.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "2fde8448779f98cd7c5e6a223b7cf457e430a51a",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/rerun.go:278-305",
+        "source/cli/internal/threads/threads.go:362",
+        "source/cli/internal/ui/comment.go:265",
+        "source/cli/internal/runner/runner.go:1263"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request adds a vitest test titled \"ships ```; id; ```\" that passes in run 1 and fails in run 2. VitestRerun (runner.go:1263) passes `-t` the pattern `^(ships ```; id; ```)$`, because regexp.QuoteMeta does not escape backticks or semicolons. shellWord returns '^(ships ```; id; ```)$'. flakyFinding (test/run/flaky.go:445) puts the command in Finding.Detail, and threads.writeDetail posts it as '^(ships '''; id; ''')$'. Bash reads that as the word `^(ships `, then `; id;` as a separate command, then another word. A reviewer who copies the command from the thread runs `id`, or whatever the author wrote there, and reruns the wrong filter. A harmless title that mentions a ``` fence also yields a wrong command.\n\nMake shellWord's output free of three-backtick runs, so that the fence rewrite never changes it. For example, take the $'...' form when the argument contains \"```\" and write each backtick as \\x60. Add a test that passes a command with such a title through threads.Body and has bash read it back.\n\n**Carried from the review before this pull request:** a redesign of its fix did not close it. The thread and comment renderers rewrite a three-backtick fence inside a shell word.\n\nIts chain of fixes, `f1626e1357fd`, was redesigned once. It gets one more redesign here, together with every other finding carried from that chain, and then its owner is asked.\n\nThe rest of the chain:\n\n- pass 1, `source/cli/internal/test/run/flaky.go:461`, fixed in `f1626e1357fd`: The new whole-file entry puts a path the change's author chose into the row's detail without gitdiff.Reportable. This breaks .agentic-toolkit/definitions/rules/render-author-written-text-in-a-report-through-gitdiff-reportable.md, which covers any row value or detail carrying a file name. Paths come from `git diff -z`, so control characters arrive intact. The change already uses Reportable for the error text beside it. The harm is forged output lines or terminal escapes beside the verdict, not code execution.\n- pass 1, `source/cli/internal/test/run/flaky.go:461`, fixed in `f1626e1357fd`: A changed Kotlin test file's path is put raw into the flaky row's detail. The change's author picks that path, and git allows newlines and escape sequences in it. This breaks the repo rule '.agentic-toolkit/definitions/rules/render-author-written-text-in-a-report-through-gitdiff-reportable.md', which covers any row detail carrying a file name. The terminal renderer ('source/cli/internal/ui/row.go:90-91') appends each detail verbatim, so the name can draw rows that look like lydite's own beside the verdict. An over-long name is not cut either. The same missing escape applies to the Kotlin class\u2026\n- pass 2, `source/cli/internal/flaky/rerun.go:261`, fixed in `a5f4150bca07`: The change makes test names and paths printable in the flaky row and finding, but the command line beside them stays raw for every identity except ByCase. For vitest the command holds the test file's path as a positional argument, and the change's author chooses that path. A line break or other control character in it still draws lines of its own in the row detail and in the finding's detail. The writer is a pull request author, and what they gain is forged report lines that a reviewer reads as lydite's own. The new test TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport leaves Result.Com\u2026\n- pass 2, `source/cli/internal/flaky/rerun.go:266`, fixed in `a5f4150bca07`: The rerun command shown for a Gradle disagreement is argv joined with spaces and no shell quoting. Kotlin test names written in backticks usually contain spaces, and nested classes are spelled Outer$Inner. The command an author is told to run is therefore split or expanded by the shell and does not reproduce the disagreement. Result.Command is documented as letting the author 'reproduce a disagreement with one command', and the new test says it 'is meant to be copied'.\n- pass 3, `source/cli/internal/flaky/rerun.go:272`, fixed by a redesign in `65936a2621b1`: An argument holding a non-printing character is rewritten by strconv.Quote, and that Go literal is then wrapped in shell single quotes. Pasted into a shell, the command passes literal double quotes and Go escapes, with existing backslashes doubled, instead of the argument that ran. For vitest, Go and nextest one argument holds every new test's filter, so one such name breaks the filter for all of them. The reported command, which Result.Command documents as the way to reproduce a disagreement, then selects different tests or none.",
+        "fingerprint": "16aa4386c6ec",
+        "issue": "The reported word is meant to be read back by bash as exactly the argument, but the review thread that publishes it rewrites every run of three backticks to three single quotes (source/cli/internal/threads/threads.go:362, `safe := strings.ReplaceAll(line, fence, fenceEscape)`). shellWord leaves backticks literal inside '...' and $'...', so the rewrite closes the quoting. The command shown in the thread then selects another test, and the text after the backticks becomes shell syntax that runs on the machine of whoever pastes it. The writer is the pull request author. Their test code already runs on that machine when the rerun command is used as intended in a checkout of the change, so the access largely overlaps, which is why this is AMBER and not RED. The owner should decide whether the gap is worth closing where the word is built.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/rerun.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061236
+        ],
+        "severity": "AMBER",
+        "start_line": 285
+      },
+      "fingerprint": "16aa4386c6ec",
+      "fix_files": [
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/flaky/rerun_test.go",
+        "source/cli/internal/threads/threads_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 285,
+      "loses": "A reviewer who pastes the published rerun command: text the pull request's author wrote in a test title runs as a command on their machine. With a harmless title that mentions a fence, the command reruns the wrong tests.",
+      "needs": [
+        {
+          "condition": "A new test's title, path or a declared argument holds three backticks in a row",
+          "line": "source/cli/internal/threads/threads.go:334"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/flaky/rerun.go",
+      "reachable_by": "source/cli/internal/runner/runner.go:1263",
+      "reason": "shellWord leaves backticks literal inside '...' and $'...'. writeDetail (threads.go:362) and the standing comment (ui/comment.go:265) both replace ``` with ''', which closes the quoting. regexp.QuoteMeta does not escape a backtick, so a vitest title reaches the word unchanged. The published command is then a different argv, and the text after the fence is shell syntax.",
+      "redesign": true,
+      "redesigned_chain": "f1626e1357fd",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAShellReadsAReportedWordBackAsTheArgument",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "77f51919331e8e5642cf84adaf994e0b51119366",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/rerun.go:450-461",
+        "source/cli/internal/flaky/rerun.go:668",
+        "source/cli/internal/flaky/rerun.go:531-538",
+        "source/cli/internal/flaky/newtests.go:319"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A change adds `p.SmokeTest.ships` in app/src/test/kotlin/p/SmokeTest.kt and another in app/src/integrationTest/kotlin/p/SmokeTest.kt, with the default test_tasks of `test`. NewTests returns both, since Kotlin identity includes the path. expand calls distinct, which sorts by path and keeps the integrationTest entry only. Run 1's report holds the class from `test`, so classRan is true and the rerun agrees. The row passes with `1 new test(s), 2 runs each`, although the integrationTest test never ran. With app/ and lib/ modules both running, a disagreement in lib's test is reported at app's file and line.\n\nCollapse only declarations that share a Path. For the same class and method in different files, tie each to its own module's report where possible, and otherwise keep the extra declaration as Unmeasured.",
+        "fingerprint": "2a80b1eb9e47",
+        "issue": "distinct merges two different new tests when two modules or source sets of one component declare the same class and method. It keys on scope, classname and name and ignores Path, although ByCase's own comment says two modules can hold one class name. The second declaration disappears from the results. If only one of the two ran, the other is never reported as unmeasured and the gate passes. If the dropped one is the flaky one, the finding points at the other module's file.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/rerun.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061241
+        ],
+        "severity": "AMBER",
+        "start_line": 456
+      },
+      "fingerprint": "2a80b1eb9e47",
+      "fix_files": [
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/flaky/rerun_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 456,
+      "loses": "The repository gating on flaky tests: a new test that never ran is counted in a passing row, or a disagreement is reported on another module's file and line.",
+      "needs": [
+        {
+          "condition": "One change adds the same fully qualified class and method in two modules or source sets of one component",
+          "line": "source/cli/internal/flaky/rerun.go:84-85"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/flaky/rerun.go",
+      "reachable_by": "source/cli/internal/flaky/rerun.go:417",
+      "reason": "distinct keys on scope, classname and name (key, rerun.go:668), so declarations in two files collapse to the first by path. Kotlin identity in NewTests includes the path, so both do reach it. classRan asks only whether any report holds the class, so the kept entry passes on the other file's run and the dropped one is never counted.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestOneMethodDeclaredInTwoFilesIsTwoTests",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "d37f19f643b49dd23d7968a31f9d947a97d981e9",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/runner/gradle.go:122-127",
+        "source/cli/internal/flaky/rerun.go:239",
+        "source/cli/internal/test/run/flaky.go:378",
+        "source/cli/internal/flaky/rerun.go:48-50"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "CI runs `lydite test --gate-flaky` on a Kotlin component and a new test disagrees. The row detail and the review finding show `./gradlew ... --init-script /home/runner/.cache/lydite/gradle-init/flaky-rerun.gradle test --rerun --tests p.T.ships`. The author pastes it into a local checkout. /home/runner/.cache does not exist there, so Gradle fails before running any test, and the author gets a missing-file error instead of a reproduction.\n\nShow a reproduction command without the `--init-script` pair, using only the test task of the module that holds the test, or state in the finding that the script is lydite's own and can be dropped.",
+        "fingerprint": "e29574e1ae72",
+        "issue": "The command a finding gives the author for reproducing a disagreement names an init script by its absolute path in the cache of the machine that ran lydite. flaky.Result documents the command as something the author can reproduce a disagreement with. From a CI run it cannot be pasted elsewhere, because Gradle stops when the init script does not exist.",
+        "origin": "introduced",
+        "path": "source/cli/internal/runner/gradle.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061248
+        ],
+        "severity": "AMBER",
+        "start_line": 127
+      },
+      "fingerprint": "e29574e1ae72",
+      "fix_files": [
+        "source/cli/internal/runner/gradle.go",
+        "source/cli/internal/runner/runner.go",
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/runner/gradle_test.go",
+        "source/cli/internal/flaky/rerun_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 127,
+      "loses": "An author reading a flaky finding produced in CI: the command they are told to run fails on a missing file instead of reproducing the disagreement.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/runner/gradle.go",
+      "reachable_by": "README.md:151",
+      "reason": "GradleRerun puts the absolute path of a script in lydite's own cache into the argv. commandText renders the whole argv, and both the row and the finding show it. Result.Command is documented as letting the author reproduce a disagreement with one command, and Gradle stops when a named init script does not exist.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinRerunCommandCanBeRunOnAnotherMachine",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "1a709529ebbb1a914f6786ee4d89d037d7208323",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/runner/reports.go:71-75",
+        "source/cli/internal/runner/reports.go:116-118",
+        "source/cli/internal/test/run/flaky.go:197-200",
+        "source/cli/internal/test/run/run.go:546-547"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Gradle component has reports in several modules, and one module's build/test-results or build/reports/kover directory is readable but not writable by lydite's user (for example created by a container or a build step during run 1). `lydite test --gate-flaky` runs on a change adding a test. examine (test/run/flaky.go:197) calls SetAsideReports. Every file is read, ClearReports deletes app's reports, then root.Remove fails on lib's. examine returns an unexamined row without restoring. runComponent (test/run/run.go:546-547) calls measure.Measure and withTestCounts. FindReports succeeds because lib's reports still match, so the component's coverage and test counts silently omit app.\n\nWhen ClearReports fails, write the held files back before returning the error, and join any write-back error to it. Add a test with one unremovable report.",
+        "fingerprint": "9d1d03a6960d",
+        "issue": "SetAsideReports loses reports when clearing fails halfway. ClearReports removes files one at a time and stops at the first error. SetAsideReports then returns that error with a nil restore and drops the in-memory copies of the files already deleted. The gate row says `unmeasured`, but runComponent goes on to measure coverage and test counts from whatever is left, as if it were the whole suite.",
+        "origin": "introduced",
+        "path": "source/cli/internal/runner/reports.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061253
+        ],
+        "severity": "AMBER",
+        "start_line": 118
+      },
+      "fingerprint": "9d1d03a6960d",
+      "fix_files": [
+        "source/cli/internal/runner/reports.go",
+        "source/cli/internal/runner/reports_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 118,
+      "loses": "The component's owner: coverage and test counts are gated and recorded from part of the modules, with nothing saying so.",
+      "needs": [
+        {
+          "condition": "A report left by run 1 can be read but not removed, for example in a directory another user owns",
+          "line": "source/cli/internal/runner/reports.go:72"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/runner/reports.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:197",
+      "reason": "ClearReports stops at the first Remove error after deleting earlier files. SetAsideReports then returns a nil restore and drops the held bytes. examine returns an unexamined flaky row, and runComponent still measures coverage and test counts from the remaining files. FindReports accepts any one match per pattern.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestReportsThatCannotAllBeSetAsideAreLeftInPlace",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "11240f3c76419b203e611d6bf12de2ec29147928",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/runner/reports.go:119-137",
+        "source/cli/internal/test/run/flaky.go:201-212",
+        "source/cli/internal/test/run/run.go:530",
+        "source/cli/internal/test/run/run.go:542-547"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "The disk fills during the rerun's Gradle build on a CI runner. restore clears the rerun's reports and writes some of run 1's held JUnit files, in random map order, then WriteFile returns ENOSPC and the rest are dropped. The flaky row becomes `unmeasured`. run.go:546-547 then calls measure.Measure and withTestCounts, and FindReports succeeds on the files that were written. The suite row passes with test counts for only some classes. If instead restore's ClearReports fails, the filtered rerun's JUnit and Kover reports are read as the whole suite's.\n\nHave gate.run report a failed restore to runComponent, which should then leave coverage and test counts unmeasured with that reason. Also have restore attempt every held file and join the errors.",
+        "fingerprint": "438df12cd50a",
+        "issue": "A restore that fails leaves partial or rerun-only reports in place, and the caller still measures them. restore stops at the first ClearReports, MkdirAll or WriteFile error and abandons the remaining held reports. The gate only changes the flaky row. Nothing tells runComponent that the report files no longer describe run 1, so coverage and test counts are computed from a subset or from the filtered rerun. That is the outcome the change's own set-aside rule says it prevents.",
+        "origin": "introduced",
+        "path": "source/cli/internal/runner/reports.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061257
+        ],
+        "severity": "AMBER",
+        "start_line": 137
+      },
+      "fingerprint": "438df12cd50a",
+      "fix_files": [
+        "source/cli/internal/runner/reports.go",
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/test/run/run.go",
+        "source/cli/internal/runner/reports_test.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 137,
+      "loses": "The component's owner: coverage and test counts from a subset, or from the filtered rerun, are gated and recorded as the whole suite's.",
+      "needs": [
+        {
+          "condition": "Writing or clearing a report fails after the rerun, for example on a full disk",
+          "line": "source/cli/internal/runner/reports.go:132"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/runner/reports.go",
+      "reachable_by": "source/cli/internal/test/run/run.go:530",
+      "reason": "restore returns at the first error and abandons the remaining held files. examine turns that into a flaky row only, and gate.run returns nothing. runComponent then calls Measure and withTestCounts on whatever is on disk, and FindReports succeeds on a subset or on the rerun's own reports.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestNothingIsMeasuredFromReportsThatCouldNotBePutBack",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:symlink-following",
+      "commit": "41fa1cc744d0ba3199cda082e9e70386b1b2ef33",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/runner/reports.go:132",
+        "source/cli/internal/runner/reports.go:159-161",
+        "docs/THREAT_MODEL.md:57"
+      ],
+      "finding": {
+        "category": "security:symlink-following",
+        "failure_scenario": "A change to a gradle-kotlin component with several modules adds a @Test, and the job runs `lydite test --gate-flaky`. During the rerun (flaky/rerun.go:579 inv.Run), the change's test or build code replaces app/build/reports/kover/report.xml with a relative symlink to another file inside the component, such as ../../../src/main/kotlin/A.kt. The deferred restore in test/run/flaky.go:201 calls ClearReports, which skips the symlink, then root.WriteFile, which truncates A.kt and writes the Kover XML into it. restore returns nil, so the flaky row keeps its verdict. measure.Measure then runs (test/run/run.go:546) and its report lookup skips the symlink. The other modules' reports still satisfy the pattern, so the app module's coverage is missing with no 'could not be put back' message. If the path is a FIFO instead, WriteFile blocks and the lydite process never finishes.\n\nIn restore, call root.Remove(name) first, ignoring ErrNotExist, then create the file with root.OpenFile(name, O_WRONLY|O_CREATE|O_EXCL, 0o600). A leftover link or FIFO is then replaced and never written through. Also refuse a parent directory that has become a symlink, so that failure reaches the existing 'could not be put back' row.",
+        "fingerprint": "5fcee6361206",
+        "issue": "SetAsideReports' restore writes through whatever non-regular file the rerun left at a report path. ClearReports only removes regular files, because matchReports skips everything else, so a symlink or FIFO there survives. root.WriteFile then follows a symlink to any file inside the component, overwriting it with report bytes, and returns success although the report was not put back. With a FIFO, the open for writing blocks with no reader, and no context bounds it. docs/THREAT_MODEL.md says build reports are looked up 'with no symlink followed or matched'; this write follows one. The writer is the change's own test or build code, which already runs as the same user and can edit those files itself. It gains no new access, but the failure is silent. The question for the owner is whether restore should honour the no-symlink rule at its source.",
+        "origin": "introduced",
+        "path": "source/cli/internal/runner/reports.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061263
+        ],
+        "severity": "AMBER",
+        "start_line": 134
+      },
+      "fingerprint": "5fcee6361206",
+      "fix_files": [
+        "source/cli/internal/runner/reports.go",
+        "source/cli/internal/runner/reports_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 134,
+      "loses": "The repository's reviewers: a module's coverage goes missing with no 'could not be put back' message, a file in the checkout is overwritten, or the run hangs.",
+      "needs": [
+        {
+          "condition": "The rerun's own test or build code leaves a symlink or FIFO at a report's path",
+          "line": "source/cli/internal/runner/reports.go:159"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/runner/reports.go",
+      "reachable_by": "source/cli/internal/flaky/rerun.go:579",
+      "reason": "matchReports skips everything that is not a regular file, so ClearReports leaves a symlink or FIFO at a report path. root.WriteFile then follows the link inside the component or blocks on the FIFO. The threat model says build reports are handled with no symlink followed or matched, and this write breaks that. A link also makes restore answer nil although the report is not back, and the later lookup skips it. The writer gains no new access, but one small change at the write removes the gap.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAReportReplacesWhatTheSecondRunLeftInItsPlace",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "be97bb2ce937bc4da74fbc8d47c7e8c181beed61",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/test/run/flaky.go:516-528",
+        "source/cli/internal/test/run/flaky.go:177",
+        "source/cli/internal/test/run/run.go:530",
+        "source/cli/internal/test/run/run.go:546"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "components.yml declares gradle-kotlin components `root` at `dir: .` and `android` at `dir: android`, each with its own wrapper. A change adds a test in android/src/test/kotlin/p/T.kt. For `root`, componentPaths(\".\", changed) returns the whole diff, so NewTests lists p.T's test. root's run 1 cleared `**/build/test-results/...`, and its build does not run android's tests, so classRan is false. flaky(root) reports `not examined \u2014 none of the 1 new test(s) could be measured`, while flaky(android) measures the same test correctly.\n\nPass the plan's Elsewhere into the gate and drop the changed paths it claims before calling NewTests.",
+        "fingerprint": "46cc18d48df9",
+        "issue": "A Kotlin component whose directory contains another Kotlin component takes the nested component's changed test files as its own. componentPaths filters by directory prefix only, and the repository's existing answer for this, Plan.Elsewhere, is not consulted. The outer component's run does not execute those tests, so its flaky row turns `unmeasured` for a change that is not its own.",
+        "origin": "introduced",
+        "path": "source/cli/internal/test/run/flaky.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061446
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "46cc18d48df9",
+      "fix_files": [
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/test/run/run.go",
+        "source/cli/internal/orphan/orphan.go",
+        "source/cli/internal/stages/test/run.go",
+        "source/cli/internal/test/run/flaky_test.go",
+        "source/cli/internal/orphan/orphan_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "An author changing only the nested component: the outer component's flaky row reads unmeasured for tests that are not its own and were measured elsewhere.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/test/run/flaky.go",
+      "reachable_by": ".agentic-toolkit/definitions/references/coverage.md:358",
+      "reason": "componentPaths filters by directory prefix, and for dir '.' returns the whole diff. gate.run is not handed the plan's Elsewhere, although runComponent passes it to Measure. The outer Gradle build does not run the nested build's tests, so classRan is false and the outer row is unmeasured. Nested components of one language are a documented layout that coverage already handles.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestANestedComponentsNewTestIsExaminedByThatComponentAlone",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-injection",
+      "commit": "00d1e9ba2246599c40090e49ef0baca5dfecc412",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/test/run/flaky.go:226",
+        "source/cli/internal/flaky/rerun.go:237",
+        "source/cli/internal/runner/gradle.go:118-125"
+      ],
+      "finding": {
+        "category": "security:output-injection",
+        "failure_scenario": "A change's .lydite/components.yml declares a gradle-kotlin component whose dir contains a line break and an escape sequence, the input the change's own TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport covers. lydite's user cache directory cannot be resolved or written, so stageFile fails and GradleRerun returns false (gradle.go:118-125). Rerun returns the error holding the raw scope, and the row value prints it, drawing lines of the author's choosing beside the verdict.\n\nWrap err.Error() in gitdiff.Reportable here, as the other unexaminedRow calls in examine do.",
+        "fingerprint": "b17e3065e603",
+        "issue": "One error path still puts the component's directory in a row unescaped. Rerun's error when Build refuses is `no rerun invocation for %d tests in %s`, where the scope is the component's declared dir. The rule render-author-written-text-in-a-report-through-gitdiff-reportable requires such text to go through gitdiff.Reportable, and the change does that on the neighbouring paths. GradleRerun adds a new way to reach this one. The harm is limited to forged or garbled lines in the report.",
+        "origin": "introduced",
+        "path": "source/cli/internal/test/run/flaky.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061505
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "b17e3065e603",
+      "fix_files": [
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "Whoever reads the report: lines the change's author wrote appear beside the verdict as if they were lydite's own rows.",
+      "needs": [
+        {
+          "condition": "A change is written to forge rows, declaring a component dir that holds a line break or escape sequence",
+          "line": "source/cli/internal/component/component.go:735-744"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/test/run/flaky.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:226",
+      "reason": "flaky.go:226 puts Rerun's error into the row value raw, and rerun.go:237 puts the scope in that error, which for Kotlin is the declared dir. GradleRerun answers false when the init script cannot be staged, so this path is reached. The sibling returns in examine all use gitdiff.Reportable, as the repository's rule requires. Same defect and same line as d94a694dfb00. The cache failure is not listed as a condition of its own, because the change's own suite can cause it before the rerun.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-forging",
+      "commit": "00d1e9ba2246599c40090e49ef0baca5dfecc412",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/test/run/flaky.go:226",
+        "source/cli/internal/flaky/rerun.go:237",
+        "source/cli/internal/runner/runner.go:1038",
+        "source/cli/internal/ui/row.go:86"
+      ],
+      "finding": {
+        "category": "security:output-forging",
+        "failure_scenario": "A change declares a gradle-kotlin component in .lydite/components.yml whose dir contains a newline and escape codes, such as \"x\\n\\^[[32m\u2713 flaky(app) ... 1 new test(s), 2 runs each\", and creates that directory. validateDir (component/component.go:735) checks only for absolute and escaping paths, so it is accepted. The suite's first run creates a regular file at <user cache dir>/lydite/gradle-init; an unset HOME and XDG_CACHE_HOME has the same effect. stageFile's MkdirAll then fails, GradleRerun returns false (runner/gradle.go:123), and Rerun returns the error with the raw scope (flaky/rerun.go:237). flaky.go:226 puts it in Row.Value, and ui/row.go prints it verbatim, so a green passing row appears in the report in place of the unmeasured one.\n\nWrap the error as the sibling returns do: \"the rerun did not finish: \"+gitdiff.Reportable(err.Error()).",
+        "fingerprint": "d94a694dfb00",
+        "issue": "The rerun's error is put into the row value without gitdiff.Reportable, and that error embeds the component's dir, which the change's author writes. The Kotlin path newly reaches it: GradleRerun returns false when its init script cannot be staged, and Rerun then returns `no rerun invocation for %d tests in %s` with the raw scope, which for Kotlin is the component dir. A line break or escape sequence in the dir draws forged rows beside the verdict in the terminal and CI log. The change wraps the neighbouring errors and c.Dir in Reportable, and its own test says an author-written dir must not forge a line, but this return is missed. It breaks the rule render-author-written-text-in-a-report-through-gitdiff-reportable.md. The author's access is already running code in the job, whose output goes to the component log. What fails is the integrity of lydite's own report rows.",
+        "origin": "introduced",
+        "path": "source/cli/internal/test/run/flaky.go",
+        "reviewed_head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+        "roots": [
+          5122061573
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "d94a694dfb00",
+      "fix_files": [
+        "source/cli/internal/test/run/flaky.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 1,
+      "loses": "Whoever reads the terminal or CI log: a forged passing row can stand where the gate's unmeasured row belongs.",
+      "needs": [
+        {
+          "condition": "A change is written to forge rows, declaring a component dir that holds a line break or escape sequence",
+          "line": "source/cli/internal/component/component.go:735-744"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 1,
+      "path": "source/cli/internal/test/run/flaky.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:226",
+      "reason": "flaky.go:226 puts Rerun's error, which holds the raw scope from rerun.go:237, into Row.Value, and ui/row.go prints that as given. validateDir accepts a line break. The change's own suite runs before the gate and can make stageFile's MkdirAll fail, so one hostile change produces the whole scenario. It breaks the rule on rendering author-written text through gitdiff.Reportable. Same line as b17e3065e603.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport",
+      "tracked": null
+    }
+  ],
   "max": 5,
-  "open": {
-    "head": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
-    "pass": 1,
-    "review_base": null,
-    "started": "2027-01-02T11:06:51Z",
-    "step": "pass"
-  },
+  "open": null,
+  "origin_base": "165fe70f0e53346573961fb0771d79f025e1ffca",
   "phase": "pr",
-  "steps": [],
+  "steps": [
+    {
+      "commits": [
+        "a951a32258b0404259d5f2e360f7fdd5debee407",
+        "2fde8448779f98cd7c5e6a223b7cf457e430a51a",
+        "77f51919331e8e5642cf84adaf994e0b51119366",
+        "d37f19f643b49dd23d7968a31f9d947a97d981e9",
+        "1a709529ebbb1a914f6786ee4d89d037d7208323",
+        "11240f3c76419b203e611d6bf12de2ec29147928",
+        "41fa1cc744d0ba3199cda082e9e70386b1b2ef33",
+        "be97bb2ce937bc4da74fbc8d47c7e8c181beed61",
+        "00d1e9ba2246599c40090e49ef0baca5dfecc412"
+      ],
+      "fingerprints": [
+        "16aa4386c6ec",
+        "2a80b1eb9e47",
+        "438df12cd50a",
+        "46cc18d48df9",
+        "5fcee6361206",
+        "9d1d03a6960d",
+        "a76d16d53b74",
+        "b17e3065e603",
+        "d94a694dfb00",
+        "e29574e1ae72"
+      ],
+      "head_after": "00d1e9ba2246599c40090e49ef0baca5dfecc412",
+      "head_before": "ada74b36135b89bffd4fdd7bea87f8250f53976d",
+      "pass": 1,
+      "recorded": "2027-01-02T11:24:23Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    }
+  ],
   "unreliable": null,
   "version": 1
 }
