@@ -298,16 +298,18 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "</package>",
 		`</package><package name="gen"><sourcefile name="Twin.kt"><line nr="1" mi="0" ci="1"/></sourcefile></package>`, 1))
 	for file, src := range map[string]string{
-		"kt/lib/src/main/kotlin/B.kt":       kotlinSource,
-		"kt/lib/src/main/kotlin/Broken.kt":  "package probe\n\nfun f() {\n",
-		"kt/lib/src/main/java/J.java":       "package probe;\nclass J {}\n",
-		"kt/lib/src/test/java/JTest.java":   "package probe;\nclass JTest {}\n",
-		"kt/src/main/java/K.java":           "package probe;\ninterface K {}\n",
-		"kt/sample/src/main/java/S.java":    "package probe;\nclass S {}\n",
-		"kt/src/main/kotlin/Twin.kt":        kotlinSource,
-		"kt/src/main/kotlin/Plain.kt":       kotlinSource,
-		"kt/src/test/kotlin/Twin.kt":        kotlinSource,
-		"kt/sample/src/main/kotlin/Twin.kt": kotlinSource,
+		"kt/lib/src/main/kotlin/B.kt":         kotlinSource,
+		"kt/lib/src/main/kotlin/Broken.kt":    "package probe\n\nfun f() {\n",
+		"kt/sample/src/main/kotlin/Broken.kt": "package probe\n\nfun f() {\n",
+		"kt/testdata/Broken.kt":               "package probe\n\nfun f() {\n",
+		"kt/lib/src/main/java/J.java":         "package probe;\nclass J {}\n",
+		"kt/lib/src/test/java/JTest.java":     "package probe;\nclass JTest {}\n",
+		"kt/src/main/java/K.java":             "package probe;\ninterface K {}\n",
+		"kt/sample/src/main/java/S.java":      "package probe;\nclass S {}\n",
+		"kt/src/main/kotlin/Twin.kt":          kotlinSource,
+		"kt/src/main/kotlin/Plain.kt":         kotlinSource,
+		"kt/src/test/kotlin/Twin.kt":          kotlinSource,
+		"kt/sample/src/main/kotlin/Twin.kt":   kotlinSource,
 	} {
 		writeFile(t, f.root, file, src)
 		f.changed[file] = []int{3}
@@ -317,6 +319,7 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		in := f.input(t)
 		in.StateDir, in.TreeDigest = state, "tree"
 		in.File.Components = []component.Component{f.c, {Name: "sample", Dir: "kt/sample", Runner: runner.GradleKotlin}}
+		in.File.Excludes = []string{"kt/testdata/**"}
 		var said bytes.Buffer
 		in.Diagnostics = &said
 		o := only(t, in)
@@ -326,8 +329,8 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 		if want := []string{"kt/lib/src/main/kotlin/B.kt", "kt/src/main/kotlin/Twin.kt"}; !slices.Equal(o.Unreported, want) {
 			t.Errorf("resumed %v: unreported = %q, want %q", resumed, o.Unreported, want)
 		}
-		if len(o.Unread) != 1 {
-			t.Errorf("resumed %v: unread = %q, want the broken file alone", resumed, o.Unread)
+		if len(o.Unread) != 1 || !strings.HasPrefix(o.Unread[0], "kt/lib/src/main/kotlin/Broken.kt: ") {
+			t.Errorf("resumed %v: unread = %q, want kt/lib/src/main/kotlin/Broken.kt alone", resumed, o.Unread)
 		}
 		for file, want := range map[string]int{"lib/src/main/java/J.java": 1, "src/main/java/K.java": 1, "JTest.java": 0, "S.java": 0} {
 			if got := strings.Count(said.String(), file+": lydite generates no"); got != want {

@@ -31,7 +31,9 @@ import (
 // unread, with why. A Kotlin file whose lines a gap in the coverage reports
 // leaves unknown is returned in unreported. A file the language's generator does
 // not read, a .java file beside the Kotlin, is named on diagnostics whatever
-// coverage says of it. None stops the rest of the component. A test file, and a
+// coverage says of it, except that one elsewhere is named only if a changed line
+// of it ran. An unparsed file elsewhere with no changed line that ran is not
+// returned in unread. None stops the rest of the component. A test file, and a
 // file the reports account for with no changed line that ran, are passed over in
 // silence.
 //
@@ -89,7 +91,9 @@ func generate(root string, c component.Component, lang runner.Lang, baseline mut
 		var none mutation.ErrNoGenerator
 		switch {
 		case errors.As(err, &unparsed):
-			unread = append(unread, file+": "+unparsed.Reason)
+			if len(lines) > 0 || !elsewhere(file) {
+				unread = append(unread, file+": "+unparsed.Reason)
+			}
 			continue
 		case errors.As(err, &none) && none.Path != "":
 			if len(lines) > 0 || !elsewhere(file) {

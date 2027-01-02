@@ -199,7 +199,8 @@ change something other than what it is reported as:
 
 **Only `.kt` files get mutants.** A `.java` file in a Kotlin component, outside its test source
 sets, is named in the diagnostics and asked nothing, whether or not a coverage report mentions it,
-and a `.kts` script is not Kotlin source.
+except that one that is excluded or belongs to a nested component is named only if a changed line of
+it ran. A `.kts` script is not Kotlin source.
 
 **`.tsx` gets its own grammar.** `<T>(x) => x` is a type assertion in TypeScript and an opening JSX
 tag in TSX, so upstream ships two parse tables and a `.tsx` file read by the TypeScript tables is a
@@ -212,6 +213,8 @@ a real one. `ErrUnparsed` says so; an empty mutant set would render as a compone
 killed everything. The component's other files are still mutated: the row lists each unparsed file
 with why, and does not pass while it lists one. A changed Kotlin file is parsed whether or not
 coverage reports a line of it, since Kover's lines of a file the tables cannot read are not held.
+A file that is excluded or belongs to a deeper component, with no changed line that ran, is not
+listed on this component's row.
 
 **Rust's inline test module is excluded from the tree, not from the path.** Rust puts unit tests in
 a `#[cfg(test)] mod tests` inside the file they test, which no path rule can see; mutating one
