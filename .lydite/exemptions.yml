@@ -40,3 +40,16 @@ exemptions:
       - source/cloud-services/package-lock.json
       - source/web/package-lock.json
     versions: patch-and-minor
+  - name: product-code
+    reason: Product code and its docs, covered by CI, lydite's gates and the posted panel review.
+    paths:
+      - source/cli/cmd/**
+      - source/cli/internal/**
+      - source/cli/tools/**
+      - source/cli/schema/**
+      - source/cloud-services/**
+      - source/web/**
+      - docs/adr/**
+      - .agentic-toolkit/**
+      - README.md
+      - CONTEXT.md
