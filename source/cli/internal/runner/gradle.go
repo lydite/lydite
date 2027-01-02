@@ -131,7 +131,9 @@ func GradleRerun(args []string, g Gradle, filters []string) (Invocation, bool) {
 	for _, task := range orDefault(g.TestTasks, "test") {
 		inv.Args = append(inv.Args, task, "--rerun")
 		for _, f := range filters {
-			inv.Args = append(inv.Args, "--tests", f)
+			// Attached, because a filter is read from the scanned source and
+			// one beginning "--" as an argument of its own is an option.
+			inv.Args = append(inv.Args, "--tests="+f)
 		}
 	}
 	inv.ShownArgs = slices.Delete(slices.Clone(inv.Args), at, at+2)

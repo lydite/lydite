@@ -59,7 +59,7 @@ func TestTheGradleRerunFiltersEveryTestTask(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	inv, ok := GradleRerun([]string{"-Px"}, Gradle{TestTasks: []string{"testDebugUnitTest", ":lib:test"}, JUnitReports: []string{"app/build/*.xml"}},
-		[]string{"p.T$In.ships it", "p.T.each"})
+		[]string{"p.T$In.ships it", "p.T.each", "--init-script=evil.gradle"})
 	if !ok || !inv.OwnProcessGroup {
 		t.Fatalf("ok=%v, own group=%v", ok, inv.OwnProcessGroup)
 	}
@@ -71,7 +71,7 @@ func TestTheGradleRerunFiltersEveryTestTask(t *testing.T) {
 	if body, err := os.ReadFile(script); err != nil || string(body) != gradleRerunScript { // #nosec G304 -- a path this package composed under a temp cache
 		t.Errorf("the init script holds %q (%v)", body, err)
 	}
-	const filter = " --rerun --tests p.T$In.ships it --tests p.T.each"
+	const filter = " --rerun --tests=p.T$In.ships it --tests=p.T.each --tests=--init-script=evil.gradle"
 	if want := "./gradlew -Px " + gradleFlags + " --continue --init-script " + script + " testDebugUnitTest" + filter + " :lib:test" + filter; line(inv) != want {
 		t.Errorf("rerun = %q, want %q", line(inv), want)
 	}

@@ -702,7 +702,7 @@ func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
 			c := gradleComponent(t, root, `
 mkdir -p `+results+` build/reports/kover
 case "$*" in
-*"testDebugUnitTest --rerun --tests p.ShipsTest.ships") echo partial > `+kover+`; `+tc.rerun+` ;;
+*"testDebugUnitTest --rerun --tests=p.ShipsTest.ships") echo partial > `+kover+`; `+tc.rerun+` ;;
 *--tests*) exit 1 ;;
 *) echo '`+suite+`' > `+results+`/TEST-p.ShipsTest.xml; echo whole > `+kover+` ;;
 esac
@@ -758,7 +758,7 @@ func TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule(t *testing.T) {
 	public := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships"}
 	_, build := flakyRerunner(c)
 	inv, ok := build(".", []flaky.Test{internal, public})
-	if !ok || !strings.HasSuffix(strings.Join(inv.Args, " "), " --tests p.T.ships$* --tests p.T.ships") {
+	if !ok || !strings.HasSuffix(strings.Join(inv.Args, " "), " --tests=p.T.ships$* --tests=p.T.ships") {
 		t.Errorf("rerun = %q, %v", inv.Args, ok)
 	}
 	_, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
@@ -830,7 +830,7 @@ func TestAKotlinRerunCommandCanBeRunOnAnotherMachine(t *testing.T) {
 	if argv := strings.Join(ran.Args, " "); !strings.Contains(argv, "--init-script "+cache) {
 		t.Errorf("the rerun ran %q, want lydite's init script in it", argv)
 	}
-	want := "./gradlew --init-script ci/init.gradle --no-daemon -Pkotlin.compiler.execution.strategy=in-process --no-build-cache --continue test --rerun --tests p.T.ships"
+	want := "./gradlew --init-script ci/init.gradle --no-daemon -Pkotlin.compiler.execution.strategy=in-process --no-build-cache --continue test --rerun --tests=p.T.ships"
 	if got := results[0].Command; got != want {
 		t.Errorf("command %q, want %q", got, want)
 	}
