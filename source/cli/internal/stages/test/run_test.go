@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"lydite/lydite/internal/component"
@@ -153,5 +154,76 @@ echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/></s
 	}
 	if m := out.Measurements[0]; !m.Measured() || !slices.Equal(m.Gaps.Modules, []string{"lib"}) {
 		t.Errorf("measurement = %+v, want lib the one unreported module", m)
+	}
+}
+
+// A test under a component rooted deeper is that component's to examine, and is
+// not in the outer one's reports. One that no other component examines stays
+// the outer one's to answer for.
+func TestANestedComponentsNewTestIsExaminedByThatComponentAlone(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	test := func(class string) string {
+		return "package p\n\nclass " + class + " {\n    @Test\n    fun ships() {}\n}\n"
+	}
+	components := []component.Component{
+		{Name: "root", Dir: ".", Runner: runner.GradleKotlin},
+		{Name: "android", Dir: "android", Runner: runner.GradleKotlin},
+		{Name: "tools", Dir: "tools", Command: []string{"true"}},
+		{Name: "docs", Dir: "docs", DeclaredLang: runner.Kotlin},
+	}
+	for name, tc := range map[string]struct {
+		also   map[string]string
+		status contract.Status
+		named  []string
+	}{
+		"only the nested component's": {nil, contract.StatusPass, nil},
+		"and some no other component examines": {map[string]string{
+			"testdata/src/test/kotlin/Excluded.kt": test("Excluded"),
+			"tools/src/test/kotlin/Tools.kt":       test("Tools"),
+			"docs/src/test/kotlin/Docs.kt":         test("Docs"),
+		}, contract.StatusUnmeasured, []string{"p.Docs", "p.Excluded", "p.Tools"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{".gitignore": "build/\n"}
+			for dir, class := range map[string]string{".": "Old", "android": "Android"} {
+				files[dir+"/gradle/wrapper/gradle-wrapper.properties"] = "distributionUrl=https\\://example.test/gradle-8.14.9-bin.zip\ndistributionSha256Sum=abc\n"
+				files[dir+"/gradlew"] = `#!/bin/sh
+mkdir -p build/test-results/test
+echo '<testsuite><testcase name="ships()" classname="p.` + class + `"/></testsuite>' > build/test-results/test/TEST-p.` + class + `.xml
+`
+			}
+			root := pushedRepo(t, files)
+			for _, dir := range []string{".", "android"} {
+				if err := os.Chmod(filepath.Join(root, dir, "gradlew"), 0o700); err != nil { // #nosec G302 -- the wrapper has to be executable
+					t.Fatal(err)
+				}
+			}
+			for file, body := range tc.also {
+				write(t, root, file, body)
+			}
+			commit(t, root, "android/src/test/kotlin/Android.kt", test("Android"))
+
+			gate := testrun.NewFlakyGate(t.Context(), root, "main", true)
+			own := components[:2]
+			if _, err := Run(t.Context(), RunIn{
+				Dir: root, Decl: component.File{Components: components, Excludes: []string{"testdata/**"}}, Own: own,
+				Selected: own, Ordered: own, Config: config.Default(), Concurrency: 1, Gate: gate,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			rows, _ := gate.Report(own)
+			if r := row(t, rows, "flaky(android)"); r.Status != contract.StatusPass || r.Value != "1 new test(s), 2 runs each" {
+				t.Errorf("android's row = %+v, want its one test examined", r)
+			}
+			r := row(t, rows, "flaky(root)")
+			if r.Status != tc.status || len(r.Detail) != len(tc.named) {
+				t.Errorf("root's row = %+v, want %s naming %q", r, tc.status, tc.named)
+			}
+			for _, class := range tc.named {
+				if !strings.Contains(strings.Join(r.Detail, "\n"), class+" ships") {
+					t.Errorf("root's row = %+v, want %s named", r, class)
+				}
+			}
+		})
 	}
 }

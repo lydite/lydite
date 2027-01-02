@@ -19,7 +19,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"lydite/lydite/internal/component"
 	"lydite/lydite/internal/compose"
@@ -126,6 +125,10 @@ type Plan struct {
 	// the scan root, are another component's or excluded, and is nil when
 	// nothing read the declaration for it.
 	Elsewhere func(file string) bool
+	// ExaminedElsewhere says which files under the component's directory hold
+	// tests the flaky gate examines for a component rooted deeper, and is nil
+	// when nothing read the declaration for it.
+	ExaminedElsewhere func(file string) bool
 }
 
 // PlanComponents opens each component's output and loads the stack of any that
@@ -527,7 +530,11 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 	// reliable test in the repository as flaky, with evidence its author
 	// cannot reproduce. Whether the suite passed or failed, because it is when
 	// the suite failed that a disagreement is most likely and most valuable.
-	gate.run(ctx, root, dir, c, inv, tc, out)
+	lost := gate.run(ctx, root, dir, c, p.ExaminedElsewhere, inv, tc, out)
+	// What is at the report paths is then part of the suite's reports, or the
+	// rerun's, and either would read as the whole suite's.
+	unread := measure.UnmeasuredComponent(c, lost)
+	unread.TestsWhy = lost
 	if !res.Ok() {
 		// No measurement from a suite that failed. A report written by a run
 		// that did not finish describes the tests that got as far as running,
@@ -540,12 +547,20 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		// red is the one whose counts most want recording. A failure that
 		// wrote no report at all reports none, exactly as a pass would.
 		failed := measure.UnmeasuredComponent(c, "the suite failed, so its coverage report describes an unfinished run")
-		withTestCounts(&failed, dir, inv)
-		return Failure(label, out.Rel, strings.Join(append([]string{inv.Name}, inv.Args...), " ")+" in "+c.Dir, "failed", res.Output), failed
+		if lost != "" {
+			failed = unread
+		} else {
+			withTestCounts(&failed, dir, inv)
+		}
+		return Failure(label, out.Rel, inv.ShownCommand()+" in "+gitdiff.Reportable(c.Dir), "failed", res.Output), failed
+	}
+	passing := ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}
+	if lost != "" {
+		return passing, unread
 	}
 	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}), p.Elsewhere)
 	withTestCounts(&passed, dir, inv)
-	return ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
+	return passing, passed
 }
 
 // withTestCounts reads the JUnit report the invocation asked for, and says why
@@ -717,7 +732,8 @@ func RunCommands(ctx context.Context, dir, label string, c component.Component, 
 		// or a seed script has no business finding `cargo nextest` on PATH
 		// because lydite is about to run one.
 		if res := executil.RunOutput(ctx, dir, ChildEnv(tc, c, runner.Invocation{}), out.W, "sh", "-c", cmd); !res.Ok() {
-			return Failure(label, out.Rel, cmd+" failed in "+c.Dir, kind+" failed", res.Output), false
+			shown := runner.Invocation{Name: "sh", Args: []string{"-c", cmd}}.ShownCommand()
+			return Failure(label, out.Rel, shown+" failed in "+gitdiff.Reportable(c.Dir), kind+" failed", res.Output), false
 		}
 	}
 	return ui.Row{}, true

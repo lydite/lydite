@@ -227,6 +227,9 @@ type Invocation struct {
 	Name string
 	// Args is its argv, excluding Name.
 	Args []string
+	// ShownArgs is the argv a report shows for a reader to run, or nil where it
+	// is Args: an argument naming a file only this machine holds is left out.
+	ShownArgs []string
 	// CoverageReport is where the instrumented variant writes its report,
 	// relative to the component directory. Empty for every other variant,
 	// and for a runner whose report path is a fixed convention the reader
@@ -1020,31 +1023,37 @@ func stageNextestToolConfig(inv Invocation) error {
 	if !ok {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(cfg), 0o750); err != nil {
+	return stageFile(cfg, nextestToolConfigBody)
+}
+
+// stageFile writes a file lydite hands a runner, in the cache it shares between
+// components.
+//
+// Staged and renamed into place, never written over. The path is one file for
+// the whole process and components run concurrently, so a plain write truncates
+// a file another component's runner may be reading as it starts: a zero-length
+// read of nextest's config leaves the JUnit profile off and the report silently
+// unwritten, and a partial one fails that component's suite on a parse error
+// that has nothing to do with its code. Rename is atomic within a directory, so
+// a reader sees the whole of one version or the whole of the other — the same
+// stage-then-rename internal/download and the toolchain installs already use.
+func stageFile(name, body string) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 		return err
 	}
-	// Staged and renamed into place, never written over. The path is one file
-	// for the whole process and components run concurrently, so a plain write
-	// truncates a file another component's nextest may be reading as it
-	// starts: a zero-length read leaves the JUnit profile off and the report
-	// silently unwritten, and a partial one fails that component's suite on a
-	// TOML parse error that has nothing to do with its code. Rename is atomic
-	// within a directory, so a reader sees the whole of one version or the
-	// whole of the other — the same stage-then-rename internal/download and
-	// the toolchain installs already use.
-	staged, err := os.CreateTemp(filepath.Dir(cfg), ".lydite-nextest-*.toml")
+	staged, err := os.CreateTemp(filepath.Dir(name), ".lydite-staged-*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(staged.Name()) }()
-	if _, err := staged.WriteString(nextestToolConfigBody); err != nil {
+	if _, err := staged.WriteString(body); err != nil {
 		_ = staged.Close()
 		return err
 	}
 	if err := staged.Close(); err != nil {
 		return err
 	}
-	return os.Rename(staged.Name(), cfg)
+	return os.Rename(staged.Name(), name)
 }
 
 // installGoTestsum installs the pinned wrapper a Go component's instrumented

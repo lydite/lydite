@@ -704,3 +704,336 @@ func mustNewTestsIn(t *testing.T, dir, base string, lang runner.Lang, scope stri
 	}
 	return got
 }
+
+func TestNewKotlinTestsAreAddressedByClassAndMethod(t *testing.T) {
+	const file = "src/test/kotlin/ShipsTest.kt"
+	base := `package com.example
+
+class ShipsTest {
+    @Test
+    fun old() {}
+
+    @ParameterizedTest
+    fun oldEach(i: Int) {}
+}
+`
+	head := `package com.example
+
+class ShipsTest {
+    @Test
+    fun old() {}
+
+    @ParameterizedTest
+    fun oldEach(i: Int) {}
+
+    @Test
+    fun ` + "`does a thing`" + `() {}
+
+    @ParameterizedTest
+    fun each(i: Int) {}
+
+    class Inner {
+        @Test
+        fun old() {}
+    }
+}
+`
+	r := newRepo(t)
+	r.write(map[string]string{file: base})
+	rev := r.commit("base")
+	r.write(map[string]string{file: head})
+	r.commit("head")
+
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
+	want := []Test{
+		{Scope: ".", Classname: "com.example.ShipsTest", Name: "does a thing", Path: file, Line: 10},
+		{Scope: ".", Classname: "com.example.ShipsTest", Name: "each", Path: file, Line: 13},
+		{Scope: ".", Classname: "com.example.ShipsTest$Inner", Name: "old", Path: file, Line: 17},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}
+
+func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
+	const (
+		good   = "class A {\n    @Test\n    fun a() {}\n}\n"
+		broken = "class A {\n    @Test\n    fun a( {\n"
+		spec   = "class A : StringSpec({ \"ships\" { } })\n"
+		file   = "src/test/kotlin/A.kt"
+	)
+	for name, c := range map[string]struct{ base, head, why string }{
+		"unreadable at head": {good, broken, "lydite could not parse this file"},
+		"unreadable at base": {broken, good, "lydite could not parse this file at the merge-base, so none of its tests can be called new"},
+		"no annotated test":  {good, spec, "lydite found no @Test function in this file"},
+		// An empty head deletes the file, and an empty why wants no entry.
+		"unreadable at base, deleted at head": {broken, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{file: c.base})
+			rev := r.commit("base")
+			if c.head == "" {
+				r.remove(file)
+			} else {
+				r.write(map[string]string{file: c.head})
+			}
+			r.commit("head")
+
+			got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file)
+			var want []Test
+			if c.why != "" {
+				want = []Test{{Scope: ".", Path: file, Line: 1, Unreadable: true, Why: c.why}}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("NewTests = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// A build script can name any directory as a test source set, so a test outside
+// the convention is found, and a file there holding no test is not listed.
+func TestAKotlinTestOutsideATestSourceSetIsFound(t *testing.T) {
+	const (
+		test   = "jvm/test/FooTest.kt"
+		code   = "src/main/kotlin/Ships.kt"
+		broken = "src/main/kotlin/Broken.kt"
+		named  = "src/main/kotlin/TestClock.kt"
+		huge   = "src/main/kotlin/Generated.kt"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{code: "class Ships\n"})
+	rev := r.commit("base")
+	r.write(map[string]string{
+		test:   "class FooTest {\n    @Test\n    fun ships() {}\n}\n",
+		code:   "class Ships { fun sail() {} }\n",
+		broken: "class Broken { fun a( {\n",
+		named:  "class TestClock\n",
+	})
+	r.commit("head")
+
+	if got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", code, broken, named); len(got) != 0 {
+		t.Errorf("NewTests = %+v, want no new tests in production files", got)
+	}
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", test)
+	want := []Test{{Scope: ".", Classname: "FooTest", Name: "ships", Path: test, Line: 2}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+
+	r.write(map[string]string{
+		broken: "class BrokenTest { fun a( {\n",
+		huge:   "// " + strings.Repeat("x", maxFileBytes) + "\n",
+	})
+	got = mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", broken, huge)
+	want = []Test{
+		{Scope: ".", Path: broken, Line: 1, Unreadable: true, Why: "lydite could not parse this file"},
+		{Scope: ".", Path: huge, Line: 1, Unreadable: true, Why: "lydite could not read this file"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}
+
+// Only the function's own modifiers decide its JVM name: an internal class
+// leaves its public methods' names alone.
+func TestAnInternalKotlinTestIsReadAsOne(t *testing.T) {
+	const file = "src/test/kotlin/ShipsTest.kt"
+	r := newRepo(t)
+	r.write(map[string]string{"README": ""})
+	rev := r.commit("base")
+	r.write(map[string]string{file: `package p
+
+internal class ShipsTest {
+    @Test
+    internal fun ships() {}
+
+    @ParameterizedTest
+    internal fun each(i: Int) {}
+
+    @Test
+    fun open() {}
+
+    @Test @Tag("internal") private fun hidden() {}
+}
+`})
+	r.commit("head")
+	got := map[string]bool{}
+	for _, test := range mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file) {
+		got[test.Name] = test.Internal
+	}
+	if want := map[string]bool{"ships": true, "each": true, "open": false, "hidden": false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("internal = %v, want %v", got, want)
+	}
+}
+
+// A report names a class and not the file it came from, so where a second file
+// of the component declares a new test's class, changed or not, no outcome can
+// be called the new test's.
+func TestAKotlinClassTwoFilesDeclareIsAmbiguous(t *testing.T) {
+	const (
+		app    = "mobile/app/src/test/kotlin/p/T.kt"
+		lib    = "mobile/lib/src/test/kotlin/p/T.kt"
+		source = "package p\n\nclass T {\n    @Test\n    fun ships() {}\n}\n"
+		nested = "package p\n\nclass T {\n    class Inner {\n        @Test\n        fun ships() {}\n    }\n}\n"
+	)
+	shares := func(p string) string {
+		return p + " declares its class too, and a report does not say which of them ran"
+	}
+	for name, tc := range map[string]struct {
+		was, added map[string]string
+		want       map[string]string
+	}{
+		"another module, unchanged": {map[string]string{app: source}, map[string]string{lib: source},
+			map[string]string{lib: shares(app)}},
+		"another source set, unchanged": {map[string]string{app: source}, map[string]string{"mobile/app/src/integrationTest/kotlin/p/T.kt": source},
+			map[string]string{"mobile/app/src/integrationTest/kotlin/p/T.kt": shares(app)}},
+		"another test of the class": {map[string]string{app: strings.Replace(source, "ships", "other", 1)}, map[string]string{lib: source},
+			map[string]string{lib: shares(app)}},
+		"both new, in modules under a src directory": {nil,
+			map[string]string{"mobile/src/app/src/test/kotlin/p/T.kt": source, "mobile/src/lib/src/test/kotlin/p/T.kt": source},
+			map[string]string{
+				"mobile/src/app/src/test/kotlin/p/T.kt": shares("mobile/src/lib/src/test/kotlin/p/T.kt"),
+				"mobile/src/lib/src/test/kotlin/p/T.kt": shares("mobile/src/app/src/test/kotlin/p/T.kt"),
+			}},
+		"a nested class": {map[string]string{app: nested}, map[string]string{lib: nested}, map[string]string{lib: shares(app)}},
+		"an object":      {map[string]string{app: "package p\n\nobject T\n"}, map[string]string{lib: source}, map[string]string{lib: shares(app)}},
+		"a file that does not parse": {map[string]string{app: "package p\n\nclass T {\n    fun a( {\n"}, map[string]string{lib: source},
+			map[string]string{lib: "lydite could not parse " + app + ", which may declare its class too"}},
+		"a file that does not parse and never spells it": {map[string]string{app: "package p\n\nclass U {\n    fun a( {\n"}, map[string]string{lib: source},
+			map[string]string{lib: ""}},
+		"another package":          {map[string]string{app: strings.Replace(source, "package p", "package q", 1)}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"a nested class elsewhere": {map[string]string{app: strings.Replace(nested, "class T", "class U", 1)}, map[string]string{lib: nested}, map[string]string{lib: ""}},
+		"a file that uses it":      {map[string]string{app: "package p\n\nval t = T()\n"}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"another component":        {map[string]string{"mobile2/src/test/kotlin/p/T.kt": source}, map[string]string{lib: source}, map[string]string{lib: ""}},
+		"a name that does not print": {map[string]string{"mobile/a\nb/src/test/kotlin/p/T.kt": source}, map[string]string{lib: source},
+			map[string]string{lib: shares(`"mobile/a\nb/src/test/kotlin/p/T.kt"`)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{"README": ""})
+			r.write(tc.was)
+			rev := r.commit("base")
+			r.write(tc.added)
+			r.commit("head")
+			var changed []string
+			for p := range tc.added {
+				changed = append(changed, p)
+			}
+			got := map[string]string{}
+			for _, test := range mustNewTestsIn(t, r.dir, rev, runner.Kotlin, "mobile", changed...) {
+				if test.Unreadable {
+					t.Errorf("%+v, want a test that was read", test)
+				}
+				got[test.Path] = test.Ambiguous
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ambiguous = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A conventional test file that cannot be read fails the whole difference: an
+// empty answer would call every test it holds not new.
+func TestATestFileTooLargeToReadFailsRatherThanDeclaringNothing(t *testing.T) {
+	r := newRepo(t)
+	r.write(map[string]string{"README": ""})
+	rev := r.commit("base")
+	r.write(map[string]string{"pkg/a_test.go": source("TestReal") + "// " + strings.Repeat("x", maxFileBytes) + "\n"})
+
+	got, err := NewTests(t.Context(), r.dir, rev, runner.Go, ".", []string{"pkg/a_test.go"})
+	if err == nil || !strings.Contains(err.Error(), "pkg/a_test.go: larger than") || got != nil {
+		t.Errorf("NewTests = %+v, %v, want a refusal naming the file and no tests", got, err)
+	}
+}
+
+// Whether another file declares a new test's class is asked of every tracked
+// file of the component. Where that cannot be answered no test is returned, as
+// one not known to be ambiguous would be compared with another's outcomes.
+func TestAKotlinClassThatCannotBeLookedForFailsTheDifference(t *testing.T) {
+	const (
+		file  = "src/test/kotlin/ShipsTest.kt"
+		other = "src/main/kotlin/Generated.kt"
+	)
+	for name, tc := range map[string]struct {
+		breakTree func(r *repo)
+		want      string
+	}{
+		"a tracked file too large to read": {
+			func(r *repo) { r.write(map[string]string{other: "// " + strings.Repeat("x", maxFileBytes) + "\n"}) },
+			other + ": larger than",
+		},
+		"an index git cannot list": {
+			func(r *repo) { r.write(map[string]string{".git/index": "not an index"}) },
+			"listing the files that can declare a new test's class",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{other: "class Generated\n"})
+			rev := r.commit("base")
+			r.write(map[string]string{file: "class ShipsTest {\n    @Test\n    fun ships() {}\n}\n"})
+			r.commit("head")
+			tc.breakTree(r)
+
+			got, err := NewTests(t.Context(), r.dir, rev, runner.Kotlin, ".", []string{file})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || got != nil {
+				t.Errorf("NewTests = %+v, %v, want no tests and an error saying %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// A file outside a test source set that declares tests is compared with the
+// merge-base like any other, so a test it already held is not new.
+func TestAKotlinTestOutsideATestSourceSetThatTheBaseHeldIsNotNew(t *testing.T) {
+	const (
+		file = "jvm/test/FooTest.kt"
+		code = "class FooTest {\n    @Test\n    fun a() {}\n}\n"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{file: code})
+	rev := r.commit("base")
+	r.write(map[string]string{file: code + "// edited\n"})
+	r.commit("head")
+
+	if got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file); len(got) != 0 {
+		t.Errorf("NewTests = %+v, want none", got)
+	}
+}
+
+// A file outside a test source set that holds nothing to compare is settled from
+// the working tree, so its merge-base version does not decide what is said of it.
+func TestAKotlinFileSettledAtHeadIsNotReadAtTheMergeBase(t *testing.T) {
+	const (
+		huge   = "jvm/Huge.kt"
+		plain  = "jvm/Plain.kt"
+		broken = "jvm/Broken.kt"
+		bad    = "class Broken {\n    @Test\n    fun a( {\n"
+	)
+	r := newRepo(t)
+	r.write(map[string]string{huge: bad, plain: "class Plain\n", broken: bad})
+	rev := r.commit("base")
+	r.write(map[string]string{huge: "// Test\n" + strings.Repeat("// filler\n", maxFileBytes/10+1)})
+	r.commit("head")
+	// A blob git holds but cannot decompress fails whoever reads it.
+	blob := strings.TrimSpace(r.git("rev-parse", rev+":"+plain))
+	object := filepath.Join(r.dir, ".git", "objects", blob[:2], blob[2:])
+	if err := os.Chmod(object, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("not a git object"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", huge, plain, broken)
+	want := []Test{
+		{Scope: ".", Path: broken, Line: 1, Unreadable: true, Why: "lydite could not parse this file"},
+		{Scope: ".", Path: huge, Line: 1, Unreadable: true, Why: "lydite could not read this file"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NewTests = %+v, want %+v", got, want)
+	}
+}

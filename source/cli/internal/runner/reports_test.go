@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -144,5 +145,244 @@ func TestAnUnreadableDirectoryFailsOnlyWhereItCanHideAReport(t *testing.T) {
 	}
 	if err := ClearReports(dir, patterns); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("ClearReports err = %v, want permission denied", err)
+	}
+}
+
+func TestReportsSetAsideComeBackInPlaceOfTheSecondRuns(t *testing.T) {
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	put := func(name, body string) {
+		t.Helper()
+		writeFiles(t, dir, name)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("app/build/a.xml", "run 1")
+	restore, err := SetAsideReports(dir, patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := MatchReports(dir, patterns); err != nil || len(left) != 0 {
+		t.Fatalf("%v (%v) left for the second run to be read from", left, err)
+	}
+	// The second run drops run 1's directory and writes a report of its own.
+	if err := os.RemoveAll(filepath.Join(dir, "app")); err != nil {
+		t.Fatal(err)
+	}
+	put("lib/build/b.xml", "run 2")
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"app/build/a.xml"}) {
+		t.Errorf("reports = %v (%v), want run 1's alone", got, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, "app/build/a.xml")); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+		t.Errorf("the report holds %q (%v), want run 1's", body, err)
+	}
+}
+
+func TestReportsInADirectoryThatIsGoneCannotBeSetAside(t *testing.T) {
+	for _, patterns := range [][]string{{"*.xml"}, nil} {
+		if _, err := SetAsideReports(filepath.Join(t.TempDir(), "gone"), patterns); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("patterns %q: err = %v, want the missing directory reported", patterns, err)
+		}
+	}
+}
+
+// A report that cannot be read is not held, so nothing is removed.
+func TestAReportThatCannotBeReadIsNotSetAside(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	names := []string{"app/build/a.xml", "lib/build/b.xml"}
+	writeFiles(t, dir, names...)
+	if err := os.Chmod(filepath.Join(dir, names[1]), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) || errors.Is(err, ErrReportsLost) {
+		t.Errorf("err = %v, want permission denied with nothing lost", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, names) {
+		t.Errorf("reports = %v (%v), want both left in place", got, err)
+	}
+}
+
+// Reports whose whole directory the second run removed have nowhere to go back
+// to, which is a loss and not a restore with nothing to do.
+func TestReportsWhoseDirectoryIsGoneAreLost(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "component")
+	writeFiles(t, dir, "build/a.xml")
+	restore, err := SetAsideReports(dir, []string{"**/build/*.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore(); !errors.Is(err, ErrReportsLost) || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("restore = %v, want the reports lost with their directory", err)
+	}
+}
+
+// What holds a report's path and cannot be replaced loses that report by name.
+func TestAReportWhosePathCannotBeReplacedIsNamed(t *testing.T) {
+	const report = "app/build/a.xml"
+	patterns := []string{"**/build/*.xml"}
+	for name, tc := range map[string]struct {
+		asRoot bool
+		leave  func(dir string) error
+	}{
+		"a directory holding a file": {true, func(dir string) error {
+			if err := os.Mkdir(filepath.Join(dir, report), 0o750); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dir, report, "kept"), nil, 0o600)
+		}},
+		"a directory nothing can be written in": {false, func(dir string) error {
+			return os.Chmod(filepath.Join(dir, "app/build"), 0o500) // #nosec G302 -- a directory nothing can be created in
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !tc.asRoot && os.Geteuid() == 0 {
+				t.Skip("root writes in every directory")
+			}
+			dir := t.TempDir()
+			writeFiles(t, dir, report, "lib/build/b.xml")
+			restore, err := SetAsideReports(dir, patterns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.leave(dir); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "app/build"), 0o700) }) // #nosec G302 -- the directory has to be removable
+			if err := restore(); !errors.Is(err, ErrReportsLost) || !strings.Contains(err.Error(), report+": ") || strings.Contains(err.Error(), "b.xml") {
+				t.Errorf("restore = %v, want %s alone named as lost", err, report)
+			}
+			if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"lib/build/b.xml"}) {
+				t.Errorf("reports = %v (%v), want the other put back", got, err)
+			}
+		})
+	}
+}
+
+// Nothing runs after reports that could not all be set aside, and what is
+// measured next reads them where the suite left them.
+func TestReportsThatCannotAllBeSetAsideAreLeftInPlace(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a file from every directory")
+	}
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	names := []string{"app/build/a.xml", "lib/build/b.xml"}
+	writeFiles(t, dir, names...)
+	if err := os.WriteFile(filepath.Join(dir, names[0]), []byte("run 1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(dir, "lib/build")
+	if err := os.Chmod(locked, 0o500); err != nil { // #nosec G302 -- a directory nothing can be removed from
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // #nosec G302 -- the directory has to be removable
+	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) || errors.Is(err, ErrReportsLost) {
+		t.Errorf("err = %v, want permission denied with nothing lost", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, names) {
+		t.Errorf("reports = %v (%v), want both", got, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, names[0])); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+		t.Errorf("the report holds %q (%v), want run 1's", body, err)
+	}
+}
+
+// One report that cannot be put back does not cost the others, and every one
+// that could not is named.
+func TestEveryReportSetAsideIsPutBackOrNamed(t *testing.T) {
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	writeFiles(t, dir, "a/build/a.xml", "b/build/b.xml", "c/build/c.xml")
+	restore, err := SetAsideReports(dir, patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range []string{"a", "b"} {
+		if err := os.RemoveAll(filepath.Join(dir, module)); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, dir, module)
+	}
+	err = restore()
+	if !errors.Is(err, ErrReportsLost) || !strings.Contains(err.Error(), "a/build/a.xml") || !strings.Contains(err.Error(), "b/build/b.xml") {
+		t.Errorf("err = %v, want both lost reports named", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"c/build/c.xml"}) {
+		t.Errorf("reports = %v (%v), want the third put back", got, err)
+	}
+}
+
+// What the second run leaves at a report's path is replaced and never written
+// through: a symlink's target keeps its content, and a pipe with no reader does
+// not hold the run up.
+func TestAReportReplacesWhatTheSecondRunLeftInItsPlace(t *testing.T) {
+	const report = "app/build/report.xml"
+	patterns := []string{"**/build/*.xml"}
+	for name, tc := range map[string]struct {
+		leave func(dir string) error
+		lost  bool
+	}{
+		"a symlink": {func(dir string) error {
+			return os.Symlink("../../src/A.kt", filepath.Join(dir, report))
+		}, false},
+		"a dangling symlink": {func(dir string) error {
+			return os.Symlink("nowhere", filepath.Join(dir, report))
+		}, false},
+		"a named pipe": {func(dir string) error {
+			return syscall.Mkfifo(filepath.Join(dir, report), 0o600)
+		}, false},
+		"a symlink for its directory": {func(dir string) error {
+			if err := os.Remove(filepath.Join(dir, "app/build")); err != nil {
+				return err
+			}
+			return os.Symlink("../src", filepath.Join(dir, "app/build"))
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, report, "src/A.kt")
+			for file, body := range map[string]string{report: "run 1", "src/A.kt": "source"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restore, err := SetAsideReports(dir, patterns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.leave(dir); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- restore() }()
+			select {
+			case err = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("putting the report back never finished")
+			}
+			if errors.Is(err, ErrReportsLost) != tc.lost || !tc.lost && err != nil {
+				t.Errorf("restore = %v, want lost: %v", err, tc.lost)
+			}
+			if body, err := os.ReadFile(filepath.Join(dir, "src/A.kt")); err != nil || string(body) != "source" { // #nosec G304 -- under the test's own temporary directory
+				t.Errorf("the source holds %q (%v), want it untouched", body, err)
+			}
+			if got, err := MatchReports(dir, patterns); err != nil || tc.lost != (len(got) == 0) {
+				t.Errorf("reports = %v (%v), want none lost: %v", got, err, !tc.lost)
+			}
+			if body, err := os.ReadFile(filepath.Join(dir, report)); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
+				t.Errorf("the report holds %q (%v), want run 1's", body, err)
+			}
+		})
 	}
 }

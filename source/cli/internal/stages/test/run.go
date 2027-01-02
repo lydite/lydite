@@ -94,8 +94,12 @@ func runComponents(ctx context.Context, root string, decl component.File, select
 	open, closeAll := logs.open(root, stream)
 	defer closeAll()
 	plans := testrun.PlanComponents(ctx, root, selected, kind, open)
+	// An excluded file, or one under a component the gate has no second run
+	// for, is examined by no other component, so neither is left out.
+	examined := component.File{Components: testrun.Examinable(decl.Components)}
 	for i := range plans {
 		plans[i].Elsewhere = orphan.Elsewhere(decl, plans[i].C)
+		plans[i].ExaminedElsewhere = orphan.Elsewhere(examined, plans[i].C)
 	}
 	return testrun.RunComponents(ctx, root, plans, ordered, skipped, cfg, envs, limit, instrument, gate)
 }

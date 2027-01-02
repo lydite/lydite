@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -73,6 +75,119 @@ func ClearReports(dir string, patterns []string) error {
 		}
 	}
 	return nil
+}
+
+// MatchReports is FindReports for a caller to whom a pattern matching nothing is
+// an answer: a filtered run writes reports for the modules it ran a test in.
+func MatchReports(dir string, patterns []string) ([]string, error) {
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	found, _, err := matchReports(root.FS(), patterns)
+	return found, err
+}
+
+// ErrReportsLost reports that reports set aside could not all be put back, so
+// what is at their paths no longer describes the run that wrote them.
+var ErrReportsLost = errors.New("not every report could be put back")
+
+// SetAsideReports takes every file under dir that patterns match out of the
+// way of a second run writing to the same paths. restore puts them back in
+// place of whatever that run wrote there. One that cannot be taken fails the
+// call, with those already taken put back.
+//
+// They are held in memory, since a copy in the tree could itself match a
+// pattern and be read as the second run's.
+func SetAsideReports(dir string, patterns []string) (restore func() error, err error) {
+	names, err := MatchReports(dir, patterns)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	held := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if held[name], err = root.ReadFile(name); err != nil {
+			return nil, err
+		}
+	}
+	if err := ClearReports(dir, patterns); err != nil {
+		left, leftErr := MatchReports(dir, patterns)
+		for _, name := range left {
+			delete(held, name)
+		}
+		return nil, errors.Join(err, leftErr, putBack(dir, patterns, held))
+	}
+	return func() error {
+		if err := ClearReports(dir, patterns); err != nil {
+			return errors.Join(ErrReportsLost, err, putBack(dir, patterns, held))
+		}
+		return putBack(dir, patterns, held)
+	}, nil
+}
+
+// putBack writes every held report, by name, where it was read from. One that
+// cannot be written does not keep the rest from it, and its error holds
+// ErrReportsLost.
+//
+// Each is looked for as a report is once all are written: one written through a
+// directory the second run replaced with a symlink is where no reader finds it.
+func putBack(dir string, patterns []string, held map[string][]byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return errors.Join(ErrReportsLost, err)
+	}
+	defer func() { _ = root.Close() }()
+	var errs []error
+	names := slices.Sorted(maps.Keys(held))
+	for _, name := range names {
+		err := root.MkdirAll(path.Dir(name), 0o750)
+		if err == nil {
+			err = replaceFile(root, name, held[name])
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	if len(errs) == 0 {
+		found, err := MatchReports(dir, patterns)
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			for _, name := range names {
+				if !slices.Contains(found, name) {
+					errs = append(errs, fmt.Errorf("%s: not found where it was written", name))
+				}
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(append([]error{ErrReportsLost}, errs...)...)
+	}
+	return nil
+}
+
+// replaceFile writes a new file at name, in place of whatever is there. A
+// symlink left there is removed and not followed, and a named pipe is not
+// opened, which would wait for a reader.
+func replaceFile(root *os.Root, name string, data []byte) error {
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 // matchReports is the regular files of tree that patterns match, and which of

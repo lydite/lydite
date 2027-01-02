@@ -447,6 +447,7 @@ everywhere else: mutation runs it once per mutant
 ([ADR 0027](../../docs/adr/0027-mutation-is-its-own-command.md)), and a JUnit report written and
 discarded thousands of times is a process sitting in the way of the thing being timed. jest gets
 none of the three: it has no JUnit reporter lydite will install, for the reason given above.
+`gradle-kotlin` needs none: its plain variant's test tasks write JUnit XML as they are.
 
 **`--gate-flaky` covers cargo-nextest and vitest components on the same terms as `go test`**
 ([ADR 0041](../../docs/adr/0041-a-new-test-is-rerun-in-rust-and-typescript-too.md)): one rerun
@@ -556,12 +557,79 @@ that they do.
 | orphan | measured: `.kt` files are source |
 | coverage, patch coverage | measured from Kover's XML (see [Coverage](coverage.md#kover-reports)) |
 | complexity (CRAP) | measured (see [CRAP](crap.md)) |
-| flaky | `unmeasured`: the gate has no second run for this runner |
+| flaky | measured: new tests are rerun once (see [below](#the-flaky-gate-on-a-gradle-kotlin-component)) |
 | mutation | `unmeasured`: lydite has no mutation backend for Kotlin |
 | `scan(<name>)`, `findings(<name>)` | measured: locked dependencies are checked against OSV (see [Scanning](scanning.md#kotlins-locked-dependencies-are-checked-against-osv)) |
 | `licence(<name>)` | measured: each locked dependency's POM is read under `licence.policy.allow` (see [Scanning](scanning.md#kotlin-reads-each-pins-licence-from-its-pom)) |
 | Semgrep, gitleaks | root-scoped, so they cover its source |
 | referral | a disabled or removed test, a file that becomes unreadable, and a change to the Gradle build or wrapper refer (see [Referral](referral-and-clearance.md)) |
+
+### The flaky gate on a `gradle-kotlin` component
+
+**A new test** is a function annotated `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
+`@TestFactory` or `@TestTemplate`, in a changed `.kt` file, whose class and method name that file
+did not declare at the merge-base. A build script can name any directory as a test source set, so a
+file outside the [test source sets](#what-a-kotlin-component-gets) is read too, when it holds the
+word `Test` at HEAD.
+
+Under every runner, a changed file below a deeper component of the same language is left to that
+component, when the gate has a second run for it. An excluded file, and one below a component with a
+raw command or only `lang:`, stays the outer one's.
+
+**The second run** is the test tasks filtered with `--tests` to those tests, each test task with
+`--rerun` and the run with `--no-build-cache` and `--continue`. lydite's init script lets a task
+match no filter, and keeps every test task from being up to date or cached. It applies no plugin
+and declares no dependency. The command a disagreement shows leaves that script out, since it sits in
+the cache of the machine that ran lydite, so run by hand the command reports that no test matched in
+each module holding none of them. The suite's JUnit and coverage reports are set aside for the rerun and
+put back after it. Where one cannot be put back, the component's coverage and test counts are
+unmeasured, with that reason.
+
+Gradle filters and reports a test by its JVM name. For an `internal fun` that is the name, a `$` and
+the module's name, which the source does not state, so its filter ends in `$*` and its cases are those
+spelled that way.
+
+A report names a case, not always its method: a display name, or text built from a parameterised
+test's arguments. So the comparison starts from the rerun: the filter selected every case it
+reports, and each is compared with the suite's case of the same report, class and name. A test's
+verdict is the worst over the cases of the rerun attributed to it. No case of the suite is looked
+for by a test's name, since another test's display name can begin with it. Tests of one class that
+the suite recorded no case named for are rerun in separate invocations. Each invocation is a cold
+build, so one scope takes at most three of them.
+
+A report names a class and not the file or module declaring it. Whether two files declare one class
+is therefore read from the sources: every `.kt` file git lists under the component that spells the
+class's name is parsed, changed or not.
+
+These make the row `unmeasured`, unless another test disagrees:
+
+- a top-level test function;
+- a changed file of a test source set declaring no `@Test` or other test annotation at HEAD, a helper file or a
+  Kotest spec included;
+- a file lydite cannot parse, at HEAD or at the merge-base. Outside the test source sets, only one
+  holding the word `Test` at HEAD;
+- a changed file outside the test source sets that lydite cannot read, being over 4 MiB or a
+  symlink leaving the scan root;
+- a test the rerun's report records no case known to be its own;
+- a test of a rerun that failed before it reported any test, such as one whose build stopped;
+- a test that would otherwise agree or skip in a rerun that failed though no case it reported did,
+  as when one test task reports and another dies before writing;
+- a test whose class another `.kt` file of the component declares too, in another module or source
+  set, or may declare, where lydite cannot parse a file that spells the class's name. It is not rerun;
+- a test beyond those three invocations: a class has more tests reported under other names than
+  lydite reruns separately, which includes a class the suite recorded only `initializationError`
+  for;
+- a test with a case that does not carry its method name, when the suite's report records several
+  cases of the class under that case's name with different outcomes, and those can account for every
+  outcome the rerun gives that name. An outcome the suite recorded for none of them is a
+  disagreement, whatever else the rerun recorded beside it. So is one the rerun recorded more often
+  than the suite did, unless the rerun has more cases of that name.
+
+**Known limits:** only the cases the rerun reports are compared, so a parameterised test with fewer
+cases in the rerun is not noticed, and neither is a test task that dies beside a failing case. A class also declared in a Java file, or in a Kotlin file git
+ignores, is not seen as declared twice. A test declared through any other annotation, such as a
+project's own composed one, is not seen as new when its file also declares a recognised test
+or is outside the test source sets, and the row can pass without examining it.
 
 ### What a Kotlin component gets
 

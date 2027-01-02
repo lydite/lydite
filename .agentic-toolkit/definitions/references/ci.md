@@ -13,6 +13,9 @@ of them — so **what runs in a gt stage is what blocks a merge.** `ci-gate` als
 `source/cli/testdata/gradle/`. It asserts four outcomes: a passing run, a failing coverage gate, a
 failing test and an interrupted run, with no Gradle or Kotlin process left after any of them. The job
 checks the committed wrapper jars against Gradle's published SHA-256. The JDK and Android SDK are the runner image's.
+The JVM leg also runs `test --gate-flaky` on a copy of its fixture with Gradle's build cache switched
+on, adding one file from `source/cli/testdata/gradle/flaky/` per branch: agreeing tests pass, a test
+that answers differently the second time fails, and one the rerun gets no case of is `unmeasured`.
 
 **`gt CI` carries the lydite stage.** `ci-orchestration.yml`'s `lydite` job calls
 `lydite/actions`' reusable workflow through `pedromvgomes/gt`, and `lydite-clearance.yml`

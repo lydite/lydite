@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -569,5 +570,46 @@ func TestASuiteTimeFileThatIsNotXMLNamesItsPath(t *testing.T) {
 	_, err := ReadSuiteTimesFile(path)
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("err = %v, want it to name %s", err, path)
+	}
+}
+
+// Every testcase under a key keeps its own outcome, and two children of one
+// testcase are one.
+func TestEveryTestcaseUnderAKeyKeepsItsOutcome(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "junit.xml")
+	if err := os.WriteFile(path, []byte(`<testsuite>
+  <testcase classname="C" name="differs"><skipped/></testcase>
+  <testcase classname="C" name="differs"/>
+  <testcase classname="C" name="differs"><skipped/></testcase>
+  <testcase classname="C" name="repeats"/>
+  <testcase classname="C" name="repeats"/>
+  <testcase classname="C" name="widens"><failure/></testcase>
+  <testcase classname="C" name="widens"/>
+  <testcase classname="C" name="widens"><skipped/></testcase>
+  <testcase classname="C" name="once"><skipped/><failure/></testcase>
+</testsuite>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := ReadCasesByClassFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Outcome{
+		ClassKey("C", "differs"): {Skip, Pass, Skip},
+		ClassKey("C", "widens"):  {Fail, Pass, Skip},
+		ClassKey("C", "repeats"): {Pass, Pass},
+		ClassKey("C", "once"):    {Fail},
+	}
+	if !maps.EqualFunc(cases, want, slices.Equal) {
+		t.Errorf("cases = %v, want %v", cases, want)
+	}
+	outcomes, err := ReadOutcomesByClassFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worst := map[string]Outcome{ClassKey("C", "differs"): Skip, ClassKey("C", "widens"): Fail,
+		ClassKey("C", "repeats"): Pass, ClassKey("C", "once"): Fail}
+	if !maps.Equal(outcomes, worst) {
+		t.Errorf("outcomes = %v, want %v", outcomes, worst)
 	}
 }

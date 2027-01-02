@@ -11,8 +11,7 @@ patterns as one that measures no coverage.
 ## Applies to
 
 Any code in `source/cli` that builds, runs or inspects a component's `runner.Invocation`. A path
-that refuses `gradle-kotlin` (mutation and flaky have no backend for it) may read the single-report
-fields.
+that refuses `gradle-kotlin` (mutation has no backend for it) may read the single-report fields.
 
 ## Example
 

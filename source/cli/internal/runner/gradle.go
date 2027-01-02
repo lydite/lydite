@@ -50,17 +50,22 @@ func buildGradleDefaults(variant Variant, args []string) (Invocation, bool) {
 	return buildGradle(variant, args, Gradle{})
 }
 
-// buildGradle runs the project's own wrapper. lydite's flags follow the declared
-// args, so a declared duplicate cannot win: no daemon (Gradle's or Kotlin's)
-// outlives the run, and nothing is answered from a cache. --rerun is an option
-// of the task it follows, so each test task carries its own.
-func buildGradle(variant Variant, args []string, g Gradle) (Invocation, bool) {
-	inv := Invocation{
+// gradlew runs the project's own wrapper, with no task yet. lydite's flags
+// follow the declared args, so a declared duplicate cannot win: no daemon
+// (Gradle's or Kotlin's) outlives the run, and nothing is answered from a cache.
+func gradlew(args []string) Invocation {
+	return Invocation{
 		Name: "./gradlew",
 		Args: append(append([]string{}, args...),
 			"--no-daemon", "-Pkotlin.compiler.execution.strategy=in-process", "--no-build-cache"),
 		OwnProcessGroup: true,
 	}
+}
+
+// buildGradle builds the three variants. --rerun is an option of the task it
+// follows, so each test task carries its own.
+func buildGradle(variant Variant, args []string, g Gradle) (Invocation, bool) {
+	inv := gradlew(args)
 	if variant == BuildOnly {
 		inv.Args = append(inv.Args, orDefault(g.BuildTasks, "testClasses")...)
 		return inv, true
@@ -71,11 +76,68 @@ func buildGradle(variant Variant, args []string, g Gradle) (Invocation, bool) {
 	for _, task := range orDefault(g.TestTasks, "test") {
 		inv.Args = append(inv.Args, task, "--rerun")
 	}
-	inv.JUnitReports = orDefault(g.JUnitReports, "**/build/test-results/*/TEST-*.xml")
+	inv.JUnitReports = gradleJUnitReports(g)
 	if variant == Instrumented {
 		inv.Args = append(inv.Args, orDefault(g.CoverageTasks, "koverXmlReport")...)
 		inv.CoverageReports = orDefault(g.CoverageReports, "**/build/reports/kover/report*.xml")
 	}
+	return inv, true
+}
+
+func gradleJUnitReports(g Gradle) []string {
+	return orDefault(g.JUnitReports, "**/build/test-results/*/TEST-*.xml")
+}
+
+// gradleRerunScript lets a test task match none of the rerun's filters, which
+// is every module but the new test's own, and makes every test task run. --rerun
+// covers only the task it follows, and a build script can turn the build cache
+// back on, so a test task another one depends on could otherwise replay an
+// earlier result. It applies no plugin and declares no dependency, so locking
+// and verification see the build they always see.
+const gradleRerunScript = `allprojects {
+    tasks.withType(AbstractTestTask).configureEach {
+        filter.failOnNoMatchingTests = false
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('lydite compares two runs') { true }
+    }
+}
+`
+
+// GradleRerun is the flaky gate's second run for a Kotlin component: its test
+// tasks, filtered to the given tests, each a JVM class name (Outer$Inner for a
+// nested class) and a method joined by a dot.
+//
+// Gradle writes it to run 1's own report paths, so the caller sets those
+// reports aside first. --continue, because a rerun test that fails otherwise
+// keeps the next module's task from running at all.
+//
+// It answers false for no filters, since the whole suite would run, and when
+// the init script cannot be staged, since a module holding none of the tests
+// would then fail the build.
+func GradleRerun(args []string, g Gradle, filters []string) (Invocation, bool) {
+	base, err := os.UserCacheDir()
+	if err != nil || len(filters) == 0 {
+		return Invocation{}, false
+	}
+	script := filepath.Join(base, "lydite", "gradle-init", "flaky-rerun.gradle")
+	if err := stageFile(script, gradleRerunScript); err != nil {
+		return Invocation{}, false
+	}
+	inv := gradlew(args)
+	inv.Args = append(inv.Args, "--continue")
+	// The declared args come first, and may hold an init script of their own.
+	at := len(inv.Args)
+	inv.Args = append(inv.Args, "--init-script", script)
+	for _, task := range orDefault(g.TestTasks, "test") {
+		inv.Args = append(inv.Args, task, "--rerun")
+		for _, f := range filters {
+			// Attached, because a filter is read from the scanned source and
+			// one beginning "--" as an argument of its own is an option.
+			inv.Args = append(inv.Args, "--tests="+f)
+		}
+	}
+	inv.ShownArgs = slices.Delete(slices.Clone(inv.Args), at, at+2)
+	inv.JUnitReports = gradleJUnitReports(g)
 	return inv, true
 }
 

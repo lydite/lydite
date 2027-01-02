@@ -133,7 +133,8 @@ func ReadOutcomesFile(path string) (map[string]Outcome, error) {
 // A parent's own record already aggregates its children, so a caller keyed on
 // top-level names reads the aggregate and never has to roll one up.
 func ReadOutcomes(r io.Reader) (map[string]Outcome, error) {
-	return readOutcomes(r, func(_, name string) string { return name })
+	cases, err := readCases(r, func(_, name string) string { return name })
+	return worst(cases), err
 }
 
 // ClassKey is the key ReadOutcomesByClass records a test under: the classname
@@ -144,16 +145,25 @@ func ClassKey(classname, name string) string { return classname + "\x00" + name 
 // ReadOutcomesByClassFile reads one JUnit report's per-test outcomes, keyed by
 // classname and name together.
 func ReadOutcomesByClassFile(path string) (map[string]Outcome, error) {
+	cases, err := ReadCasesByClassFile(path)
+	return worst(cases), err
+}
+
+// ReadCasesByClassFile reads the outcome of every testcase one JUnit report
+// holds, in document order, under ClassKey of its classname and name. Where
+// several tests can report under one key, which of them an outcome belongs to
+// is not in the report, so a caller needs all of them and not the worst.
+func ReadCasesByClassFile(path string) (map[string][]Outcome, error) {
 	f, err := os.Open(path) // #nosec G304 -- the path is one a runner declared it writes to
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	out, err := ReadOutcomesByClass(f)
+	cases, err := readCases(f, classKeyOf)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return out, nil
+	return cases, nil
 }
 
 // ReadOutcomesByClass maps each test the report holds to what became of it,
@@ -176,25 +186,32 @@ func ReadOutcomesByClassFile(path string) (map[string]Outcome, error) {
 // over Pass. A testcase missing either half is not addressable by a caller
 // holding both, and is recorded under neither.
 func ReadOutcomesByClass(r io.Reader) (map[string]Outcome, error) {
-	return readOutcomes(r, func(classname, name string) string {
-		if classname == "" || name == "" {
-			return ""
-		}
-		return ClassKey(classname, name)
-	})
+	cases, err := readCases(r, classKeyOf)
+	return worst(cases), err
 }
 
-// readOutcomes walks the <testcase> elements and records each under the key
-// keyOf gives it, empty meaning a case no caller can address. The two readers
-// differ only in that key: one document, one bound on what counts as a test's
-// outcome, so a fix to either is a fix to both.
-func readOutcomes(r io.Reader, keyOf func(classname, name string) string) (map[string]Outcome, error) {
+// classKeyOf is ClassKey, or empty for a testcase missing either half.
+func classKeyOf(classname, name string) string {
+	if classname == "" || name == "" {
+		return ""
+	}
+	return ClassKey(classname, name)
+}
+
+// readCases walks the <testcase> elements and records the outcome of each under
+// the key keyOf gives it, empty meaning a case no caller can address. Every
+// reader of outcomes goes through it: one document, one bound on what counts as
+// a test's outcome, so a fix to one is a fix to all.
+func readCases(r io.Reader, keyOf func(classname, name string) string) (map[string][]Outcome, error) {
 	dec := xml.NewDecoder(r)
-	out := map[string]Outcome{}
+	out := map[string][]Outcome{}
 	// The key of the <testcase> currently open, empty outside one, so that an
 	// element named `failure` elsewhere in the document cannot be read as some
 	// test's outcome — the bound Read already keeps.
 	key := ""
+	// What the open <testcase> has recorded so far. It joins out only once the
+	// case is whole, because two children of one case are not two cases.
+	outcome := Pass
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -207,41 +224,45 @@ func readOutcomes(r io.Reader, keyOf func(classname, name string) string) (map[s
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "testcase":
-				key = keyOf(attr(t, "classname"), attr(t, "name"))
-				if key != "" {
-					record(out, key, Pass)
-				}
+				key, outcome = keyOf(attr(t, "classname"), attr(t, "name")), Pass
 			case "failure", "error":
-				if key != "" {
-					record(out, key, Fail)
-				}
+				outcome = worse(outcome, Fail)
 			case "skipped":
-				if key != "" {
-					record(out, key, Skip)
-				}
+				outcome = worse(outcome, Skip)
 			}
 		case xml.EndElement:
-			if t.Name.Local == "testcase" {
-				key = ""
+			if t.Name.Local != "testcase" {
+				continue
 			}
+			if key != "" {
+				out[key] = append(out[key], outcome)
+			}
+			key = ""
 		}
 	}
 	return out, nil
 }
 
-// record keeps the worse of what is already known about a key and what has
-// just been read. A testcase carrying both a failure and a skipped child, and
-// two packages recording one name, resolve the same way.
-func record(out map[string]Outcome, key string, o Outcome) {
-	if prev, ok := out[key]; ok && worse(prev, o) {
-		return
+// worst is the worst outcome recorded under each key, and nil for no cases read.
+func worst(cases map[string][]Outcome) map[string]Outcome {
+	if cases == nil {
+		return nil
 	}
-	out[key] = o
+	out := make(map[string]Outcome, len(cases))
+	for key, outcomes := range cases {
+		for _, o := range outcomes {
+			out[key] = worse(out[key], o)
+		}
+	}
+	return out
 }
 
-// worse orders the outcomes for record: Fail over Skip over Pass.
-func worse(a, b Outcome) bool {
-	return rank(a) >= rank(b) // [lydite:exclude_from_mutation][rank is injective over the three outcomes, so a tie only occurs when a == b — record then overwrites out[name] with the value it already holds, which no observation can tell from skipping the write]
+// worse is the worse of two outcomes: Fail over Skip over Pass.
+func worse(a, b Outcome) Outcome {
+	if rank(a) > rank(b) { // [lydite:exclude_from_mutation][rank is injective over the three outcomes, so a tie only occurs when a == b and both branches return the same value]
+		return a
+	}
+	return b
 }
 
 func rank(o Outcome) int {
