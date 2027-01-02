@@ -105,6 +105,28 @@ func TestAnAcknowledgedMutantIsNeverStaged(t *testing.T) {
 	}
 }
 
+// A report's path is written by the code under test, so an error naming one
+// reaches a reader with no line break of the author's in it.
+func TestAReportClearingErrorCarriesNoControlCharacter(t *testing.T) {
+	dir := t.TempDir() + "/worker\nforged"
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{plan: func(Mutant) Staged {
+		return Staged{Dir: dir, Build: shell(`rmdir "$PWD"`), Phases: []runner.Invocation{
+			{Name: "true", JUnitReports: []string{"*.xml"}},
+		}}
+	}}
+
+	_, err := Execute(t.Context(), f, []Mutant{mutantAt(1)}, Options{Workers: 1})
+	if err == nil || !strings.Contains(err.Error(), "clearing the reports") {
+		t.Fatalf("err = %v, want the failure to clear the reports", err)
+	}
+	if strings.Contains(err.Error(), "\n") {
+		t.Errorf("err = %q, want no line break", err)
+	}
+}
+
 func TestAMutantThatDoesNotBuildIsUnviableAndItsSuiteNeverRuns(t *testing.T) {
 	// The suite would pass, so a build failure that did not stop the run
 	// would report this mutant as a survivor; counted as a kill instead it

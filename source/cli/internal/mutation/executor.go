@@ -2,6 +2,7 @@ package mutation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -388,7 +389,7 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) (Result, error) 
 		// A worker is reused, and the reports a failure is read from would
 		// otherwise be an earlier mutant's.
 		if err := runner.ClearReports(staged.Dir, phase.JUnitReports); err != nil {
-			return Result{}, abandon(opts, m, executil.Result{}, fmt.Errorf("clearing the reports of an earlier mutant: %w", err))
+			return Result{}, abandon(opts, m, executil.Result{}, errors.New("clearing the reports of an earlier mutant: "+gitdiff.Reportable(err.Error())))
 		}
 		timeout := phaseTimeout(staged, i, opts)
 		res, v := execute(ctx, staged.Dir, phase, timeout, opts)
