@@ -287,7 +287,8 @@ func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
 
 // A changed file in a module no report mentions is named on the outcome, by a
 // run that read the reports and by one that resumes from its state. Test files,
-// files the parser cannot read and another component's are not.
+// files the parser cannot read, files with no grammar and another component's are
+// not.
 func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	f := newKotlinFixture(t, "true", failedTest)
 	writeFile(t, f.root, "kt/build.gradle.kts", "")
@@ -297,6 +298,7 @@ func TestAChangedFileInACoverageGapIsNamedOnAFreshAndAResumedRun(t *testing.T) {
 	for file, src := range map[string]string{
 		"kt/lib/src/main/kotlin/B.kt":       kotlinSource,
 		"kt/lib/src/main/kotlin/Broken.kt":  "package probe\n\nfun f() {\n",
+		"kt/lib/src/main/java/J.java":       "package probe;\nclass J {}\n",
 		"kt/src/main/kotlin/Twin.kt":        kotlinSource,
 		"kt/src/main/kotlin/Plain.kt":       kotlinSource,
 		"kt/src/test/kotlin/Twin.kt":        kotlinSource,

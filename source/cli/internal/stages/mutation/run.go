@@ -691,11 +691,16 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 }
 
 // unreported is the changed files a gap in the baseline's coverage reports
-// holds, sorted, less test files and those unread already names. Only Kotlin's
-// reports have gaps, so its rule is the one that says which files are tests.
+// holds, sorted, less test files and those unread already names. A file with no
+// grammar, such as .java, is left out, because no report would get it a mutant.
+// Only Kotlin's reports have gaps, so its rules are the ones that say which
+// files have a grammar and which are tests.
 func unreported(b mutation.Baseline, scoped map[string][]int, unread []string, elsewhere func(string) bool) []string {
 	var files []string
 	for _, file := range sortedFiles(scoped) {
+		if _, ok := treesitter.GrammarFor(runner.Kotlin, file); !ok {
+			continue
+		}
 		_, listed := b.Executed[file]
 		named := slices.ContainsFunc(unread, func(u string) bool { return strings.HasPrefix(u, file+": ") })
 		if !listed && !named && !treesitter.Kotlin.TestFile(file) && b.Gaps.Hold(file, elsewhere) {
