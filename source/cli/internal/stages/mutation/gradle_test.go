@@ -1,0 +1,236 @@
+package mutationstages
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"lydite/lydite/internal/component"
+	"lydite/lydite/internal/mutation"
+	"lydite/lydite/internal/runner"
+)
+
+// kotlinSource is one function whose second line yields several mutants.
+const kotlinSource = "package probe\n\nfun less(x: Int, y: Int): Boolean {\n    return x < y\n}\n"
+
+const (
+	failedTest  = `mkdir -p build/test-results/test && echo '<testsuite><testcase name="t" classname="C"><failure/></testcase></testsuite>' > build/test-results/test/TEST-C.xml; exit 1`
+	skippedTest = `mkdir -p build/test-results/test && echo '<testsuite><testcase name="t" classname="C"><skipped/></testcase></testsuite>' > build/test-results/test/TEST-C.xml; `
+	executorEnd = `echo "> Process 'Gradle Test Executor 1' finished with non-zero exit value %d"; exit 1`
+)
+
+// kotlinFixture is a Kotlin component whose ./gradlew is a script, run through
+// the runner's own invocations.
+type kotlinFixture struct {
+	*webFixture
+	// jdk is a file outside the tree holding the JDK the wrapper names.
+	jdk string
+}
+
+func newKotlinFixture(t *testing.T, build, suite string) kotlinFixture {
+	t.Helper()
+	f := kotlinFixture{newWebFixture(t), filepath.Join(t.TempDir(), "jdk")}
+	f.c = component.Component{Name: "kt", Dir: "kt", Runner: runner.GradleKotlin}
+	f.changed = map[string][]int{"kt/src/main/kotlin/A.kt": {4}}
+	f.files = []string{"kt/src/main/kotlin/A.kt", "kt/gradlew"}
+	writeFile(t, f.root, "kt/src/main/kotlin/A.kt", kotlinSource)
+	f.setJDK(t, "21.0.1")
+	writeFile(t, f.root, "kt/gradlew", fmt.Sprintf(`#!/bin/sh
+case "$*" in
+*--version*) echo "Launcher JVM:  $(cat '%s')" ;;
+*koverXmlReport*)
+  mkdir -p build/reports/kover
+  echo '<report><package name="probe"><sourcefile name="A.kt"><line nr="4" mi="0" ci="1"/></sourcefile></package></report>' > build/reports/kover/report.xml ;;
+*testClasses*) %s ;;
+*) %s ;;
+esac
+`, f.jdk, build, suite))
+	if err := os.Chmod(filepath.Join(f.root, "kt/gradlew"), 0o700); err != nil { // #nosec G302 -- the fixture's wrapper is run
+		t.Fatal(err)
+	}
+	git(t, f.root, "init", "--quiet")
+	return f
+}
+
+func (f kotlinFixture) setJDK(t *testing.T, version string) {
+	t.Helper()
+	if err := os.WriteFile(f.jdk, []byte(version), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f kotlinFixture) input(t *testing.T) RunMutantsIn {
+	shape := f.shape(t, "", "", "")
+	shape.lang = runnerLang
+	shape.invocation = func(c component.Component, v runner.Variant) (runner.Invocation, error) {
+		r, _ := runner.Lookup(c.Runner)
+		inv, ok := r.BuildWith(v, c.Args, c.Gradle)
+		if !ok {
+			return inv, fmt.Errorf("no %s variant", v)
+		}
+		return inv, nil
+	}
+	return f.in(shape, f.lifecycle(t))
+}
+
+// Gradle exits 1 whatever went wrong, so a mutant's verdict is read from what
+// the command left behind, and a failure that is not the mutant's ends the run
+// with an error rather than counting as a kill or an unviable mutant.
+func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
+	for _, c := range []struct {
+		name, build, suite string
+		kind               OutcomeKind
+		err                string
+		count              func(mutation.Summary) int
+	}{
+		{name: "a passing suite", build: "true", suite: "true", kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Survived }},
+		{name: "a failed test", build: "true", suite: failedTest, kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Killed }},
+		{name: "code that ends the test JVM", build: "true", suite: fmt.Sprintf(executorEnd, 1), kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Killed }},
+		{name: "a compile failure", build: `echo "e: file:///A.kt:4:5 Unresolved reference"; exit 1`, suite: failedTest, kind: KindCompleted,
+			count: func(s mutation.Summary) int { return s.Unviable }},
+
+		{name: "a test JVM that cannot start", build: "true", kind: KindExecuteFailed, err: "initialization of VM",
+			suite: "echo 'Error occurred during initialization of VM'; " + fmt.Sprintf(executorEnd, 1)},
+		{name: "a test JVM killed by a signal", build: "true", suite: fmt.Sprintf(executorEnd, 137), kind: KindExecuteFailed, err: "no failed test"},
+		{name: "a suite that failed no test", build: "true", suite: skippedTest + `printf '* What went wrong:\nCould not resolve junit\n'; exit 1`,
+			kind: KindExecuteFailed, err: "Could not resolve junit"},
+		{name: "a daemon that cannot start", build: "echo 'Unable to start the daemon process.'; exit 1", suite: "true",
+			kind: KindExecuteFailed, err: "Unable to start the daemon process"},
+		{name: "a compiler out of memory", build: "echo 'e: java.lang.OutOfMemoryError: Java heap space'; exit 1", suite: "true",
+			kind: KindExecuteFailed, err: "OutOfMemoryError"},
+		{name: "a build that failed elsewhere", build: "exit 1", suite: "true", kind: KindExecuteFailed, err: "no compiler error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := only(t, newKotlinFixture(t, c.build, c.suite).input(t))
+			if o.Kind != c.kind {
+				t.Fatalf("kind = %s (%v), want %s", o.Kind, o.Err, c.kind)
+			}
+			if c.kind == KindExecuteFailed {
+				if !strings.Contains(o.Err.Error(), c.err) || !strings.Contains(o.Err.Error(), "src/main/kotlin/A.kt:4") {
+					t.Errorf("err = %v, want %q and the mutant named", o.Err, c.err)
+				}
+				return
+			}
+			if n := c.count(o.Summary); n == 0 || n != o.Summary.Total() {
+				t.Errorf("summary = %+v, want every mutant counted once, in the one column", o.Summary)
+			}
+		})
+	}
+}
+
+// A worker is reused, so the reports one mutant's failed test left are never
+// what the next mutant's failure is read from.
+func TestAnEarlierMutantsReportsAreNotReadAsTheNextOnes(t *testing.T) {
+	once := `if [ -e ran ]; then exit 1; fi; touch ran; ` + failedTest
+	o := only(t, newKotlinFixture(t, "true", once).input(t))
+	if o.Kind != KindExecuteFailed || !strings.Contains(o.Err.Error(), "no failed test") {
+		t.Errorf("kind = %s (%v), want the second mutant's failure to say nothing", o.Kind, o.Err)
+	}
+}
+
+// A worker holds the machine's local.properties, which git lists nowhere, and
+// one git does list is copied once.
+func TestAWorkerHoldsTheMachinesLocalProperties(t *testing.T) {
+	f := newKotlinFixture(t, `[ "$(cat local.properties)" = sdk.dir=/sdk ] || exit 1`, "true")
+	writeFile(t, f.root, "kt/local.properties", "sdk.dir=/sdk")
+	if o := only(t, f.input(t)); o.Kind != KindCompleted {
+		t.Errorf("kind = %s (%v), want a build that found local.properties", o.Kind, o.Err)
+	}
+	listed := []string{"kt/local.properties"}
+	backend, err := backendFor(runner.Kotlin, f.root, "kt", runner.Invocation{}, runner.Invocation{}, listed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree, ok := backend.(mutation.Tree); !ok || len(tree.Files) != 1 {
+		t.Errorf("backend = %+v, want a tree copying the one listed file once", backend)
+	}
+}
+
+// Recorded verdicts are reused only on the JDK, and under the
+// local.properties, they were decided with. A wrapper naming no JDK reuses
+// nothing and measures everything.
+func TestAKotlinRunResumesOnlyOnTheSameMachine(t *testing.T) {
+	f := newKotlinFixture(t, "true", "true")
+	state := t.TempDir()
+	run := func() (ComponentOutcome, string) {
+		var diagnostics bytes.Buffer
+		in := f.input(t)
+		in.StateDir, in.TreeDigest, in.Diagnostics = state, "tree", &diagnostics
+		o := only(t, in)
+		if o.Kind != KindCompleted {
+			t.Fatalf("kind = %s (%v), want completed", o.Kind, o.Err)
+		}
+		return o, diagnostics.String()
+	}
+	if o, _ := run(); o.Reused != 0 {
+		t.Fatalf("the first run reused %d", o.Reused)
+	}
+	if o, _ := run(); o.Reused != len(o.Results) {
+		t.Errorf("reused %d of %d on the same JDK", o.Reused, len(o.Results))
+	}
+	f.setJDK(t, "21.0.2")
+	if o, _ := run(); o.Reused != 0 {
+		t.Errorf("reused %d verdict(s) of another JDK", o.Reused)
+	}
+	writeFile(t, f.root, "kt/local.properties", "sdk.dir=/other")
+	if o, _ := run(); o.Reused != 0 {
+		t.Errorf("reused %d verdict(s) of another SDK", o.Reused)
+	}
+	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "Launcher JVM:", "Gradle", 1))
+	if o, said := run(); o.Reused != 0 || !strings.Contains(said, "named no JVM") {
+		t.Errorf("reused %d, said %q, want nothing reused and the reason given", o.Reused, said)
+	}
+}
+
+func read(t *testing.T, root, rel string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- a fixture's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The reports a baseline is measured from are its own: one an earlier run left
+// is cleared, and a baseline that writes none has no executed lines.
+func TestAKotlinBaselineIsNotMeasuredFromAnEarlierRunsReport(t *testing.T) {
+	f := newKotlinFixture(t, "true", "true")
+	writeFile(t, f.root, "kt/build/reports/kover/report.xml", "<report/>")
+	writeFile(t, f.root, "kt/gradlew", "#!/bin/sh\n")
+	o := only(t, f.input(t))
+	if o.Kind != KindMeasureFailed || !strings.Contains(o.Err.Error(), "no report matches") {
+		t.Errorf("kind = %s (%v), want no report to measure", o.Kind, o.Err)
+	}
+}
+
+// A file the parser cannot read is named on the outcome, though coverage holds
+// none of its lines, and the other files' mutants still run. A .java file is
+// said to be skipped.
+func TestAnUnreadableKotlinFileStopsNothingElse(t *testing.T) {
+	f := newKotlinFixture(t, "true", failedTest)
+	writeFile(t, f.root, "kt/src/main/kotlin/Broken.kt", "package probe\n\nfun f() {\n")
+	writeFile(t, f.root, "kt/src/main/java/J.java", "package probe;\nclass J {}\n")
+	f.changed["kt/src/main/kotlin/Broken.kt"] = []int{3}
+	in := f.input(t)
+	o := only(t, in)
+	if o.Kind != KindCompleted || o.Summary.Killed == 0 {
+		t.Errorf("kind = %s (%v) with %+v, want the readable file's mutants killed", o.Kind, o.Err, o.Summary)
+	}
+	if len(o.Unread) != 1 || !strings.HasPrefix(o.Unread[0], "kt/src/main/kotlin/Broken.kt: ") {
+		t.Errorf("unread = %q, want the one file named", o.Unread)
+	}
+
+	var said bytes.Buffer
+	mutants, unread, _, err := generate(f.root, f.c, runner.Kotlin,
+		map[string]map[int]int{"kt/src/main/java/J.java": {2: 1}},
+		map[string][]int{"kt/src/main/java/J.java": {2}}, &said)
+	if err != nil || len(mutants)+len(unread) != 0 || !strings.Contains(said.String(), "J.java") {
+		t.Errorf("a .java file gave %d mutant(s), unread %q, %v, and said %q", len(mutants), unread, err, said.String())
+	}
+}

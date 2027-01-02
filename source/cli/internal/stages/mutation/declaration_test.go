@@ -335,6 +335,10 @@ func TestOnlyALanguageWithNoOverlayNeedsAWorkerDirectory(t *testing.T) {
 	if !needsWorktree(shape, []component.Component{goComponent, py}) {
 		t.Error("a Python component did not ask for a worker directory")
 	}
+	kt := component.Component{Name: "kt", Dir: "kt", Runner: runner.GradleKotlin}
+	if !needsWorktree(shape, []component.Component{goComponent, kt}) {
+		t.Error("a Kotlin component did not ask for a worker directory")
+	}
 
 	none := func(context.Context, string) error { return nil }
 	backend, err := backendFor(runner.Go, t.TempDir(), "cli", runner.Invocation{}, runner.Invocation{}, nil, none)

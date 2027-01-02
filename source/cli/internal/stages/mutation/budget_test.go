@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
 )
 
@@ -120,15 +121,15 @@ func TestTheProjectionIsDerivedFromTheOverriddenTimeout(t *testing.T) {
 // killed on a small runner and surviving on a large one.
 func TestTheMemoryBoundIsAMultipleOfTheMeasuredBaseline(t *testing.T) {
 	const big = 4 << 30
-	if got := memoryBudget(big, 0); got != big*memoryFactor {
+	if got := memoryBudget(runner.Go, big, 0); got != big*memoryFactor {
 		t.Errorf("memoryBudget(%d) = %d, want %d", big, got, big*memoryFactor)
 	}
 	// Four times a small peak is a ceiling a compiler reaches on its own, and
 	// every mutant would be reported as one that allocated without stopping.
-	if got := memoryBudget(40<<20, 0); got != minimumMemory {
+	if got := memoryBudget(runner.Go, 40<<20, 0); got != minimumMemory {
 		t.Errorf("the bound for a 40MiB baseline = %d, want the %d floor", got, minimumMemory)
 	}
-	if got := memoryBudget(big, 7<<30); got != 7<<30 {
+	if got := memoryBudget(runner.Go, big, 7<<30); got != 7<<30 {
 		t.Errorf("--memory was not honoured: %d", got)
 	}
 }
@@ -139,16 +140,31 @@ func TestTheMemoryBoundIsAMultipleOfTheMeasuredBaseline(t *testing.T) {
 // derivation is four times that same peak.
 func TestABaselineThatWouldNotFitUnderTheBoundGatesNothing(t *testing.T) {
 	const peak = 1 << 30
-	if !memoryFits(peak, memoryBudget(peak, 0)) {
+	if !memoryFits(peak, memoryBudget(runner.Go, peak, 0)) {
 		t.Error("a derived bound left its own baseline no room")
 	}
-	if memoryFits(peak, memoryBudget(peak, peak)) {
+	if memoryFits(peak, memoryBudget(runner.Go, peak, peak)) {
 		t.Error("a bound equal to the baseline's own peak was accepted")
 	}
-	if memoryFits(peak, memoryBudget(peak, peak*memoryHeadroom-1)) {
+	if memoryFits(peak, memoryBudget(runner.Go, peak, peak*memoryHeadroom-1)) {
 		t.Errorf("a bound under %d times the baseline's peak was accepted", memoryHeadroom)
 	}
-	if !memoryFits(peak, memoryBudget(peak, peak*memoryHeadroom)) {
+	if !memoryFits(peak, memoryBudget(runner.Go, peak, peak*memoryHeadroom)) {
 		t.Errorf("a bound of exactly %d times the baseline's peak was refused", memoryHeadroom)
+	}
+}
+
+// A JVM bounds its own heap and commits it whatever the baseline's peak was,
+// so a Kotlin component has a bound only where --memory asks for one.
+func TestAKotlinComponentHasNoDerivedMemoryBound(t *testing.T) {
+	const peak = 1 << 30
+	if got := memoryBudget(runner.Kotlin, peak, 0); got != 0 {
+		t.Errorf("derived a bound of %d, want none", got)
+	}
+	if !memoryFits(peak, 0) {
+		t.Error("a baseline does not fit under no bound at all")
+	}
+	if got := memoryBudget(runner.Kotlin, peak, 7<<30); got != 7<<30 {
+		t.Errorf("--memory was not honoured: %d", got)
 	}
 }

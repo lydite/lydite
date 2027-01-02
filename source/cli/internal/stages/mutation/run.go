@@ -20,6 +20,7 @@ import (
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/coverage"
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
@@ -79,8 +80,9 @@ const (
 	// KindNothingToMutate is a component with no line the change touched
 	// that is both mutable and reported as executed.
 	KindNothingToMutate
-	// KindExecuteFailed is a component whose mutants could not be executed at
-	// all — a worker that could not be opened or prepared. Err says why.
+	// KindExecuteFailed is a component whose mutants could not be executed — a
+	// worker that could not be opened or prepared, or a command whose failure
+	// said nothing about its mutant. Err says why.
 	KindExecuteFailed
 	// KindCompleted is a component whose mutants ran to a summary.
 	KindCompleted
@@ -170,6 +172,10 @@ type ComponentOutcome struct {
 	// TeardownErr is the Lifecycle's error from the component's teardown
 	// commands, which run whatever became of it once its services started.
 	TeardownErr error
+	// Unread is each changed file the parser could not read, relative to the
+	// scan root, with why. No mutant came from one, whatever the kind says of
+	// the rest of the component.
+	Unread []string
 	// Scheduled reports that the component was handed to the scheduler, which
 	// is every component whose plan was ready, whether or not the scheduler
 	// started it. When the run is Interrupted these are the outcomes a failing
@@ -410,11 +416,35 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 	// path onto the component's directory, so an empty one names the
 	// directory itself, and asking to clear that is asking to remove the
 	// component.
-	if t.inv.CoverageReport == "" {
+	if !t.inv.WritesCoverage() {
 		return stopped(KindNoCoverageReport, nil)
 	}
 	t.dir = filepath.Join(in.Dir, filepath.FromSlash(c.Dir))
 	return t, ComponentOutcome{}, true
+}
+
+// clearCoverage removes the coverage reports the baseline is about to write.
+func clearCoverage(in RunMutantsIn, t target) error {
+	if t.inv.CoverageReport != "" {
+		return in.Lifecycle.ClearReport(t.dir, t.inv.CoverageReport)
+	}
+	if err := runner.ClearReports(t.dir, t.inv.CoverageReports); err != nil {
+		return errors.New("clearing the coverage reports of an earlier run: " + gitdiff.Reportable(err.Error()))
+	}
+	return nil
+}
+
+// measureCoverage reads the one report the baseline names, or every report its
+// patterns match.
+func measureCoverage(ctx context.Context, in RunMutantsIn, c component.Component, t target, tc *toolchain.Env) (coverage.Report, error) {
+	if t.inv.CoverageReport != "" {
+		return coverage.Measure(ctx, in.Dir, c.Dir, t.inv.CoverageReport, t.lang, in.Shape.Env(tc, c, runner.Invocation{}))
+	}
+	reports, err := runner.FindReports(t.dir, t.inv.CoverageReports)
+	if err != nil {
+		return coverage.Report{}, errors.New("finding the coverage reports: " + gitdiff.Reportable(err.Error()))
+	}
+	return coverage.MeasureKover(ctx, in.Dir, c.Dir, reports, nil)
 }
 
 // clearTimingReport clears the JUnit report a Go baseline's per-package times
@@ -488,7 +518,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		return finish(kind, err)
 	}
 
-	if err := in.Lifecycle.ClearReport(t.dir, t.inv.CoverageReport); err != nil {
+	if err := clearCoverage(in, t); err != nil {
 		return finish(KindClearReportFailed, err)
 	}
 	if err := in.Lifecycle.Prepare(ctx, c.Name, t.inv, t.dir, in.Dir, in.Config, tc); err != nil {
@@ -515,7 +545,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 	// run, so a recorded baseline saves the suite and nothing around it: a
 	// mutant's suite needs its services up and its setup done whether or not
 	// the baseline is measured again.
-	st := openComponentState(in, c, stateFingerprint(in, c, t, tc, env, suiteEnv))
+	st := openComponentState(ctx, in, c, t, tc, env, suiteEnv)
 	defer st.close()
 
 	baselineStarted := time.Now()
@@ -550,7 +580,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		// measurement first.
 		recorded = mutation.Baseline{Passed: true, Elapsed: time.Since(baselineStarted), MaxRSS: res.MaxRSS}
 	}
-	maxMemory := memoryBudget(recorded.MaxRSS, in.Memory)
+	maxMemory := memoryBudget(t.lang, recorded.MaxRSS, in.Memory)
 	if !memoryFits(recorded.MaxRSS, maxMemory) {
 		// Gating nothing rather than reporting a component whose suite kills
 		// everything: under a ceiling the baseline alone already fills, every
@@ -559,7 +589,7 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		return finish(KindBaselineTooLarge, nil)
 	}
 	if !hit {
-		report, err := coverage.Measure(ctx, in.Dir, c.Dir, t.inv.CoverageReport, t.lang, in.Shape.Env(tc, c, runner.Invocation{}))
+		report, err := measureCoverage(ctx, in, c, t, tc)
 		if err != nil {
 			return beforeMutants(KindMeasureFailed, err)
 		}
@@ -587,13 +617,13 @@ func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolch
 		st.saveBaseline(recorded)
 	}
 
-	mutants, unmatched, err := generate(in.Dir, c, t.lang, coverage.LineHits(recorded.Executed), t.scoped, in.Diagnostics)
+	mutants, unread, unmatched, err := generate(in.Dir, c, t.lang, coverage.LineHits(recorded.Executed), t.scoped, in.Diagnostics)
 	if err != nil {
 		return finish(KindGenerateFailed, err)
 	}
 	// Before the empty case, because a declaration covering no mutant is most
 	// likely exactly where nothing was generated at all.
-	out.Summary.Unmatched = unmatched
+	out.Summary.Unmatched, out.Unread = unmatched, unread
 	if len(mutants) == 0 {
 		// Nothing to mutate is its own outcome and never a pass: a gate that
 		// examined nothing must not read as one that examined everything.
@@ -705,6 +735,7 @@ var platform = runtime.GOOS + "/" + runtime.GOARCH
 // judging it, and the budget it is judged against.
 //
 // The tree's digest, the component, all three of its variants, its toolchain,
+// what machine names of a toolchain lydite does not provision,
 // lydite itself, the --timeout and --memory overrides, the platform, and the
 // environment the baseline and the mutants run under. The environment is
 // hashed before it joins the rest and never written anywhere on its own: a
@@ -714,7 +745,7 @@ var platform = runtime.GOOS + "/" + runtime.GOARCH
 //
 // Every field is framed by its length, so no two different inputs concatenate
 // to the same bytes.
-func stateFingerprint(in RunMutantsIn, c component.Component, t target, tc *toolchain.Env, baselineEnv, suiteEnv []string) string {
+func stateFingerprint(in RunMutantsIn, c component.Component, t target, tc *toolchain.Env, baselineEnv, suiteEnv []string, machine string) string {
 	h := sha256.New()
 	field := func(v string) { _, _ = fmt.Fprintf(h, "%d:%s", len(v), v) } // a hash.Hash's Write never fails
 	invocation := func(inv runner.Invocation) {
@@ -723,6 +754,12 @@ func stateFingerprint(in RunMutantsIn, c component.Component, t target, tc *tool
 		field(strconv.Itoa(len(inv.Args)))
 		for _, a := range inv.Args {
 			field(a)
+		}
+		for _, patterns := range [][]string{inv.CoverageReports, inv.JUnitReports} {
+			field(strconv.Itoa(len(patterns)))
+			for _, p := range patterns {
+				field(p)
+			}
 		}
 	}
 	field("lydite-mutation-state-v1")
@@ -733,6 +770,7 @@ func stateFingerprint(in RunMutantsIn, c component.Component, t target, tc *tool
 	invocation(t.build)
 	invocation(t.suite)
 	field(tc.Key())
+	field(machine)
 	field(in.LyditeVersion)
 	field(strconv.FormatInt(int64(in.Timeout), 10))
 	field(strconv.FormatInt(in.Memory, 10))
@@ -781,12 +819,21 @@ type componentState struct {
 	recordFailed sync.Once
 }
 
-// openComponentState opens c's state under fingerprint, discarding it first
+// openComponentState opens c's state under its fingerprint, discarding it first
 // when the run asks for a fresh one.
-func openComponentState(in RunMutantsIn, c component.Component, fingerprint string) *componentState {
+func openComponentState(ctx context.Context, in RunMutantsIn, c component.Component, t target, tc *toolchain.Env, baselineEnv, suiteEnv []string) *componentState {
 	if in.StateDir == "" || in.TreeDigest == "" {
 		return nil
 	}
+	machine := ""
+	if t.lang == runner.Kotlin {
+		var err error
+		if machine, err = gradleMachine(ctx, t.dir, suiteEnv, t.suite); err != nil {
+			warnState(in.Diagnostics, c.Name, err)
+			return nil
+		}
+	}
+	fingerprint := stateFingerprint(in, c, t, tc, baselineEnv, suiteEnv, machine)
 	dir := mutation.StateDir(in.StateDir, c.Name)
 	if in.Fresh {
 		if err := os.RemoveAll(dir); err != nil {

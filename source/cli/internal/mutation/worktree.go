@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/runner"
 )
 
@@ -17,7 +18,7 @@ import (
 // component's own commands run at its directory inside that copy, for a
 // toolchain with no equivalent of Go's build overlay.
 //
-// Cargo and every JavaScript runner read source from the filesystem and take
+// Cargo, Gradle and every JavaScript runner read source from the filesystem and take
 // no instruction about reading one file from somewhere else, so the mutated
 // file has to exist as a file. Writing it into the component's own tree is
 // rejected: it is faster than either alternative and an interrupt leaves
@@ -65,6 +66,8 @@ type Tree struct {
 	// Build and Suite are the component's own build-only and plain
 	// invocations.
 	Build, Suite runner.Invocation
+	// Inconclusive is Staged.Inconclusive for every mutant staged here.
+	Inconclusive func(dir string, inv runner.Invocation, res executil.Result) error
 	// Prepare puts in place what the runner needs in a fresh worker — a
 	// JavaScript workspace's node_modules, a pinned cargo subcommand — or is
 	// nil for a runner that needs nothing. It runs once per worker rather
@@ -249,7 +252,8 @@ func (w *treeWorker) Stage(m Mutant) (Staged, error) {
 		// a JavaScript test file is related to the source it exercises by
 		// convention rather than by structure. A second phase that narrowed
 		// wrongly would cost the run it exists to save.
-		Phases: []runner.Invocation{w.tree.Suite},
+		Phases:       []runner.Invocation{w.tree.Suite},
+		Inconclusive: w.tree.Inconclusive,
 	}, nil
 }
 

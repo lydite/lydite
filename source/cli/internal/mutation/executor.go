@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"lydite/lydite/internal/executil"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
 )
 
@@ -75,6 +76,12 @@ type Staged struct {
 	// The executor reads the length rather than a flag, so a backend that
 	// narrows nothing needs no branch here.
 	Phases []runner.Invocation
+	// Inconclusive is asked about a command of this mutant's that failed, and
+	// answers why the failure says nothing about the mutant, or nil where it
+	// does. Nil for a toolchain whose every failure is the mutant's. A build
+	// tool that runs its compiler and its tests in processes of its own exits
+	// alike for a failed test and for a process it could not start.
+	Inconclusive func(dir string, inv runner.Invocation, res executil.Result) error
 	// Unit names the compilation unit the first of two phases is narrowed
 	// to, spelled as the backend narrowed it, and is empty when nothing was
 	// narrowed. It is what Options.UnitTimeout is asked about: the narrowed
@@ -225,6 +232,10 @@ func (s *Slots) release() {
 //
 // A mutant opts.Known holds a verdict for is answered from it and never
 // staged either; see Options.Known.
+//
+// A failure that says nothing about its mutant ends the run with that error:
+// what stopped one command most likely stops the next, and no verdict stands
+// for what was not measured. Every verdict decided before it is recorded.
 func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]Result, error) {
 	results := make([]Result, len(mutants))
 	var pending []int
@@ -273,12 +284,21 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 		opened = append(opened, w)
 	}
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var inconclusive error
+	var failOnce sync.Once
 	for _, w := range opened {
 		wg.Add(1)
 		go func(w Worker) {
 			defer wg.Done()
 			for i := range queue {
-				r := run(ctx, w, mutants[i], opts)
+				r, err := run(ctx, w, mutants[i], opts)
+				if err != nil {
+					failOnce.Do(func() { inconclusive = err })
+					stop()
+					continue
+				}
 				results[i] = r
 				if !r.CutShort && opts.Record != nil {
 					opts.Record(r)
@@ -297,11 +317,15 @@ func Execute(ctx context.Context, b Backend, mutants []Mutant, opts Options) ([]
 	}
 	close(queue)
 	wg.Wait()
+	if inconclusive != nil {
+		return nil, inconclusive
+	}
 	return results, nil
 }
 
 // run builds one mutant and, if it built, runs it against each phase in turn.
-func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
+// An error is a command whose failure says nothing about the mutant.
+func run(ctx context.Context, w Worker, m Mutant, opts Options) (Result, error) {
 	started := time.Now()
 	// Named before it runs, not only when it finishes: a run cancelled or
 	// timed out mid-mutant leaves no finish line at all, and this is the
@@ -316,10 +340,10 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	// suite that exits zero this way is not evidence its tests ran clean —
 	// it is evidence something it started outlived it.
 	heldOpen := false
-	finish := func(r Result) Result {
+	finish := func(r Result) (Result, error) {
 		r.MemoryUnbounded = unbounded
 		r.OutputHeldOpen = heldOpen
-		return log(opts, m, r, started)
+		return log(opts, m, r, started), nil
 	}
 	staged, err := w.Stage(m)
 	if err != nil {
@@ -338,6 +362,9 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	res, v := execute(ctx, staged.Dir, staged.Build, opts.Timeout, opts)
 	unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 	heldOpen = heldOpen || res.OutputHeldOpen
+	if err := staged.inconclusive(staged.Build, res, v); err != nil {
+		return Result{}, abandon(opts, m, res, err)
+	}
 	switch v {
 	case cutShort:
 		// An interrupted build is not a mutant that would not compile, and
@@ -360,10 +387,18 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 	}
 
 	for i, phase := range staged.Phases {
+		// A worker is reused, and the reports a failure is read from would
+		// otherwise be an earlier mutant's.
+		if err := runner.ClearReports(staged.Dir, phase.JUnitReports); err != nil {
+			return Result{}, abandon(opts, m, executil.Result{}, fmt.Errorf("clearing the reports of an earlier mutant: %w", err))
+		}
 		timeout := phaseTimeout(staged, i, opts)
 		res, v := execute(ctx, staged.Dir, phase, timeout, opts)
 		unbounded = unbounded || res.MemoryLimit > 0 && !res.MemoryBounded
 		heldOpen = heldOpen || res.OutputHeldOpen
+		if err := staged.inconclusive(phase, res, v); err != nil {
+			return Result{}, abandon(opts, m, res, err)
+		}
 		switch v {
 		case passed:
 			continue
@@ -390,6 +425,23 @@ func run(ctx context.Context, w Worker, m Mutant, opts Options) Result {
 		}
 	}
 	return finish(Result{Mutant: m, Outcome: Survived})
+}
+
+// inconclusive asks Inconclusive about a command that failed on its own. One
+// that ran out of time or was cut short was stopped, and its output says only
+// that.
+func (s Staged) inconclusive(inv runner.Invocation, res executil.Result, v verdict) error {
+	if s.Inconclusive == nil || v != failed && v != starved {
+		return nil
+	}
+	return s.Inconclusive(s.Dir, inv, res)
+}
+
+// abandon logs what a command that said nothing about m printed, and answers
+// err naming the mutant it ran for.
+func abandon(opts Options, m Mutant, res executil.Result, err error) error {
+	_, _ = fmt.Fprintf(logOf(opts), "%s: no verdict: %v\n%s\n", m, err, res.Output)
+	return fmt.Errorf("%s:%d: %w", gitdiff.Reportable(m.Path), m.Line, err)
 }
 
 // phaseTimeout is the budget the i-th phase of a staged mutant runs under:

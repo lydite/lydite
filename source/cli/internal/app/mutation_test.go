@@ -3012,3 +3012,30 @@ func TestASurvivorsFixNamesTheOperatorAndNoSource(t *testing.T) {
 		t.Errorf("Fix carries source text: %q", findings[0].Fix)
 	}
 }
+
+// A file the parser could not read was asked nothing, so a component holding
+// one never passes on the mutants of the rest. A teardown or a survivor that
+// fails the row still does.
+func TestAComponentWithAnUnreadFileNeverPasses(t *testing.T) {
+	o := mutationstages.ComponentOutcome{Component: component.Component{Name: "app", Dir: "app"},
+		Kind: mutationstages.KindCompleted, Summary: mutation.Summary{Killed: 3},
+		Unread: []string{"app/A.kt: the tree carries a syntax error", "app/B\n.kt: why"}}
+	row, out := outcomeRow(o, false)
+	if row.Status != contract.StatusUnmeasured || !out.ran {
+		t.Errorf("row = %+v ran = %v, want an unmeasured row over mutants that ran", row, out.ran)
+	}
+	for _, want := range []string{"2 changed file(s)", "app/A.kt: the tree", `"app/B\n.kt: why"`} {
+		if !strings.Contains(strings.Join(row.Detail, "\n"), want) {
+			t.Errorf("detail = %q, want %q named", row.Detail, want)
+		}
+	}
+	o.TeardownErr = errors.New("the stack is still up")
+	if row, _ := outcomeRow(o, false); row.Status != contract.StatusFail {
+		t.Errorf("row = %+v, want the failed teardown to fail it", row)
+	}
+	o.TeardownErr, o.Summary = nil, mutation.Summary{Survived: 1}
+	o.Results = []mutation.Result{{Outcome: mutation.Survived}}
+	if row, _ := outcomeRow(o, false); row.Status != contract.StatusFail {
+		t.Errorf("row = %+v, want the survivor to fail it", row)
+	}
+}

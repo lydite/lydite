@@ -25,6 +25,7 @@ import (
 	"lydite/lydite/internal/finding"
 	"lydite/lydite/internal/flow"
 	mutationflow "lydite/lydite/internal/flows/mutation"
+	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
 	"lydite/lydite/internal/scheduler"
@@ -762,7 +763,23 @@ func outcomeRow(o mutationstages.ComponentOutcome, noGate bool) (ui.Row, compone
 			row.Detail = append(row.Detail, incompleteProgress(o))
 		}
 	}
-	return row, out
+	return unreadRow(row, o.Unread), out
+}
+
+// unreadRow names the changed files the parser could not read, and keeps a row
+// over them from passing: their lines were asked nothing.
+func unreadRow(row ui.Row, unread []string) ui.Row {
+	if len(unread) == 0 {
+		return row
+	}
+	if row.Status == contract.StatusPass {
+		row.Status = contract.StatusUnmeasured
+	}
+	row.Detail = append(row.Detail, fmt.Sprintf("%d changed file(s) not measured, because lydite cannot parse them:", len(unread)))
+	for _, file := range unread {
+		row.Detail = append(row.Detail, gitdiff.Reportable(file))
+	}
+	return row
 }
 
 // kindRow is the row each OutcomeKind is reported as.
