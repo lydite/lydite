@@ -36,6 +36,8 @@ var knownLicences = []struct {
 		"Apache License, 2.0",
 		"Apache License, Version 2.0",
 		"Apache License Version 2.0",
+		"Apache License v2.0",
+		"Apache License, v2.0",
 		"Apache Software License - Version 2.0",
 		"The Apache License, Version 2.0",
 		"The Apache Software License, Version 2.0",
@@ -116,6 +118,7 @@ var knownLicences = []struct {
 	}},
 	{"LGPL-2.1-or-later", []string{
 		"GNU Library General Public License v2.1 or later",
+		"GNU Lesser General Public License v2.1 or later",
 	}, nil},
 	{"LGPL-3.0-only", []string{
 		"LGPL-3.0",
@@ -205,10 +208,14 @@ func urlKey(address string) string {
 // Expression is the SPDX expression the declared licences are read as: several
 // are a choice between them, as licence.Expression spells it.
 //
+// An entry is read from its name, and from its URL alone only where the name is
+// blank: a name the table does not know can add terms to the licence its URL
+// points at.
+//
 // An error means the licences are unreadable, and says why: any one entry that
-// neither its name nor its URL identifies, or whose two identify different
-// licences, makes the whole declaration so. The error quotes the publisher's
-// own text, so a caller sanitises it before displaying it.
+// cannot be read so, or whose name and URL identify different licences, makes
+// the whole declaration unreadable. The error quotes the publisher's own text,
+// so a caller sanitises it before displaying it.
 func (d Declared) Expression() (string, error) {
 	if len(d.Licences) == 0 {
 		return "", errors.New("no licence is declared")
@@ -242,7 +249,7 @@ func (l Licence) id() (string, error) {
 		return name, nil
 	case named:
 		return name, nil
-	case addressed:
+	case addressed && strings.TrimSpace(l.Name) == "":
 		return address, nil
 	}
 	return "", fmt.Errorf("unrecognised licence: name %q, URL %q", l.Name, l.URL)

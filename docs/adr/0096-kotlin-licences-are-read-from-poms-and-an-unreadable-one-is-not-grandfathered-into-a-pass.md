@@ -8,6 +8,11 @@ states one, in the publisher's own words, and no build has to run to read it.
 Gradle.** The names and URLs a POM states are mapped to SPDX identifiers through a table lydite
 holds. A string the table does not know, or one that fits more than one licence, is not guessed.
 
+**A `<license>` entry is read from its name, and from its URL alone only where the name is blank.**
+A name that is not known can add terms to the licence its URL points at, as "Apache License 2.0
+with Commons Clause" beside the Apache URL does, so that entry is unreadable. A known name beside
+an unknown URL is read from the name.
+
 The gate is [ADR 0038](0038-a-licence-policy-gates-the-licences-a-change-introduces.md)'s, against
 the same policy, with one departure for a licence that cannot be read.
 
@@ -35,6 +40,9 @@ and never replaces a licence that was read.
   passing row over dependencies nobody read.
 - **Fail on every unreadable licence, grandfathered ones included.** That fails every adopting
   repository over dependencies no change of theirs introduced.
+- **Read an entry from either a known name or a known URL, whatever the other says.** An unknown
+  name that restricts the licence at a known URL then passes as that licence. Refusing it costs a
+  harmless spelling the table lacks, which a declared entry states.
 - **Read several entries as `AND`.** A POM has no way to say which it means, and `AND` fails an
   artifact that offers a choice unless every offer is allowed.
 - **A declared entry scoped to a version.** Every bump of the package would ask for the same
