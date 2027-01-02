@@ -139,7 +139,8 @@ same token as a suppression, declaring one refers the change to a human.
 
 A run given --deadline that reaches it before every mutant has a verdict keeps
 the verdicts it has, and a rerun resumes from them. So does a component stopped by
-a command whose failure says nothing about its mutant, or by a worker that could
+a command whose failure says nothing about its mutant (one that stops every rerun
+the same way needs an exclude_from_mutation declaration), or by a worker that could
 not be opened once some mutants have a verdict. Each component cut short either way
 reads "N of M measured, rerun to resume", and the command exits 3 — under
 --no-gate too, because an unmeasured row does not vote and a job that stopped

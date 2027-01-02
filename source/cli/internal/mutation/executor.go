@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"lydite/lydite/internal/annotation"
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/runner"
@@ -468,10 +469,12 @@ func (s Staged) inconclusive(inv runner.Invocation, res executil.Result, v verdi
 }
 
 // abandon logs what a command that said nothing about m printed, and answers
-// err naming the mutant it ran for.
+// err naming the mutant it ran for and the way past a mutant that stops every
+// rerun the same way.
 func abandon(opts Options, m Mutant, res executil.Result, err error) error {
 	_, _ = fmt.Fprintf(logOf(opts), "%s: no verdict: %v\n%s\n", m, err, res.Output)
-	return fmt.Errorf("%s:%d: %w", gitdiff.Reportable(m.Path), m.Line, err)
+	return fmt.Errorf("%s:%d: %w (if a rerun stops at this mutant again, exclude the line with %s and a reason)",
+		gitdiff.Reportable(m.Path), m.Line, err, annotation.Marker(annotation.Mutation))
 }
 
 // phaseTimeout is the budget the i-th phase of a staged mutant runs under:

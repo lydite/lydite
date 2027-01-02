@@ -438,6 +438,7 @@ the component's row (`context` under `--no-gate`), with the file, line and cause
 rerun to resume" first in its detail. Without one the row is `unmeasured`, "N of M measured, rerun to
 resume", naming the same cause. Either way the component is incomplete, so the run exits 3 unless a
 survivor fails it. A command that ran out of time is not asked.
+A mutant that stops every rerun the same way is got past by excluding its line, which the error names.
 
 ## One concurrency bound, and serial where services are shared
 

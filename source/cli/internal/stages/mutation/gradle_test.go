@@ -129,7 +129,8 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 				t.Fatalf("kind = %s (%v), want %s", o.Kind, o.Err, c.kind)
 			}
 			if c.kind == KindIncomplete {
-				if !strings.Contains(o.Err.Error(), c.err) || !strings.Contains(o.Err.Error(), "src/main/kotlin/A.kt:4") {
+				if !strings.Contains(o.Err.Error(), c.err) || !strings.Contains(o.Err.Error(), "src/main/kotlin/A.kt:4") ||
+					!strings.Contains(o.Err.Error(), "exclude_from_mutation") {
 					t.Errorf("err = %v, want %q and the mutant named", o.Err, c.err)
 				}
 				return

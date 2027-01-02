@@ -50,7 +50,8 @@ not incomplete for it.
 ## Consequences
 
 - One flaky network fetch under a mutant leaves its component unmeasured, or failing on a survivor
-  already found, until a rerun, which resumes from the recorded verdicts. The run exits 3, or 1 on the
+  already found, until a rerun, which resumes from the recorded verdicts. A mutant that stops every rerun
+  the same way needs a `[lydite:exclude_from_mutation]` declaration to get past, which the error names. The run exits 3, or 1 on the
   survivor, where a workflow that reads only zero as success stops.
 - A compiler or test failure Gradle words in a way none of this reads stops the component the same
   way rather than being scored.
