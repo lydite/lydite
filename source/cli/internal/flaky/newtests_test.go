@@ -791,3 +791,35 @@ func TestAKotlinFileNothingCanBeReadFromIsListed(t *testing.T) {
 		})
 	}
 }
+
+// Only the function's own modifiers decide its JVM name: an internal class
+// leaves its public methods' names alone.
+func TestAnInternalKotlinTestIsReadAsOne(t *testing.T) {
+	const file = "src/test/kotlin/ShipsTest.kt"
+	r := newRepo(t)
+	r.write(map[string]string{"README": ""})
+	rev := r.commit("base")
+	r.write(map[string]string{file: `package p
+
+internal class ShipsTest {
+    @Test
+    internal fun ships() {}
+
+    @ParameterizedTest
+    internal fun each(i: Int) {}
+
+    @Test
+    fun open() {}
+
+    @Test @Tag("internal") private fun hidden() {}
+}
+`})
+	r.commit("head")
+	got := map[string]bool{}
+	for _, test := range mustNewTestsIn(t, r.dir, rev, runner.Kotlin, ".", file) {
+		got[test.Name] = test.Internal
+	}
+	if want := map[string]bool{"ships": true, "each": true, "open": false, "hidden": false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("internal = %v, want %v", got, want)
+	}
+}

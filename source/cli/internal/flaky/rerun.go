@@ -343,11 +343,18 @@ func named(t Test, run1 map[string][]junit.Outcome) bool {
 
 // carries reports whether a case is spelled with the test's own name: the
 // method bare as JUnit 4 reports it, with its parameter list as JUnit 5 does,
-// or with the index a parameterised runner appends.
+// or with the index a parameterised runner appends. Where t is internal,
+// only its JVM name is its own: the name, a "$" and the module's name.
 func carries(key string, t Test) bool {
 	classname, name := caseOf(key)
 	rest, ok := strings.CutPrefix(name, t.Name)
-	return ok && classname == t.Classname && (rest == "" || rest[0] == '(' || rest[0] == '[')
+	if !ok || classname != t.Classname {
+		return false
+	}
+	if t.Internal {
+		return strings.HasPrefix(rest, "$")
+	}
+	return rest == "" || rest[0] == '(' || rest[0] == '['
 }
 
 // casesOf is every case that is t's, in order: those carrying its name in
@@ -446,15 +453,17 @@ func expand(tests []Test, opts Options) []Test {
 }
 
 // distinct is tests with the overloads of one method kept once: one filter
-// selects them all and one identity names them.
+// selects them all and one identity names them. An internal overload has a JVM
+// name of its own, so it is another method.
 func distinct(tests []Test) []Test {
 	var out []Test
 	seen := map[string]bool{}
 	for _, t := range tests {
-		if !t.Unreadable && seen[key(t)] {
+		k := fmt.Sprint(key(t), t.Internal)
+		if !t.Unreadable && seen[k] {
 			continue
 		}
-		seen[key(t)] = true
+		seen[k] = true
 		out = append(out, t)
 	}
 	return out

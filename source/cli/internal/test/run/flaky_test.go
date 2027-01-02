@@ -694,3 +694,24 @@ esac
 		})
 	}
 }
+
+// Gradle matches a filter against a method's JVM name, which for an internal
+// Kotlin method ends in a module name the source does not state. Two overloads
+// that differ only in that are two claims.
+func TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	c := component.Component{Name: "app", Dir: ".", Runner: runner.GradleKotlin}
+	internal := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships", Internal: true}
+	public := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships"}
+	_, build := flakyRerunner(c)
+	inv, ok := build(".", []flaky.Test{internal, public})
+	if !ok || !strings.HasSuffix(strings.Join(inv.Args, " "), " --tests p.T.ships$* --tests p.T.ships") {
+		t.Errorf("rerun = %q, %v", inv.Args, ok)
+	}
+	_, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
+		{Test: internal, Verdict: flaky.Disagreed}, {Test: public, Verdict: flaky.Disagreed},
+	})
+	if len(found) != 2 || found[0].Fingerprint() == found[1].Fingerprint() {
+		t.Errorf("findings = %+v, want two claims", found)
+	}
+}

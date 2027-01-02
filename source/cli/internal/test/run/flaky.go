@@ -254,6 +254,9 @@ func flakyRerunner(c component.Component) (flaky.Identity, func(string, []flaky.
 			filters := make([]string, len(tests))
 			for i, t := range tests {
 				filters[i] = t.Classname + "." + t.Name
+				if t.Internal {
+					filters[i] += "$*"
+				}
 			}
 			return runner.GradleRerun(c.Args, c.Gradle, filters)
 		}
@@ -462,6 +465,10 @@ func flakyName(t flaky.Test) string {
 		return t.Path
 	case t.Unreadable:
 		return fmt.Sprintf("the test declared at %s:%d", t.Path, t.Line)
+	case t.Internal:
+		// A class can declare an overload of it that is not internal, and the
+		// two are separate tests.
+		return t.Classname + " " + t.Name + " (internal)"
 	case t.Classname != "":
 		return t.Classname + " " + t.Name
 	}

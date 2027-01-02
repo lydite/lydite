@@ -576,6 +576,10 @@ match no filter, and keeps every test task from being up to date or cached. It a
 and declares no dependency. The suite's JUnit and coverage reports are set aside for the rerun and
 put back after it.
 
+Gradle filters and reports a test by its JVM name. For an `internal fun` that is the name, a `$` and
+the module's name, which the source does not state, so its filter ends in `$*` and its cases are those
+spelled that way.
+
 A report names a case, not always its method: a display name, or text built from a parameterised
 test's arguments. A test's verdict is therefore the worst over every case attributed to it, and
 tests of one class whose cases do not carry their method names are rerun in separate invocations.

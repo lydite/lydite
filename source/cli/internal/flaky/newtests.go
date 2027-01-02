@@ -79,8 +79,12 @@ type Test struct {
 	// `--tests` filter spell. It is empty for a top-level function.
 	Classname string
 	Name      string
-	Path      string
-	Line      int
+	// Internal says a Kotlin method is declared `internal`. Its JVM name, which
+	// Gradle filters and reports it by, is then Name and a "$" and the name of
+	// the module it is compiled in, which the source does not state.
+	Internal bool
+	Path     string
+	Line     int
 	// Unreadable says nothing a parser reads can name this test. It is never
 	// "new" or "not new" — there is no name to compare against a base tree —
 	// so it is unconditionally counted as unmeasurable rather than skipped. A
@@ -384,9 +388,10 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 		// Two functions on one line leave no way to tell which is the test.
 		if t.Unreadable {
 			if on := functions[t.Line]; len(on) == 1 {
-				t.Name, t.Unreadable = on[0], false
+				t.Name, t.Unreadable = on[0].name, false
 			}
 		}
+		t.Internal = slices.Contains(functions[t.Line], kotlinFunction{t.Name, true})
 		// A JVM identifier holds no ".", backticked or not, so the last one
 		// separates the classes from the method.
 		if dot := strings.LastIndexByte(t.Name, '.'); dot >= 0 {
@@ -399,10 +404,15 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 	return tests, nil
 }
 
-// kotlinNames is a file's package, and the functions that start on each line,
-// each qualified by its enclosing classes and objects as DeclaredTests
-// qualifies a name.
-func kotlinNames(p string, src []byte) (pkg string, functions map[int][]string, err error) {
+// kotlinFunction is a function's name, qualified by its enclosing classes and
+// objects as DeclaredTests qualifies one, and whether it is declared `internal`.
+type kotlinFunction struct {
+	name     string
+	internal bool
+}
+
+// kotlinNames is a file's package, and the functions that start on each line.
+func kotlinNames(p string, src []byte) (pkg string, functions map[int][]kotlinFunction, err error) {
 	root, language, err := treesitter.Kotlin.Parse(p, src)
 	if err != nil {
 		return "", nil, err
@@ -417,7 +427,7 @@ func kotlinNames(p string, src []byte) (pkg string, functions map[int][]string, 
 		}
 		return strings.Join(parts, ".")
 	}
-	functions = map[int][]string{}
+	functions = map[int][]kotlinFunction{}
 	gotreesitter.Walk(root, func(n *gotreesitter.Node, _ int) gotreesitter.WalkAction {
 		switch n.Type(language) {
 		case "package_header":
@@ -433,8 +443,14 @@ func kotlinNames(p string, src []byte) (pkg string, functions map[int][]string, 
 					name = text(up, "type_identifier") + "." + name
 				}
 			}
+			internal := false
+			for i := range n.ChildCount() {
+				if c := n.Child(i); c.Type(language) == "modifiers" {
+					internal = text(c, "visibility_modifier") == "internal"
+				}
+			}
 			line := int(n.StartPoint().Row) + 1
-			functions[line] = append(functions[line], name)
+			functions[line] = append(functions[line], kotlinFunction{name, internal})
 			return gotreesitter.WalkSkipChildren
 		}
 		return gotreesitter.WalkContinue

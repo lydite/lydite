@@ -1045,3 +1045,27 @@ func TestWhatAGradleRerunNeverAsksFor(t *testing.T) {
 		t.Errorf("distinct = %+v, want the first overload alone", got)
 	}
 }
+
+// Kotlin compiles an internal method under its name, a "$" and its module's
+// name. An overload that is not internal is another test beside it.
+func TestAnInternalKotlinTestIsComparedUnderItsJVMName(t *testing.T) {
+	const report = "build/test-results/test/TEST-p.T.xml"
+	dir := t.TempDir()
+	writeReport(t, dir, report, gradleReport("p.T", "ships$app_test()", "ships()", "[1] a"))
+	run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	got, err := Rerun(t.Context(), []Test{
+		{Scope: ".", Classname: "p.T", Name: "ships", Internal: true, Line: 3},
+		{Scope: ".", Classname: "p.T", Name: "ships", Line: 6},
+	}, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+		Build: gradleRun(t, dir, &asked, map[string]string{report: gradleReport("p.T", "ships$app_test()!failure", "ships()")})})
+	if err != nil || len(got) != 2 || got[0].Verdict != Disagreed || got[1].Verdict != Agreed {
+		t.Errorf("Rerun = %+v, %v, want the internal test alone to disagree", got, err)
+	}
+	if len(asked) != 1 {
+		t.Errorf("reran %q, want one run: both tests carry their names", asked)
+	}
+}
