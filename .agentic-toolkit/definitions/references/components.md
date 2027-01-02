@@ -447,6 +447,7 @@ everywhere else: mutation runs it once per mutant
 ([ADR 0027](../../docs/adr/0027-mutation-is-its-own-command.md)), and a JUnit report written and
 discarded thousands of times is a process sitting in the way of the thing being timed. jest gets
 none of the three: it has no JUnit reporter lydite will install, for the reason given above.
+`gradle-kotlin` needs none: its plain variant's test tasks write JUnit XML as they are.
 
 **`--gate-flaky` covers cargo-nextest and vitest components on the same terms as `go test`**
 ([ADR 0041](../../docs/adr/0041-a-new-test-is-rerun-in-rust-and-typescript-too.md)): one rerun
@@ -556,12 +557,40 @@ that they do.
 | orphan | measured: `.kt` files are source |
 | coverage, patch coverage | measured from Kover's XML (see [Coverage](coverage.md#kover-reports)) |
 | complexity (CRAP) | measured (see [CRAP](crap.md)) |
-| flaky | `unmeasured`: the gate has no second run for this runner |
+| flaky | measured: new tests are rerun once (see [below](#the-flaky-gate-on-a-gradle-kotlin-component)) |
 | mutation | `unmeasured`: lydite has no mutation backend for Kotlin |
 | `scan(<name>)`, `findings(<name>)` | measured: locked dependencies are checked against OSV (see [Scanning](scanning.md#kotlins-locked-dependencies-are-checked-against-osv)) |
 | `licence(<name>)` | measured: each locked dependency's POM is read under `licence.policy.allow` (see [Scanning](scanning.md#kotlin-reads-each-pins-licence-from-its-pom)) |
 | Semgrep, gitleaks | root-scoped, so they cover its source |
 | referral | a disabled or removed test, a file that becomes unreadable, and a change to the Gradle build or wrapper refer (see [Referral](referral-and-clearance.md)) |
+
+### The flaky gate on a `gradle-kotlin` component
+
+**A new test** is a function annotated `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
+`@TestFactory` or `@TestTemplate`, in a changed `.kt` file of a test source set, whose class and
+method name that file did not declare at the merge-base.
+
+**The second run** is the test tasks filtered with `--tests` to those tests, each test task with
+`--rerun` and the run with `--no-build-cache` and `--continue`. lydite's init script lets a task
+match no filter, and keeps every test task from being up to date or cached. It applies no plugin
+and declares no dependency. The suite's JUnit and coverage reports are set aside for the rerun and
+put back after it.
+
+A report names a case, not always its method: a display name, or text built from a parameterised
+test's arguments. A test's verdict is therefore the worst over every case attributed to it, and
+tests of one class whose cases do not carry their method names are rerun in separate invocations.
+
+These make the row `unmeasured`, unless another test disagrees:
+
+- a top-level test function;
+- a changed test file declaring no `@Test` or other test annotation at HEAD, a helper file or a
+  Kotest spec included;
+- a file lydite cannot parse, at HEAD or at the merge-base;
+- a test the rerun's report records no case of.
+
+**Known limit:** where a test's cases do not carry its method name, only those the rerun reports
+are compared, so a parameterised or display-named test with fewer cases in the rerun is not
+noticed.
 
 ### What a Kotlin component gets
 

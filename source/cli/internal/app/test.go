@@ -86,7 +86,7 @@ func newTestCmd() *spec.Command {
 	// a JUnit report whichever variant it ran, since the first of the two
 	// outcomes is read from the report the run already wrote.
 	gateFlaky := spec.BoolFlag("gate-flaky",
-		"rerun each Go component's new tests once, in a process of their own, and fail on a test whose two outcomes disagree")
+		"rerun each Go, Rust, Vitest and Kotlin component's new tests once, in a process of their own, and fail on a test whose two outcomes disagree")
 	// Every run captures; this only adds the terminal. A suite that hangs
 	// prints nothing until it is killed, and its log is written but not yet
 	// interesting — watching it is the case a captured file cannot serve.
