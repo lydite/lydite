@@ -6,8 +6,8 @@ declares, which the baseline's peak memory does not show.
 
 **A failed Gradle command decides a mutant only when something shows the mutant failed it. Its suite
 kills it with a failed test in JUnit reports cleared just before the run, or a test JVM that exits
-with a status outside 129 to 159. Its build makes it unviable with a Kotlin `e: ` diagnostic. A JVM that
-could not start or could not have the memory it asked for is no evidence. Any other failure stops
+with a status outside 129 to 159. Its build makes it unviable with a Kotlin `e: ` diagnostic that
+names a source location, or -Werror. A JVM that could not start or could not have the memory it asked for is no evidence. Any other failure stops
 the component, and the verdicts already decided stand and stay recorded. A survivor among them fails
 the component's row, and without one the row is unmeasured. Either way the component is incomplete, so
 a run nothing fails exits 3.**

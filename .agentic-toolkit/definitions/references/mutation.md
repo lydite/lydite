@@ -197,12 +197,14 @@ change something other than what it is reported as:
 - An infix call written as a statement is not removed, since it is nearly always a lambda's value.
 - `+` is not swapped where an operand reads as a `String`, or the right operand is a `Char`.
 
-**Only `.kt` files get mutants.** A `.java` file in a Kotlin component, outside its test source
-sets, is named in the diagnostics and asked nothing, whether or not a coverage report mentions it,
-except that one that is excluded or belongs to a nested component is named only if a changed line of
-it ran. The row lists it too, and does not pass, if a changed line of it ran, or if a coverage gap
-hides its lines and it is neither excluded nor a nested component's. A `.kts` script is not Kotlin
-source.
+**A changed file is owed an answer if a changed line of it ran, or if a coverage gap is why no
+report lists it.** Only Kover's reports have gaps. `generate` decides this once, before it opens the
+file, for every language. An owed file that cannot be examined is always listed on the row, which
+then does not pass, and the component's other files are still mutated. Any other file is passed over
+in silence, as is a Kotlin test file.
+
+**Only `.kt` files get mutants.** A `.java` file in a Kotlin component that is owed an answer is
+listed on the row and named in the diagnostics. A `.kts` script is not Kotlin source.
 
 **`.tsx` gets its own grammar.** `<T>(x) => x` is a type assertion in TypeScript and an opening JSX
 tag in TSX, so upstream ships two parse tables and a `.tsx` file read by the TypeScript tables is a
@@ -212,11 +214,9 @@ component's language.
 **A tree carrying a syntax error is refused, not partly mutated.** tree-sitter recovers and returns
 a tree either way, and a mutant taken from a misreading has a byte range an author cannot tell from
 a real one. `ErrUnparsed` says so; an empty mutant set would render as a component whose suite
-killed everything. The component's other files are still mutated: the row lists each unparsed file
-with why, and does not pass while it lists one. A changed Kotlin file is parsed whether or not
-coverage reports a line of it, since Kover's lines of a file the tables cannot read are not held.
-A file that is excluded or belongs to a deeper component is not listed on this component's row
-unless the component's own coverage report lists it.
+killed everything. The row lists an unparsed file that is owed an answer, with why. Kover's lines of a
+file the tables cannot read are not held, so a report that lists one puts it in the gaps. A changed
+file that cannot be read, or is not a regular file, such as a symlink, is listed the same way.
 
 **Rust's inline test module is excluded from the tree, not from the path.** Rust puts unit tests in
 a `#[cfg(test)] mod tests` inside the file they test, which no path rule can see; mutating one
@@ -430,7 +430,7 @@ command for evidence that the mutant failed it
 |---|---|---|
 | tests | a failed test in the JUnit reports, which are cleared before each run | killed |
 | tests | a test JVM that exits with a status outside 129 to 159 | killed |
-| build | a Kotlin `e: ` diagnostic | unviable |
+| build | a Kotlin `e: ` diagnostic that names a source location, or `-Werror` | unviable |
 
 A JVM that could not start or have its memory outweighs the last two. Anything else is no verdict:
 `Execute` stops, and the verdicts already decided stand and stay recorded. A survivor among them fails

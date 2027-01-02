@@ -30,8 +30,10 @@ var (
 	jvmFailure = regexp.MustCompile(`Error occurred during initialization of VM|Could not create the Java Virtual Machine|` +
 		`insufficient memory for the Java Runtime Environment|java\.lang\.OutOfMemoryError|Not enough memory to run compilation|` +
 		`Unable to start the daemon process|daemon disappeared unexpectedly`)
-	// kotlinError is a diagnostic of the Kotlin compiler.
-	kotlinError = regexp.MustCompile(`(?m)^e: .*`)
+	// kotlinError is a diagnostic of the Kotlin compiler that the source
+	// caused: one naming a source location, or -Werror refusing a warning. An
+	// `e: ` line with neither also reports a full disk or a compiler crash.
+	kotlinError = regexp.MustCompile(`(?m)^e: (?:(?:file://)?(?:/|[A-Za-z]:[\\/])[^\n]*?\.kts?:.*|warnings found and -Werror specified.*)`)
 	// executorExit is a test JVM that ended itself, as exitProcess does. A
 	// status from 129 to 159 is a signal's, which the code under test does not
 	// send, and any other is the code's own: exitProcess(-1) ends with 255.
