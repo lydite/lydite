@@ -494,8 +494,8 @@ func declaredKotlin(lang runner.Lang, scope, p string, src []byte) ([]Test, erro
 		t.Internal = slices.Contains(file.functions[t.Line], kotlinFunction{t.Name, true})
 		// A JVM identifier holds no ".", backticked or not, so the last one
 		// separates the classes from the method.
-		if dot := strings.LastIndexByte(t.Name, '.'); dot >= 0 {
-			t.Classname, t.Name = kotlinJVMName(file.pkg, t.Name[:dot]), t.Name[dot+1:]
+		if class, method, ok := strings.CutLast(t.Name, "."); ok {
+			t.Classname, t.Name = kotlinJVMName(file.pkg, class), method
 		}
 	}
 	return tests, nil

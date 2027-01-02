@@ -368,7 +368,10 @@ func examineComponent(t *testing.T, root, base string, c component.Component) ui
 func examineWithInvocation(t *testing.T, root, base string, c component.Component, inv runner.Invocation) (ui.Row, []contract.Finding) {
 	t.Helper()
 	g := NewFlakyGate(t.Context(), root, base, true)
-	row, found, _ := g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, nil, inv, nil, openFile(t, root, c.Name))
+	row, found, lost := g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, nil, inv, nil, openFile(t, root, c.Name))
+	if lost != "" {
+		t.Errorf("lost = %q, want none: no report was moved, and naming a loss stops the suite's own from being measured", lost)
+	}
 	return row, found
 }
 
@@ -645,8 +648,12 @@ echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>'
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("HOME", cache)
 	gate := NewFlakyGate(t.Context(), root, "main", true)
-	if row, _ := runComponent(t.Context(), root, planFor(t, root, suite), config.Default(), nil, false, gate); row.Status != contract.StatusPass {
-		t.Fatalf("row = %+v, want the suite to pass", row)
+	suiteRow, m := runComponent(t.Context(), root, planFor(t, root, suite), config.Default(), nil, false, gate)
+	if suiteRow.Status != contract.StatusPass {
+		t.Fatalf("row = %+v, want the suite to pass", suiteRow)
+	}
+	if m.Tests == nil || m.Tests.Total != 1 {
+		t.Errorf("Tests = %+v (%s), want the suite's one: its reports were put back", m.Tests, m.TestsWhy)
 	}
 	rows, _ := gate.Report([]component.Component{suite})
 	if value := rows[0].Value; !strings.Contains(value, "the rerun did not finish") || strings.ContainsAny(value, "\n\x1b") {

@@ -1137,3 +1137,25 @@ func TestACancelledRerunIsAnErrorAndNotAResult(t *testing.T) {
 		t.Errorf("Rerun = %+v, %v, want the cancellation and no result", got, err)
 	}
 }
+
+// Where several of a test's cases disagree, its result is the first one's in
+// the order of their keys, so two reads of the same reports say the same.
+func TestTheFirstOfATestsDisagreeingCasesIsTheOneReported(t *testing.T) {
+	test := Test{Scope: ".", Classname: "p.T", Name: "each"}
+	run1, run2 := map[string][]junit.Outcome{}, map[string][]junit.Outcome{}
+	var keys []string
+	for i := range 9 {
+		k := "TEST-p.T.xml\x00" + junit.ClassKey("p.T", fmt.Sprintf("each[%d]", i))
+		keys = append(keys, k)
+		run1[k], run2[k] = []junit.Outcome{junit.Skip}, []junit.Outcome{junit.Fail}
+	}
+	run1[keys[0]] = []junit.Outcome{junit.Pass}
+
+	if got := casesOf(test, []Test{test}, run2); !slices.Equal(got, keys) {
+		t.Errorf("casesOf = %q, want %q", got, keys)
+	}
+	got := compareCases(test, []Test{test}, Options{Identity: ByCase, Run1: run1}, run2, "", "")
+	if got.Verdict != Disagreed || !slices.Equal(got.Run1, []junit.Outcome{junit.Pass}) {
+		t.Errorf("compareCases = %+v, want the first case's disagreement", got)
+	}
+}
