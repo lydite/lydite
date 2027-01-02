@@ -851,6 +851,13 @@ func openComponentState(ctx context.Context, in RunMutantsIn, c component.Compon
 	if in.StateDir == "" || in.TreeDigest == "" {
 		return nil
 	}
+	dir := mutation.StateDir(in.StateDir, c.Name)
+	if in.Fresh {
+		if err := os.RemoveAll(dir); err != nil {
+			warnState(in.Diagnostics, c.Name, fmt.Errorf("discarding the mutation state %s: %w", dir, err))
+			return nil
+		}
+	}
 	machine := ""
 	if t.lang == runner.Kotlin {
 		var err error
@@ -860,13 +867,6 @@ func openComponentState(ctx context.Context, in RunMutantsIn, c component.Compon
 		}
 	}
 	fingerprint := stateFingerprint(in, c, t, tc, baselineEnv, suiteEnv, machine)
-	dir := mutation.StateDir(in.StateDir, c.Name)
-	if in.Fresh {
-		if err := os.RemoveAll(dir); err != nil {
-			warnState(in.Diagnostics, c.Name, fmt.Errorf("discarding the mutation state %s: %w", dir, err))
-			return nil
-		}
-	}
 	s, err := mutation.OpenState(dir, fingerprint)
 	if err != nil {
 		warnState(in.Diagnostics, c.Name, err)

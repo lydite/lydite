@@ -191,6 +191,27 @@ func TestAKotlinRunResumesOnlyOnTheSameMachine(t *testing.T) {
 	}
 }
 
+// A fresh run discards the recorded state even when the wrapper cannot name the
+// machine, so no later run reuses it.
+func TestAFreshKotlinRunDiscardsStateWhenTheWrapperFails(t *testing.T) {
+	f := newKotlinFixture(t, "true", "true")
+	state := t.TempDir()
+	in := f.input(t)
+	in.StateDir, in.TreeDigest = state, "tree"
+	only(t, in)
+	dir := mutation.StateDir(state, f.c.Name)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("no state recorded: %v", err)
+	}
+	writeFile(t, f.root, "kt/gradlew", strings.Replace(read(t, f.root, "kt/gradlew"), "*--version*) ", "*--version*) exit 1; ", 1))
+	in = f.input(t)
+	in.StateDir, in.TreeDigest, in.Fresh = state, "tree", true
+	only(t, in)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("stat %s = %v, want the state discarded", dir, err)
+	}
+}
+
 func read(t *testing.T, root, rel string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- a fixture's own file
