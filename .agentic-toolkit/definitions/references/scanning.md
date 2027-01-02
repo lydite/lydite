@@ -589,7 +589,8 @@ refused redirect included. Several `<license>` entries are read as `OR`.
 
 **A `<license>` entry's `<comments>` is shown and not evaluated.** It can add terms to the licence
 that was read, and most add none, so it changes no verdict: the row notes each distinct comment with
-the HEAD dependencies carrying it.
+the HEAD dependencies carrying it. A comment is shown up to 500 characters
+(`gitdiff.ReportedRunes`), and the note says when one is cut, since the rest can hold further terms.
 
 **A declared licence is read where the POM's is unreadable, and only there.** The first
 `kotlin.licences.declared` entry naming the package gives it (see

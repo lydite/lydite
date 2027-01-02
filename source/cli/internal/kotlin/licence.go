@@ -8,6 +8,7 @@ import (
 	"net/http/httptrace"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"lydite/lydite/internal/config"
 	"lydite/lydite/internal/contract"
@@ -91,9 +92,11 @@ func (s *LicenceSession) licence(ctx context.Context, at coordinate, declared []
 // when every one is blank.
 func comments(licences []maven.Licence) string {
 	var out []string
+	seen := map[string]bool{}
 	for _, l := range licences {
 		text := strings.Join(strings.Fields(l.Comments), " ")
-		if text != "" && !slices.Contains(out, text) {
+		if text != "" && !seen[text] {
+			seen[text] = true
 			out = append(out, text)
 		}
 	}
@@ -248,6 +251,7 @@ func (s *LicenceSession) notes(asked []coordinate, head map[coordinate]stated, d
 // commentNotes is one note for each distinct comment beside a licence that was
 // read, naming every dependency carrying it. A comment can restrict the licence
 // it stands beside, and most restrict nothing, so it is shown and not evaluated.
+// A note whose comment is cut says so, since the part left out can hold terms.
 func commentNotes(asked []coordinate, head map[coordinate]stated) []string {
 	var order []string
 	carriers := map[string][]string{}
@@ -263,8 +267,14 @@ func commentNotes(asked []coordinate, head map[coordinate]stated) []string {
 	}
 	var out []string
 	for _, text := range order {
+		shown := gitdiff.Reportable(text)
+		// Only a cut text comes back longer than the bound.
+		if utf8.RuneCountInString(shown) > gitdiff.ReportedRunes {
+			shown += fmt.Sprintf(" (cut at %d characters; the rest, which can hold further terms, is in the dependency's POM)",
+				gitdiff.ReportedRunes)
+		}
 		out = append(out, "licence comment, not evaluated: "+
-			gitdiff.Reportable(strings.Join(carriers[text], ", "))+": "+gitdiff.Reportable(text))
+			gitdiff.Reportable(strings.Join(carriers[text], ", "))+": "+shown)
 	}
 	return out
 }

@@ -18,6 +18,8 @@ import (
 func TestALicencesCommentsAreNotedAndNotEvaluated(t *testing.T) {
 	const note = "licence comment, not evaluated: "
 	long := strings.Repeat("x", gitdiff.ReportedRunes+1)
+	cut := fmt.Sprintf(" (cut at %d characters; the rest, which can hold further terms, is in the dependency's POM)",
+		gitdiff.ReportedRunes)
 	for name, tc := range map[string]struct {
 		// comments is each licence's comment in the one POM every coordinate has.
 		comments []string
@@ -47,7 +49,12 @@ func TestALicencesCommentsAreNotedAndNotEvaluated(t *testing.T) {
 		"an oversized comment": {
 			comments: []string{long},
 			head:     pins("a:1"),
-			want:     []string{note + "g:a 1: " + gitdiff.Reportable(long)},
+			want:     []string{note + "g:a 1: " + gitdiff.Reportable(long) + cut},
+		},
+		"a restriction pushed past the cut": {
+			comments: []string{long, "may not be sold"},
+			head:     pins("a:1"),
+			want:     []string{note + "g:a 1: " + gitdiff.Reportable(long) + cut},
 		},
 		"a blank comment": {comments: []string{" \n "}, head: pins("a:1")},
 	} {

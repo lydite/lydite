@@ -13,8 +13,9 @@ A name that is not known can add terms to the licence its URL points at, as "Apa
 with Commons Clause" beside the Apache URL does, so that entry is unreadable. A known name beside
 an unknown URL is read from the name.
 
-**An entry's `<comments>` is shown on the row and not evaluated.** It is free text that can add
-terms to the licence, and most of it adds none, so the verdict does not depend on it.
+**An entry's `<comments>` is shown on the row, up to 500 characters, and not evaluated.** It is
+free text that can add terms to the licence, and most of it adds none, so the verdict does not
+depend on it. The row says when a comment is cut, since the rest can hold further terms.
 
 The gate is [ADR 0038](0038-a-licence-policy-gates-the-licences-a-change-introduces.md)'s, against
 the same policy, with one departure for a licence that cannot be read.
@@ -60,7 +61,7 @@ and never replaces a licence that was read.
 - A dependency that bundles terms, each listed as its own `<license>`, passes when one of them is
   allowed.
 - A dependency whose POM restricts an allowed licence in `<comments>` alone passes, with the
-  comment on the row.
+  comment on the row up to 500 characters and a statement of any cut.
 - A declared entry covers every later version of its package, a relicensed one included, for as
   long as that version's licence cannot be read.
 - A component with one grandfathered unreadable licence has no passing licence row until the
