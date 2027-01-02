@@ -174,15 +174,21 @@ type Options struct {
 	Log io.Writer
 }
 
+// maxCaseBatches bounds the reruns one scope takes under ByCase. Each is a cold
+// build of its own, so without a bound a class of display-named tests costs one
+// build per test and can outlast the job running it.
+const maxCaseBatches = 3
+
 // Rerun runs each scope's new tests a second time and compares the two
 // outcomes, one result per test the gate examines.
 //
 // One invocation per scope holding a new test — not one per test, which would
 // pay for a process per test, and not one for the component where the language
 // groups more finely than that, which would rerun the whole suite. ByCase takes
-// several where one report could not say which test a case belongs to. A scope
-// with no test the rerun can address is never reached, since a filter matching
-// nothing reports a pass for a run that ran nothing.
+// several where one report could not say which test a case belongs to, at most
+// maxCaseBatches, and a test beyond them is Unmeasured. A scope with no test the
+// rerun can address is never reached, since a filter matching nothing reports a
+// pass for a run that ran nothing.
 //
 // The results are not one per test given. Under ByClassAndName a new name that
 // run 1 recorded under two classnames is two tests, examined independently,
@@ -212,7 +218,16 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 		if len(runnable) == 0 {
 			continue
 		}
-		for _, batch := range batches(runnable, opts) {
+		for n, batch := range batches(runnable, opts) {
+			if n >= maxCaseBatches {
+				for i, u := range units {
+					if slices.Contains(batch, u) {
+						out[i] = Result{Test: u, Verdict: Unmeasured,
+							Why: "its class has more tests reported under other names than lydite reruns separately"}
+					}
+				}
+				continue
+			}
 			inv, ok := opts.Build(scope, batch)
 			if !ok {
 				return nil, fmt.Errorf("no rerun invocation for %d tests in %s", len(batch), scope)

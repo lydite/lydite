@@ -3,6 +3,7 @@ package flaky
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -816,6 +817,52 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 			}
 			if len(asked) != tc.runs {
 				t.Errorf("reran %q, want %d run(s)", asked, tc.runs)
+			}
+		})
+	}
+}
+
+// Each batch is a Gradle build of its own, so a scope takes a bounded number of
+// them. A test beyond the bound is unmeasured, and one carrying its own name is
+// in the first batch whatever the others number.
+func TestOneScopesGradleRerunsAreBounded(t *testing.T) {
+	const class = "p.ShipsTest"
+	const report = "app/build/test-results/test/TEST-p.ShipsTest.xml"
+	for name, first := range map[string]string{
+		"display names":        "a display name",
+		"initialization error": "initializationError!failure",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeReport(t, dir, report, gradleReport(class, first, "ships()"))
+			run1, mixed, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tests []Test
+			for i := range 30 {
+				tests = append(tests, Test{Scope: ".", Classname: class, Name: fmt.Sprintf("displayed%d", i)})
+			}
+			tests = append(tests, Test{Scope: ".", Classname: class, Name: "ships"})
+			rerun := map[string]string{report: gradleReport(class, first, "ships()")}
+			var asked []string
+			got, err := Rerun(t.Context(), tests, Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1, Mixed: mixed,
+				Build: gradleRun(t, dir, &asked, rerun, rerun, rerun)})
+			if err != nil {
+				t.Fatalf("Rerun: %v", err)
+			}
+			if len(asked) != maxCaseBatches {
+				t.Fatalf("reran %d times, want %d: %q", len(asked), maxCaseBatches, asked)
+			}
+			if !strings.Contains(asked[0], class+".ships") {
+				t.Errorf("first rerun asked for %q, want the test carrying its name in it", asked[0])
+			}
+			for i, r := range got {
+				beyond := i >= maxCaseBatches && r.Test.Name != "ships"
+				said := r.Verdict == Unmeasured && strings.Contains(r.Why, "more tests reported under other names")
+				if said != beyond {
+					t.Errorf("%s = %s (%q), beyond the bound: %v", r.Test.Name, r.Verdict, r.Why, beyond)
+				}
 			}
 		})
 	}

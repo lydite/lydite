@@ -579,6 +579,7 @@ put back after it.
 A report names a case, not always its method: a display name, or text built from a parameterised
 test's arguments. A test's verdict is therefore the worst over every case attributed to it, and
 tests of one class whose cases do not carry their method names are rerun in separate invocations.
+Each invocation is a cold build, so one scope takes at most three of them.
 
 These make the row `unmeasured`, unless another test disagrees:
 
@@ -587,6 +588,9 @@ These make the row `unmeasured`, unless another test disagrees:
   Kotest spec included;
 - a file lydite cannot parse, at HEAD or at the merge-base;
 - a test the rerun's report records no case of;
+- a test beyond those three invocations: a class has more tests reported under other names than
+  lydite reruns separately, which includes a class the suite recorded only `initializationError`
+  for;
 - a test with a case that does not carry its method name, when the suite's report records several
   cases of the class under that case's name with different outcomes.
 
