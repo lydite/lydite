@@ -449,6 +449,23 @@ func TestARerunPackageWhoseReportPathIsAnOccupiedDirectoryIsUnmeasured(t *testin
 	}
 }
 
+// A component's dir is the change author's to write and is in the error of a
+// report path that cannot be cleared, so it must not draw lines of its own.
+func TestAnAuthorWrittenDirCannotForgeALineOfTheReasonNoRerunRan(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "x\n\x1b[32m forged")
+	writeReport(t, dir, "file", "")
+	writeReport(t, dir, "occupied/file", "")
+	for report, want := range map[string]string{
+		"file/junit.xml": "the rerun's report directory could not be made: ",
+		"occupied":       "a report left by an earlier rerun could not be removed: ",
+	} {
+		_, why := rerunScope(t.Context(), dir, runner.Invocation{JUnitReport: report}, Options{})
+		if !strings.HasPrefix(why, want) || !strings.Contains(why, "forged") || strings.ContainsAny(why, "\n\x1b") {
+			t.Errorf("why = %q, want %q and the error on one printable line", why, want)
+		}
+	}
+}
+
 // A name new in two nextest binaries is two new tests, examined
 // independently: the identity is the classname and the name together, read
 // back out of run 1's own report rather than computed from the crate's layout.

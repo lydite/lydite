@@ -581,10 +581,10 @@ func rerunScope(ctx context.Context, dir string, inv runner.Invocation, opts Opt
 	if inv.JUnitReport != "" {
 		report := filepath.Join(dir, filepath.FromSlash(inv.JUnitReport))
 		if err := os.MkdirAll(filepath.Dir(report), 0o750); err != nil {
-			return nil, "the rerun's report directory could not be made: " + err.Error()
+			return nil, "the rerun's report directory could not be made: " + gitdiff.Reportable(err.Error())
 		}
 		if err := os.Remove(report); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, "a report left by an earlier rerun could not be removed: " + err.Error()
+			return nil, "a report left by an earlier rerun could not be removed: " + gitdiff.Reportable(err.Error())
 		}
 	}
 	if err := runner.ClearReports(dir, inv.JUnitReports); err != nil {
