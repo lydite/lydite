@@ -205,13 +205,38 @@ func TestReportsThatCannotAllBeSetAsideAreLeftInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // #nosec G302 -- the directory has to be removable
-	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("err = %v, want permission denied", err)
+	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) || errors.Is(err, ErrReportsLost) {
+		t.Errorf("err = %v, want permission denied with nothing lost", err)
 	}
 	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, names) {
 		t.Errorf("reports = %v (%v), want both", got, err)
 	}
 	if body, err := os.ReadFile(filepath.Join(dir, names[0])); err != nil || string(body) != "run 1" { // #nosec G304 -- under the test's own temporary directory
 		t.Errorf("the report holds %q (%v), want run 1's", body, err)
+	}
+}
+
+// One report that cannot be put back does not cost the others, and every one
+// that could not is named.
+func TestEveryReportSetAsideIsPutBackOrNamed(t *testing.T) {
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	writeFiles(t, dir, "a/build/a.xml", "b/build/b.xml", "c/build/c.xml")
+	restore, err := SetAsideReports(dir, patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range []string{"a", "b"} {
+		if err := os.RemoveAll(filepath.Join(dir, module)); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, dir, module)
+	}
+	err = restore()
+	if !errors.Is(err, ErrReportsLost) || !strings.Contains(err.Error(), "a/build/a.xml") || !strings.Contains(err.Error(), "b/build/b.xml") {
+		t.Errorf("err = %v, want both lost reports named", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"c/build/c.xml"}) {
+		t.Errorf("reports = %v (%v), want the third put back", got, err)
 	}
 }

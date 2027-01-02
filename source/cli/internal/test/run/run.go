@@ -527,7 +527,11 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 	// reliable test in the repository as flaky, with evidence its author
 	// cannot reproduce. Whether the suite passed or failed, because it is when
 	// the suite failed that a disagreement is most likely and most valuable.
-	gate.run(ctx, root, dir, c, inv, tc, out)
+	lost := gate.run(ctx, root, dir, c, inv, tc, out)
+	// What is at the report paths is then part of the suite's reports, or the
+	// rerun's, and either would read as the whole suite's.
+	unread := measure.UnmeasuredComponent(c, lost)
+	unread.TestsWhy = lost
 	if !res.Ok() {
 		// No measurement from a suite that failed. A report written by a run
 		// that did not finish describes the tests that got as far as running,
@@ -540,12 +544,20 @@ func runComponent(ctx context.Context, root string, p Plan, cfg config.Config, t
 		// red is the one whose counts most want recording. A failure that
 		// wrote no report at all reports none, exactly as a pass would.
 		failed := measure.UnmeasuredComponent(c, "the suite failed, so its coverage report describes an unfinished run")
-		withTestCounts(&failed, dir, inv)
+		if lost != "" {
+			failed = unread
+		} else {
+			withTestCounts(&failed, dir, inv)
+		}
 		return Failure(label, out.Rel, strings.Join(append([]string{inv.Name}, inv.Args...), " ")+" in "+c.Dir, "failed", res.Output), failed
+	}
+	passing := ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}
+	if lost != "" {
+		return passing, unread
 	}
 	passed := measure.Measure(ctx, root, c, inv, cfg, tc, instrument, ChildEnv(tc, c, runner.Invocation{}), p.Elsewhere)
 	withTestCounts(&passed, dir, inv)
-	return ui.Row{Status: contract.StatusPass, Label: label, Value: "passed", Log: out.Rel}, passed
+	return passing, passed
 }
 
 // withTestCounts reads the JUnit report the invocation asked for, and says why

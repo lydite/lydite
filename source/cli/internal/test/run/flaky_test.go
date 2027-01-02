@@ -368,7 +368,8 @@ func examineComponent(t *testing.T, root, base string, c component.Component) ui
 func examineWithInvocation(t *testing.T, root, base string, c component.Component, inv runner.Invocation) (ui.Row, []contract.Finding) {
 	t.Helper()
 	g := NewFlakyGate(t.Context(), root, base, true)
-	return g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, inv, nil, openFile(t, root, c.Name))
+	row, found, _ := g.examine(t.Context(), root, filepath.Join(root, filepath.FromSlash(c.Dir)), c, inv, nil, openFile(t, root, c.Name))
+	return row, found
 }
 
 // The gate covers the five runners that write a JUnit report lydite installs
@@ -631,6 +632,24 @@ func TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport(t *testing.T) {
 	}
 }
 
+// addShipsTest makes root a repository whose change adds the test p.ShipsTest
+// ships to c.
+func addShipsTest(t *testing.T, root string, c component.Component) {
+	t.Helper()
+	origin := t.TempDir()
+	file := path.Join(c.Dir, "src/test/kotlin/ShipsTest.kt")
+	write(t, root, ".gitignore", "build/\n.lydite-reports/\n")
+	write(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n}\n")
+	gitIn(t, origin, "init", "--quiet", "--bare", "-b", "main")
+	gitIn(t, root, "init", "--quiet", "-b", "main")
+	gitIn(t, root, "config", "user.email", "t@example.com")
+	gitIn(t, root, "config", "user.name", "t")
+	gitIn(t, root, "remote", "add", "origin", origin)
+	commitChange(t, root, "", "")
+	gitIn(t, root, "push", "--quiet", "origin", "main")
+	commitChange(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n\n    @Test\n    fun ships() {}\n}\n")
+}
+
 // A Kotlin component's gate end to end, with a wrapper standing in for Gradle:
 // it writes the report of the whole suite, and under --tests what the case's
 // own rerun left. run 1's reports are measured after the gate, so they have to
@@ -657,7 +676,7 @@ func TestAKotlinComponentsNewTestsAreRerun(t *testing.T) {
 		"the rerun cannot build":             {"exit 1", contract.StatusUnmeasured, "none of the 1 new test(s)"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, origin := t.TempDir(), t.TempDir()
+			root := t.TempDir()
 			c := gradleComponent(t, root, `
 mkdir -p `+results+` build/reports/kover
 case "$*" in
@@ -666,18 +685,7 @@ case "$*" in
 *) echo '`+suite+`' > `+results+`/TEST-p.ShipsTest.xml; echo whole > `+kover+` ;;
 esac
 `)
-			write(t, root, ".gitignore", "build/\n.lydite-reports/\n")
-			const file = "src/test/kotlin/ShipsTest.kt"
-			write(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n}\n")
-			gitIn(t, origin, "init", "--quiet", "--bare", "-b", "main")
-			gitIn(t, root, "init", "--quiet", "-b", "main")
-			gitIn(t, root, "config", "user.email", "t@example.com")
-			gitIn(t, root, "config", "user.name", "t")
-			gitIn(t, root, "remote", "add", "origin", origin)
-			commitChange(t, root, "", "")
-			gitIn(t, root, "push", "--quiet", "origin", "main")
-			commitChange(t, root, file, "package p\n\nclass ShipsTest {\n    @Test\n    fun old() {}\n\n    @Test\n    fun ships() {}\n}\n")
-
+			addShipsTest(t, root, c)
 			gate := NewFlakyGate(t.Context(), root, "main", true)
 			_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, gate)
 			rows, found := gate.Report([]component.Component{c})
@@ -787,5 +795,46 @@ func TestAKotlinRerunCommandCanBeRunOnAnotherMachine(t *testing.T) {
 	}
 	if detail := flakyFinding(FlakyLabel(c.Name), c, results[0]).Detail; !strings.Contains(strings.Join(detail, "\n"), "no test matched in each module") {
 		t.Errorf("detail %q does not say what the command reports for the other modules", detail)
+	}
+}
+
+// Reports that could not be put back are part of the suite's or the rerun's, so
+// neither coverage nor test counts are read from them, whatever the suite did.
+func TestNothingIsMeasuredFromReportsThatCouldNotBePutBack(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for name, tc := range map[string]struct {
+		exit   string
+		status contract.Status
+	}{
+		"the suite passed": {"0", contract.StatusPass},
+		"the suite failed": {"1", contract.StatusFail},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			c := gradleComponent(t, root, `
+mkdir -p build/test-results/test build/reports/kover
+echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>' > build/test-results/test/TEST-p.ShipsTest.xml
+case "$*" in
+*--tests*) rm -r build/reports/kover; echo > build/reports/kover ;;
+*) echo '<report><package name="p"><sourcefile name="A.kt"><line nr="3" ci="1"/></sourcefile></package></report>' > build/reports/kover/report.xml; exit `+tc.exit+` ;;
+esac
+`)
+			write(t, root, "build.gradle.kts", "")
+			write(t, root, "src/main/kotlin/A.kt", "package p\n\nfun a() = 1\n")
+			addShipsTest(t, root, c)
+
+			gate := NewFlakyGate(t.Context(), root, "main", true)
+			row, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, gate)
+			if row.Status != tc.status {
+				t.Errorf("row = %+v, want %s", row, tc.status)
+			}
+			const why = "the suite's own reports could not be put back: "
+			if m.Tests != nil || m.Measured() || !strings.HasPrefix(m.TestsWhy, why) || !strings.HasPrefix(m.Why, why) {
+				t.Errorf("measurement = %+v, want nothing measured because %q", m, why)
+			}
+			if rows, _ := gate.Report([]component.Component{c}); rows[0].Status != contract.StatusUnmeasured || !strings.Contains(rows[0].Value, why) {
+				t.Errorf("flaky row = %+v, want unmeasured because %q", rows[0], why)
+			}
+		})
 	}
 }

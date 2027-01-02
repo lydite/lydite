@@ -576,7 +576,8 @@ match no filter, and keeps every test task from being up to date or cached. It a
 and declares no dependency. The command a disagreement shows leaves that script out, since it sits in
 the cache of the machine that ran lydite, so run by hand the command reports that no test matched in
 each module holding none of them. The suite's JUnit and coverage reports are set aside for the rerun and
-put back after it.
+put back after it. Where one cannot be put back, the component's coverage and test counts are
+unmeasured, with that reason.
 
 Gradle filters and reports a test by its JVM name. For an `internal fun` that is the name, a `$` and
 the module's name, which the source does not state, so its filter ends in `$*` and its cases are those

@@ -140,22 +140,25 @@ func gatedRunner(name runner.Name) bool {
 }
 
 // run reruns one component's new tests and records what the two runs
-// established, from the goroutine running that component.
-func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) {
+// established, from the goroutine running that component. lost says why the
+// suite's own reports are no longer where it wrote them, and is empty when they
+// are.
+func (g *FlakyGate) run(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (lost string) {
 	if g == nil || !g.requested {
-		return
+		return ""
 	}
-	row, found := g.examine(ctx, root, dir, c, inv, tc, out)
+	row, found, lost := g.examine(ctx, root, dir, c, inv, tc, out)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.rows[c.Name] = row
 	g.found = append(g.found, found...)
+	return lost
 }
 
 // examine is one component's verdict: which of its tests the change
 // introduced, what a second run of them says, and the finding each
-// disagreement makes.
-func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (row ui.Row, found []contract.Finding) {
+// disagreement makes. lost is run's.
+func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.Component, inv runner.Invocation, tc *toolchain.Env, out Output) (row ui.Row, found []contract.Finding, lost string) {
 	label := FlakyLabel(c.Name)
 	// What the component is comes before what the run could resolve: a Rust
 	// component is outside this slice whatever the checkout looks like, and a
@@ -165,50 +168,54 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		// A raw command opts out of the derived variants, so there is no
 		// invocation to filter down to a set of test names and no report to
 		// read a first outcome from.
-		return unexaminedRow(label, "the component declares a raw command, which opts out of the derived variants"), nil
+		return unexaminedRow(label, "the component declares a raw command, which opts out of the derived variants"), nil, ""
 	case !gatedRunner(c.Runner):
 		// Named rather than skipped: a repository that asked for the gate and
 		// got silence in one of its languages must be able to see that it did.
-		return unexaminedRow(label, flakyGap(c)), nil
+		return unexaminedRow(label, flakyGap(c)), nil, ""
 	case g.why != "":
-		return unexaminedRow(label, g.why), nil
+		return unexaminedRow(label, g.why), nil, ""
 	}
 	identity, build := flakyRerunner(c)
 	tests, err := flaky.NewTests(ctx, root, g.base, measure.LangOf(c), path.Clean(c.Dir), componentPaths(c.Dir, g.changed))
 	switch {
 	case errors.Is(err, flaky.ErrNoMergeBase):
-		return unexaminedRow(label, err.Error()), nil
+		return unexaminedRow(label, err.Error()), nil, ""
 	case err != nil:
-		return unexaminedRow(label, "the tests this change introduces could not be read: "+gitdiff.Reportable(err.Error())), nil
+		return unexaminedRow(label, "the tests this change introduces could not be read: "+gitdiff.Reportable(err.Error())), nil, ""
 	case len(tests) == 0:
-		return ui.Row{Status: contract.StatusPass, Label: label, Value: "no new tests"}, nil
+		return ui.Row{Status: contract.StatusPass, Label: label, Value: "no new tests"}, nil, ""
 	case inv.JUnitReport == "" && len(inv.JUnitReports) == 0:
-		return unexaminedRow(label, "the suite wrote no test report, so no first outcome could be read"), nil
+		return unexaminedRow(label, "the suite wrote no test report, so no first outcome could be read"), nil, ""
 	}
 	// Run 1's report is read in the same key space the rerun's will be. Two
 	// runs compared across two key spaces agree about nothing.
 	run1, err := identity.ReadRun(dir, inv)
 	if err != nil {
-		return unexaminedRow(label, "the suite's own report could not be read: "+gitdiff.Reportable(err.Error())), nil
+		return unexaminedRow(label, "the suite's own report could not be read: "+gitdiff.Reportable(err.Error())), nil, ""
 	}
 	// A runner whose reports are patterns writes the rerun's over run 1's, and a
 	// build can write its coverage report again behind any test task. Both are
 	// measured after this gate, and have to still describe the whole suite.
 	restore, err := runner.SetAsideReports(dir, slices.Concat(inv.JUnitReports, inv.CoverageReports))
 	if err != nil {
-		return unexaminedRow(label, "the suite's own reports could not be set aside: "+gitdiff.Reportable(err.Error())), nil
+		why := "the suite's own reports could not be set aside: " + onOneLine(err)
+		if errors.Is(err, runner.ErrReportsLost) {
+			lost = why
+		}
+		return unexaminedRow(label, why), nil, lost
 	}
 	defer func() {
 		err := restore()
 		if err == nil {
 			return
 		}
-		why := "the suite's own reports could not be put back: " + gitdiff.Reportable(err.Error())
+		lost = "the suite's own reports could not be put back: " + onOneLine(err)
 		if row.Status == contract.StatusFail {
-			row.Detail = append(row.Detail, why)
+			row.Detail = append(row.Detail, lost)
 			return
 		}
-		row, found = unexaminedRow(label, why), nil
+		row, found = unexaminedRow(label, lost), nil
 	}()
 	results, err := flaky.Rerun(ctx, tests, flaky.Options{
 		Root: root,
@@ -223,9 +230,15 @@ func (g *FlakyGate) examine(ctx context.Context, root, dir string, c component.C
 		Log:      out.W,
 	})
 	if err != nil {
-		return unexaminedRow(label, "the rerun did not finish: "+err.Error()), nil
+		return unexaminedRow(label, "the rerun did not finish: "+err.Error()), nil, ""
 	}
-	return flakyRow(label, c, results)
+	row, found = flakyRow(label, c, results)
+	return row, found, ""
+}
+
+// onOneLine is joined errors as a row shows them.
+func onOneLine(err error) string {
+	return gitdiff.Reportable(strings.ReplaceAll(err.Error(), "\n", "; "))
 }
 
 // flakyRerunner is how one component's language addresses a test and how its

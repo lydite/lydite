@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -91,6 +92,10 @@ func MatchReports(dir string, patterns []string) ([]string, error) {
 	return found, err
 }
 
+// ErrReportsLost reports that reports set aside could not all be put back, so
+// what is at their paths no longer describes the run that wrote them.
+var ErrReportsLost = errors.New("not every report could be put back")
+
 // SetAsideReports takes every file under dir that patterns match out of the
 // way of a second run writing to the same paths. restore puts them back in
 // place of whatever that run wrote there. One that cannot be taken fails the
@@ -123,26 +128,33 @@ func SetAsideReports(dir string, patterns []string) (restore func() error, err e
 	}
 	return func() error {
 		if err := ClearReports(dir, patterns); err != nil {
-			return err
+			return errors.Join(ErrReportsLost, err, putBack(dir, held))
 		}
 		return putBack(dir, held)
 	}, nil
 }
 
-// putBack writes the held reports, by name, where they were read from.
+// putBack writes every held report, by name, where it was read from. One that
+// cannot be written does not keep the rest from it, and its error holds
+// ErrReportsLost.
 func putBack(dir string, held map[string][]byte) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return errors.Join(ErrReportsLost, err)
 	}
 	defer func() { _ = root.Close() }()
-	for name, data := range held {
-		if err := root.MkdirAll(path.Dir(name), 0o750); err != nil {
-			return err
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		err := root.MkdirAll(path.Dir(name), 0o750)
+		if err == nil {
+			err = root.WriteFile(name, held[name], 0o600)
 		}
-		if err := root.WriteFile(name, data, 0o600); err != nil {
-			return err
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(append([]error{ErrReportsLost}, errs...)...)
 	}
 	return nil
 }
