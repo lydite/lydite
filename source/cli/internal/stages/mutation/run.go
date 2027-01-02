@@ -360,7 +360,7 @@ type target struct {
 // coverage says — so the baseline suite, the services and the setup commands
 // are all pure cost there. On the default branch, where HEAD is its own
 // merge-base, that is every component.
-func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, ComponentOutcome, bool) {
+func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env, slots *mutation.Slots) (target, ComponentOutcome, bool) {
 	c := p.Component
 	stopped := func(kind OutcomeKind, err error) (target, ComponentOutcome, bool) {
 		return target{}, ComponentOutcome{Component: c, LogRel: p.LogRel, Kind: kind, Err: err}, false
@@ -399,7 +399,7 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 		t.suite, t.build = runner.GoMutationSuite(t.suite), runner.GoMutationBuild(t.build)
 	}
 
-	suite := t.suite
+	lang, build, suite := t.lang, t.build, t.suite
 	backend, err := backendFor(t.lang, in.Dir, c.Dir, t.build, suite, in.Files,
 		func(ctx context.Context, dir string) error {
 			// The runner's own preparation, in the worker rather than in the
@@ -414,7 +414,10 @@ func prepareTarget(in RunMutantsIn, p Planned, tc *toolchain.Env) (target, Compo
 			//
 			// The Lifecycle's error is returned as it is, so what the worker
 			// reports is the Lifecycle's own account of the failure.
-			return in.Lifecycle.Prepare(ctx, c.Name, suite, dir, "", in.Config, tc)
+			if err := in.Lifecycle.Prepare(ctx, c.Name, suite, dir, "", in.Config, tc); err != nil || lang != runner.Kotlin {
+				return err
+			}
+			return warmGradle(ctx, dir, in.Shape.Env(tc, c, suite), build, slots, p.Log)
 		})
 	if err != nil {
 		return stopped(KindNoBackend, err)
@@ -514,7 +517,7 @@ func unitTimeouts(packages map[string]time.Duration, whole, override time.Durati
 func mutateComponent(ctx context.Context, in RunMutantsIn, p Planned, tc *toolchain.Env, slots *mutation.Slots) (out ComponentOutcome) {
 	c := p.Component
 	out = ComponentOutcome{Component: c, LogRel: p.LogRel}
-	t, stopped, ok := prepareTarget(in, p, tc)
+	t, stopped, ok := prepareTarget(in, p, tc, slots)
 	if !ok {
 		return stopped
 	}

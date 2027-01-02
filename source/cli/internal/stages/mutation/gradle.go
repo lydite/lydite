@@ -16,6 +16,7 @@ import (
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
+	"lydite/lydite/internal/mutation"
 	"lydite/lydite/internal/runner"
 )
 
@@ -30,7 +31,7 @@ var (
 		`insufficient memory for the Java Runtime Environment|java\.lang\.OutOfMemoryError|Not enough memory to run compilation|` +
 		`Unable to start the daemon process|daemon disappeared unexpectedly`)
 	// kotlinError is a diagnostic of the Kotlin compiler.
-	kotlinError = regexp.MustCompile(`(?m)^e: `)
+	kotlinError = regexp.MustCompile(`(?m)^e: .*`)
 	// executorExit is a test JVM that ended itself, as exitProcess does. A
 	// status from 129 to 159 is a signal's, which the code under test does not
 	// send, and any other is the code's own: exitProcess(-1) ends with 255.
@@ -77,6 +78,28 @@ func gradleInconclusive(dir string, inv runner.Invocation, res executil.Result) 
 		return fmt.Errorf("gradle failed with no failed test: %s", gitdiff.Reportable(why))
 	}
 	return fmt.Errorf("gradle failed with no compiler error: %s", gitdiff.Reportable(why))
+}
+
+// warmGradle builds the unmutated tree in a fresh worker at dir, under one of
+// the run's slots.
+//
+// A worker holds no build output, so its first build compiles everything. Left
+// to a mutant, that build runs under a budget derived from a suite whose tree
+// was already built, and one that outruns it is recorded as a mutant that does
+// not compile. Only the run's own context bounds this one.
+func warmGradle(ctx context.Context, dir string, env []string, build runner.Invocation, slots *mutation.Slots, log io.Writer) error {
+	var res executil.Result
+	if !slots.Run(ctx, func() { res = build.Run(ctx, dir, env, log) }) {
+		return ctx.Err()
+	}
+	if res.Ok() {
+		return nil
+	}
+	err := gradleInconclusive(dir, build, res)
+	if err == nil {
+		err = errors.New(gitdiff.Reportable(kotlinError.FindString(res.Output)))
+	}
+	return fmt.Errorf("building the unmutated source: %w", err)
 }
 
 // gradleVersionTimeout bounds asking the wrapper which JVM it runs.

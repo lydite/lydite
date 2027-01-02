@@ -20,6 +20,9 @@ import (
 const kotlinSource = "package probe\n\nfun less(x: Int, y: Int): Boolean {\n    return x < y\n}\n"
 
 const (
+	// unmutatedBuilds ends a build that passes wherever A.kt holds no mutant.
+	unmutatedBuilds = `grep -qx '    return x < y' src/main/kotlin/A.kt && exit 0; `
+
 	failedTest  = `mkdir -p build/test-results/test && echo '<testsuite><testcase name="t" classname="C"><failure/></testcase></testsuite>' > build/test-results/test/TEST-C.xml; exit 1`
 	skippedTest = `mkdir -p build/test-results/test && echo '<testsuite><testcase name="t" classname="C"><skipped/></testcase></testsuite>' > build/test-results/test/TEST-C.xml; `
 	executorEnd = `echo "> Process 'Gradle Test Executor 1' finished with non-zero exit value %d"; exit 1`
@@ -112,7 +115,7 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 		{name: "a build that failed elsewhere", build: "exit 1", suite: "true", kind: KindExecuteFailed, err: "no compiler error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			o := only(t, newKotlinFixture(t, c.build, c.suite).input(t))
+			o := only(t, newKotlinFixture(t, unmutatedBuilds+c.build, c.suite).input(t))
 			if o.Kind != c.kind {
 				t.Fatalf("kind = %s (%v), want %s", o.Kind, o.Err, c.kind)
 			}
@@ -126,6 +129,44 @@ func TestAGradleFailureIsTheMutantsOnlyWhereSomethingShowsIt(t *testing.T) {
 				t.Errorf("summary = %+v, want every mutant counted once, in the one column", o.Summary)
 			}
 		})
+	}
+}
+
+// A worker's first build compiles everything and its later ones a file, so the
+// first is held to no mutant's budget.
+func TestAWorkersFirstBuildIsNotAMutants(t *testing.T) {
+	in := newKotlinFixture(t, "[ -e built ] || sleep 3; touch built", failedTest).input(t)
+	in.Timeout = 2 * time.Second
+	if o := only(t, in); o.Kind != KindCompleted || o.Summary.Killed == 0 || o.Summary.Killed != o.Summary.Total() {
+		t.Errorf("kind = %s (%v), summary = %+v, want every mutant killed", o.Kind, o.Err, o.Summary)
+	}
+}
+
+// A worker whose unmutated source does not build leaves the component with the
+// cause and no mutant run.
+func TestAWorkerThatCannotBuildTheUnmutatedSourceNamesTheCause(t *testing.T) {
+	for build, want := range map[string]string{
+		`echo "e: file:///A.kt:4:5 Unresolved reference"; exit 1`:        "e: file:///A.kt:4:5 Unresolved reference",
+		`printf '* What went wrong:\nCould not resolve junit\n'; exit 1`: "Could not resolve junit",
+	} {
+		o := only(t, newKotlinFixture(t, build, failedTest).input(t))
+		if o.Kind != KindExecuteFailed || o.Err == nil || !strings.Contains(o.Err.Error(), want) || len(o.Results) != 0 {
+			t.Errorf("kind = %s (%v) with %d result(s), want %q and none", o.Kind, o.Err, len(o.Results), want)
+		}
+	}
+}
+
+// A deadline that lands in a worker's first build cancels it, and the run is
+// cut short rather than failed.
+func TestADeadlineInAWorkersFirstBuildIsIncomplete(t *testing.T) {
+	in := newKotlinFixture(t, "sleep 60", failedTest).input(t)
+	started := time.Now()
+	_, o := runUntil(t, t.Context(), in, 3*time.Second)
+	if o.Kind != KindIncomplete || o.Err != nil || o.Measured != 0 || o.Wanted == 0 {
+		t.Errorf("kind = %s (%v), measured %d of %d, want incomplete with none measured", o.Kind, o.Err, o.Measured, o.Wanted)
+	}
+	if took := time.Since(started); took > 30*time.Second {
+		t.Errorf("the run took %s, want the build cancelled at the deadline", took)
 	}
 }
 

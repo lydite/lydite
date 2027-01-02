@@ -194,7 +194,7 @@ func TestAGoComponentsMutantsRunWithoutTheRaceDetector(t *testing.T) {
 		inv, _ := r.Build(v, []string{"-race", "./..."})
 		return inv, nil
 	}
-	tgt, stopped, ok := prepareTarget(in, Planned{Component: in.Selected[0]}, nil)
+	tgt, stopped, ok := prepareTarget(in, Planned{Component: in.Selected[0]}, nil, nil)
 	if !ok {
 		t.Fatalf("not mutable: %s (%v)", stopped.Kind, stopped.Err)
 	}

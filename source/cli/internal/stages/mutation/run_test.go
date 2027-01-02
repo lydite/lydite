@@ -731,7 +731,7 @@ func TestAComponentThatCannotBeMutatedIsRefusedFromItsDeclaration(t *testing.T) 
 		t.Run(c.name, func(t *testing.T) {
 			in := RunMutantsIn{Shape: c.shape(t), Lifecycle: &fakeLifecycle{t: t}, Dir: t.TempDir(),
 				Changed: map[string][]int{"app/a.go": {1}}, Files: c.files}
-			_, o, ok := prepareTarget(in, Planned{Component: c.c}, nil)
+			_, o, ok := prepareTarget(in, Planned{Component: c.c}, nil, nil)
 			if ok {
 				t.Fatal("a component that cannot be mutated was prepared to run")
 			}
@@ -761,7 +761,7 @@ func TestAComponentThatCanBeMutatedIsPreparedWithItsOwnDirectory(t *testing.T) {
 	c := component.Component{Name: "app", Dir: "app", Runner: "go-test"}
 	changed := map[string][]int{"app/a.go": {1}}
 	tg, _, ok := prepareTarget(RunMutantsIn{Shape: shape, Lifecycle: &fakeLifecycle{t: t}, Dir: root, Changed: changed},
-		Planned{Component: c}, nil)
+		Planned{Component: c}, nil, nil)
 	if !ok {
 		t.Fatal("a component the change touches was refused")
 	}

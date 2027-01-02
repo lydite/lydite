@@ -397,6 +397,14 @@ stated rather than chosen because this repository declares no Rust component and
 it; the proving ground ([#95](https://github.com/lydite/lydite/issues/95)) is where a number could
 come from.
 
+**A Kotlin worker's first build is not a mutant's.** `build/` is not copied either and every command
+runs with `--no-build-cache`, while the budget comes from a baseline run where the component was
+already built, so a mutant left to compile everything could outrun it and be recorded unviable.
+`warmGradle` (`internal/stages/mutation/gradle.go`) therefore runs the build tasks over the unmutated
+source once as each worker opens, under one of the run's slots and bounded only by the run's own
+context. A build that fails there ends the component `unmeasured` with the cause, and one the
+deadline cuts short leaves it incomplete.
+
 **Rust, TypeScript, Python and Kotlin get one phase, not two.** A Kotlin mutant runs the build tasks,
 then the plain variant's test tasks. None of the four has a unit both cheaper
 than the component and derivable from a file path the way a Go package directory is: a crate needs
