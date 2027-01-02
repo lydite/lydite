@@ -805,7 +805,7 @@ func unpackManager(data []byte, staging, command string) error {
 	// from PATH but the node it exists to run.
 	wrapper := "#!/bin/sh\n" +
 		"case \"$0\" in */*) here=\"${0%/*}\" ;; *) here=. ;; esac\n" +
-		"exec node \"$here\"/" + ShellQuote("../package/"+entry) + " \"$@\"\n"
+		"exec node \"$here\"/" + shellQuote("../package/"+entry) + " \"$@\"\n"
 	return os.WriteFile(filepath.Join(binDir, command), []byte(wrapper), 0o755) // #nosec G306 -- an executable wrapper is the point
 }
 
@@ -848,8 +848,8 @@ func binEntry(pkgDir, command string) (string, error) {
 	return entry, nil
 }
 
-// ShellQuote renders s as one single-quoted shell word.
-func ShellQuote(s string) string {
+// shellQuote renders s as one single-quoted shell word.
+func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 

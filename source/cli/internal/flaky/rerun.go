@@ -8,14 +8,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
-	"unicode"
+	"unicode/utf8"
 
 	"lydite/lydite/internal/gitdiff"
 	"lydite/lydite/internal/junit"
 	"lydite/lydite/internal/runner"
-	"lydite/lydite/internal/toolchain"
 )
 
 // Verdict is what the two runs established about one new test.
@@ -236,7 +237,7 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 			if !ok {
 				return nil, fmt.Errorf("no rerun invocation for %d tests in %s", len(batch), scope)
 			}
-			command := commandText(opts.Identity, inv)
+			command := commandText(inv)
 			outcomes, why := rerunScope(ctx, dir, inv, opts)
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -256,31 +257,52 @@ func Rerun(ctx context.Context, tests []Test, opts Options) ([]Result, error) {
 	return out, nil
 }
 
-// commandText is the rerun's argv as a report shows it, each argument printable
-// and quoted where a shell would split or expand it. An argument can hold text
-// the change's author wrote: a test's name, a file's path, a declared argument.
-// Under ByCase each filter is an argument of its own, so each is also bounded.
-// Elsewhere one argument holds every name's filter, and bounding it would cut
-// the command short.
-func commandText(identity Identity, inv runner.Invocation) string {
-	printable := gitdiff.Printable
-	if identity == ByCase {
-		printable = gitdiff.Reportable
+// commandText is the rerun's argv as a report shows it: one line, which bash
+// reads back as the argv it ran.
+func commandText(inv runner.Invocation) string {
+	words := []string{shellWord(inv.Name)}
+	for _, a := range inv.Args {
+		words = append(words, shellWord(a))
 	}
-	args := append([]string{inv.Name}, inv.Args...)
-	for i, a := range args {
-		a = printable(a)
-		if a == "" || strings.ContainsFunc(a, shellSpecial) {
-			a = toolchain.ShellQuote(a)
-		}
-		args[i] = a
-	}
-	return strings.Join(args, " ")
+	return strings.Join(words, " ")
 }
 
-// shellSpecial reports whether a word holding r is shown quoted.
-func shellSpecial(r rune) bool {
-	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-./:=,@%+", r)
+// bareWord is an argument bash takes as it is written.
+var bareWord = regexp.MustCompile(`^[A-Za-z0-9_./:=,@%+-]+$`)
+
+// shellWord is one argument as one bash word: every character of it prints, and
+// bash reads it back as exactly the argument. An argument can hold text the
+// change's author wrote (a test's name, a file's path, a declared argument), so
+// a line break shown as one would draw rows of its own beside the verdict, and
+// an escape only Go reads would rerun some other test. It is never cut, since a
+// command missing its end cannot be pasted.
+func shellWord(arg string) string {
+	if bareWord.MatchString(arg) {
+		return arg
+	}
+	// U+FFFD prints, and is also what a byte that is not UTF-8 reads as.
+	unprintable := func(r rune) bool { return !strconv.IsPrint(r) || r == utf8.RuneError }
+	if !strings.ContainsFunc(arg, unprintable) {
+		return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+	}
+	var b strings.Builder
+	b.WriteString("$'")
+	for i, r := range arg {
+		switch {
+		case unprintable(r):
+			_, size := utf8.DecodeRuneInString(arg[i:])
+			for _, c := range []byte(arg[i : i+size]) {
+				fmt.Fprintf(&b, `\x%02x`, c)
+			}
+		case r == '\\' || r == '\'':
+			b.WriteRune('\\')
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }
 
 // batches splits one scope's tests into the sets that are rerun together.

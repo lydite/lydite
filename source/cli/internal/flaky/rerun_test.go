@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"lydite/lydite/internal/executil"
 	"lydite/lydite/internal/fixture"
@@ -823,41 +826,26 @@ func TestWhatAGradleRerunEstablishes(t *testing.T) {
 	}
 }
 
-// The command a finding carries is meant to be copied. A Gradle filter is an
-// argument of its own, made printable and bounded alone; an argument holding
-// every name's filter stays whole.
+// The command a finding carries is meant to be copied, so it holds every filter
+// whole however many or long they are, on one printable line.
 func TestAReportedRerunCommandStaysWholeAndPrintable(t *testing.T) {
 	args := []string{"--tests", "p.Ships\n\x1b[32mTest.ships"}
 	for range 40 {
 		args = append(args, "--tests", "com.example.shipping.ShipsTest.ships")
 	}
 	inv := runner.Invocation{Name: "./gradlew", Args: args}
-	got := commandText(ByCase, inv)
-	if strings.ContainsAny(got, "\n\x1b") {
-		t.Errorf("command %q carries an argument's control characters", got)
+	want := `./gradlew --tests $'p.Ships\x0a\x1b[32mTest.ships'` +
+		strings.Repeat(" --tests com.example.shipping.ShipsTest.ships", 40)
+	if got := commandText(inv); got != want {
+		t.Errorf("command %q, want %q", got, want)
 	}
-	if !strings.HasSuffix(got, "--tests com.example.shipping.ShipsTest.ships") || strings.Count(got, "--tests") != 41 {
-		t.Errorf("command %q is cut short", got)
-	}
-	if inv.Args[1] != args[1] || !strings.Contains(inv.Args[1], "\n") {
+	if inv.Args[1] != "p.Ships\n\x1b[32mTest.ships" {
 		t.Errorf("argv = %q, want it left as it is run", inv.Args[1])
 	}
 
 	long := strings.Repeat("TestShips|", 100)
-	for _, identity := range []Identity{ByName, ByClassAndName} {
-		got := commandText(identity, runner.Invocation{Name: "go", Args: []string{"test", "-run", long}})
-		if got != "go test -run '"+long+"'" {
-			t.Errorf("identity %d: command %q is cut short or unquoted", identity, got)
-		}
-
-		forged := runner.Invocation{Name: "npx", Args: []string{"vitest", "a\nPASS\x1b[32m.test.ts"}}
-		got = commandText(identity, forged)
-		if want := `npx vitest '"a\nPASS\x1b[32m.test.ts"'`; got != want {
-			t.Errorf("identity %d: command %q, want %q", identity, got, want)
-		}
-		if !strings.Contains(forged.Args[1], "\n") {
-			t.Errorf("identity %d: argv = %q, want it left as it is run", identity, forged.Args[1])
-		}
+	if got := commandText(runner.Invocation{Name: "go", Args: []string{"test", "-run", long}}); got != "go test -run '"+long+"'" {
+		t.Errorf("command %q is cut short or unquoted", got)
 	}
 }
 
@@ -867,9 +855,61 @@ func TestAReportedRerunCommandQuotesWhatAShellWouldSplitOrExpand(t *testing.T) {
 		"--tests", "p.ShipsTest.ships on time", "--tests", "p.Outer$Inner.ships", "--tests", "it's", "", "-Pa=b,c@d%e+f:g/h_i",
 	}}
 	want := `./gradlew --tests 'p.ShipsTest.ships on time' --tests 'p.Outer$Inner.ships' --tests 'it'\''s' '' -Pa=b,c@d%e+f:g/h_i`
-	for _, identity := range []Identity{ByCase, ByName, ByClassAndName} {
-		if got := commandText(identity, inv); got != want {
-			t.Errorf("identity %d: command %q, want %q", identity, got, want)
+	if got := commandText(inv); got != want {
+		t.Errorf("command %q, want %q", got, want)
+	}
+}
+
+// What a shell reads out of a reported word is the argument the rerun was
+// given, whatever an author put in it, and the word itself always prints.
+func TestAShellReadsAReportedWordBackAsTheArgument(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on PATH")
+	}
+	args := []string{
+		"", "plain", "p.ShipsTest.ships an order", "p.Outer$Inner.ships", "$(id) `id` \"x\" *", "~", "a;b|c&d", "#x", "!x",
+		"it's", `'`, `\`, `^ships \(now\) \d+\.$`, "café 注文",
+		"a\u00a0b", "a\u200db", `^ships\u00a0it's \(now\)$` + "\u00a0", "\u00a0\\", "\u00a0'",
+		"a\nPASS", "trailing\n", "\x1b[32m", "\u202eforged", "\x01f", "\x7f9", "\t\r",
+		"\xff", "\xc3(", "\ufffd", strings.Repeat("ships\u00a0", 1000),
+	}
+	words := make([]string, len(args))
+	for i, arg := range args {
+		words[i] = shellWord(arg)
+		if strings.ContainsFunc(words[i], func(r rune) bool { return !strconv.IsPrint(r) }) || !utf8.ValidString(words[i]) {
+			t.Errorf("shellWord(%q) = %q, which does not all print", arg, words[i])
+		}
+		out, err := exec.Command(bash, "-c", "printf %s "+words[i]).Output() // #nosec G204 -- the quoting under test
+		if err != nil || string(out) != arg {
+			t.Errorf("bash reads %s as %q (%v), want %q", words[i], out, err, arg)
+		}
+	}
+	out, err := exec.Command(bash, "-c", `printf '%s\0' `+strings.Join(words, " ")).Output() // #nosec G204 -- the quoting under test
+	if want := strings.Join(args, "\x00") + "\x00"; err != nil || string(out) != want {
+		t.Errorf("bash reads the words together as %q (%v), want %q", out, err, want)
+	}
+}
+
+// Every identity's result carries the command as a shell reads it back.
+func TestEveryIdentityReportsTheRerunAsShellWords(t *testing.T) {
+	const arg = "src/x\nPASS\x1b[32m\u00a0it's.test.ts"
+	test := Test{Scope: ".", Classname: "p.ShipsTest", Name: "ships"}
+	for identity, key := range map[Identity]string{
+		ByName: "ships", ByClassAndName: junit.ClassKey(test.Classname, test.Name), ByCase: "report.xml\x00p.ShipsTest\x00ships",
+	} {
+		got, err := Rerun(t.Context(), []Test{test}, Options{
+			Root: t.TempDir(), Dir: ".", Identity: identity,
+			Run1: map[string]junit.Outcome{key: junit.Pass},
+			Build: func(string, []Test) (runner.Invocation, bool) {
+				return runner.Invocation{Name: "true", Args: []string{arg}}, true
+			},
+		})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("identity %d: Rerun = %+v, %v", identity, got, err)
+		}
+		if want := `true $'src/x\x0aPASS\x1b[32m\xc2\xa0it\'s.test.ts'`; got[0].Command != want {
+			t.Errorf("identity %d: command %q, want %q (%+v)", identity, got[0].Command, want, got[0])
 		}
 	}
 }
