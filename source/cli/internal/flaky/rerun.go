@@ -310,19 +310,25 @@ func ownCases(t Test, run map[string][]junit.Outcome) []string {
 // name, and those of its class carrying no name in the batch when t is the one
 // test of the class that no case carries the name of.
 //
-// Where a case carries the name of every one of them, they share such a case,
-// since it is something the filter selected and none of them accounts for.
-// Where several have none, nothing says which of them it is, or that the others
+// Where a case carries the name of every one of them, such a case is something
+// the filter selected and none of their names accounts for: it belongs to those
+// that are Overloaded, an overload being what a report can show under another
+// name, and they all share it where none is. Where several have none, nothing says which of them it is, or that the others
 // ran, so it is no test's.
 func casesOf(t Test, batch []Test, run2 map[string][]junit.Outcome) []string {
 	out := ownCases(t, run2)
 	var nameless []Test
+	overloaded := false
 	for _, b := range batch {
-		if b.Classname == t.Classname && len(ownCases(b, run2)) == 0 {
+		if b.Classname != t.Classname {
+			continue
+		}
+		overloaded = overloaded || b.Overloaded
+		if len(ownCases(b, run2)) == 0 {
 			nameless = append(nameless, b)
 		}
 	}
-	if len(nameless) == 0 || len(nameless) == 1 && nameless[0] == t {
+	if len(nameless) == 0 && (t.Overloaded || !overloaded) || len(nameless) == 1 && nameless[0] == t {
 		for k := range run2 {
 			classname, _ := caseOf(k)
 			if classname == t.Classname && !slices.ContainsFunc(batch, func(b Test) bool { return carries(k, b) }) {
@@ -401,18 +407,20 @@ func expand(tests []Test, opts Options) []Test {
 }
 
 // distinct is tests with the overloads of one method in one file kept once: one
-// filter selects them all and one identity names them. An internal overload has
-// a JVM name of its own, so it is another method, and one class declared in two
-// files is two tests, each of them reported as Ambiguous.
+// filter selects them all and one identity names them. The one kept is marked
+// Overloaded. An internal overload has a JVM name of its own, so it is another
+// method, and one class declared in two files is two tests, each of them
+// reported as Ambiguous.
 func distinct(tests []Test) []Test {
 	var out []Test
-	seen := map[string]bool{}
+	kept := map[string]int{}
 	for _, t := range tests {
 		k := fmt.Sprint(t.Path, "\x00", key(t), t.Internal)
-		if !t.Unreadable && seen[k] {
+		if i, ok := kept[k]; ok && !t.Unreadable {
+			out[i].Overloaded = true
 			continue
 		}
-		seen[k] = true
+		kept[k] = len(out)
 		out = append(out, t)
 	}
 	return out

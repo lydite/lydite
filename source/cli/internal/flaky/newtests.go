@@ -86,6 +86,9 @@ type Test struct {
 	Internal bool
 	Path     string
 	Line     int
+	// Overloaded says this entry stands for several declarations of one method,
+	// which one filter selects and one identity names.
+	Overloaded bool
 	// Unreadable says nothing a parser reads can name this test. It is never
 	// "new" or "not new" — there is no name to compare against a base tree —
 	// so it is unconditionally counted as unmeasurable rather than skipped. A
