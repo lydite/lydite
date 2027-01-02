@@ -251,11 +251,15 @@ func flakyRerunner(c component.Component) (flaky.Identity, func(string, []flaky.
 		}
 	case runner.GradleKotlin:
 		return flaky.ByCase, func(_ string, tests []flaky.Test) (runner.Invocation, bool) {
-			filters := make([]string, len(tests))
-			for i, t := range tests {
-				filters[i] = t.Classname + "." + t.Name
+			var filters []string
+			for _, t := range tests {
+				filter := t.Classname + "." + t.Name
 				if t.Internal {
-					filters[i] += "$*"
+					filter += "$*"
+				}
+				// Two modules can declare one method, which one filter selects.
+				if !slices.Contains(filters, filter) {
+					filters = append(filters, filter)
 				}
 			}
 			return runner.GradleRerun(c.Args, c.Gradle, filters)

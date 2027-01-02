@@ -1072,3 +1072,73 @@ func TestAnInternalKotlinTestIsComparedUnderItsJVMName(t *testing.T) {
 		t.Errorf("reran %q, want one run: both tests carry their names", asked)
 	}
 }
+
+// One class and method declared in two files is two tests, and each answers for
+// the cases of its own module's reports. One no report shows ran is unmeasured
+// beside an agreement and still fails on a disagreement.
+func TestOneMethodDeclaredInTwoFilesIsTwoTests(t *testing.T) {
+	const (
+		app         = "app/src/test/kotlin/p/T.kt"
+		integration = "app/src/integrationTest/kotlin/p/T.kt"
+		lib         = "lib/src/test/kotlin/p/T.kt"
+		appReport   = "app/build/test-results/test/TEST-p.T.xml"
+		libReport   = "lib/build/test-results/test/TEST-p.T.xml"
+		moved       = "out/build/test-results/test/TEST-p.T.xml"
+	)
+	for name, tc := range map[string]struct {
+		files    [2]string
+		one, two map[string]string
+		want     [2]Verdict
+	}{
+		"each module ran it, one disagrees": {[2]string{app, lib},
+			map[string]string{appReport: "ships()", libReport: "ships()"},
+			map[string]string{appReport: "ships()", libReport: "ships()!failure"}, [2]Verdict{Agreed, Disagreed}},
+		"a display name in one module": {[2]string{app, lib},
+			map[string]string{appReport: "ships()", libReport: "shown"},
+			map[string]string{appReport: "ships()", libReport: "shown!failure"}, [2]Verdict{Agreed, Disagreed}},
+		"one module did not run it": {[2]string{app, lib},
+			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()"}, [2]Verdict{Agreed, Unmeasured}},
+		"two source sets of one module": {[2]string{integration, app},
+			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()"}, [2]Verdict{Unmeasured, Unmeasured}},
+		"two source sets, disagreeing": {[2]string{integration, app},
+			map[string]string{appReport: "ships()"}, map[string]string{appReport: "ships()!failure"}, [2]Verdict{Disagreed, Disagreed}},
+		"a report of neither module": {[2]string{app, lib},
+			map[string]string{moved: "ships()"}, map[string]string{moved: "ships()"}, [2]Verdict{Unmeasured, Unmeasured}},
+		"a report of neither, disagreeing": {[2]string{app, lib},
+			map[string]string{moved: "ships()"}, map[string]string{moved: "ships()!failure"}, [2]Verdict{Disagreed, Disagreed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "mobile")
+			rerun := map[string]string{}
+			for report, c := range tc.one {
+				writeReport(t, dir, report, gradleReport("p.T", c))
+			}
+			for report, c := range tc.two {
+				rerun[report] = gradleReport("p.T", c)
+			}
+			run1, err := ByCase.ReadRun(dir, runner.Invocation{JUnitReports: gradleReports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tests []Test
+			for _, file := range tc.files {
+				tests = append(tests, Test{Scope: "mobile", Classname: "p.T", Name: "ships", Path: "mobile/" + file, Line: 5})
+			}
+			var asked []string
+			got, err := Rerun(t.Context(), tests, Options{Root: root, Dir: "mobile", Identity: ByCase, Run1: run1,
+				Build: gradleRun(t, dir, &asked, rerun)})
+			if err != nil || len(got) != 2 {
+				t.Fatalf("Rerun = %+v, %v, want two results", got, err)
+			}
+			for i, r := range got {
+				if r.Verdict != tc.want[i] || r.Test.Path != tests[i].Path || (r.Why != "") != (r.Verdict == Unmeasured) {
+					t.Errorf("%s = %s (%q), want %s", r.Test.Path, r.Verdict, r.Why, tc.want[i])
+				}
+			}
+			if len(asked) != 1 {
+				t.Errorf("reran %q, want one run", asked)
+			}
+		})
+	}
+}

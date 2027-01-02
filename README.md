@@ -150,8 +150,9 @@ components:
 lydite deletes the reports matching the component's report patterns, which are under `build/`,
 before each run. With `--gate-flaky`, the tests a change adds are rerun once, and one whose two
 outcomes disagree fails. A new top-level test function, a changed test file declaring no `@Test` or
-other test annotation (a helper, a Kotest spec), a file lydite cannot parse and a test the rerun
-reports no case of leave the row `unmeasured`. So does a parameterised or display-named test whose
+other test annotation (a helper, a Kotest spec), a file lydite cannot parse, a test the rerun
+reports no case of, and a test whose class and method another changed file declares too, when no
+report shows which of them ran, leave the row `unmeasured`. So does a parameterised or display-named test whose
 case shares its name with another case of the class, when the first run gave them different outcomes
 and those account for every outcome the rerun reports; any outcome none of them had is a
 disagreement, as is one reported more often than before in no more cases.

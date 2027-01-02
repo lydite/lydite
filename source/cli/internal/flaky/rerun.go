@@ -308,21 +308,32 @@ func shellWord(arg string) string {
 
 // batches splits one scope's tests into the sets that are rerun together.
 //
-// Under ByCase a set holds at most one test per class whose cases do not carry
-// its name, so a case no other test's name accounts for is that test's. Two of
+// Under ByCase a set holds at most one method per class whose cases do not carry
+// its name, so a case no other method's name accounts for is that one's. Two of
 // them in one run would leave a test that ran nothing looking like one that
-// ran, on the other's cases.
+// ran, on the other's cases. Every declaration of one method is in one set,
+// since one filter selects them all.
 func batches(tests []Test, opts Options) [][]Test {
 	if opts.Identity != ByCase {
 		return [][]Test{tests}
 	}
 	var out [][]Test
 	unnamed := map[string]int{}
+	set := map[string]int{}
 	for _, t := range tests {
-		i := 0
-		if !named(t, opts.Run1) {
-			i = unnamed[t.Classname]
-			unnamed[t.Classname]++
+		i, placed := set[method(t)]
+		if !placed {
+			if slices.ContainsFunc(tests, func(d Test) bool {
+				if method(d) != method(t) {
+					return false
+				}
+				run1 := casesNear(d, tests, opts.Run1)
+				return classRan(run1, d.Classname) && !named(d, run1)
+			}) {
+				i = unnamed[t.Classname]
+				unnamed[t.Classname]++
+			}
+			set[method(t)] = i
 		}
 		if i == len(out) {
 			out = append(out, nil)
@@ -391,8 +402,10 @@ func casesOf(t Test, batch []Test, run1, run2 map[string][]junit.Outcome) []stri
 
 // compareCases is what a test's cases establish together: a disagreement in
 // any is the test's, and one that could not be compared leaves the test
-// unmeasured. Skipped is a test none of whose cases ran.
+// unmeasured. Skipped is a test none of whose cases ran. A test no report shows
+// ran can only disagree, since an agreement may be the other declaration's.
 func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Outcome, why, command string) Result {
+	opts.Run1, run2 = casesNear(t, batch, opts.Run1), casesNear(t, batch, run2)
 	worst := Result{Test: t, Command: command, Verdict: Unmeasured,
 		Why: cmp.Or(why, "the rerun's report records no case of it")}
 	order := []Verdict{Skipped, Agreed, Unmeasured, Disagreed}
@@ -402,7 +415,74 @@ func compareCases(t Test, batch []Test, opts Options, run2 map[string][]junit.Ou
 			worst = r
 		}
 	}
+	if worst.Verdict != Disagreed && !shownToRun(t, batch, opts.Run1) {
+		worst.Verdict = Unmeasured
+		worst.Why = cmp.Or(why, "another file declares the same class and method, and no report shows that this one ran")
+	}
 	return worst
+}
+
+// method is the class and method Gradle filters by. Two files declare one when
+// two modules or source sets hold the same class.
+func method(t Test) string { return fmt.Sprint(key(t), t.Internal) }
+
+// testModule is the directory of the Gradle module t is declared in, and
+// reportModule that of the module whose test task wrote the report a ByCase key
+// names. Each starts with a "/", the component's own directory aside, and is the
+// whole path where the layout is not Gradle's, which equals no module.
+func testModule(t Test) string {
+	module, _, _ := strings.Cut("/"+scopeRelative(t.Scope, t.Path), "/src/")
+	return module
+}
+
+func reportModule(key string) string {
+	report, _, _ := strings.Cut(key, "\x00")
+	module, _, _ := strings.Cut("/"+report, "/build/")
+	return module
+}
+
+// casesNear is the part of a run that can hold t's cases: all of it, unless
+// another of tests declares the same method. A report of that one's module is
+// then left out, and one of a module declaring neither is kept for both.
+func casesNear(t Test, tests []Test, run map[string][]junit.Outcome) map[string][]junit.Outcome {
+	others := map[string]bool{}
+	for _, d := range tests {
+		if method(d) == method(t) && testModule(d) != testModule(t) {
+			others[testModule(d)] = true
+		}
+	}
+	out := map[string][]junit.Outcome{}
+	for k, outcomes := range run {
+		if !others[reportModule(k)] {
+			out[k] = outcomes
+		}
+	}
+	return out
+}
+
+// shownToRun reports whether a case of t's class and name can be told to be t's
+// and not that of another of tests declaring the same method: t is the only
+// declaration in its module, and its module's report holds the class.
+func shownToRun(t Test, tests []Test, run1 map[string][]junit.Outcome) bool {
+	alone := true
+	for _, d := range tests {
+		if d == t || method(d) != method(t) {
+			continue
+		}
+		if testModule(d) == testModule(t) {
+			return false
+		}
+		alone = false
+	}
+	if alone {
+		return true
+	}
+	for k := range run1 {
+		if classname, _ := caseOf(k); classname == t.Classname && reportModule(k) == testModule(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // expand is the tests the gate will examine, one per test the rerun can
@@ -454,14 +534,15 @@ func expand(tests []Test, opts Options) []Test {
 	return out
 }
 
-// distinct is tests with the overloads of one method kept once: one filter
-// selects them all and one identity names them. An internal overload has a JVM
-// name of its own, so it is another method.
+// distinct is tests with the overloads of one method in one file kept once: one
+// filter selects them all and one identity names them. An internal overload has
+// a JVM name of its own, so it is another method, and the same class and method
+// in another file is another module's or source set's test.
 func distinct(tests []Test) []Test {
 	var out []Test
 	seen := map[string]bool{}
 	for _, t := range tests {
-		k := fmt.Sprint(key(t), t.Internal)
+		k := t.Path + "\x00" + method(t)
 		if !t.Unreadable && seen[k] {
 			continue
 		}

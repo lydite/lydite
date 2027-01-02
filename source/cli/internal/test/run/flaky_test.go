@@ -706,7 +706,9 @@ func TestAnInternalKotlinTestIsFilteredByItsNameAndAnyModule(t *testing.T) {
 	internal := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships", Internal: true}
 	public := flaky.Test{Scope: ".", Classname: "p.T", Name: "ships"}
 	_, build := flakyRerunner(c)
-	inv, ok := build(".", []flaky.Test{internal, public})
+	elsewhere := public
+	elsewhere.Path = "lib/src/test/kotlin/T.kt"
+	inv, ok := build(".", []flaky.Test{internal, public, elsewhere})
 	if !ok || !strings.HasSuffix(strings.Join(inv.Args, " "), " --tests p.T.ships$* --tests p.T.ships") {
 		t.Errorf("rerun = %q, %v", inv.Args, ok)
 	}
