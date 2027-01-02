@@ -3,8 +3,10 @@ package flaky
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1061,5 +1063,77 @@ func TestAnInternalKotlinTestIsComparedUnderItsJVMName(t *testing.T) {
 	}
 	if len(asked) != 1 {
 		t.Errorf("reran %q, want one run: both tests carry their names", asked)
+	}
+}
+
+// A rerun that exits non-zero because a case it reported failed has explained
+// its exit, so a test that failed both times agrees with itself.
+func TestAGradleRerunItsOwnFailingCaseExplainsIsCompared(t *testing.T) {
+	const report = "app/build/test-results/test/TEST-p.T.xml"
+	dir := t.TempDir()
+	run1 := map[string][]junit.Outcome{report + "\x00" + junit.ClassKey("p.T", "ships()"): {junit.Fail}}
+	src := t.TempDir()
+	writeReport(t, src, report, gradleReport("p.T", "ships()!failure"))
+	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.T", Name: "ships"}},
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+			Build: func(string, []Test) (runner.Invocation, bool) {
+				return runner.Invocation{Name: "sh", Args: []string{"-c", `cp -r "$1/." "$2"; exit 1`, "sh", src, dir},
+					JUnitReports: gradleReports}, true
+			}})
+	if err != nil || len(got) != 1 || got[0].Verdict != Agreed || got[0].Why != "" {
+		t.Errorf("Rerun = %+v, %v, want two failures to agree", got, err)
+	}
+}
+
+// A case that carries no test's name is given to a test of its own class and
+// never to one of another class in the same batch.
+func TestAnUnnamedGradleCaseIsNeverAnotherClasssTest(t *testing.T) {
+	const report = "app/build/test-results/test/TEST-p.T.xml"
+	run1 := map[string][]junit.Outcome{
+		report + "\x00" + junit.ClassKey("p.A", "a name shown"): {junit.Pass},
+		report + "\x00" + junit.ClassKey("p.B", "b name shown"): {junit.Pass},
+	}
+	dir := t.TempDir()
+	var asked []string
+	got, err := Rerun(t.Context(), []Test{{Scope: ".", Classname: "p.A", Name: "a"}, {Scope: ".", Classname: "p.B", Name: "b"}},
+		Options{Root: dir, Dir: ".", Identity: ByCase, Run1: run1,
+			Build: gradleRun(t, dir, &asked, map[string]string{
+				report: "<testsuites>" + gradleReport("p.A", "a name shown!failure") + gradleReport("p.B", "b name shown") + "</testsuites>",
+			})})
+	if err != nil || len(got) != 2 || got[0].Verdict != Disagreed || got[1].Verdict != Agreed {
+		t.Errorf("Rerun = %+v, %v, want the first class's test alone to disagree", got, err)
+	}
+	if len(asked) != 1 {
+		t.Errorf("reran %q, want both classes in one run", asked)
+	}
+}
+
+// A component directory that is gone leaves no reports to read or to clear, and
+// both say so rather than answering that nothing ran.
+func TestGradleReportsInADirectoryThatIsGoneAreAnError(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	inv := runner.Invocation{Name: "true", JUnitReports: gradleReports}
+	if got, err := ByCase.ReadRun(gone, inv); !errors.Is(err, fs.ErrNotExist) || got != nil {
+		t.Errorf("ReadRun = %v, %v, want the missing directory reported", got, err)
+	}
+	got, why := rerunScope(t.Context(), gone, inv, Options{Identity: ByCase})
+	if got != nil || !strings.HasPrefix(why, "the reports of an earlier run could not be removed: ") {
+		t.Errorf("rerunScope = %v, %q, want the reports it could not clear named", got, why)
+	}
+}
+
+// A run cut short establishes nothing about any test, so it is an error and not
+// a list of unmeasured ones.
+func TestACancelledRerunIsAnErrorAndNotAResult(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	got, err := Rerun(ctx, []Test{{Scope: ".", Name: "TestShips"}}, Options{
+		Root: t.TempDir(), Dir: ".", Run1: map[string][]junit.Outcome{"TestShips": {junit.Pass}},
+		Build: func(string, []Test) (runner.Invocation, bool) {
+			cancel()
+			return runner.Invocation{Name: "true", JUnitReport: "junit.xml"}, true
+		},
+	})
+	if !errors.Is(err, context.Canceled) || got != nil {
+		t.Errorf("Rerun = %+v, %v, want the cancellation and no result", got, err)
 	}
 }

@@ -167,89 +167,30 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 	// as new when it strictly is not, which is the same direction ADR 0039
 	// already accepts for a renamed Go package: one rerun of a test that
 	// already passes, never a collision silently dropped.
-	head := map[string][]Test{}
+	trees := revisions{language: l, lang: lang, dir: dir, base: base, prefix: prefix, root: root}
+	var head []Test
 	was := map[string]map[string]bool{}
 	for _, p := range files {
 		s := l.scopeOf(p, scope)
-		wholeFile := func(why string) Test {
-			return Test{Scope: s, Path: p, Line: 1, Unreadable: true, Why: why}
-		}
-		// A file outside the language's test convention is parsed only where its
-		// bytes could hold a test.
-		conventional := l.conventional == nil || l.conventional(p)
-		var now []Test
-		src, err := readWorkTree(root, p)
-		if err != nil {
-			if conventional {
-				return nil, err
-			}
-			head[s] = append(head[s], wholeFile("lydite could not read this file"))
-			continue
-		}
-		if !conventional && !bytes.Contains(src, []byte("Test")) {
-			continue
-		}
-		atHead := src != nil
-		if atHead {
-			now, err = l.read(lang, s, p, src)
-			if l.unmeasuredFile(err) {
-				head[s] = append(head[s], wholeFile("lydite could not parse this file"))
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			if l.listsEmptyFiles && conventional && len(now) == 0 {
-				now = []Test{wholeFile("lydite found no @Test function in this file")}
-			}
-		}
-		// Nothing declared at HEAD leaves nothing to call new.
-		if !conventional && len(now) == 0 {
-			continue
-		}
-		src, err = readBlob(ctx, dir, base, path.Join(prefix, p))
+		now, before, err := trees.declared(ctx, s, p)
 		if err != nil {
 			return nil, err
 		}
-		if src == nil {
-			// A file the base tree did not have declares nothing there, and
-			// every test in it at HEAD is new.
-			head[s] = append(head[s], now...)
-			continue
-		}
-		declared, err := l.read(lang, s, p, src)
-		if l.unmeasuredFile(err) {
-			// Nothing in the file can be called new or not new, and a file
-			// absent at HEAD holds no test to call either.
-			if atHead {
-				head[s] = append(head[s], wholeFile("lydite could not parse this file at the merge-base, so none of its tests can be called new"))
-			}
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
+		head = append(head, now...)
 		if was[s] == nil {
 			was[s] = map[string]bool{}
 		}
-		for _, d := range declared {
+		for _, d := range before {
 			was[s][l.identity(d)] = true
 		}
-		head[s] = append(head[s], now...)
 	}
 
-	var out []Test
-	for s, declared := range head {
-		for _, t := range declared {
-			// An unreadable declaration is in neither set difference: there is
-			// no name to look up in the base tree, so it is carried through as
-			// a test the gate will count as unmeasurable rather than as one it
-			// decided anything about.
-			if t.Unreadable || !was[s][l.identity(t)] {
-				out = append(out, t)
-			}
-		}
-	}
+	// An unreadable declaration is in neither set difference: there is no name
+	// to look up in the base tree, so it is carried through as a test the gate
+	// will count as unmeasurable rather than as one it decided anything about.
+	out := slices.DeleteFunc(head, func(t Test) bool {
+		return !t.Unreadable && was[t.Scope][l.identity(t)]
+	})
 	slices.SortFunc(out, func(a, b Test) int {
 		return cmp.Or(
 			cmp.Compare(a.Scope, b.Scope),
@@ -264,6 +205,75 @@ func NewTests(ctx context.Context, dir, base string, lang runner.Lang, scope str
 		}
 	}
 	return out, nil
+}
+
+// revisions is the two trees a change's test files are read from: the working
+// tree under root, and base's blobs, which git names with prefix before a path.
+type revisions struct {
+	language
+	lang              runner.Lang
+	dir, base, prefix string
+	root              *os.Root
+}
+
+// declared is the tests p declares at HEAD and the ones it declared at base.
+//
+// A file one revision of which could not be read is one unreadable Test at
+// HEAD, and declares nothing at base.
+func (r revisions) declared(ctx context.Context, scope, p string) (now, before []Test, err error) {
+	now, decided, err := r.atHead(scope, p)
+	if err != nil || decided {
+		return now, nil, err
+	}
+	src, err := readBlob(ctx, r.dir, r.base, path.Join(r.prefix, p))
+	if err != nil || src == nil {
+		// A file the base tree did not have declares nothing there, and every
+		// test in it at HEAD is new.
+		return now, nil, err
+	}
+	before, err = r.read(r.lang, scope, p, src)
+	if r.unmeasuredFile(err) {
+		// Nothing in the file can be called new or not new, and a file holding
+		// no test at HEAD has none to call either.
+		if len(now) > 0 {
+			now = wholeFile(scope, p, "lydite could not parse this file at the merge-base, so none of its tests can be called new")
+		}
+		return now, nil, nil
+	}
+	return now, before, err
+}
+
+// atHead is the tests p declares in the working tree. decided says base has
+// nothing to add: p holds no test, or is listed as a whole.
+func (r revisions) atHead(scope, p string) (now []Test, decided bool, err error) {
+	// A file outside the language's test convention is parsed only where its
+	// bytes could hold a test.
+	conventional := r.conventional == nil || r.conventional(p)
+	src, err := readWorkTree(r.root, p)
+	switch {
+	case err != nil && conventional:
+		return nil, false, err
+	case err != nil:
+		return wholeFile(scope, p, "lydite could not read this file"), true, nil
+	case !conventional && !bytes.Contains(src, []byte("Test")):
+		return nil, true, nil
+	case src == nil:
+		return nil, false, nil
+	}
+	now, err = r.read(r.lang, scope, p, src)
+	if r.unmeasuredFile(err) {
+		return wholeFile(scope, p, "lydite could not parse this file"), true, nil
+	}
+	if r.listsEmptyFiles && conventional && err == nil && len(now) == 0 {
+		now = wholeFile(scope, p, "lydite found no @Test function in this file")
+	}
+	// Nothing declared at HEAD leaves nothing to call new.
+	return now, !conventional && len(now) == 0, err
+}
+
+// wholeFile is the one unreadable Test that stands for all of p.
+func wholeFile(scope, p, why string) []Test {
+	return []Test{{Scope: scope, Path: p, Line: 1, Unreadable: true, Why: why}}
 }
 
 // markAmbiguous sets Ambiguous on each test whose class another file under

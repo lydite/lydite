@@ -183,8 +183,89 @@ func TestReportsSetAsideComeBackInPlaceOfTheSecondRuns(t *testing.T) {
 }
 
 func TestReportsInADirectoryThatIsGoneCannotBeSetAside(t *testing.T) {
-	if _, err := SetAsideReports(filepath.Join(t.TempDir(), "gone"), []string{"*.xml"}); err == nil {
-		t.Error("a directory that is not there reported nothing wrong")
+	for _, patterns := range [][]string{{"*.xml"}, nil} {
+		if _, err := SetAsideReports(filepath.Join(t.TempDir(), "gone"), patterns); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("patterns %q: err = %v, want the missing directory reported", patterns, err)
+		}
+	}
+}
+
+// A report that cannot be read is not held, so nothing is removed.
+func TestAReportThatCannotBeReadIsNotSetAside(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	patterns := []string{"**/build/*.xml"}
+	names := []string{"app/build/a.xml", "lib/build/b.xml"}
+	writeFiles(t, dir, names...)
+	if err := os.Chmod(filepath.Join(dir, names[1]), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetAsideReports(dir, patterns); !errors.Is(err, fs.ErrPermission) || errors.Is(err, ErrReportsLost) {
+		t.Errorf("err = %v, want permission denied with nothing lost", err)
+	}
+	if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, names) {
+		t.Errorf("reports = %v (%v), want both left in place", got, err)
+	}
+}
+
+// Reports whose whole directory the second run removed have nowhere to go back
+// to, which is a loss and not a restore with nothing to do.
+func TestReportsWhoseDirectoryIsGoneAreLost(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "component")
+	writeFiles(t, dir, "build/a.xml")
+	restore, err := SetAsideReports(dir, []string{"**/build/*.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore(); !errors.Is(err, ErrReportsLost) || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("restore = %v, want the reports lost with their directory", err)
+	}
+}
+
+// What holds a report's path and cannot be replaced loses that report by name.
+func TestAReportWhosePathCannotBeReplacedIsNamed(t *testing.T) {
+	const report = "app/build/a.xml"
+	patterns := []string{"**/build/*.xml"}
+	for name, tc := range map[string]struct {
+		asRoot bool
+		leave  func(dir string) error
+	}{
+		"a directory holding a file": {true, func(dir string) error {
+			if err := os.Mkdir(filepath.Join(dir, report), 0o750); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dir, report, "kept"), nil, 0o600)
+		}},
+		"a directory nothing can be written in": {false, func(dir string) error {
+			return os.Chmod(filepath.Join(dir, "app/build"), 0o500) // #nosec G302 -- a directory nothing can be created in
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !tc.asRoot && os.Geteuid() == 0 {
+				t.Skip("root writes in every directory")
+			}
+			dir := t.TempDir()
+			writeFiles(t, dir, report, "lib/build/b.xml")
+			restore, err := SetAsideReports(dir, patterns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.leave(dir); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "app/build"), 0o700) }) // #nosec G302 -- the directory has to be removable
+			if err := restore(); !errors.Is(err, ErrReportsLost) || !strings.Contains(err.Error(), report+": ") || strings.Contains(err.Error(), "b.xml") {
+				t.Errorf("restore = %v, want %s alone named as lost", err, report)
+			}
+			if got, err := MatchReports(dir, patterns); err != nil || !slices.Equal(got, []string{"lib/build/b.xml"}) {
+				t.Errorf("reports = %v (%v), want the other put back", got, err)
+			}
+		})
 	}
 }
 

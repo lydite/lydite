@@ -883,3 +883,78 @@ esac
 		})
 	}
 }
+
+// A disagreement the rerun showed stands whatever became of the suite's reports
+// afterwards, and the row says both.
+func TestADisagreementIsKeptWhereReportsCouldNotBePutBack(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root := t.TempDir()
+	c := gradleComponent(t, root, `
+mkdir -p build/test-results/test build/reports/kover
+case "$*" in
+*--tests*)
+  echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"><failure/></testcase></testsuite>' > build/test-results/test/TEST-p.ShipsTest.xml
+  rm -r build/reports/kover; echo > build/reports/kover ;;
+*)
+  echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>' > build/test-results/test/TEST-p.ShipsTest.xml
+  echo whole > build/reports/kover/report.xml ;;
+esac
+`)
+	addShipsTest(t, root, c)
+	gate := NewFlakyGate(t.Context(), root, "main", true)
+	_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, true, gate)
+	rows, found := gate.Report([]component.Component{c})
+	if rows[0].Status != contract.StatusFail || len(found) != 1 {
+		t.Errorf("row = %+v, findings = %+v, want the disagreement kept", rows[0], found)
+	}
+	const why = "the suite's own reports could not be put back: "
+	if !strings.Contains(strings.Join(rows[0].Detail, "\n"), why) || !strings.HasPrefix(m.TestsWhy, why) {
+		t.Errorf("detail = %q, TestsWhy = %q, want both to say %q", rows[0].Detail, m.TestsWhy, why)
+	}
+}
+
+// The suite's reports are measured after the gate, so where they cannot be held
+// for it nothing is rerun over them, and they are measured as the suite left
+// them.
+func TestNothingIsRerunOverReportsThatCannotBeSetAside(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a file from every directory")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root := t.TempDir()
+	c := gradleComponent(t, root, `
+case "$*" in *--tests*) touch reran ;; esac
+mkdir -p build/test-results/test
+echo '<testsuite><testcase name="ships()" classname="p.ShipsTest"/></testsuite>' > build/test-results/test/TEST-p.ShipsTest.xml
+chmod 500 build/test-results/test
+`)
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "build/test-results/test"), 0o700) }) // #nosec G302 -- the directory has to be removable
+	addShipsTest(t, root, c)
+	gate := NewFlakyGate(t.Context(), root, "main", true)
+	_, m := runComponent(t.Context(), root, planFor(t, root, c), config.Default(), nil, false, gate)
+	rows, _ := gate.Report([]component.Component{c})
+	if rows[0].Status != contract.StatusUnmeasured || !strings.Contains(rows[0].Value, "could not be set aside: ") {
+		t.Errorf("row = %+v, want unmeasured because the reports could not be set aside", rows[0])
+	}
+	if _, err := os.Stat(filepath.Join(root, "reran")); !os.IsNotExist(err) {
+		t.Errorf("stat = %v, want no rerun", err)
+	}
+	if m.Tests == nil || m.Tests.Total != 1 {
+		t.Errorf("Tests = %+v (%s), want the suite's one", m.Tests, m.TestsWhy)
+	}
+}
+
+// The gate can hold a revision that stops resolving before a component is
+// examined, and the row then blames the merge-base and not the test files.
+func TestExamineNamesAMergeBaseThatStoppedResolving(t *testing.T) {
+	root := flakyProbeRepo(t)
+	g := NewFlakyGate(t.Context(), root, "", true)
+	g.base = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	c := component.Component{Name: "probe", Dir: "probe", Runner: runner.GoTest}
+	row, found, lost := g.examine(t.Context(), root, filepath.Join(root, "probe"), c, nil,
+		runner.Invocation{JUnitReport: "absent.xml"}, nil, openFile(t, root, c.Name))
+	if row.Status != contract.StatusUnmeasured || len(found) != 0 || lost != "" ||
+		!strings.Contains(row.Value, flaky.ErrNoMergeBase.Error()) {
+		t.Errorf("row = %+v, findings = %+v, lost = %q; want unmeasured because of the merge-base", row, found, lost)
+	}
+}

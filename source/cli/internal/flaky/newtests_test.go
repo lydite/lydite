@@ -934,3 +934,54 @@ func TestAKotlinClassTwoFilesDeclareIsAmbiguous(t *testing.T) {
 		})
 	}
 }
+
+// A conventional test file that cannot be read fails the whole difference: an
+// empty answer would call every test it holds not new.
+func TestATestFileTooLargeToReadFailsRatherThanDeclaringNothing(t *testing.T) {
+	r := newRepo(t)
+	r.write(map[string]string{"README": ""})
+	rev := r.commit("base")
+	r.write(map[string]string{"pkg/a_test.go": source("TestReal") + "// " + strings.Repeat("x", maxFileBytes) + "\n"})
+
+	got, err := NewTests(t.Context(), r.dir, rev, runner.Go, ".", []string{"pkg/a_test.go"})
+	if err == nil || !strings.Contains(err.Error(), "pkg/a_test.go: larger than") || got != nil {
+		t.Errorf("NewTests = %+v, %v, want a refusal naming the file and no tests", got, err)
+	}
+}
+
+// Whether another file declares a new test's class is asked of every tracked
+// file of the component. Where that cannot be answered no test is returned, as
+// one not known to be ambiguous would be compared with another's outcomes.
+func TestAKotlinClassThatCannotBeLookedForFailsTheDifference(t *testing.T) {
+	const (
+		file  = "src/test/kotlin/ShipsTest.kt"
+		other = "src/main/kotlin/Generated.kt"
+	)
+	for name, tc := range map[string]struct {
+		breakTree func(r *repo)
+		want      string
+	}{
+		"a tracked file too large to read": {
+			func(r *repo) { r.write(map[string]string{other: "// " + strings.Repeat("x", maxFileBytes) + "\n"}) },
+			other + ": larger than",
+		},
+		"an index git cannot list": {
+			func(r *repo) { r.write(map[string]string{".git/index": "not an index"}) },
+			"listing the files that can declare a new test's class",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(map[string]string{other: "class Generated\n"})
+			rev := r.commit("base")
+			r.write(map[string]string{file: "class ShipsTest {\n    @Test\n    fun ships() {}\n}\n"})
+			r.commit("head")
+			tc.breakTree(r)
+
+			got, err := NewTests(t.Context(), r.dir, rev, runner.Kotlin, ".", []string{file})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || got != nil {
+				t.Errorf("NewTests = %+v, %v, want no tests and an error saying %q", got, err, tc.want)
+			}
+		})
+	}
+}
