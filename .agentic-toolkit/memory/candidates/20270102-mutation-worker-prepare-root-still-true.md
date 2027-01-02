@@ -7,6 +7,6 @@ targets: mutation-worker-prepare-gets-no-scan-root
 verdict: still-true
 ---
 
-run.go:412 passes "" in the worker closure, run.go:534 passes in.Dir for the baseline, and
+run.go:411 passes "" in the worker closure, run.go:533 passes in.Dir for the baseline, and
 worktree.go:109 calls it inside the copy. The installNodeDeps/prepareCommand fallback half of
 the note was not re-checked.

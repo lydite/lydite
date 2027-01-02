@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "notes": {
+    "hitmemorylimit-ratio-threshold": {
+      "count": 1,
+      "first": "2027-01-02T14:03:51.475614292Z",
+      "last": "2027-01-02T14:03:51.475614292Z"
+    },
+    "mutation-memory-bound-is-rlimit-data": {
+      "count": 1,
+      "first": "2027-01-02T14:03:51.461213854Z",
+      "last": "2027-01-02T14:03:51.461213854Z"
+    },
+    "mutation-state-fingerprint-includes-the-inherited-path": {
+      "count": 1,
+      "first": "2027-01-02T14:03:51.490323206Z",
+      "last": "2027-01-02T14:03:51.490323206Z"
+    },
+    "mutation-worker-prepare-gets-no-scan-root": {
+      "count": 1,
+      "first": "2027-01-02T14:03:51.447492718Z",
+      "last": "2027-01-02T14:03:51.447492718Z"
+    }
+  }
+}
