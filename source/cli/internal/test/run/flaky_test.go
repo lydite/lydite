@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -588,6 +589,24 @@ func TestAnAuthorWrittenPathCannotForgeALineOfTheFlakyReport(t *testing.T) {
 	}
 	if want := ". " + path + " ships"; found[0].Site != want {
 		t.Errorf("site = %q, want %q", found[0].Site, want)
+	}
+}
+
+// A component's dir is the change author's to declare, so a line break or escape
+// sequence in it must not draw lines of its own where a rerun is described.
+func TestAnAuthorWrittenDirCannotForgeALineOfTheFlakyReport(t *testing.T) {
+	pass, fail := junit.Pass, junit.Fail
+	c := component.Component{Name: "app", Dir: "x\n\x1b[32m forged"}
+	row, found := flakyRow(FlakyLabel(c.Name), c, []flaky.Result{
+		{Test: flaky.Test{Scope: ".", Name: "TestShips"}, Verdict: flaky.Disagreed, Run1: &pass, Run2: &fail},
+	})
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want one", found)
+	}
+	for _, text := range slices.Concat(row.Detail, found[0].Detail) {
+		if strings.ContainsAny(text, "\n\x1b") {
+			t.Errorf("%q carries the dir's own control characters", text)
+		}
 	}
 }
 

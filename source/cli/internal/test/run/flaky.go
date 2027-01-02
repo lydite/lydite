@@ -376,7 +376,7 @@ func flakyRow(label string, c component.Component, results []flaky.Result) (ui.R
 			disagreed++
 			detail = append(detail,
 				fmt.Sprintf("%s: run 1 %s, run 2 %s", gitdiff.Reportable(flakyName(r.Test)), outcomeOf(r.Run1), outcomeOf(r.Run2)),
-				"rerun in "+c.Dir+": "+r.Command)
+				"rerun in "+gitdiff.Reportable(c.Dir)+": "+r.Command)
 			found = append(found, flakyFinding(label, c, r))
 		case flaky.Unmeasured:
 			unexamined++
@@ -442,7 +442,7 @@ func flakyFinding(label string, c component.Component, r flaky.Result) contract.
 		Message:   gitdiff.Reportable(flakyName(r.Test)) + " disagreed between two runs",
 		Detail: []string{
 			"run 1: " + outcomeOf(r.Run1) + ", run 2: " + outcomeOf(r.Run2),
-			"The rerun ran it alone, in " + c.Dir + ": " + r.Command,
+			"The rerun ran it alone, in " + gitdiff.Reportable(c.Dir) + ": " + r.Command,
 			"Two runs disagreed. That is not a claim the test is random — a test that only passes because another test ran first disagrees here too, and is non-deterministic in the sense that matters.",
 		},
 		Site: r.Test.Scope + " " + flakyName(r.Test),
