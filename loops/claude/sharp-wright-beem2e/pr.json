@@ -1268,16 +1268,460 @@
       "path": "source/cli/internal/flaky/rerun.go",
       "reason": "",
       "severity": "GREEN"
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "29d36e09000e3d7c74c6c16cff2e4558687d9565",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/treesitter/testcode.go:330-334",
+        "source/cli/internal/flaky/newtests.go:188-190",
+        ".agentic-toolkit/definitions/references/components.md:569-571",
+        ".agentic-toolkit/definitions/references/components.md:620-622"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "`src/test/kotlin/ShipsTest.kt` already has one `@Test fun old()`. A pull request adds `@IntegrationTest fun ships()`, where `IntegrationTest` is a project annotation meta-annotated with JUnit 5's `@Test`, a form JUnit documents. kotlinFunction (treesitter/testcode.go:330-334) gets KotlinNoTest for it and skips it. `now` still holds `old`, so the `len(now) == 0` guard does not fire. `old` exists at the base, so NewTests returns nothing and the row is StatusPass \"no new tests\", while JUnit ran the new, possibly flaky, test.\n\nList as unreadable an annotated function in a test class whose annotation is neither a known test annotation nor a known non-test one, as the Rust enumeration does for unrecognised attributes. Otherwise state this among the known limits in components.md and the README.",
+        "fingerprint": "62b99d9320f0",
+        "issue": "A file whose tests lydite cannot enumerate is listed as unmeasured only when it declares no recognised test at all. If the file holds even one `@Test`, a new test declared by a composed or custom annotation, or any other form the annotation table does not know, is dropped silently. The row can then be a green pass that never examined the new test.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213487
+        ],
+        "severity": "AMBER",
+        "start_line": 190
+      },
+      "fingerprint": "62b99d9320f0",
+      "fix_files": [
+        ".agentic-toolkit/definitions/references/components.md",
+        "README.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 190,
+      "loses": "An author or reviewer whose project declares tests through its own JUnit composed annotation: the row can pass over a new test it never examined, and no document says so.",
+      "needs": [
+        {
+          "condition": "the new test carries a project annotation that is itself annotated with @Test, in a file that also declares a recognised test",
+          "line": "source/cli/internal/treesitter/testcode.go:332"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:197",
+      "reason": "Chain: not on the matching chain's subject or the shell-word chain. It is about which functions count as tests. I had no git blame: line 190 closes the HEAD block that the fix for 22e87509c9d1 (05957c0) reworked, so blame may put it on that chain. Follows from the code: kotlinFunction skips an annotation whose standing is KotlinNoTest and records nothing. The only guard is len(now) == 0, so one ordinary @Test in the file hides a new function carrying a composed annotation, and the row can be 'no new tests'. The agreed plan and components.md define a new test by the listed annotations, so recognising composed ones is outside that definition. What is missing is saying so: the file-level rule reads as if every unrecognised form is listed, and Known limits does not mention this one. This fix is the alternative the finding itself offers. It discloses the gap and does not stop the green row.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": null,
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:266-273",
+        "source/cli/internal/flaky/newtests.go:571-587",
+        "source/cli/internal/test/run/flaky.go:201-202"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A repository scanned with `--dir source` tracks `source/app/src/main/kotlin/Shared.kt` as a symlink to `../../../../../shared/Shared.kt`, or tracks a generated Kotlin file larger than 4 MiB. A pull request adds one ordinary `@Test` elsewhere in the component. gitdiff.Tracked lists the unrelated file. os.Root refuses the escaping symlink, or the size check at line 584 fires, and NewTests returns the error. examine reports \"the tests this change introduces could not be read\" for every pull request that adds a Kotlin test, and no rerun happens.\n\nTreat a file that cannot be read like one that cannot be parsed. Mark as Ambiguous the tests it could affect, naming the file, and do not fail the component. For an oversized file, a streaming search for the class's simple name can rule it out.",
+        "fingerprint": "f01cb91fbef4",
+        "issue": "markAmbiguous reads every tracked .kt file of the component, and a single unreadable one fails the whole gate. A file that does not parse is handled per test. A file readWorkTree refuses, because it is over 4 MiB or is a symlink resolving outside the scan root, returns an error that discards every new test's result. That holds even when the file never mentions the tested class and the change did not touch it.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213494
+        ],
+        "severity": "AMBER",
+        "start_line": 273
+      },
+      "fingerprint": "f01cb91fbef4",
+      "fix_files": [
+        "source/cli/internal/flaky/newtests.go",
+        "source/cli/internal/flaky/newtests_test.go",
+        ".agentic-toolkit/definitions/references/components.md"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "lands_on": {
+        "commit": "a4a1d34fa682aaf7a048976d1f9a1bc26b391cab",
+        "fingerprints": [
+          "4a0bc264b49b",
+          "1ed1331d3ae3",
+          "efcdfecf0f8d"
+        ]
+      },
+      "line": 273,
+      "loses": "Every author adding a Kotlin test in that component: the flaky gate never runs for them because of a file they did not touch.",
+      "needs": [
+        {
+          "condition": "the component holds a .kt file over 4 MiB, or one that is a symlink out of the scan root",
+          "line": "source/cli/internal/flaky/newtests.go:584"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "asked",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "source/cli/internal/flaky/newtests.go:244",
+      "reason": "Chain: LANDS on {a76d16d53b74, 2a80b1eb9e47, 4a0bc264b49b, 1ed1331d3ae3, efcdfecf0f8d}. markAmbiguous is the redesign's own code (a4a1d34), so under your rule it is asked of the owner, not fixed again. Judged from the recorded fix and its test, not from git blame. Follows from the code: markAmbiguous reads every .kt file git lists under the component, and readWorkTree returns an error for a file over 4 MiB or one os.Root refuses. That error leaves NewTests and examine discards every new test's result. The unchanged file need not mention the class. The row is unmeasured and names the cause, so nothing passes falsely, but the gate is off for every change that adds a Kotlin test in a class.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": null,
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "27a44440233037fbf1730a5633aebefeeca3b367",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/newtests.go:382-384",
+        "source/cli/internal/flaky/newtests.go:127-130",
+        "source/cli/internal/treesitter/testcode.go:1053-1062",
+        "source/cli/internal/test/run/flaky.go:203-204"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A Gradle project sets `kotlin.sourceSets[\"test\"].kotlin.srcDir(\"test\")`, or uses the ktor / kotlinx.coroutines layout `jvm/test/FooTest.kt`. A pull request adds `jvm/test/FooTest.kt` with a flaky `@Test`. gitdiff.Changed lists the file (flaky.go:91-109) and componentPaths keeps it. testFiles calls declares, and kotlinTestFile (treesitter/testcode.go:1053-1062) returns false because no segment is `src` followed by a test set. NewTests returns nil, and examine (test/run/flaky.go:203-204) returns StatusPass \"no new tests\", although Gradle ran the test in run 1.\n\nFor Kotlin, do not decide by path alone. Also parse changed .kt files outside the convention, and treat one that declares a test annotation as a test file. Apply listsEmptyFiles only to files the convention accepts. At minimum, document the limit.",
+        "fingerprint": "e848629d0c55",
+        "issue": "The Kotlin gate only looks at changed files whose path contains `src/<set-with-the-word-test>/`. A new Kotlin test in any other source-set layout is filtered out before parsing, and the component's row is then a green `no new tests`. Before this change a gradle-kotlin component was `unmeasured`, so a flaky new test there now passes the gate unseen. This breaks the repository rule `a-gate-that-could-not-run-never-renders-as-one-that-passed`, and the new \"Known limits\" section does not mention it.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/newtests.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213497
+        ],
+        "severity": "AMBER",
+        "start_line": 384
+      },
+      "fingerprint": "e848629d0c55",
+      "fix_files": [
+        "source/cli/internal/flaky/newtests.go",
+        "source/cli/internal/flaky/newtests_test.go",
+        ".agentic-toolkit/definitions/references/components.md"
+      ],
+      "gap_because": null,
+      "harm": "silent",
+      "issue": null,
+      "line": 384,
+      "loses": "Authors and reviewers of a project with another source layout: a flaky new test passes the gate with a green row that says there were no new tests.",
+      "needs": [
+        {
+          "condition": "the project keeps its Kotlin tests outside src/<test set>/",
+          "line": "source/cli/internal/treesitter/testcode.go:1057"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:197",
+      "reason": "Chain: not on either chain. It is about which changed files are read, in the Kotlin entry of the languages table, not about matching tests to cases. Blame not run. Follows from the code: testFiles drops any .kt path without a src/<test set>/ pair before it is parsed, so NewTests returns nothing and examine reports a pass, 'no new tests', though Gradle ran the test. Gradle lets a project put its test sources elsewhere. The agreed plan defines a new test by its annotation, with no path condition, and the Rust entry already reads every changed source file for the same reason.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinTestOutsideATestSourceSetIsFound",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "86fbdbd1beeff5dad22badc10248d5ba3192658b",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/rerun.go:318-332",
+        "source/cli/internal/flaky/rerun.go:345-349",
+        "source/cli/internal/flaky/rerun.go:407-418",
+        "source/cli/internal/test/run/flaky.go:408-413"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "A pull request adds to class p.T: `@Test fun add()`, an overload `@ParameterizedTest fun add(i: Int)` reported as `[1] 1`, and `@Test fun sub()`. distinct() collapses the overloads, so the batch is {add, sub}. Run 1 is `add()`, `sub()`, `[1] 1`, all passing. The rerun has `add()` and `sub()` passing and `[1] 1` failing. Both tests have own cases, so nameless is empty, and the loop appends `[1] 1` to casesOf(sub) as well as casesOf(add). compareCases returns Disagreed for sub with run 1 passed, run 2 failed. flakyRow reports \"2 of 2 new test(s) disagreed\" and posts a finding on `sub`, which passed both times.\n\nWhen nameless is empty and the batch holds several tests of the class, attribute the leftover case only to tests that had collapsed overloads. distinct() knows which those are. If that is still ambiguous, emit one class-level result instead of a disagreement per test.",
+        "fingerprint": "fbcc1474efa4",
+        "issue": "When every test of a class in the batch has a case carrying its own name, a leftover case that carries none of those names is attributed to all of them. If that case disagrees, every new test of the class is reported as having disagreed, including ones that agreed. Each gets its own finding and review thread with another test's outcomes.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/rerun.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213502
+        ],
+        "severity": "AMBER",
+        "start_line": 332
+      },
+      "fingerprint": "fbcc1474efa4",
+      "fix_files": [
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/flaky/rerun_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 332,
+      "loses": "The author of a stable new test: a failing finding and a review thread say it disagreed, with another test's outcomes as evidence.",
+      "needs": [
+        {
+          "condition": "the change adds a plain test and a parameterised overload of the same name to one class, beside another new test",
+          "line": "source/cli/internal/flaky/rerun.go:412"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/rerun.go",
+      "reachable_by": "source/cli/internal/flaky/rerun.go:246",
+      "reason": "Chain: LANDS on {a76d16d53b74, 2a80b1eb9e47, 4a0bc264b49b, 1ed1331d3ae3, efcdfecf0f8d}. casesOf is the test-to-case attribution that a4a1d34 redesigned, so under your rule it is asked of the owner, not fixed again. Judged from the recorded fix, not from git blame. Follows from the code: distinct keeps one of the two overloads, both 'add' and 'sub' have own cases, nameless is empty, and the loop then gives '[1] 1' to every test of the class in the batch. compareCases keeps the worst verdict, so 'sub' is reported as Disagreed on another test's outcomes. The doc comment states this sharing as intended, which does not make the finding on 'sub' true. The row would fail anyway because of the flaky overload. The defect is the extra false finding and the wrong count.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestWhatAGradleRerunEstablishes/an_overload_beside_another_method",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:argument-injection",
+      "commit": "9a571f6415d5c62a0e5a03dfa0b4890944d6c213",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/runner/gradle.go:133-135",
+        "source/cli/internal/test/run/flaky.go:286",
+        "source/cli/internal/flaky/newtests.go:487-491",
+        "source/cli/internal/flaky/newtests.go:507"
+      ],
+      "finding": {
+        "category": "security:argument-injection",
+        "failure_scenario": "A pull request adds a test file with no `package` line holding ``class `--init-script=evil` { @Test fun gradle() {} }`` and a file `evil.gradle`. readKotlin strips the backticks (newtests.go:507) and kotlinJVMName returns the bare class name for an empty package (newtests.go:489). Run 1 reports the class, so classRan lets it through. flakyRerunner (test/run/flaky.go:286) builds the filter `--init-script=evil.gradle`, and the argv becomes `test --rerun --tests --init-script=evil.gradle`. Gradle takes that as an init-script option and not as a filter, so the rerun evaluates a script named by a test identifier, or fails on `--tests` having no value and leaves the test unmeasured.\n\nPass the filter attached to its option, `\"--tests=\"+f`, so its text can never be read as an option. Update the argv expected by the tests to match.",
+        "fingerprint": "67a11de73cdc",
+        "issue": "Each filter is passed to Gradle as a separate argument after `--tests`. The filter is `Classname + \".\" + Name`, read from the changed Kotlin source, and for a class in the default package it starts with the class's own name. A backticked Kotlin class name may begin with `--`, and Gradle's command-line parser treats an argument beginning with `-` as a new option, not as the value of the option before it. A test's name can therefore become a Gradle option in the rerun and in the command the finding asks a reader to paste. The writer is the pull request author, who can already run code in this job through the build script, so nothing is gained beyond that access. The open question is whether to close the gap here, where the argv is built. I could not run Gradle to confirm the parser step.",
+        "origin": "introduced",
+        "path": "source/cli/internal/runner/gradle.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213506
+        ],
+        "severity": "AMBER",
+        "start_line": 134
+      },
+      "fingerprint": "67a11de73cdc",
+      "fix_files": [
+        "source/cli/internal/runner/gradle.go",
+        "source/cli/internal/runner/gradle_test.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "line": 134,
+      "loses": "Whoever runs the gate or pastes the rerun command: a test's name can act as a Gradle option instead of a filter.",
+      "needs": [
+        {
+          "condition": "a class in the default package has a backticked name starting with '--'",
+          "line": "source/cli/internal/flaky/newtests.go:489"
+        }
+      ],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/runner/gradle.go",
+      "reachable_by": "source/cli/internal/test/run/flaky.go:292",
+      "reason": "Chain: not on either chain by subject. This is how the argv is built, not how a word is rendered (16aa4386c6ec) or how cases are matched. a4a1d34 did touch gradle.go, so check blame on line 134 before applying a plain fix. The filter is Classname + '.' + Name from the changed source, the class name keeps whatever its backticks held, and it is passed as its own argument after --tests, so a default-package class named to start with '--' puts an option-shaped argument in the argv. I did not confirm Gradle's parser behaviour. The change's author already runs code in this job through the build script, so the failure yields nothing new. One safe idiom at the point where the argv is built removes the gap, so it is fixed there and not guarded.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinComponentsNewTestsAreRerun",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "security:output-forging",
+      "commit": "be85aa32f1aedb73a699a580496f8f6b6ce95d09",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/test/run/run.go:734-735",
+        "source/cli/internal/ui/row.go:90-92",
+        ".agentic-toolkit/definitions/rules/render-a-command-a-report-shows-as-bash-words.md:1"
+      ],
+      "finding": {
+        "category": "security:output-forging",
+        "failure_scenario": "A pull request edits `.lydite/components.yml` and gives a component a multi-line setup entry, e.g. `setup: [\"exit 7\\n\\x1b[32m\u2713 flaky(app) ... 3 new test(s), 2 runs each\"]`. `lydite test` runs it with `sh -c`, it exits 7, and RunCommands builds Failure's first detail as `cmd + \" failed in \" + dir`. ui/row.go:91 prints that as one entry, so the text after the newline starts at column 0 in green and reads as a passing row. The added test TestAFailingRowsCommandAndDirAreOnePrintableLine only uses `exit 7` for this path, so it does not catch it. Entry point: component.go:174 (`Setup []string`), read by runComponent at run.go:522 and run.go:512.\n\nRender `cmd` with the mechanism this change adds, e.g. `runner.Invocation{Name: \"sh\", Args: []string{\"-c\", cmd}}.ShownCommand()`, and give the setup case in the test a command holding a newline and an escape.",
+        "fingerprint": "54641e3072d9",
+        "issue": "The change makes `c.Dir` printable on this line but still puts the setup/teardown command `cmd` into the row's detail raw. That command is free-form YAML text from `.lydite/components.yml`, which the change's author can write. `ui/row.go:91` prefixes each detail entry once and does not split or escape it, so a line break or escape sequence in `cmd` draws lines of its own beside the verdict. This is what the change's new rule `render-a-command-a-report-shows-as-bash-words.md` exists to prevent, and that rule covers any row detail showing a command for a reader to run. The writer already has code execution in the job and can print text through the captured output. What this adds is unprefixed lines in lydite's own report, so the question is whether to close the gap at this line.",
+        "origin": "preexisting",
+        "path": "source/cli/internal/test/run/run.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213512
+        ],
+        "severity": "AMBER",
+        "start_line": 735
+      },
+      "fingerprint": "54641e3072d9",
+      "fix_files": [
+        "source/cli/internal/test/run/run.go",
+        "source/cli/internal/test/run/run_test.go"
+      ],
+      "gap_because": null,
+      "harm": "security",
+      "issue": null,
+      "lands_on": {
+        "commit": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "fingerprints": [
+          "481493e1ea7b"
+        ]
+      },
+      "line": 735,
+      "loses": "Whoever reads a failed setup or teardown row: text from the command appears as lines of its own beside lydite's verdict.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "preexisting",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/test/run/run.go",
+      "reachable_by": "source/cli/internal/test/run/run.go:522",
+      "reason": "Chain: not on the two you named. It uses the shell-word renderer but reports no fault in it, so it is not 16aa4386c6ec. Line 735 carries the dir change made with ba6f06a, so it probably lands on that fix's own chain (481493e1ea7b), which would allow one correction. Confirm in `status`. Follows from the code: cmd goes into the row's first detail raw, and Row.render prints each detail as one entry without splitting it. A multi-line setup or teardown command is ordinary YAML and already breaks the row when it fails. An author-written one can draw a line that reads as a verdict. The rule on commands shown in a row covers this line.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAFailingRowsCommandAndDirAreOnePrintableLine",
+      "tracked": null
+    },
+    {
+      "acceptance": null,
+      "accepted_by": null,
+      "category": "correctness",
+      "commit": "c8f4904199a00a40686a18ff112037c33de30298",
+      "decision": "fix",
+      "dismissal_check": null,
+      "escalation": null,
+      "evidence": [
+        "source/cli/internal/flaky/rerun.go:540-545",
+        "source/cli/internal/flaky/rerun.go:113-126",
+        "source/cli/internal/flaky/rerun.go:342-343",
+        "source/cli/internal/runner/gradle.go:131-136"
+      ],
+      "finding": {
+        "category": "correctness",
+        "failure_scenario": "An Android component leaves `test_tasks` at the default `test`. There `test` is a lifecycle task, so `./gradlew test --rerun` passes and its variant tasks write reports. The gate then runs `./gradlew ... test --rerun --tests p.T.ships` (gradle.go:131-136), and Gradle stops with \"Unknown command-line option '--tests'\" because the task is not a Test task. No report is written and ReadRun returns an empty map with a nil error. rerunScope returns an empty reason, and compareCases falls back to the \"no case known to be its own\" text. Every pull request is unmeasured with a reason that hides the configuration error.\n\nKeep the Result. When the rerun exited non-zero and ReadRun found no case at all, return a reason saying the rerun's build failed before reporting any test, and point to the component's log.",
+        "fingerprint": "a4b586362f09",
+        "issue": "The rerun's exit status and output are discarded. Under ByCase a missing report is not an error, because MatchReports accepts a pattern that matches nothing. So a Gradle rerun that failed before running any test is reported as \"the rerun's report records no case known to be its own\", which blames the test. For single-report runners the same failure surfaces as \"the rerun wrote no report lydite could read\". A component whose test task cannot take `--tests` is therefore never measured, and its row does not say why.",
+        "origin": "introduced",
+        "path": "source/cli/internal/flaky/rerun.go",
+        "reviewed_head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+        "roots": [
+          5122213646
+        ],
+        "severity": "AMBER",
+        "start_line": 1
+      },
+      "fingerprint": "a4b586362f09",
+      "fix_files": [
+        "source/cli/internal/flaky/rerun.go",
+        "source/cli/internal/test/run/flaky_test.go"
+      ],
+      "gap_because": null,
+      "harm": "none",
+      "issue": null,
+      "line": 1,
+      "loses": "The author of a component whose rerun cannot build: the row stays unmeasured on every change that adds a test, and its reason points at the test and not at the build or test_tasks.",
+      "needs": [],
+      "no_gain": false,
+      "no_gain_because": null,
+      "not_worth_because": null,
+      "not_worth_fixing": false,
+      "origin": "introduced",
+      "outcome": "fixed",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/rerun.go",
+      "reachable_by": "source/cli/internal/flaky/rerun.go:237",
+      "reason": "Chain: not on either chain. The defect is in rerunScope at lines 540-545, not line 1, and concerns why a rerun reported nothing, not which case belongs to which test. Blame not run on those lines. Follows from the code: inv.Run's result is dropped, and under ByCase a pattern matching no report gives an empty map and no error, so rerunScope returns no reason and compareCases falls back to 'records no case known to be its own'. A rerun that failed before any test ran is described as a fault of the test. The existing case 'the rerun cannot build' checks only the status, not the reason. That Gradle refuses --tests on a lifecycle task is the finding's claim. I did not run it, but any rerun that fails to build takes the same path.",
+      "risk": null,
+      "severity": "AMBER",
+      "test": "TestAKotlinComponentsNewTestsAreRerun",
+      "tracked": null
+    },
+    {
+      "category": "performance",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "e8f0b67cdd72",
+      "fix_files": [],
+      "line": 283,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/cli/internal/flaky/newtests.go",
+      "reason": "",
+      "severity": "GREEN"
+    },
+    {
+      "category": "correctness",
+      "commit": null,
+      "decision": null,
+      "dismissal_check": null,
+      "escalation": null,
+      "fingerprint": "325471e987ea",
+      "fix_files": [],
+      "line": 185,
+      "origin": "introduced",
+      "outcome": "left",
+      "pass": 3,
+      "path": "source/cli/internal/runner/reports.go",
+      "reason": "",
+      "severity": "GREEN"
     }
   ],
   "max": 5,
-  "open": {
-    "head": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
-    "pass": 3,
-    "review_base": "00d1e9ba2246599c40090e49ef0baca5dfecc412",
-    "started": "2027-01-02T11:45:38Z",
-    "step": "pass"
-  },
+  "open": null,
   "origin_base": "165fe70f0e53346573961fb0771d79f025e1ffca",
   "phase": "pr",
   "steps": [
@@ -1330,6 +1774,32 @@
       "head_before": "00d1e9ba2246599c40090e49ef0baca5dfecc412",
       "pass": 2,
       "recorded": "2027-01-02T11:41:43Z",
+      "step": "pass",
+      "unfixed": [],
+      "warnings": []
+    },
+    {
+      "commits": [
+        "29d36e09000e3d7c74c6c16cff2e4558687d9565",
+        "27a44440233037fbf1730a5633aebefeeca3b367",
+        "9a571f6415d5c62a0e5a03dfa0b4890944d6c213",
+        "be85aa32f1aedb73a699a580496f8f6b6ce95d09",
+        "c8f4904199a00a40686a18ff112037c33de30298",
+        "86fbdbd1beeff5dad22badc10248d5ba3192658b"
+      ],
+      "fingerprints": [
+        "54641e3072d9",
+        "62b99d9320f0",
+        "67a11de73cdc",
+        "a4b586362f09",
+        "e848629d0c55",
+        "f01cb91fbef4",
+        "fbcc1474efa4"
+      ],
+      "head_after": "86fbdbd1beeff5dad22badc10248d5ba3192658b",
+      "head_before": "ba6f06af1356bdfaad24dd61b3d8979740b8b82f",
+      "pass": 3,
+      "recorded": "2027-01-02T11:56:05Z",
       "step": "pass",
       "unfixed": [],
       "warnings": []
