@@ -252,7 +252,7 @@ func (r revisions) atHead(scope, p string) (now []Test, decided bool, err error)
 	src, err := readWorkTree(r.root, p)
 	switch {
 	case err != nil && conventional:
-		return nil, false, err
+		return now, decided, err
 	case err != nil:
 		return wholeFile(scope, p, "lydite could not read this file"), true, nil
 	case !conventional && !bytes.Contains(src, []byte("Test")):
